@@ -1,6 +1,6 @@
 // Select review candidates, never verdicts. Round-robin across repositories before drawing another site in one.
 import { coversRule, normalizeFile, ruleKey } from './score-corpus-metrics.js';
-import type { Label, ScanUnit } from './score-corpus-metrics.js';
+import type { Label, LabelResult, ScanUnit } from './score-corpus-metrics.js';
 import { digest } from './score-corpus-evidence.js';
 
 const priority: Record<string, string> = {
@@ -26,15 +26,21 @@ export function sampleWarnings(
   labels: Record<string, Label[]>,
   size: number,
   selectedRules?: ReadonlySet<string>,
+  labelResults: readonly LabelResult[] = [],
 ) {
   const pools = new Map<string, Map<string, Site[]>>();
   const siteKey = (repo: string, pillar: string, ruleId: string, file: string, line: number) =>
     JSON.stringify([repo, pillar, ruleId, file, line]);
-  const reviewed = new Set(
-    Object.entries(labels).flatMap(([repo, entries]) =>
+  // A label that followed its line by hash has already reviewed the finding it claimed.
+  const claimedByHash = labelResults.flatMap(({ repo, label, findingLine }) =>
+    findingLine === undefined ? [] : [siteKey(repo, label.pillar, label.ruleId, label.file, findingLine)],
+  );
+  const reviewed = new Set([
+    ...Object.entries(labels).flatMap(([repo, entries]) =>
       entries.map(({ pillar, ruleId, file, line }) => siteKey(repo, pillar, ruleId, file, line)),
     ),
-  );
+    ...claimedByHash,
+  ]);
   for (const unit of units) {
     const { repo, pillar } = unit;
     const byRepo = pools.get(pillar) ?? new Map<string, Site[]>();

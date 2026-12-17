@@ -1,0 +1,522 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/dokploy/server/server.ts",
+    "line": 254,
+    "verdict": "fp",
+    "note": "existsSync/statSync on a file under dist/client is a page-cached metadata lookup of a few microseconds; Dokploy is a self-hosted admin panel whose request rate makes this negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/dokploy/server/server.ts",
+    "line": 253,
+    "verdict": "fp",
+    "note": "existsSync on the built client directory is a cached metadata lookup costing microseconds per request on an admin panel with low request rates."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/dokploy/server/static.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "Static asset handler stats files in the local dist directory; the sync stat cost is microseconds and the panel serves few concurrent users."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/dokploy/server/static.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "Static asset handler stats files in the local dist directory; the sync stat cost is microseconds and the panel serves few concurrent users."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/dokploy/src/components/ui/form.tsx",
+    "line": 35,
+    "verdict": "fp",
+    "note": "shadcn FormField provider wraps a Controller that re-renders with the parent anyway; the only consumers (useFormField) sit inside that subtree, so memoizing saves nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/server/src/services/certificate-conflicts.ts",
+    "line": 325,
+    "verdict": "fp",
+    "note": "queues is keyed by serverId (or \"\" for local), so it is bounded by the number of servers and each set replaces the previous chain for that key."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/server/src/utils/traefik/acme.ts",
+    "line": 48,
+    "verdict": "fp",
+    "note": "Writes the local acme.json during rare certificate-conflict fixes (callers in certificate-conflicts.ts:293-348); a small local file write is not a meaningful event-loop stall."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/dokploy/src/components/dashboard/application/deployments/show-deployment.tsx",
+    "line": 45,
+    "verdict": "tp",
+    "note": "The cleanup only closes the socket when readyState is OPEN, so closing the dialog while it is still CONNECTING leaves the WebSocket open and its onmessage keeps calling setData."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/server/src/services/agent-metrics.ts",
+    "line": 283,
+    "verdict": "fp",
+    "note": "Loops over the five fixed retention types (RETENTION at agent-metrics.ts:31 plus 480m), each a delete with a different cutoff, so there is nothing to batch into one query."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/dokploy/server/api/routers/user.ts",
+    "line": 297,
+    "verdict": "tp",
+    "note": "The two getUserOrganizationsRequiring calls are independent reads for the same user and run serially on every query of this endpoint; Promise.all would overlap them."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "apps/dokploy/scripts/reset-onboarding.ts",
+    "line": 40,
+    "verdict": "fp",
+    "note": "One-off maintenance script that cancels the few subscriptions of a single Stripe customer; sequential deletes are fine and keep the log ordered."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/server/src/services/project-export-import/crypto.ts",
+    "line": 83,
+    "verdict": "fp",
+    "note": "Decompressing a project import bundle is a rare, owner-initiated import operation; output is capped at MAX_BUNDLE_BYTES (types.ts:9), so the occasional block is acceptable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "apps/dokploy/server/api/routers/ownership-transfer.ts",
+    "line": 55,
+    "verdict": "fp",
+    "note": "compareSync runs only in the instance-owner ownership-transfer mutation, a rare one-off action, so a single ~70 ms block does not stall meaningful traffic."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/dokploy/vite.config.ts",
+    "line": 30,
+    "verdict": "fp",
+    "note": "vite.config.ts runs once at build time to map NEXT_PUBLIC_ env values; each key is a different value and there is no runtime cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/dokploy/src/components/ui/chart.tsx",
+    "line": 61,
+    "verdict": "fp",
+    "note": "shadcn ChartContainer; the context consumers (tooltip/legend content) render inside the same chart subtree that re-renders with the parent, so a memoized value would not skip renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/server/src/services/deployment.ts",
+    "line": 754,
+    "verdict": "fp",
+    "note": "existsSync runs once per old deployment during background log cleanup, not on a request path, and the cost per stat is negligible."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/server/src/services/organization.ts",
+    "line": 35,
+    "verdict": "fp",
+    "note": "Removing the local Vector agent during organization deletion is deliberately best effort; the log keeps the failure and releaseWebServerAgent still runs so deletion is not blocked."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/server/src/utils/tracking/hubspot.ts",
+    "line": 101,
+    "verdict": "tp",
+    "note": "submitToHubSpot is awaited inside the user-create hook in auth.ts:662, so a hung HubSpot endpoint holds the cloud sign-up request for the undici default timeouts."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/server/src/services/settings.ts",
+    "line": 399,
+    "verdict": "tp",
+    "note": "docker container inspect reports exposed-but-unpublished ports as null in NetworkSettings.Ports, so containerPortMappings[0] throws a TypeError on null for such containers."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/dokploy/server/api/routers/deployment.ts",
+    "line": 99,
+    "verdict": "fp",
+    "note": "Fans out over the servers of one organization in cloud mode, a small bounded set per org, so unbounded concurrency is not a practical concern."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "apps/dokploy/server/server.ts",
+    "line": 348,
+    "verdict": "tp",
+    "note": "The uncaughtException handler only logs, so after an unexpected throw the server keeps running in an unknown state instead of exiting for the container to restart."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/dokploy/server/routes/deploy/refresh-token.ts",
+    "line": 643,
+    "verdict": "fp",
+    "note": "The caught errors are either fetch failures or the locally thrown `HTTP <status>` error, where the message is the useful content; the function intentionally falls back to deploying."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/dokploy/server/wss/sandbox-exec.ts",
+    "line": 47,
+    "verdict": "tp",
+    "note": "authorize() calls validateRequest and hasPlanOverWss outside its try/catch, so a DB error rejects the async connection handler; the global handler at server.ts:344 only logs and the socket is never closed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/dokploy/src/components/dashboard/projects/show.tsx",
+    "line": 86,
+    "verdict": "fp",
+    "note": "projectsTagFilter is written only by this component as JSON.stringify(selectedTagIds) at show.tsx:96, so it is not external input in practice."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/dokploy/server/start-bridge.ts",
+    "line": 47,
+    "verdict": "tp",
+    "note": "Readable.fromWeb(response.body).pipe(res) has no error handling; a streaming SSR error emits an unhandled 'error' on the source and leaves the HTTP response unterminated."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/dokploy/server/api/routers/volume-backups.ts",
+    "line": 303,
+    "verdict": "tp",
+    "note": "scheduleVolumeBackup is async (utils.ts:71, it reads the backup from the DB) and is not awaited, so a failure is an unhandled rejection while the mutation reports success."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/server/src/services/certificate-conflicts.ts",
+    "line": 359,
+    "verdict": "fp",
+    "note": "restartAndVerify is a deliberate background restart after the caller already got its hosts list, and restartOrRestore restores the acme backup on failure (certificate-conflicts.ts:298-311); logging is the intended handling."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/server/src/utils/crons/enterprise.ts",
+    "line": 47,
+    "verdict": "tp",
+    "note": "validateLicenseKey is awaited by the daily enterprise cron and the license-key router with no timeout, so a hung license server stalls those calls for minutes."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/deploy.yml",
+    "line": 105,
+    "verdict": "tp",
+    "note": "docker/login-action is referenced by the mutable v4 tag in a push workflow that hands it DOCKERHUB_TOKEN."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "apps/dokploy/src/components/dashboard/settings/certificates/handle-certificate.tsx",
+    "line": 49,
+    "verdict": "fp",
+    "note": "certificateDataHolder/privateKeyDataHolder are truncated form placeholders (the key body is the certificate's base64 prefix), not a usable credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "apps/dokploy/src/components/dashboard/settings/certificates/handle-certificate.tsx",
+    "line": 49,
+    "verdict": "fp",
+    "note": "The PRIVATE KEY block is a truncated UI placeholder string shown in the form, not a real private key."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/format.yml",
+    "line": 22,
+    "verdict": "tp",
+    "note": "biomejs/setup-biome is referenced by the mutable v2 tag in a workflow that runs on push and pull_request."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/pull-request.yml",
+    "line": 21,
+    "verdict": "tp",
+    "note": "pnpm/action-setup is referenced by the mutable v6 tag in the pull-request workflow."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/dokploy.yml",
+    "line": 64,
+    "verdict": "tp",
+    "note": "docker/login-action is referenced by the mutable v4 tag in the image publishing workflow that receives DOCKERHUB_TOKEN."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "apps/dokploy/templates/utils/index.ts",
+    "line": 46,
+    "verdict": "tp",
+    "note": "generatePassword builds template service passwords (database and admin credentials) from Math.random, which is predictable; node:crypto is already imported in this file for randomBytes."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "Dockerfile",
+    "line": 58,
+    "verdict": "fp",
+    "note": ".env.production.example holds only PORT and NODE_ENV, no secret values."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 26,
+    "verdict": "fp",
+    "note": "The main Dokploy image drives the host Docker through the mounted socket and writes host config paths, so it effectively requires root; a non-root USER would add no isolation given socket access."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/server/src/lib/auth-secret.ts",
+    "line": 3,
+    "verdict": "tp",
+    "note": "resolveBetterAuthSecret falls back to this public constant when no secret is configured, so installations without BETTER_AUTH_SECRET sign sessions and derive encryption keys with a known value."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "apps/dokploy/src/routes/swagger.tsx",
+    "line": 64,
+    "verdict": "tp",
+    "note": "Stores the user's long-lived Dokploy API key in localStorage on the dashboard origin, where any XSS can read it after the session ends."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "packages/server/src/templates/index.ts",
+    "line": 65,
+    "verdict": "tp",
+    "note": "generatePassword in the server templates uses Math.random to create service passwords for deployed templates."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile.server",
+    "line": 27,
+    "verdict": "tp",
+    "note": "Dockerfile.server final stage for the API service never sets USER and needs no Docker socket, so it runs as root unnecessarily."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile.cloud",
+    "line": 25,
+    "verdict": "tp",
+    "note": "Dockerfile.cloud final stage never sets USER; the cloud app manages remote servers over SSH and does not need root in the container."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/dokploy/src/components/dashboard/application/preview-deployments/show-preview-settings.tsx",
+    "line": 552,
+    "verdict": "tp",
+    "note": "Link text is just \"here\"; out of context a screen reader link list does not say it leads to Docker build secrets docs."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/dokploy/src/components/dashboard/settings/profile/profile-form.tsx",
+    "line": 388,
+    "verdict": "fp",
+    "note": "The div sits in a label next to a native type=color input that is only visually hidden (opacity-0) and stays in the tab order, so keyboard users can reach the color picker directly."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/dokploy/src/components/dashboard/application/environment/show.tsx",
+    "line": 193,
+    "verdict": "tp",
+    "note": "The \"here\" link to Docker build secrets docs has no descriptive text or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/dokploy/src/components/dashboard/project/add-import.tsx",
+    "line": 444,
+    "verdict": "tp",
+    "note": "Each mount entry is a clickable div that opens the mount dialog with no role, tabIndex or key handler, so keyboard users cannot open it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/dokploy/src/components/dashboard/application/environment/show.tsx",
+    "line": 170,
+    "verdict": "tp",
+    "note": "The \"here\" link to Docker build variables docs has no descriptive text or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/dokploy/src/components/dashboard/settings/profile/profile-form.tsx",
+    "line": 319,
+    "verdict": "tp",
+    "note": "The div opens the avatar file picker but the file input is display:none (className hidden, profile-form.tsx:354), so keyboard users cannot upload an avatar."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/dokploy/src/components/dashboard/application/preview-deployments/show-preview-settings.tsx",
+    "line": 529,
+    "verdict": "tp",
+    "note": "The \"here\" link to Docker build variables docs has no descriptive text or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/dokploy/src/components/dashboard/settings/servers/show-servers.tsx",
+    "line": 69,
+    "verdict": "tp",
+    "note": "The Reset Onboarding span navigates on click but has no role, tabIndex or key handler, so it is unreachable by keyboard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/dokploy/server/api/routers/mongo.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "mongo.ts is a cohesive tRPC router for one resource type at 627 lines, barely over the 600 limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/dokploy/src/routes/dashboard/settings/billing.tsx",
+    "line": 6,
+    "verdict": "tp",
+    "note": "The cloud-plus-owner beforeLoad guard is copied across billing, invoices and cloud-servers routes; one shared guard would keep redirects consistent."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/server/src/utils/volume-backups/index.ts",
+    "line": 21,
+    "verdict": "fp",
+    "note": "Startup initialization progress log; the server package uses console for its startup messages throughout (80 console.log calls, the pino logger is barely used), so this follows project convention."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/dokploy/src/components/dashboard/settings/git/bitbucket/add-bitbucket-provider.tsx",
+    "line": 63,
+    "verdict": "tp",
+    "note": "onSubmit awaits mutateAsync(...).then(...).catch(...), mixing promise styles where await with try/catch would read linearly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/server/src/utils/docker/swarm-update.ts",
+    "line": 174,
+    "verdict": "tp",
+    "note": "The throw sits inside while > if (version) > if (!operationStartedAt) > if, four levels deep in the polling loop; early continues would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/server/src/utils/access-log/utils.ts",
+    "line": 69,
+    "verdict": "tp",
+    "note": "parseRawConfig takes six positional parameters, five of them optional, which invites passing undefined placeholders in the right order."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/server/src/services/server-health.ts",
+    "line": 198,
+    "verdict": "fp",
+    "note": "The cast works around dockerode typings that omit the inspect options argument, and the adjacent comment explains why the object is cast."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/server/src/wss/utils.ts",
+    "line": 30,
+    "verdict": "tp",
+    "note": "@ts-ignore hides error being unknown in the catch with no reason; an instanceof Error check would remove the need for it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "apps/dokploy/server/utils/onboarding-emails.ts",
+    "line": 5,
+    "verdict": "tp",
+    "note": "The Stripe type import is never referenced in onboarding-emails.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "apps/api/src/service.ts",
+    "line": 43,
+    "verdict": "tp",
+    "note": "getEventReceivedAt has no references in apps/api/src/service.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "apps/dokploy/server/api/routers/organization.ts",
+    "line": 76,
+    "verdict": "tp",
+    "note": "existingMemberships is never read, yet it runs a member.findMany query inside the organization create transaction for nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/server/src/services/redis.ts",
+    "line": 103,
+    "verdict": "tp",
+    "note": "onData is only ever called with strings, so `any` hides the real `string` type across deployRedis callers."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/dokploy/src/components/dashboard/settings/notifications/handle-notifications.tsx",
+    "line": 244,
+    "verdict": "tp",
+    "note": "HandleNotifications in a 2140-line file branches on many notification types in one component, so complexity 17 reflects real tangled logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/dokploy/src/components/dashboard/settings/billing/show-cloud-servers.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "show-cloud-servers.tsx has 1489 lines of code, mixing many UI and data-handling responsibilities in one module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/dokploy/src/routes/dashboard/settings/servers.tsx",
+    "line": 13,
+    "verdict": "tp",
+    "note": "The member-redirect beforeLoad guard in servers.tsx is repeated across many settings routes (ai, certificates, destinations, registry and others); a shared guard would avoid drift."
+  }
+]

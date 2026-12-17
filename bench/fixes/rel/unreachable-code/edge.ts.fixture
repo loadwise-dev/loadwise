@@ -1,0 +1,9 @@
+export function compute(value: number): number {
+  // keep the doubling first
+  return value * 2;
+
+  /* unreachable cleanup */
+  console.log('never runs');
+}
+
+export const untouched = (left: number, right: number) => left   +   right;

@@ -1,0 +1,1738 @@
+{
+  "repo": "dittofeed",
+  "commit": "91277939a9afcee797ab2562025f6b02d823b00c",
+  "checker": "maint",
+  "status": "complete",
+  "skippedFiles": 1,
+  "findings": [
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/api/src/controllers/contentController.ts",
+      "lineHash": "b1c11556f0a0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/api/src/controllers/subscriptionManagementController.ts",
+      "lineHash": "b9f6980218a8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.ts",
+      "lineHash": "4ce9ee8334c2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.test.ts",
+      "lineHash": "8d83b4160af3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/computedProperties/comutePropertiesSchedulerWorkflow.ts",
+      "lineHash": "26556ebdb51a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "3abe7b0a5a99",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/journeys.ts",
+      "lineHash": "b6c548d29ce7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/journeys/userWorkflow.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/segments/manualSegmentWorkflow.ts",
+      "lineHash": "15e704f91c61",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/userProperties.ts",
+      "lineHash": "20bbece07e30",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/userProperties.ts",
+      "lineHash": "2b8e912198ea",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/userProperties.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "d85fffdc343b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/components/journeys/globalJourneyErrors.ts",
+      "lineHash": "5f62ef59507c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "525fccc4f0e2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "52a072a16563",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/components/messages/templatesTable.tsx",
+      "lineHash": "5d60b4f5b334",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/components/segments/editor.tsx",
+      "lineHash": "9a29dea2d663",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/components/templateEditor.tsx",
+      "lineHash": "12ccfcce924a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/dashboard/src/pages/public/subscription-management.page.tsx",
+      "lineHash": "b9f6980218a8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "dependency-cycle",
+      "file": "packages/emailo/src/components/panels.tsx",
+      "lineHash": "2abf8711374d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "packages/backend-lib/src/gmail.ts",
+      "lineHash": "674d44bb3123",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/api/src/config.ts",
+      "lineHash": "f490e9454410",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/components/analysisChart/analysisSummaryPanel.tsx",
+      "lineHash": "09085858a4c3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/components/segments/segmentsTable.tsx",
+      "lineHash": "d37e60409ed9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/lib/useCancelBroadcastMutation.ts",
+      "lineHash": "37e57758d78a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/lib/useDeleteUserMutation.ts",
+      "lineHash": "0d1ed6aa5aed",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/lib/useDeleteUserPropertyIndexMutation.ts",
+      "lineHash": "0d1ed6aa5aed",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/lib/usePermissionsMutations.ts",
+      "lineHash": "0d1ed6aa5aed",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/pages/journeys/[id].page.tsx",
+      "lineHash": "d4d89eed878e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/dashboard/src/pages/user-properties/[id].page.tsx",
+      "lineHash": "0eb1dfa8083c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/emailo/src/tipTapExtensions/unsubscribeLink/utils.ts",
+      "lineHash": "2d17b21784bc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/backend-lib/src/liquid.ts",
+      "lineHash": "8920d93e8316",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/backend-lib/src/liquid.ts",
+      "lineHash": "c470c5532f6e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/backend-lib/src/liquid.ts",
+      "lineHash": "e3480f48ca35",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/dashboard/src/lib/types.ts",
+      "lineHash": "24689d7a0744",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/scripts/rpc.ts",
+      "lineHash": "2a48c1272b96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/scripts/snippetEntry.tsx",
+      "lineHash": "c70f49e26bbd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "4658335696c4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/components/textMenu/types.ts",
+      "lineHash": "bf4089af7d51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/tipTapExtensions.ts",
+      "lineHash": "813eb8048cc2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/tipTapExtensions.ts",
+      "lineHash": "998e4d9d0563",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/tipTapExtensions/slashCommand.ts",
+      "lineHash": "024128ca0cc4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/tipTapExtensions/slashCommand.ts",
+      "lineHash": "8f8419fd9691",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/emailo/src/tipTapExtensions/slashCommand.ts",
+      "lineHash": "8fb820d39f2f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "focused-test-committed",
+      "file": "packages/dashboard/src/components/journeys/store.test.ts",
+      "lineHash": "fad7c34382df",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "e99e46d89682",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/api/src/controllers/contentController.ts",
+      "lineHash": "8d32a5af10dd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/analysis.ts",
+      "lineHash": "6f222e54a9e3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/analysis.ts",
+      "lineHash": "b78218682386",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/broadcasts.ts",
+      "lineHash": "3a3d4581b5c8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.test.ts",
+      "lineHash": "9d85e5c325d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "6731389cc04d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "7a70b88fb226",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/config.ts",
+      "lineHash": "989e5722bbae",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/deliveries.ts",
+      "lineHash": "07d3609cd299",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/deliveries.ts",
+      "lineHash": "2ab6d84b73de",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/destinations/sendgrid.ts",
+      "lineHash": "03d64810c2f8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "ef2a1ee93179",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/journeys.ts",
+      "lineHash": "4bf0e02003d7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/journeys/userWorkflow.ts",
+      "lineHash": "f86a272db1dc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "05d99bc7ab05",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "16c17a0ba291",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/resources.ts",
+      "lineHash": "af714db1fe81",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/segments.ts",
+      "lineHash": "bca2b6411cc5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/userEvents.ts",
+      "lineHash": "c88786f1ca2b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "2a7753c2a7a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "392d694ef439",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "47d22dd59e21",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "65e8d3c1eda3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "7688fd9cbd62",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/dashboard/src/components/deliveriesTable.tsx",
+      "lineHash": "d8b4d8d26edd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "d1580a540c2a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "f8f61bfb93da",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/dashboard/src/components/segments/editor.tsx",
+      "lineHash": "b5363cbd6dda",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/dashboard/src/components/templateEditor.tsx",
+      "lineHash": "6a554af9addf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/dashboard/src/components/templateEditor.tsx",
+      "lineHash": "e35a10916ec0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "cfaf476c7edc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "cfaf476c7edc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/api/src/controllers/contentController.ts",
+      "lineHash": "ada42bf04358",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/api/src/controllers/webhooksController.ts",
+      "lineHash": "89979754d6ee",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/analysis.ts",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/bootstrap.ts",
+      "lineHash": "ac5677e6a521",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/broadcasts.ts",
+      "lineHash": "076bc19efdcd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "cfaf476c7edc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/config.ts",
+      "lineHash": "1ed7efa431af",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/db/schema.ts",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/deliveries.ts",
+      "lineHash": "c035267ede37",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/gmail.ts",
+      "lineHash": "f9b3eb16966b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "6d0e90f000a9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/journeys.ts",
+      "lineHash": "50c464b599f0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/journeys/userWorkflow.ts",
+      "lineHash": "cfaf476c7edc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/journeys/userWorkflow/activities.ts",
+      "lineHash": "5ecd1d14e14a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "471797ec7a10",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/segments.ts",
+      "lineHash": "c035267ede37",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/subscriptionGroups.ts",
+      "lineHash": "e83619328820",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/transferResources.ts",
+      "lineHash": "f9600f7bc328",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/types.ts",
+      "lineHash": "ada42bf04358",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/userEvents.ts",
+      "lineHash": "a5c05127a92f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/userProperties.ts",
+      "lineHash": "e63fcddecd69",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/backend-lib/src/users.ts",
+      "lineHash": "1ed7efa431af",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/analysisChart.tsx",
+      "lineHash": "5f252d614064",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/analysisChart/analysisChartFilters.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/broadcasts/indexTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/deliveriesTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/deliveriesTableV2/deliveriesBody.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/journeys/nodeEditor.tsx",
+      "lineHash": "8118ee1e3e6a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/journeys/nodeTypes/journeyNode.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/journeys/v2/journeysTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/journeys/v2/layout.tsx",
+      "lineHash": "0000cf3f64d6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/messages/templatesTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/segments/editor.tsx",
+      "lineHash": "b5624da1dec3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/segments/segmentsTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/subscriptionGroups/subscriptionGroupsTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/templateEditor.tsx",
+      "lineHash": "be12ae5c633f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/userEvents/userEventsFilter.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/userEventsTable.tsx",
+      "lineHash": "eb2faec746c3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/userPropertiesTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/components/usersTableV2.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/pages/settings.page.tsx",
+      "lineHash": "382a14eb462c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/dashboard/src/pages/user-properties/[id].page.tsx",
+      "lineHash": "be12ae5c633f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/isomorphic-lib/src/types.ts",
+      "lineHash": "65226ebf3689",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "d1580a540c2a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "f8f61bfb93da",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/admin-cli/src/hubspot.ts",
+      "lineHash": "54dac56f2026",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/admin-cli/src/hubspot.ts",
+      "lineHash": "a88786f5a22e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/admin-cli/src/hubspot.ts",
+      "lineHash": "f583ef5a3633",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "3c33e51ea936",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "3c33e51ea936",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "9a308ba47935",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "838a28c9b05c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "86dda70d27a1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/buildApp/adminAuth.test.ts",
+      "lineHash": "b943ff00150d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/api/src/controllers/settingsController.ts",
+      "lineHash": "427623a2544b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/activities.ts",
+      "lineHash": "60b0c39d7a00",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "424f33e73c5a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "490d0f3356b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "490d0f3356b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "4b53df12c6ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "52b1126e05f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "64019cf8460b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "9e1bafdddb02",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.test.ts",
+      "lineHash": "bef40a928cc5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/componentConfigurations.test.ts",
+      "lineHash": "f56710e27ea6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/componentConfigurations.test.ts",
+      "lineHash": "f56710e27ea6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/componentConfigurations.test.ts",
+      "lineHash": "f56710e27ea6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/componentConfigurations.test.ts",
+      "lineHash": "f56710e27ea6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/activities/computeProperties.ts",
+      "lineHash": "79e8fd7f4ff7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/activities/computePropertiesScheduler.test.ts",
+      "lineHash": "9a308ba47935",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/eventEntry.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/eventEntry.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "0f41bd024c90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "36eebf6ff64a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "36eebf6ff64a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "9a308ba47935",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "a0ab6777ddf8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/endToEnd.test.ts",
+      "lineHash": "a1aa9564165d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/hiddenEvent.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/keyedEventEntry.test.ts",
+      "lineHash": "259efa696d63",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/keyedEventEntry.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/keyedEventEntry.test.ts",
+      "lineHash": "9a308ba47935",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/keyedEventEntry.test.ts",
+      "lineHash": "9a308ba47935",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/keyedEventEntry.test.ts",
+      "lineHash": "9a308ba47935",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/randomCohortJourney.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/reEnter.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/reEnter.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/reEnter.test.ts",
+      "lineHash": "3fb4a4e26666",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/journeys/reEnter.test.ts",
+      "lineHash": "484b7451e599",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging.test.ts",
+      "lineHash": "ade6b1461e9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging.test.ts",
+      "lineHash": "ade6b1461e9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging.test.ts",
+      "lineHash": "c6bc6793c5be",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging.test.ts",
+      "lineHash": "c6bc6793c5be",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging.test.ts",
+      "lineHash": "faeebdaf5ae1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging.test.ts",
+      "lineHash": "ff520c416dba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging/email.test.ts",
+      "lineHash": "fcb892bd8d3f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging/email.ts",
+      "lineHash": "54dac56f2026",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging/email.ts",
+      "lineHash": "972a60908793",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging/sms.ts",
+      "lineHash": "54dac56f2026",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/messaging/sms.ts",
+      "lineHash": "972a60908793",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/resiliency.test.ts",
+      "lineHash": "1a798ae25b04",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/resiliency.test.ts",
+      "lineHash": "996c38c73d48",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/segments.test.ts",
+      "lineHash": "484b7451e599",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/subscriptionGroups.ts",
+      "lineHash": "54dac56f2026",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/subscriptionGroups.ts",
+      "lineHash": "54dac56f2026",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/subscriptionGroups.ts",
+      "lineHash": "6d45d3fb230f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/transferResources.test.ts",
+      "lineHash": "0e92427a8589",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/transferResources.test.ts",
+      "lineHash": "58a7b5b5510b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/transferResources.test.ts",
+      "lineHash": "c200c4b73c23",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/backend-lib/src/userEvents.test.ts",
+      "lineHash": "8e6852ac6a3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/dashboard/src/lib/messaging.ts",
+      "lineHash": "10517dbf8484",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/dashboard/src/lib/messaging.ts",
+      "lineHash": "d0034a4b1890",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/dashboard/src/lib/messaging.ts",
+      "lineHash": "e1f9597457f5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/dashboard/src/pages/journeys/getServerSideProps.ts",
+      "lineHash": "dd9da4f71db9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "packages/dashboard/src/pages/templates/webhook/[id].page.tsx",
+      "lineHash": "d0034a4b1890",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "ts-suppression-without-reason",
+      "file": "packages/emailo/src/tipTapExtensions/trailingNode.ts",
+      "lineHash": "33f251d9f906",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "tsconfig-strict-disabled",
+      "file": "tsconfig.json",
+      "lineHash": "60ba4b2daa4e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/dates.ts",
+      "lineHash": "3754adbf44ab",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/dates.ts",
+      "lineHash": "9bb7c70a9bf1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/dates.ts",
+      "lineHash": "e2c78e9d5c71",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/groups.test.ts",
+      "lineHash": "e2c78e9d5c71",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/journeys.test.ts",
+      "lineHash": "ec92f918875d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/segments.test.ts",
+      "lineHash": "3b60b7f0c2a1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/subscriptionGroups.test.ts",
+      "lineHash": "0fbb8298d530",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/subscriptionGroups.ts",
+      "lineHash": "dad23e414d20",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/temporal/workflowInboundCallsInterceptor.ts",
+      "lineHash": "12ce75436cb1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/backend-lib/src/userPropertyIndices.test.ts",
+      "lineHash": "ec92f918875d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/analysisChart/analysisSummaryPanel.tsx",
+      "lineHash": "3e2c42ea4122",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/broadcastsTable.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/calendar.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/commandPalette.tsx",
+      "lineHash": "8de5df0e894d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/emailPreviewHeader.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/errorBoundary.tsx",
+      "lineHash": "cbe89ec38abd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/form/FieldGroup.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/form/FieldSection.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/form/Fields.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/gitBranchIcon.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/journeys/edgeTypes/placeholderEdge.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/journeys/edgeTypes/workflowEdge.tsx",
+      "lineHash": "a8a8baf761d2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/journeys/sidebar.tsx",
+      "lineHash": "3e2c42ea4122",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/journeysTable.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/shared/filterStyles.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/smsPreviewBody.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/timeField.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/components/usersTable/configureSortIndicesDialog.tsx",
+      "lineHash": "26528d622418",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/events.page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/public/subscription-management.page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/segments/index.page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/subscription-groups.page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/subscription-groups/[id].page.tsx",
+      "lineHash": "cfce6d91f4a3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/templates/email/[id].page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/templates/sms/[id].page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/templates/webhook/[id].page.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/dashboard/src/pages/users.page.tsx",
+      "lineHash": "3e2c42ea4122",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/emailo/scripts/snippetEntry.tsx",
+      "lineHash": "d32c654439e2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/emailo/src/components/textMenu/hooks/useTextmenuContentTypes.ts",
+      "lineHash": "d3214e85aada",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "packages/emailo/src/tipTapExtensions/slashCommand/menuList.tsx",
+      "lineHash": "7e186afe44d8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-local-variable",
+      "file": "packages/emailo/src/tipTapExtensions/slashCommand.ts",
+      "lineHash": "e4b1aa2cd526",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

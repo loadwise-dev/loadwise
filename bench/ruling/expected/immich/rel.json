@@ -1,0 +1,352 @@
+{
+  "repo": "immich",
+  "commit": "08fe0470fa884e1cddd42e9a19539fbe618c44bc",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "packages/cli/src/commands/asset.ts",
+      "lineHash": "ab751bd1a6b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "web/src/lib/components/asset-viewer/VideoNativeViewer.svelte",
+      "lineHash": "23b7e3e38669",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "async-promise-executor",
+      "file": "e2e/src/utils.ts",
+      "lineHash": "22fe710a0d5c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-logged-without-stack",
+      "file": "server/src/services/media.service.ts",
+      "lineHash": "33873a0ae1b6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-logged-without-stack",
+      "file": "server/src/services/media.service.ts",
+      "lineHash": "33873a0ae1b6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/cli/src/commands/asset.ts",
+      "lineHash": "5335aca7feb7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/cli/src/utils.ts",
+      "lineHash": "13d7a8e46e3a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/scripts/src/commands/notes.ts",
+      "lineHash": "ea4cf43df661",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "server/src/repositories/machine-learning.repository.ts",
+      "lineHash": "2939a700db65",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "server/src/repositories/oauth.repository.ts",
+      "lineHash": "1270fee38c56",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "server/src/repositories/server-info.repository.ts",
+      "lineHash": "1270fee38c56",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "web/src/lib/utils/cast/gcast-destination.svelte.ts",
+      "lineHash": "e02feaa7150d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "web/src/lib/utils/license-utils.ts",
+      "lineHash": "33b53572843e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "interval-not-cleared",
+      "file": "web/src/lib/managers/memory-manager.svelte.ts",
+      "lineHash": "dbb8b587ebd2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "packages/plugin-sdk/src/cli.ts",
+      "lineHash": "1c1ca3466b07",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "server/src/constants.ts",
+      "lineHash": "6bcfc607a35c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "fd77f04d3e8a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "server/src/repositories/storage.repository.ts",
+      "lineHash": "72b89987e42b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "web/src/lib/services/system-config.service.ts",
+      "lineHash": "b88378232a85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "promise-return-escapes-catch",
+      "file": "server/src/repositories/machine-learning.repository.ts",
+      "lineHash": "e273f65fd17c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "promise-return-escapes-catch",
+      "file": "server/src/repositories/server-info.repository.ts",
+      "lineHash": "e273f65fd17c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "server/src/controllers/integrity-admin.controller.ts",
+      "lineHash": "db6989a8e7de",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "server/src/services/database-backup.service.ts",
+      "lineHash": "ec9b774e8274",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "server/src/services/database-backup.service.ts",
+      "lineHash": "ec9b774e8274",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "server/src/commands/version.command.ts",
+      "lineHash": "00d0bbbf8ff5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "server/src/repositories/database.repository.ts",
+      "lineHash": "486c8190fcd1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "server/src/repositories/server-info.repository.ts",
+      "lineHash": "2892b9e2e04c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "server/src/services/memory.service.ts",
+      "lineHash": "00d0bbbf8ff5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "server/src/services/transcoding.service.ts",
+      "lineHash": "5821ab34bedb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "web/src/lib/components/asset-viewer/VideoNativeViewer.svelte",
+      "lineHash": "e4067949723f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "web/src/lib/components/shared-components/settings/SettingInputField.svelte",
+      "lineHash": "90bfe7f0f463",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "web/src/lib/services/system-config.service.ts",
+      "lineHash": "4023b5f41c1c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "throw-non-error",
+      "file": "web/src/lib/utils/navigation.ts",
+      "lineHash": "fffc49ce51ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/src/repositories/database.repository.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/src/repositories/job.repository.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "09e31a455191",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "09e31a455191",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/src/repositories/storage.repository.ts",
+      "lineHash": "9e5ca04b5fc7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/src/services/database-backup.service.ts",
+      "lineHash": "40256e9d5b55",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "web/src/lib/utils/file-uploader.ts",
+      "lineHash": "37e89ade13bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/cli/src/commands/asset.ts",
+      "lineHash": "3ef15272e30b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/plugin-sdk/src/cli.ts",
+      "lineHash": "1c1ca3466b07",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/plugin-sdk/src/host-functions.ts",
+      "lineHash": "2c4bbdee1dcb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/plugin-sdk/src/sdk.ts",
+      "lineHash": "fc2e90bad17f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/scripts/src/commands/notes.ts",
+      "lineHash": "cc5b708cb8df",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/scripts/src/types.ts",
+      "lineHash": "2187e59097dc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "server/src/repositories/config.repository.ts",
+      "lineHash": "2b3bebf8e768",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "server/src/repositories/config.repository.ts",
+      "lineHash": "46678d118c29",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "server/src/repositories/storage.repository.ts",
+      "lineHash": "72b89987e42b",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

@@ -1,0 +1,893 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "filter-for-existence",
+    "file": "client/src/app/shared/shared-video-playlist/video-add-to-playlist.component.ts",
+    "line": 215,
+    "code": "3de16352bd2a",
+    "verdict": "fp",
+    "note": "playlist.elements holds only the entries for this one video in one playlist, a handful at most, so the filter allocation is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "client/src/app/shared/shared-forms/form-reactive.service.ts",
+    "line": 53,
+    "code": "c6d7bb35be07",
+    "verdict": "fp",
+    "note": "acc.concat runs once per error object in a form-validation error list, which has a few entries, so the quadratic copy is immaterial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "server/core/lib/video-chapters.ts",
+    "line": 99,
+    "code": "2d2163a211b7",
+    "verdict": "fp",
+    "note": "The loop is capped by CONSTRAINTS_FIELDS.VIDEO_CHAPTERS.CHAPTERS.max (checked at line 92) and runs inside a transaction, so only a small bounded number of inserts occur."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "client/src/app/helpers/utils/date.ts",
+    "line": 32,
+    "code": "60127419c4b2",
+    "verdict": "fp",
+    "note": "dateTimeFormatters is keyed by locale id, a small closed set of UI locales in the browser client, so it cannot grow unboundedly."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "server/core/lib/activitypub/inbox-manager.ts",
+    "line": 41,
+    "code": "f6ed1e6ee97f",
+    "verdict": "fp",
+    "note": "Listeners are attached once in the singleton private constructor to two fixed queues, not per request, so nothing accumulates."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "client/src/app/shared/shared-main/video/video.service.ts",
+    "line": 680,
+    "code": "713dab744d3c",
+    "verdict": "fp",
+    "note": "getPrivacyFromOrder iterates a fixed short order list against the handful of server privacies (public/unlisted/private/internal), so the nested find is trivially small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/transcription-devtools/src/benchmark.ts",
+    "line": 127,
+    "code": "4eae52360686",
+    "verdict": "tp",
+    "note": "wer() and cer() are independent evaluator calls awaited in sequence inside a benchmark loop, so they could overlap; minor since it is a dev tool."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-template-method-call",
+    "file": "client/src/app/+admin/overview/videos/video-list.component.ts",
+    "line": 338,
+    "code": "664a09580ccc",
+    "verdict": "fp",
+    "note": "hasHLS only does find over a video streamingPlaylists array holding one or two entries, so rerunning it per change detection costs nothing noticeable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "client/src/standalone/player/src/peertube-player-local-storage.ts",
+    "line": 133,
+    "code": "c9ffb7a4633a",
+    "verdict": "fp",
+    "note": "Runs once when pruning the player watch-history localStorage entry, which holds a small number of videos, so the spread copy is not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "whole-payload-in-memory",
+    "file": "server/core/controllers/static.ts",
+    "line": 177,
+    "code": "9cd69bbdbca4",
+    "verdict": "fp",
+    "note": "The file read is an HLS m3u8 playlist of a few KB, and the route regex restricts the name to [a-z0-9-]+ (static.ts:63), so memory is not a concern."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "server/core/initializers/migrations/0590-trackers.ts",
+    "line": 22,
+    "code": "1ef2960961bf",
+    "verdict": "tp",
+    "note": "The UNIQUE (videoId, trackerId) constraint is identical to the PRIMARY KEY on lines 27-28, creating a redundant second index on videoTracker."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "server/core/controllers/sitemap.ts",
+    "line": 226,
+    "code": "8f2409269867",
+    "verdict": "fp",
+    "note": "The concat runs once per chunk of videos when building the sitemap, so the number of iterations is small relative to the chunk size."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "server/core/lib/activitypub/actors/image.ts",
+    "line": 54,
+    "code": "95173bc8cb31",
+    "verdict": "fp",
+    "note": "The loop iterates the few image sizes of an actor avatar or banner, each with a dependent delete and create inside a transaction, so batching gains nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "client/src/standalone/player/src/shared/control-bar/chapters-plugin.ts",
+    "line": 28,
+    "code": "5327f781c455",
+    "verdict": "fp",
+    "note": "Marker components are created once per chapter in player setup and are disposed with the video.js player, so their listeners do not accumulate."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "client/src/app/shared/shared-video-playlist/video-add-to-playlist.component.ts",
+    "line": 363,
+    "code": "58c04967ed31",
+    "verdict": "fp",
+    "note": "oldPlaylists.find runs once per playlist of the current user, a few dozen to hundreds at most, so the nested scan is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/transcription-devtools/src/transcript-file-evaluator.ts",
+    "line": 42,
+    "code": "284553874da6",
+    "verdict": "tp",
+    "note": "wer, cer and alignment each call a separate jiwer CLI process and are independent, so awaiting them sequentially triples latency; low impact since it is a dev tool."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-template-method-call",
+    "file": "client/src/app/+admin/config/pages/admin-config-customization.component.ts",
+    "line": 315,
+    "code": "ee0fa5fc7e55",
+    "verdict": "fp",
+    "note": "getCurrentThemeLabel finds in the short list of installed themes in an admin settings page, so repeating it per change detection is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "client/src/app/shared/shared-tables/table.component.ts",
+    "line": 349,
+    "code": "8ec4d32d1240",
+    "verdict": "fp",
+    "note": "The reduce runs only when saving column selection, over a table with a handful of columns."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "server/core/models/video/video.ts",
+    "line": 2296,
+    "code": "0ff2dfee2d50",
+    "verdict": "fp",
+    "note": "The concat runs over a video few streaming playlists and their files, a small bounded set."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "server/core/lib/automatic-tags/automatic-tags.ts",
+    "line": 57,
+    "code": "c6b544a47d8b",
+    "verdict": "fp",
+    "note": "Iterates the automatic tags matching a single comment, a small set, and each iteration depends on the found-or-created tag id before the upsert."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "server/core/lib/activitypub/inbox-manager.ts",
+    "line": 42,
+    "code": "9ad7b752d9c4",
+    "verdict": "fp",
+    "note": "Listeners are attached once in the singleton private constructor to two fixed queues, not per request, so nothing accumulates."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "client/src/app/shared/shared-video-miniature/video-filters-header.component.ts",
+    "line": 158,
+    "code": "e4eaf010738d",
+    "verdict": "fp",
+    "note": "The find runs over a small list of selected filter values against the category or language constants, so cost is trivial at display time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "server/core/lib/auth/login-notifier.ts",
+    "line": 30,
+    "code": "2bf383b12ee4",
+    "verdict": "tp",
+    "note": "buildDevice and buildLocation are independent awaits on the login success path, so they could run with Promise.all; the gain is small but real."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-template-method-call",
+    "file": "client/src/app/+my-account/my-account-settings/my-account-notification-preferences/my-account-notification-preferences.component.ts",
+    "line": 128,
+    "code": "4afb04e063c1",
+    "verdict": "fp",
+    "note": "hasNotificationsInGroup is some() over a handful of notification keys in a settings page, so rerunning it per change detection costs nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "client/src/app/+my-library/my-videos/my-videos.component.ts",
+    "line": 281,
+    "code": "c9ffb7a4633a",
+    "verdict": "fp",
+    "note": "The spread reduce runs once per page of fetched videos, tens of ids, so quadratic cost is immaterial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/ffmpeg/src/ffmpeg-live.ts",
+    "line": 110,
+    "code": "fa5f902a2527",
+    "verdict": "fp",
+    "note": "The loop iterates transcoding resolutions of a live stream (a few entries), and runs once at stream setup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "server/core/lib/upload-image.ts",
+    "line": 46,
+    "code": "1ac7126739bf",
+    "verdict": "fp",
+    "note": "processedImages holds the handful of resized variants of one uploaded image, created within a single transaction in a rare upload operation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "client/src/standalone/player/src/shared/settings/settings-menu-item.ts",
+    "line": 318,
+    "code": "ae82228f2160",
+    "verdict": "tp",
+    "note": "bindClickEvents is called again from rebuildAfterMenuChange (line 376) without unbinding, so handlers can be added repeatedly on the same menu items."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "server/core/models/server/plugin.ts",
+    "line": 177,
+    "code": "63de8e1720f1",
+    "verdict": "fp",
+    "note": "The find runs per requested setting name against the plugin registered settings list, both a few entries."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "server/core/helpers/peertube-crypto.ts",
+    "line": 43,
+    "code": "38672b154311",
+    "verdict": "fp",
+    "note": "Key generation is CPU-heavy work deliberately serialized inside runInCryptoQueue, so running both in parallel would defeat the queue rather than help."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/server-commands/src/server/servers-command.ts",
+    "line": 65,
+    "code": "6058825443c0",
+    "verdict": "fp",
+    "note": "This is test tooling that runs pg_dump in CI only (isGithubCI check), where a failed dump is not important."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "client/src/standalone/player/src/shared/peertube/peertube-plugin.ts",
+    "line": 522,
+    "code": "a9db41a44247",
+    "verdict": "fp",
+    "note": "This is a browser fetch for a fire-and-forget view POST in the player, not a server call, so the Node timeout concern does not apply."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/transcription-devtools/src/utils.ts",
+    "line": 13,
+    "code": "6e51e5542c13",
+    "verdict": "tp",
+    "note": "pipe() is called on the source request stream but only the destination gets an error listener, so a source network error is not forwarded and the promise can hang."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "client/src/app/+video-watch/video-watch.component.ts",
+    "line": 558,
+    "code": "ee87cdf9c9cc",
+    "verdict": "fp",
+    "note": "handleRequestError is awaited-internally UI handling (redirect or confirm modal) called from an error callback, and a rejection there is unlikely and low impact."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/core-utils/src/common/promises.ts",
+    "line": 76,
+    "code": "66d9bad236c3",
+    "verdict": "fp",
+    "note": "Promise.all waits on runners bounded by Math.min(concurrency, list.length) at line 72, so the batch size is explicitly limited."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "server/core/lib/hls.ts",
+    "line": 304,
+    "code": "032a68cdb57d",
+    "verdict": "fp",
+    "note": "The JSON.parse is inside a try/catch (lines 302-310) that logs and falls back to an empty object."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "server/core/lib/schedulers/abstract-scheduler.ts",
+    "line": 51,
+    "code": "e87e51ef0579",
+    "verdict": "fp",
+    "note": "The callback wraps await this.execute() in try/finally and execute() already handles its own errors, per the comment at line 55."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "server/core/lib/user-import-export/importers/abstract-user-importer.ts",
+    "line": 130,
+    "code": "e11105c25ca1",
+    "verdict": "tp",
+    "note": "The returned VideoModel.loadWithRights promise is not awaited inside the try, so a DB rejection bypasses the catch that is meant to return undefined."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "server/core/controllers/api/users/my-subscriptions.ts",
+    "line": 109,
+    "code": "91d06ed3dddb",
+    "verdict": "fp",
+    "note": "The route runs userSubscriptionAddValidator before addUserSubscription (my-subscriptions.ts:62), which validates body.uri."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "server/core/controllers/feeds/video-podcast-feeds.ts",
+    "line": 414,
+    "code": "c1d764cb8c4c",
+    "verdict": "fp",
+    "note": "The caller only invokes addLivePodcastItem for live videos that are not LIVE_ENDED (video-podcast-feeds.ts:363), which are waiting or published."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "server/core/controllers/tracker.ts",
+    "line": 133,
+    "code": "fbb4a03fe563",
+    "verdict": "fp",
+    "note": "runPeersChecker is called once at tracker startup and the interval is intended to live for the whole process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "server/core/lib/activitypub/process/process.ts",
+    "line": 123,
+    "code": "47a508e89c7f",
+    "verdict": "fp",
+    "note": "The failure is recorded through addInboxProcessed(activity.type, success=false) and logged, so it is deliberate handling of one bad activity in a batch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "server/core/lib/hls.ts",
+    "line": 370,
+    "code": "c8f2e2884e60",
+    "verdict": "tp",
+    "note": "The async executor awaits generateRandomString and ensureDir outside any try/catch, so a failure leaves the returned promise pending forever."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "packages/tests/src/api/activitypub/redirect.ts",
+    "line": 84,
+    "code": "e0635b3c09a9",
+    "verdict": "fp",
+    "note": "This is a test mock server inside the API tests, where NaN from a malformed index is irrelevant."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "server/core/controllers/api/runners/jobs.ts",
+    "line": 194,
+    "code": "5069e92ea792",
+    "verdict": "fp",
+    "note": "requestRunnerJobValidator runs before this handler (jobs.ts:90) and validates the body."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "client/src/standalone/player/src/shared/stats/stats-card.ts",
+    "line": 269,
+    "code": "9b6b43d99f75",
+    "verdict": "fp",
+    "note": "This is a browser fetch for optional player stats metadata with failure handling in catch, so a missing timeout has no server impact."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/peertube-runner/src/server/server.ts",
+    "line": 320,
+    "code": "258386be4590",
+    "verdict": "fp",
+    "note": "The promise chain already ends in .catch and .finally, so rejections are handled and logged."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "server/core/models/actor/actor-follow.ts",
+    "line": 241,
+    "code": "dbe4461eb261",
+    "verdict": "tp",
+    "note": "removeBadActorFollows destroys every bad follow with Promise.all and no limit, so a backlog fires thousands of concurrent queries at the connection pool."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/peertube-runner/src/server/server.ts",
+    "line": 69,
+    "code": "bd13f9e29c9d",
+    "verdict": "fp",
+    "note": "The signal handler awaits onExit as a last-effort cleanup while the process is exiting, so an unhandled rejection has no practical effect."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "server/core/lib/activitypub/playlists/create-update.ts",
+    "line": 50,
+    "code": "44bf5dc5319d",
+    "verdict": "tp",
+    "note": "createOrUpdateVideoPlaylist is returned without await inside the try, so its rejection bypasses the catch that logs a warning and can abort the whole crawl."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "server/core/controllers/download.ts",
+    "line": 264,
+    "code": "a15fab58ba50",
+    "verdict": "fp",
+    "note": "The videoFileIds query parameter is validated by the route validators before this handler runs, so filesToSelect is defined."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "server/core/lib/auth/oauth-handlers.ts",
+    "line": 165,
+    "code": "715949547403",
+    "verdict": "fp",
+    "note": "The login notification is intentionally fire-and-forget, so a failure to send the email must not fail the login."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/tests/src/shared/peertube-runner-process.ts",
+    "line": 27,
+    "code": "c8f2e2884e60",
+    "verdict": "fp",
+    "note": "This is a test helper process launcher where a failure rejects the test, and the pending promise risk is limited to test code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "server/core/middlewares/validators/config.ts",
+    "line": 183,
+    "code": "a704a4d9d09a",
+    "verdict": "fp",
+    "note": "This middleware has already run the config validators and the check functions at lines 175-180, so the cast reflects validated data."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/server-commands/src/shared/abstract-command.ts",
+    "line": 414,
+    "code": "203d946cd20a",
+    "verdict": "fp",
+    "note": "This is test client code (server-commands) uploading chunks to a local test server, where hung requests are not a production risk."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "zip-slip-extraction",
+    "file": "server/core/helpers/unzip.ts",
+    "line": 106,
+    "code": "42ae12ce188b",
+    "verdict": "fp",
+    "note": "The entry path is joined and checked with relative() at lines 72-75 and rejected if it starts with .. or is absolute, so zip slip is prevented."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "support/docker/gitpod/Dockerfile",
+    "line": 1,
+    "code": "a79442e2981c",
+    "verdict": "fp",
+    "note": "This is a Gitpod dev workspace image, and the gitpod/workspace-postgres base runs as the non-root gitpod user."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "server/core/middlewares/validators/shared/users.ts",
+    "line": 175,
+    "code": "833a628cbdaf",
+    "verdict": "tp",
+    "note": "The feed token is compared with !== against user.feedToken, which leaks timing; it is a per-user secret granting feed access."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-unpinned-base-image",
+    "file": "support/docker/gitpod/Dockerfile",
+    "line": 1,
+    "code": "a79442e2981c",
+    "verdict": "fp",
+    "note": "This is a Gitpod dev workspace Dockerfile deliberately rebuilt from the latest base through the TRIGGER_REBUILD counter, not a production image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "server/core/controllers/api/users/index.ts",
+    "line": 383,
+    "code": "2b7ea631cbc9",
+    "verdict": "fp",
+    "note": "user.password is hashed by the model before save, and the reset flow goes through a model hook, not a plaintext write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "server/core/initializers/installer.ts",
+    "line": 107,
+    "code": "122ade12301c",
+    "verdict": "fp",
+    "note": "The OAuth client secret is a public-client secret for the web app and is exposed through the oauth-clients/local endpoint, so logging it at install leaks nothing."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "server/core/controllers/plugins.ts",
+    "line": 180,
+    "code": "7c81d78c9362",
+    "verdict": "fp",
+    "note": "The static endpoint must be included in plugin.css (line 176) before the path is built, so only registered files are served."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "support/docker/production/Dockerfile.nginx",
+    "line": 1,
+    "code": "4b9ec25bc0cf",
+    "verdict": "tp",
+    "note": "The official nginx image keeps its master process as root inside the container and the Dockerfile sets no USER; nginxinc/nginx-unprivileged is the non-root variant. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "server/core/initializers/installer.ts",
+    "line": 153,
+    "code": "4e101cd0b061",
+    "verdict": "tp",
+    "note": "The installer logs the plaintext admin password at line 153, which includes a password supplied via environment, leaving credentials in logs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "server/core/controllers/api/runners/jobs-files.ts",
+    "line": 166,
+    "code": "2cbb76eec6d1",
+    "verdict": "fp",
+    "note": "The route validates filename with isSafeFilename (job-files validator line 33), so path traversal characters are rejected."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "support/docker/production/Dockerfile",
+    "line": 43,
+    "code": "da2e7862fe70",
+    "verdict": "fp",
+    "note": "USER root is needed for chown and the entrypoint, which drops to the peertube user with gosu (entrypoint.sh) before starting node."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "server/core/lib/html/shared/page-html.ts",
+    "line": 180,
+    "code": "83c270312782",
+    "verdict": "fp",
+    "note": "The logged cookie is only the clientLanguage locale preference, not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "server/core/controllers/client.ts",
+    "line": 121,
+    "code": "d353f7602023",
+    "verdict": "fp",
+    "note": "Both locale and file are checked against is18nLocale and the LOCALE_FILES allowlist at line 116 before building the path."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "server/core/controllers/static.ts",
+    "line": 177,
+    "code": "9cd69bbdbca4",
+    "verdict": "fp",
+    "note": "The route constrains playlistNameWithoutExtension with the regex [a-z0-9-]+ and privateM3U8PlaylistValidator checks the video UUID (static.ts:63-64)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "client/src/app/modal/admin-config-wizard/steps/admin-config-wizard-edit-info.component.html",
+    "line": 59,
+    "code": "10286c08ed47",
+    "verdict": "tp",
+    "note": "The Ignore for now button sits inside a <form> with no type, so clicking it also submits the form besides emitting hide."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "client/src/standalone/videos/test-embed.html",
+    "line": 3,
+    "code": "b5c9445b1510",
+    "verdict": "fp",
+    "note": "This is a developer test page (test-embed.html) for embeds, not a user-facing page."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "client/src/app/+my-account/my-account-settings/my-account-change-email/my-account-change-email.component.html",
+    "line": 31,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The new-email input collects an email address with no autocomplete token, so browsers cannot suggest it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "client/src/app/+video-watch/shared/comment/video-comment-add.component.html",
+    "line": 6,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The comment textarea has only a placeholder and no label or aria-label in the template, so it has no accessible name once text is typed."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "client/src/standalone/videos/test-embed.html",
+    "line": 1,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "test-embed.html is a developer test page, not shipped to users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "client/src/app/shared/shared-plugin-pages/plugin-pages.component.html",
+    "line": 3,
+    "code": "4a64b2b3565e",
+    "verdict": "fp",
+    "note": "The empty div is a container for plugin-rendered content and only delegates clicks on links inside it, with the eslint rules disabled on purpose."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "client/src/app/+videos-publish-manage/shared-manage/captions/video-captions.component.html",
+    "line": 65,
+    "code": "56e0d644e30f",
+    "verdict": "tp",
+    "note": "The Add a caption button is inside the captions <form> with no type, so clicking it can submit the form."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "client/src/app/+login/login.component.html",
+    "line": 161,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The forgot-password email input has no autocomplete=email, so browsers cannot suggest the address."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "client/src/app/shared/shared-share-modal/share-video.component.html",
+    "line": 122,
+    "code": "9cdb2cd7391a",
+    "verdict": "tp",
+    "note": "The subtitle <select> has no label or aria-label; the checkbox label next to it does not name the select."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "client/src/standalone/videos/embed.html",
+    "line": 2,
+    "code": "0fe0bb445f51",
+    "verdict": "tp",
+    "note": "embed.html has no lang on <html> and the standalone embed code never sets documentElement.lang, so screen readers guess the language."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "client/src/app/menu/menu.component.html",
+    "line": 117,
+    "code": "c8aaf410e5cd",
+    "verdict": "fp",
+    "note": "The menu-overlay div is a click-away backdrop duplicate of the keyboard-accessible menu toggle, so no keyboard function is lost."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "client/src/app/+videos-publish-manage/shared-manage/live-settings/video-live-settings.component.html",
+    "line": 158,
+    "code": "a6e068595604",
+    "verdict": "tp",
+    "note": "The Reset button is inside the live settings <form> with no type, so clicking it also submits the form."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "client/src/app/+signup/+verify-account/verify-new-account-ask-send-email/verify-new-account-ask-send-email.component.html",
+    "line": 9,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The verify-email input collects an email address with no autocomplete token."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "client/src/app/shared/shared-main/search/simple-search-input.component.html",
+    "line": 3,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The search input has only a placeholder and no label, aria-label or title, so it has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "client/src/index.html",
+    "line": 2,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "The Angular app sets document.documentElement.lang at startup (app.component.ts:148), so the static index.html lang is replaced before use."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "packages/node-utils/src/crypto.ts",
+    "line": 32,
+    "code": "c5985ae37af9",
+    "verdict": "fp",
+    "note": "The callback API is already wrapped once in a Promise with rej/res, which is the promisify pattern the rule recommends."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "server/core/initializers/migrations/0600-duplicate-video-files.ts",
+    "line": 7,
+    "code": "e23844d412bc",
+    "verdict": "fp",
+    "note": "Every PeerTube migration uses the same up(utils) signature with db: any, a fixed convention for historical migrations."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "server/core/helpers/hpagent.ts",
+    "line": 136,
+    "code": "bdb2817a7a07",
+    "verdict": "fp",
+    "note": "The directive is preceded by a FIXME comment explaining the missing createConnection typing in the HTTP agent."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "tsconfig.base.json",
+    "line": 26,
+    "code": "41b1c959b3ff",
+    "verdict": "tp",
+    "note": "tsconfig.base.json sets \"strict\": false for the whole codebase, so null and implicit-any errors are not caught."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "client/src/app/+videos-publish-manage/shared-manage/stats/video-stats.component.ts",
+    "line": 92,
+    "code": "24596f16ebce",
+    "verdict": "tp",
+    "note": "The component has 34 methods covering stats loading, chart configuration and formatting, past the 30 limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/models/src/server/job.model.ts",
+    "line": 402,
+    "code": "a87c81aac66a",
+    "verdict": "fp",
+    "note": "optimizeJob?: {} is a documented placeholder (comment above) meaning an empty options object that may later get fields."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "server/core/lib/notifier/shared/change-ownership/request-channel-change-ownership.ts",
+    "line": 18,
+    "code": "0b0a2a2fb6aa",
+    "verdict": "tp",
+    "note": "prepare() is duplicated verbatim in request-video-change-ownership.ts:18, so both changes must be kept in sync."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/transcription-devtools/src/benchmark.ts",
+    "line": 137,
+    "code": "b54de2659efb",
+    "verdict": "fp",
+    "note": "This is a benchmark CLI script in transcription-devtools whose purpose is to print result tables to the console."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "server/core/models/user/user.ts",
+    "line": 1,
+    "code": "2830c9374b1e",
+    "verdict": "tp",
+    "note": "user.ts has about 1,266 lines mixing the model definition with many query and mapping methods, well over the 600 limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "client/src/standalone/player/src/shared/settings/settings-menu-item.ts",
+    "line": 291,
+    "code": "ce51c4328ada",
+    "verdict": "tp",
+    "note": "The innerHTML label build is nested four levels deep in for, if and if blocks and could use a helper for the label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "arguments-object",
+    "file": "server/core/helpers/memoize.ts",
+    "line": 9,
+    "code": "64842035fffd",
+    "verdict": "fp",
+    "note": "The decorator wrapper correctly forwards arguments with apply on a plain function, which is a standard idiom and gives no typing benefit here."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "server/core/models/video/sql/playlist/video-playlist-list-query-builder.ts",
+    "line": 48,
+    "code": "66c52de71ce0",
+    "verdict": "tp",
+    "note": "buildSubQueryWhere chains many independent option checks into one function, which makes it hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "server/core/models/video/sql/video/shared/video-model-builder.ts",
+    "line": 334,
+    "code": "6b5a0599e7cb",
+    "verdict": "tp",
+    "note": "row[key] as any as string[] bypasses the type system on a JSON column value that could be typed properly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "packages/node-utils/src/crypto.ts",
+    "line": 53,
+    "code": "4ca4e7f33407",
+    "verdict": "fp",
+    "note": "The callback API is already wrapped once in a Promise with rej/res, which is the promisify pattern the rule recommends."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/models/src/videos/video-update.model.ts",
+    "line": 4,
+    "code": "3dba7ad4a5e2",
+    "verdict": "fp",
+    "note": "pluginData holds arbitrary plugin-defined data whose shape is not known to PeerTube, so any is the honest type."
+  }
+]

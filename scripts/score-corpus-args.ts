@@ -1,4 +1,5 @@
 // Command-line parsing for score-corpus.
+import { SCOPED_REFUSAL } from './score-corpus-scope.js';
 
 const FLAG_NAMES_WITH_VALUE = new Set([
   'from',
@@ -11,6 +12,8 @@ const FLAG_NAMES_WITH_VALUE = new Set([
   'min-precision',
   'save-reports',
   'sample',
+  'compare-scope',
+  'holdout-purpose',
 ]);
 const FLAG_NAMES_BOOLEAN = new Set([
   'holdout',
@@ -18,9 +21,11 @@ const FLAG_NAMES_BOOLEAN = new Set([
   'json',
   'write-scores',
   'reviewed-legacy-baseline',
+  'reviewed-corpus-change',
   'allow-partial',
   'per-pillar',
   'strict',
+  'labelled-scope',
 ]);
 
 /**
@@ -38,14 +43,18 @@ export interface ScoreOptions {
   'min-precision'?: string;
   'save-reports'?: string;
   sample?: string;
+  'compare-scope'?: string;
+  'holdout-purpose'?: string;
   strict?: boolean;
   holdout?: boolean;
   scorecard?: boolean;
   json?: boolean;
   'write-scores'?: boolean;
   'reviewed-legacy-baseline'?: boolean;
+  'reviewed-corpus-change'?: boolean;
   'allow-partial'?: boolean;
   'per-pillar'?: boolean;
+  'labelled-scope'?: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): ScoreOptions {
@@ -73,6 +82,8 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
       throw new Error(`Unknown option: --${name}`);
     }
   }
+  if (options['labelled-scope'] && (options.strict || options['write-scores'] || options.scorecard))
+    throw new Error(SCOPED_REFUSAL);
   if (
     options.sample !== undefined &&
     (!options.json || !Number.isSafeInteger(Number(options.sample)) || Number(options.sample) < 1)
@@ -82,14 +93,24 @@ export function parseArgs(argv: readonly string[]): ScoreOptions {
     throw new Error('--holdout is for independent measurements only. It cannot check or update the baseline.');
   if (options.holdout && !options.from && !options.corpus?.trim())
     throw new Error('--holdout requires --corpus <holdout-checkouts> or --from <saved-reports>.');
+  if (options['holdout-purpose'] !== undefined && !options.holdout)
+    throw new Error('--holdout-purpose only applies to --holdout runs.');
   if (options.from && options['save-reports']) throw new Error('Choose --from or --save-reports.');
   if (options['reviewed-legacy-baseline'] && !options['write-scores'])
     throw new Error('--reviewed-legacy-baseline requires --write-scores.');
+  if (options['reviewed-corpus-change'] && !options['write-scores'])
+    throw new Error('--reviewed-corpus-change requires --write-scores; see bench/corpus/README.md.');
   if (options['write-scores'] && !options.from)
     throw new Error(
       'Save a candidate with --save-reports first, then review and promote with --from <directory> --write-scores.',
     );
   if (options.scorecard && (options.strict || options['write-scores']))
     throw new Error('--scorecard is a separate rendering step.');
+  if (options['labelled-scope'] && (options.from || options['compare-scope']))
+    throw new Error('--labelled-scope selects what to scan. A replay reads the scope recorded with the reports.');
+  if (options['compare-scope'] && !options.from)
+    throw new Error('--compare-scope requires --from <scoped reports> and compares them with the full reports.');
+  if (options['compare-scope'] && (options.strict || options['write-scores'] || options.scorecard || options.holdout))
+    throw new Error('--compare-scope is a replay comparison only.');
   return options;
 }

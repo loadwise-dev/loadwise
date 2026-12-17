@@ -1,0 +1,884 @@
+{
+  "repo": "juice-shop",
+  "commit": "c9f99228d9d56afb5f5ca7925376292f7fa44b13",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "committed-secret",
+      "file": "infrastructure/terraform/networking.tf",
+      "lineHash": "1cf245be66f5",
+      "contextual": false,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "committed-secret",
+      "file": "lib/insecurity.ts",
+      "lineHash": "d7ea4e38a599",
+      "contextual": false,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "committed-secret",
+      "file": "terraform/networking.tf",
+      "lineHash": "1cf245be66f5",
+      "contextual": false,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "lib/insecurity.ts",
+      "lineHash": "0252902d43c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "routes/updateUserProfile.ts",
+      "lineHash": "7efccbdc7b81",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "database-error-in-response",
+      "file": "routes/likeProductReviews.ts",
+      "lineHash": "7e55093d5a86",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "test/smoke/Dockerfile",
+      "lineHash": "5f4dc7a3c05d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-unpinned-base-image",
+      "file": "Dockerfile",
+      "lineHash": "409a7363efd5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-unpinned-base-image",
+      "file": "test/smoke/Dockerfile",
+      "lineHash": "5f4dc7a3c05d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "routes/likeProductReviews.ts",
+      "lineHash": "7e55093d5a86",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "server.ts",
+      "lineHash": "59ba9d911032",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "01c17406ae4f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "08af0c1a336a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "09d16a9efbb0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "0acc2a4a3749",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "0ee1bf92bc21",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "0fdcf58ea3f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "1a79440333be",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "1ba46c28038e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "294948d093e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "2d8b8396db43",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "3240f570ac74",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "381000599493",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "3af2aa028213",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "3bd4c515db4d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "408828dc665e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "5186441b9633",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "52887cd49729",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "564645df5686",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "579e1acd7071",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "5b507c78958e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "608b2a67abe5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "6692d691b6a3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "67ab9e22f9e5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "6bfd50d24e11",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "6fa38fd2ec27",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "7456579c32b1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "7707020506de",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "7a8e3824e315",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "7bc5451a7873",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "7ddb74a3a1ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "82631284bdf2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "82a1eb856daf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "82af2027568f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "8f5c6cb68469",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "9c22c88a85ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "9e543c5597d0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "a2d5c96da751",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "a79d02f48fe9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "a804d13bf63d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "a96edd7aec15",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "ae49eacfbbe8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "b16eb97079f2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "b4ac998d08cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "bbe87d0bf576",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "bf50739cc58e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "c17243ea0211",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "c4a3883eb54f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "c8918a76168c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "c957b7eb942f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "c9a782fbd1ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "cc8c9fb297f4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "d370d0d39f9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "d684998e43c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "d7e684035ccd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "dc8cfa72f179",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "dd8c36109328",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "dec10e3f89f8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "e483c44243d0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "e9ab4ce7433e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "ec0d2edac363",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "ed4a5c8f8c2a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-cookie-auth-missing-csrf",
+      "file": "server.ts",
+      "lineHash": "f57408ff932d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "b175990d7fdf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "26224c96f6cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "af8be9f421ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "bd3c244a015d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/image_actions.yml",
+      "lineHash": "4e8aa6339490",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/image_actions.yml",
+      "lineHash": "a050421aa671",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/image_actions.yml",
+      "lineHash": "b1073319018a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "lib/insecurity.ts",
+      "lineHash": "71ac6915da07",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "lib/insecurity.ts",
+      "lineHash": "d7ea4e38a599",
+      "contextual": false,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "lib/insecurity.ts",
+      "lineHash": "424f2745b152",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "routes/verify.ts",
+      "lineHash": "280af2223245",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "test/api/2fa.test.ts",
+      "lineHash": "396f948e5ca9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "lib/insecurity.ts",
+      "lineHash": "0d419671cd14",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "routes/passkey.ts",
+      "lineHash": "794f8d5def04",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "routes/verify.ts",
+      "lineHash": "9786da736c36",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-weak-secret-literal",
+      "file": "test/api/2fa.test.ts",
+      "lineHash": "989921a2beee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/likeProductReviews.ts",
+      "lineHash": "185eec067717",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/likeProductReviews.ts",
+      "lineHash": "185eec067717",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/likeProductReviews.ts",
+      "lineHash": "61585d603e54",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/likeProductReviews.ts",
+      "lineHash": "c1a6cc9e6624",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/showProductReviews.ts",
+      "lineHash": "876345f5daf8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/trackOrder.ts",
+      "lineHash": "9529d58a956d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "routes/updateProductReviews.ts",
+      "lineHash": "8c3bc323d53c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "open-redirect",
+      "file": "routes/redirect.ts",
+      "lineHash": "1a482994b473",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/fileServer.ts",
+      "lineHash": "7bf73364de31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/keyServer.ts",
+      "lineHash": "a51b5b5b68c7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/logfileServer.ts",
+      "lineHash": "7cfa922a6d62",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/quarantineServer.ts",
+      "lineHash": "3876b108c9d1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/vulnCodeFixes.ts",
+      "lineHash": "c7800a0e6df3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/vulnCodeSnippet.ts",
+      "lineHash": "11c3249ff61c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "routes/vulnCodeSnippet.ts",
+      "lineHash": "138194bf0048",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "server.ts",
+      "lineHash": "12fcb60b855f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "lib/accuracy.ts",
+      "lineHash": "5333e563a5f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "lib/accuracy.ts",
+      "lineHash": "ec745f47e1d4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "routes/currentUser.ts",
+      "lineHash": "db709f4958b1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "routes/vulnCodeFixes.ts",
+      "lineHash": "196f45a09e19",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "lib/terraformCustomization.ts",
+      "lineHash": "139ccb4dc155",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "routes/login.ts",
+      "lineHash": "4614be9cf3e5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "routes/search.ts",
+      "lineHash": "a3a71a550fb7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "ssrf-redirect-bypass",
+      "file": "routes/profileImageUrlUpload.ts",
+      "lineHash": "35860e394e03",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "ssrf-request-url",
+      "file": "routes/profileImageUrlUpload.ts",
+      "lineHash": "35860e394e03",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "vm-sandbox-escape",
+      "file": "lib/xml.ts",
+      "lineHash": "8c548398418a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "vm-sandbox-escape",
+      "file": "routes/b2bOrder.ts",
+      "lineHash": "94cc1cb67f3d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "vm-sandbox-escape",
+      "file": "routes/fileUpload.ts",
+      "lineHash": "68fc24dda2ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "models/user.ts",
+      "lineHash": "c4a6e70e382e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "routes/2fa.ts",
+      "lineHash": "dcb08617e7c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "routes/2fa.ts",
+      "lineHash": "dcb08617e7c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "routes/changePassword.ts",
+      "lineHash": "b0d673ed526b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "routes/login.ts",
+      "lineHash": "4614be9cf3e5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "test/api/2fa.test.ts",
+      "lineHash": "cac82ca823e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "test/api/2fa.test.ts",
+      "lineHash": "cac82ca823e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "zip-slip-extraction",
+      "file": "routes/fileUpload.ts",
+      "lineHash": "3d75177509ba",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

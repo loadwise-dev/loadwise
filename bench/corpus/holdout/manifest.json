@@ -69,6 +69,61 @@
       "name": "petite-vue",
       "url": "https://github.com/vuejs/petite-vue.git",
       "commit": "9ff3b98b844033b935143c221176c81244aae32e"
+    },
+    {
+      "name": "openstatus",
+      "url": "https://github.com/openstatusHQ/openstatus.git",
+      "commit": "8677f9d20fd51c686db323c1b5daa11b7dff0c27"
+    },
+    {
+      "name": "excalidraw",
+      "url": "https://github.com/excalidraw/excalidraw.git",
+      "commit": "0d0121807d4ba7ec50b87f70f2cfcb9dc8817a91"
+    },
+    {
+      "name": "logto",
+      "url": "https://github.com/logto-io/logto.git",
+      "commit": "91eb5bce72891182b9de2704b1e8b5109eee1709"
+    },
+    {
+      "name": "vue-vben-admin",
+      "url": "https://github.com/vbenjs/vue-vben-admin.git",
+      "commit": "873aae3d183914869194549722ecc7d5b733f820"
+    },
+    {
+      "name": "papermark",
+      "url": "https://github.com/mfts/papermark.git",
+      "commit": "ed19717ec02a1ac79aecf5569159aa9d2d869312"
+    },
+    {
+      "name": "inbox-zero",
+      "url": "https://github.com/elie222/inbox-zero.git",
+      "commit": "72482a83e0c35af48b707dd5c64633771158e1c2"
+    },
+    {
+      "name": "budibase",
+      "url": "https://github.com/Budibase/budibase.git",
+      "commit": "3b55e4e4593f07738441a28c488988babb36e9c8"
+    },
+    {
+      "name": "plane",
+      "url": "https://github.com/makeplane/plane.git",
+      "commit": "0de58de5cde7fc90c08360d6115b03280ef584dc"
+    },
+    {
+      "name": "AFFiNE",
+      "url": "https://github.com/toeverything/AFFiNE.git",
+      "commit": "7ef47a50947cb0f62ae2f6588fe319e58315d828"
+    },
+    {
+      "name": "ever-gauzy",
+      "url": "https://github.com/ever-co/ever-gauzy.git",
+      "commit": "37bc1528a808b64d4dcd88eff773d90672666b50"
+    },
+    {
+      "name": "chatwoot",
+      "url": "https://github.com/chatwoot/chatwoot.git",
+      "commit": "72d6ab4a8e425e985977260b99b19754fe733069"
     }
   ]
 }

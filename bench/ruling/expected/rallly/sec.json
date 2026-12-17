@@ -1,0 +1,352 @@
+{
+  "repo": "rallly",
+  "commit": "3eb3a9700163a27b1b2514723786a058df1b74cc",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "apps/web/src/app/api/unsubscribe/[token]/route.ts",
+      "lineHash": "496451240c6b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": "apps/web/.env.test",
+      "lineHash": "2b574efd7fb6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": "apps/web/.env.test",
+      "lineHash": "2e6580f9897d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": "apps/web/.env.test",
+      "lineHash": "9c3319c49a0c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.dev.yml",
+      "lineHash": "0bd9a731d7ca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.dev.yml",
+      "lineHash": "6d72e0ffccde",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.dev.yml",
+      "lineHash": "702c8a0ac25f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.dev.yml",
+      "lineHash": "c2ce1bc3202b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.dev.yml",
+      "lineHash": "e157294100f4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.yml",
+      "lineHash": "6d72e0ffccde",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": ".oss-scanner/Dockerfile",
+      "lineHash": "0d2cfa343341",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/actions/setup-node/action.yml",
+      "lineHash": "24135ebf64b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/actions/setup-node/action.yml",
+      "lineHash": "b673623675ff",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "3d1181d65603",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "e9beaad7ab94",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "238e3f79eaa3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "34af17e3556a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "34af17e3556a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "6e3886c1fb33",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "7f7d3dc29ae7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "936c3341cabe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "936c3341cabe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "bbcce53d4b4d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "bbcce53d4b4d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-image.yml",
+      "lineHash": "d260bc1ab873",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release.yml",
+      "lineHash": "1d749dc8d281",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release.yml",
+      "lineHash": "7f7d3dc29ae7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/subprocessor-notice.yml",
+      "lineHash": "3d1181d65603",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/subprocessor-notice.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/translate.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "apps/web/src/app/[locale]/layout.tsx",
+      "lineHash": "7e899d97f3b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "apps/web/src/app/[locale]/layout.tsx",
+      "lineHash": "dc943c8351ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "apps/landing/src/components/legal-page-layout.tsx",
+      "lineHash": "ae75e22e84ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "apps/landing/src/lib/markdown-negotiation.ts",
+      "lineHash": "c6b56b4e53f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "apps/web/src/features/poll/invite/utils.ts",
+      "lineHash": "fbf0449f48e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "apps/web/src/lib/utils/form-validation.ts",
+      "lineHash": "c91bc889562a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "apps/web/src/app/api/storage/[...key]/route.ts",
+      "lineHash": "7fb4d682e607",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "server-action-missing-auth",
+      "file": "apps/web/src/features/auth/actions.ts",
+      "lineHash": "6b3dfad750e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "packages/utils/src/encryption.ts",
+      "lineHash": "693b33f0b821",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "packages/utils/src/encryption.ts",
+      "lineHash": "693b33f0b821",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

@@ -1,0 +1,3635 @@
+{
+  "repo": "outline",
+  "commit": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89",
+  "checker": "maint",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "deep-control-flow",
+      "file": "app/components/Sharing/Collection/PublicAccess.tsx",
+      "lineHash": "70fbf35b44d4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/components/Sharing/Document/PublicAccess.tsx",
+      "lineHash": "70fbf35b44d4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/components/Sidebar/hooks/useDragAndDrop.tsx",
+      "lineHash": "75dda17ebd34",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/editor/components/SuggestionsMenu.tsx",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/editor/components/SuggestionsMenu.tsx",
+      "lineHash": "9de2f3797e58",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/editor/extensions/PasteHandler.tsx",
+      "lineHash": "7e991c9ba0cb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/models/base/Model.ts",
+      "lineHash": "ff74def9b44b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/scenes/Search/searchFilters.tsx",
+      "lineHash": "557521445a68",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/utils/autotrack.js",
+      "lineHash": "9324a54adebc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/utils/files.ts",
+      "lineHash": "40d6989699d8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "plugins/notion/server/notion.ts",
+      "lineHash": "5d39acd66678",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "plugins/passkeys/server/auth/passkeys.ts",
+      "lineHash": "47791a5de955",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "plugins/slack/server/api/hooks.ts",
+      "lineHash": "488028603537",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/commands/groupsSyncer.ts",
+      "lineHash": "c295f05b5baf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/converters/HtmlPreprocessor.ts",
+      "lineHash": "db1deed17824",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/editor/rules/mentions.ts",
+      "lineHash": "3edc6a00a29a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/emails/snippets.ts",
+      "lineHash": "0b8ecec22347",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "4db65f5a99a1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "5250513cf22e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/policies/cancan.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/policies/cancan.ts",
+      "lineHash": "f298b8ed24fc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/presenters/document.ts",
+      "lineHash": "d35fe7bcda40",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "f7ac04c79f56",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "965ee2017a0c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/routes/api/cron/cron.ts",
+      "lineHash": "2742f91e1d67",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "server/test/McpHelper.ts",
+      "lineHash": "6969bc125d65",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/commands/codeFence.ts",
+      "lineHash": "bb681d13497c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/commands/table.ts",
+      "lineHash": "20dc21343f93",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/commands/table.ts",
+      "lineHash": "92ccfe9861c5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/lib/ChangesetHelper.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/lib/ChangesetHelper.ts",
+      "lineHash": "6bdb562425cf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/lib/FileHelper.ts",
+      "lineHash": "8e4da3de36f2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/lib/markdown/serializer.ts",
+      "lineHash": "3bb7501a750e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/lib/prosemirror-recreate-transform/recreateTransform.ts",
+      "lineHash": "e06584fc555d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/lib/table.ts",
+      "lineHash": "5f044e63e590",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/nodes/CodeFence.ts",
+      "lineHash": "98d7c499a409",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/nodes/TableCell.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/nodes/TableHeader.ts",
+      "lineHash": "b3db0f34825d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/nodes/TableRow.ts",
+      "lineHash": "b3db0f34825d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/nodes/ToggleBlock.ts",
+      "lineHash": "2de62d15e798",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/plugins/CodeWordDecorationsPlugin.ts",
+      "lineHash": "d7d28459842c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/rules/alphaLists.ts",
+      "lineHash": "5a70d27a9686",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/rules/breaks.ts",
+      "lineHash": "c39e0b046f3a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/rules/checkboxes.ts",
+      "lineHash": "1c3b32f3c2fc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/rules/links.ts",
+      "lineHash": "9056ae71f8ba",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/rules/mention.test.ts",
+      "lineHash": "f497fa29c5b2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/editor/rules/tables.ts",
+      "lineHash": "f1db9052e4cc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "shared/utils/rfc6902/diff.ts",
+      "lineHash": "2aa7b3970230",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "app/editor/components/SuggestionsMenu.tsx",
+      "lineHash": "896a9da19e70",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "app/editor/components/SuggestionsMenu.tsx",
+      "lineHash": "b7cefab4bce3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "fad24703193f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "app/stores/base/Store.ts",
+      "lineHash": "df4cd9e77598",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/github/server/GitHubIssueProvider.ts",
+      "lineHash": "1c7b20efcc94",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/github/server/GitHubIssueProvider.ts",
+      "lineHash": "2f4cd845002f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/github/server/GitHubIssueProvider.ts",
+      "lineHash": "762f5e33f16e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/github/server/GitHubIssueProvider.ts",
+      "lineHash": "f0b71b557453",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/passkeys/client/Settings.tsx",
+      "lineHash": "8e896fc7779b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/search-postgres/server/PostgresSearchProvider.ts",
+      "lineHash": "5459505f6d3b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/search-postgres/server/PostgresSearchProvider.ts",
+      "lineHash": "ddf85570550f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "plugins/webhooks/server/api/webhookSubscriptions.ts",
+      "lineHash": "23959667a212",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/editor/index.ts",
+      "lineHash": "b46480831c11",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/logging/tracer.ts",
+      "lineHash": "b6e3eb070096",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/logging/tracer.ts",
+      "lineHash": "c4a3014229b7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/logging/tracer.ts",
+      "lineHash": "e64701135655",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/logging/tracer.ts",
+      "lineHash": "eab4b8053990",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/mcp/util.ts",
+      "lineHash": "9ec9ba881505",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "f9aa6599506a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/routes/api/documents/documents.ts",
+      "lineHash": "828894fdd6de",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/routes/api/documents/documents.ts",
+      "lineHash": "dbacaf413f45",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/routes/api/users/users.ts",
+      "lineHash": "c73a250b99c4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/routes/api/users/users.ts",
+      "lineHash": "c73a250b99c4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "server/storage/database.ts",
+      "lineHash": "284b30899108",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "shared/editor/components/Mentions.tsx",
+      "lineHash": "36c447cf342a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": ".oxlint/bundle.mjs",
+      "lineHash": "4d1a4c2bfd80",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "340706ad7436",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "app/components/CommandBar/CommandBar.tsx",
+      "lineHash": "57288d98b0bd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "app/editor/extensions/PasteHandler.tsx",
+      "lineHash": "14e0eefbbfcb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "app/models/Collection.ts",
+      "lineHash": "47dd7f79e019",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "app/stores/GroupMembershipsStore.ts",
+      "lineHash": "055a667c92e5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "server/emails/templates/CommentCreatedEmail.tsx",
+      "lineHash": "ab61e97287df",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "server/emails/templates/CommentMentionedEmail.tsx",
+      "lineHash": "0e88be67b909",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "server/queues/tasks/ExportMarkdownZipTask.test.ts",
+      "lineHash": "4d3e78db5ea9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "server/utils/requestFilteringAgent/index.ts",
+      "lineHash": "d62c59f3c23d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "shared/editor/commands/toggleList.test.ts",
+      "lineHash": "a5cd1c74fc36",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "shared/editor/embeds/GitLabSnippet.tsx",
+      "lineHash": "e6e4d5b8bc1c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "shared/editor/nodes/TableHeader.ts",
+      "lineHash": "0370fc6ff897",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/components/PaginatedDocumentList.tsx",
+      "lineHash": "0c5808210c71",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/components/PaginatedDocumentList.tsx",
+      "lineHash": "939661212698",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/components/PaginatedList.tsx",
+      "lineHash": "939661212698",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/components/PaginatedList.tsx",
+      "lineHash": "9fb7696f109d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/editor/index.tsx",
+      "lineHash": "53fdc71f312f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/env.ts",
+      "lineHash": "01216652f33a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/env.ts",
+      "lineHash": "deaa5137d9b9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/stores/EventsStore.ts",
+      "lineHash": "2f7d3d582246",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/stores/EventsStore.ts",
+      "lineHash": "67cf93929264",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/stores/UnfurlsStore.ts",
+      "lineHash": "6582c3270de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/stores/base/Store.ts",
+      "lineHash": "714146b96783",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "1c34fdf84eba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "5d5c335302a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "a6f6286cbf8a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "cd635dfb3fd7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "df891dadf077",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "efc19caa6831",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "app/utils/Logger.ts",
+      "lineHash": "e47dc4e870e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/emails/templates/index.ts",
+      "lineHash": "48b0b25835fc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/emails/templates/index.ts",
+      "lineHash": "6d1d2e5380ca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/logging/Logger.ts",
+      "lineHash": "e47dc4e870e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/logging/sentry.ts",
+      "lineHash": "33496b89531e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/logging/tracer.ts",
+      "lineHash": "68d8988d1224",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/logging/tracing.ts",
+      "lineHash": "f9616ef68961",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/mcp/util.ts",
+      "lineHash": "5d40bf547d4c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/Event.ts",
+      "lineHash": "701ed778f046",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/Event.ts",
+      "lineHash": "701ed778f046",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/Import.ts",
+      "lineHash": "5bec686fdf0a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/base/ArchivableModel.ts",
+      "lineHash": "116a819dbd6e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/base/IdModel.ts",
+      "lineHash": "ac4b549b5fd8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/base/Model.ts",
+      "lineHash": "3cb984964bff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/base/ParanoidModel.ts",
+      "lineHash": "485203d64080",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/decorators/CounterCache.ts",
+      "lineHash": "9ec9ba881505",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/models/decorators/Encrypted.ts",
+      "lineHash": "9ec9ba881505",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/onerror.ts",
+      "lineHash": "17525e81888e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/onerror.ts",
+      "lineHash": "e84786ac31a4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/policies/cancan.ts",
+      "lineHash": "6a3f07c9efa6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/presenters/import.ts",
+      "lineHash": "cfa4971325a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/presenters/unfurl.ts",
+      "lineHash": "066cde96dc51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "b9b072d7631c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/queues/tasks/CleanupOldImportsTask.ts",
+      "lineHash": "23a3d0a8939a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/queues/tasks/CleanupOldImportsTask.ts",
+      "lineHash": "e394b6d5de49",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/queues/tasks/ErrorTimedOutImportsTask.ts",
+      "lineHash": "23a3d0a8939a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/routes/api/imports/imports.ts",
+      "lineHash": "4605bce079a3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/routes/api/imports/imports.ts",
+      "lineHash": "8a1da2d3d276",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/routes/api/imports/imports.ts",
+      "lineHash": "d993a827df56",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/scripts/20240825000000-invalidate-unfurls-cache.ts",
+      "lineHash": "c46dfea76975",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/types.ts",
+      "lineHash": "0e467aead916",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/utils/PluginManager.ts",
+      "lineHash": "7eca4f7de5e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "server/utils/decorators/Public.ts",
+      "lineHash": "86a4a5fee124",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "shared/editor/lib/listInputRule.ts",
+      "lineHash": "c19a4c8ac709",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "shared/editor/lib/types.ts",
+      "lineHash": "53a9731b25b3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "shared/editor/lib/types.ts",
+      "lineHash": "71dacb49702b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "shared/env.ts",
+      "lineHash": "60d2bdc8ca8a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/components/DocumentMeta.tsx",
+      "lineHash": "b9d68877600e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "963dd07321b6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/editor/components/FloatingToolbar.tsx",
+      "lineHash": "bd38da6d4f53",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/editor/components/SuggestionsMenu.tsx",
+      "lineHash": "fd398e8470e8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/editor/extensions/PasteHandler.tsx",
+      "lineHash": "9a1834affcd3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/scenes/Login/Login.tsx",
+      "lineHash": "f6d09d66f43f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "a6f6286cbf8a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "plugins/notion/server/utils/NotionConverter.ts",
+      "lineHash": "7aea9d50f50c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/commands/accountProvisioner.ts",
+      "lineHash": "8cc6c8bd48f2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/commands/groupsSyncer.ts",
+      "lineHash": "7f9cbf41fbea",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/commands/userProvisioner.ts",
+      "lineHash": "78ed2ec552b0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/emails/snippets.ts",
+      "lineHash": "c5e71a3b9ed6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/middlewares/authentication.ts",
+      "lineHash": "38470b75d9d7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/middlewares/passport.ts",
+      "lineHash": "e54453cccea3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/models/base/Model.ts",
+      "lineHash": "326f2416a8eb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/models/helpers/DocumentHelper.tsx",
+      "lineHash": "240eb10972c4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "5606587d599d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/onerror.ts",
+      "lineHash": "e84786ac31a4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/presenters/document.ts",
+      "lineHash": "2ba351c9b018",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "7ff3fb2a42fd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "f64c69361c4e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "652106e6e01f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/routes/api/documents/documents.ts",
+      "lineHash": "35b16ea5add9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/routes/api/documents/documents.ts",
+      "lineHash": "60efa681dad3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/routes/api/urls/urls.ts",
+      "lineHash": "631a430c72e8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "server/routes/app.ts",
+      "lineHash": "12973b44894c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/components/IssueStatusIcon/WorkflowStatusIcon.tsx",
+      "lineHash": "8c75d0b410e4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/commands/selectBlockLikeVertically.ts",
+      "lineHash": "3325dd93945a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/commands/table.ts",
+      "lineHash": "5fe76c1c8724",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/components/Styles.ts",
+      "lineHash": "7e4f486f317e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/lib/FileHelper.ts",
+      "lineHash": "15b2a0c3160c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/lib/markdown/serializer.ts",
+      "lineHash": "1bb89d4c1da0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/lib/table.ts",
+      "lineHash": "70590918a5b3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/nodes/CodeFence.ts",
+      "lineHash": "0c61b49c6d59",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/plugins/TableFilterPlugin.ts",
+      "lineHash": "c12f3cf593ff",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/editor/rules/checkboxes.ts",
+      "lineHash": "e2f1be0e6b5e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/helpers/FilterHelper.ts",
+      "lineHash": "9c1356d549d5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/utils/passkeys.ts",
+      "lineHash": "3af5761c5568",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "shared/utils/rfc6902/diff.ts",
+      "lineHash": "6ccd4c21ac66",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "app/editor/extensions/FindAndReplace.tsx",
+      "lineHash": "2cd0bb50854c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "app/editor/index.tsx",
+      "lineHash": "4e67dab806af",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "app/models/Collection.ts",
+      "lineHash": "f811436534f9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "app/models/Document.ts",
+      "lineHash": "570c9c494a80",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "app/stores/DocumentsStore.ts",
+      "lineHash": "73b0afc7b13a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "app/stores/UiStore.ts",
+      "lineHash": "59c718e7d254",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "plugins/notion/server/utils/NotionConverter.ts",
+      "lineHash": "69246ad0c47b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "server/models/Collection.ts",
+      "lineHash": "74f71d070af8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "server/models/Document.ts",
+      "lineHash": "807a65450bc3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-class",
+      "file": "server/models/User.ts",
+      "lineHash": "06c0f8d5026d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "cf4d4655f770",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/components/Lightbox.tsx",
+      "lineHash": "346f56928d9f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/components/Table.tsx",
+      "lineHash": "00a264ec3b88",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "b589ff742b45",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/editor/components/SuggestionsMenu.tsx",
+      "lineHash": "4624e5715f2b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/editor/index.tsx",
+      "lineHash": "7980723f9376",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/scenes/Developer/components/ExampleData.ts",
+      "lineHash": "aa35c997eec5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "app/stores/DocumentsStore.ts",
+      "lineHash": "619b0bd3766c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "plugins/notion/server/utils/NotionConverter.ts",
+      "lineHash": "8636e9c37069",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "plugins/search-postgres/server/PostgresSearchProvider.ts",
+      "lineHash": "619b0bd3766c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "plugins/webhooks/server/tasks/DeliverWebhookTask.ts",
+      "lineHash": "9babe3ac917f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/mcp/tools/documents.ts",
+      "lineHash": "2d6b1b957a96",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/models/Collection.ts",
+      "lineHash": "2432935aca71",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/models/Document.ts",
+      "lineHash": "c719588034f2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/models/User.ts",
+      "lineHash": "b4237da5be6a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/models/helpers/DocumentHelper.tsx",
+      "lineHash": "88f3b3031518",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "8636e9c37069",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "2432935aca71",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "fcc4b0d7b1fd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/routes/api/collections/collections.ts",
+      "lineHash": "a4570762ef93",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "server/routes/api/documents/documents.ts",
+      "lineHash": "14243ba4a201",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "shared/editor/commands/table.ts",
+      "lineHash": "9613379efbd1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "shared/editor/components/Styles.ts",
+      "lineHash": "7ad3f1fb71ee",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "shared/editor/embeds/index.tsx",
+      "lineHash": "0e51743c24d0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "shared/editor/nodes/CodeFence.ts",
+      "lineHash": "cf4d4655f770",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "shared/editor/nodes/Image.tsx",
+      "lineHash": "15f15343aeaf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "app/utils/autotrack.js",
+      "lineHash": "42f7982d5e62",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "plugins/azure/server/auth/azure.ts",
+      "lineHash": "4b30da36b4fe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "plugins/discord/server/auth/discord.ts",
+      "lineHash": "4b30da36b4fe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "plugins/google/server/auth/google.ts",
+      "lineHash": "4b30da36b4fe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "plugins/oidc/server/auth/oidcRouter.ts",
+      "lineHash": "4b30da36b4fe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "plugins/slack/server/auth/slack.ts",
+      "lineHash": "4b30da36b4fe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "b74069a521ef",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "shared/editor/commands/table.ts",
+      "lineHash": "72843d1cab20",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "shared/editor/lib/inputRules.ts",
+      "lineHash": "8b1ed9d98a2d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "node-callback-api",
+      "file": "server/routes/api/urls/urls.ts",
+      "lineHash": "b661db8d69d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "server/routes/api/groups/groups.ts",
+      "lineHash": "89c6ba2ba4b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "server/routes/api/groups/groups.ts",
+      "lineHash": "994ee563ea03",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "server/routes/api/groups/groups.ts",
+      "lineHash": "ca58a6c9cc3f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "server/storage/files/S3Storage.ts",
+      "lineHash": "78c89931e5ca",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "server/storage/files/S3Storage.ts",
+      "lineHash": "78c89931e5ca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "ts-suppression-without-reason",
+      "file": "shared/editor/lib/markdown/serializer.ts",
+      "lineHash": "518a63deee75",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "tsconfig-strict-disabled",
+      "file": "tsconfig.json",
+      "lineHash": "41b1c959b3ff",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".claude/skills/verify-outline/journeys/create-collection.mjs",
+      "lineHash": "7688fba58b7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".claude/skills/verify-outline/journeys/create-document.mjs",
+      "lineHash": "d2717df23574",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".claude/skills/verify-outline/journeys/search-filters.mjs",
+      "lineHash": "d0e5727608c7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".claude/skills/verify-outline/journeys/search.mjs",
+      "lineHash": "143f385b5651",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".claude/skills/verify-outline/journeys/setup-workspace.mjs",
+      "lineHash": "ede3a33484ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".claude/skills/verify-outline/journeys/share-public.mjs",
+      "lineHash": "fb939b1fe566",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/bundle.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/classes.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/editor.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/koa.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/mobx.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/node.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/react-router.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/sequelize.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".oxlint/vitest.mjs",
+      "lineHash": "3e409f60925a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/diagrams/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/enterprise/client/translations.tsx",
+      "lineHash": "ff698092cc5d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/figma/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/gitea/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/github/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/gitlab/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/linear/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/slab/shared/types.ts",
+      "lineHash": "00a264ec3b88",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "plugins/slack/shared/types.ts",
+      "lineHash": "3295a6555df9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unsafe-wide-type",
+      "file": "app/models/decorators/Field.ts",
+      "lineHash": "ed778013a37e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unsafe-wide-type",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "ed778013a37e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unsafe-wide-type",
+      "file": "server/models/helpers/ProsemirrorHelper.tsx",
+      "lineHash": "fd1df567e4b0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unsafe-wide-type",
+      "file": "server/policies/cancan.ts",
+      "lineHash": "82a3a719599a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/collections.tsx",
+      "lineHash": "33a15ce9cb35",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "082fbf357ea7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "1ec4745f00fd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "640d49ac4704",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "67be83df3b53",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "6ec6372c764a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "73160e2145d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "9a8d9c577e89",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "9d94582e3769",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "a4a0be942bc7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "b08befb478c3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "bc632d49ea62",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "f949c91530e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "2025b4f952ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "3008d78a8bca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "35098c6b4d57",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "4664568f9f1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "563318fe3414",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "63fc3d85f2a4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "6ca0a5e49765",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "7a791ee9af65",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "895630a02bf2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "9250bfb0d1d9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "9effa9f2f778",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "a996dd856101",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "c1363286cb71",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "d830a7adc635",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "ded5ce7dcf35",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "df4ae47b4741",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "e2bfaa109036",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/documents.tsx",
+      "lineHash": "eb3536fcbe63",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/groupUsers.tsx",
+      "lineHash": "5fcd2ccc3144",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/navigation.tsx",
+      "lineHash": "0c3f9bd352f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/navigation.tsx",
+      "lineHash": "41c45f296cce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/navigation.tsx",
+      "lineHash": "53fdc6e7b240",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/navigation.tsx",
+      "lineHash": "734b2dc05349",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/navigation.tsx",
+      "lineHash": "df416cfbf01f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/navigation.tsx",
+      "lineHash": "f4aca0c59324",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/revisions.tsx",
+      "lineHash": "01f9957b6c60",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/revisions.tsx",
+      "lineHash": "2696072e67f2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/revisions.tsx",
+      "lineHash": "2a09b6b3ad45",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/revisions.tsx",
+      "lineHash": "3bb632156c4f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/revisions.tsx",
+      "lineHash": "b05178768bf9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/revisions.tsx",
+      "lineHash": "d1b2328b0503",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/settings.tsx",
+      "lineHash": "16c493d7f591",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/settings.tsx",
+      "lineHash": "4c34229c9ed8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/settings.tsx",
+      "lineHash": "bb63f9b66ab5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/settings.tsx",
+      "lineHash": "e5ecb4936b24",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/shares.tsx",
+      "lineHash": "06d78dba46f9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/shares.tsx",
+      "lineHash": "8022d0392761",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/teams.tsx",
+      "lineHash": "f7be5ac13646",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "05bbcce1a5b2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "25bf4e32c110",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "5b348daa8cc8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "6fdece6ad7fb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "c771d295734d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "c9092297ad9a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/templates.tsx",
+      "lineHash": "dac86bd592f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/webmcp.ts",
+      "lineHash": "00630caec2b4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/actions/definitions/webmcp.ts",
+      "lineHash": "dd3a10c095d4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Actions.ts",
+      "lineHash": "17f2d14c17c6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/CommandBar/useRecentDocumentActions.tsx",
+      "lineHash": "d1f958cb81c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/DialogContext.tsx",
+      "lineHash": "8bd1f84cb916",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/DocumentBreadcrumb.tsx",
+      "lineHash": "1bf662983f52",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/FilterOptions.tsx",
+      "lineHash": "9ca05e4eb138",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Highlight.tsx",
+      "lineHash": "c51f97d2c1cf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Input.tsx",
+      "lineHash": "6caef975de47",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Input.tsx",
+      "lineHash": "e2fa303337e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/KeyboardShortcut.tsx",
+      "lineHash": "2ba7c468ee7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/KeyboardShortcut.tsx",
+      "lineHash": "b0d0eaf5a71c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/List/Item.tsx",
+      "lineHash": "732c8f7f001d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/CollectionRow.tsx",
+      "lineHash": "e7b65f1e6d96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/DocumentRow.tsx",
+      "lineHash": "e4c605803ad0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/DraggableSection.tsx",
+      "lineHash": "33c275ec93ef",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/Header.tsx",
+      "lineHash": "9c606f4f873e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/Header.tsx",
+      "lineHash": "ac6d87f9a2fa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/SidebarButton.tsx",
+      "lineHash": "e3fe277bf36f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/SidebarDisclosureContext.ts",
+      "lineHash": "5d05f36bd3e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Sidebar/components/SidebarLink.tsx",
+      "lineHash": "0448dc5de854",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/Tabs/Tabs.tsx",
+      "lineHash": "0ce6097dfa90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/TooltipContext.tsx",
+      "lineHash": "ec38174b50f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "72803bb43344",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/components/primitives/Menu/index.tsx",
+      "lineHash": "72e8e1d47511",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/hooks/useTextSelection.ts",
+      "lineHash": "cb9ff77fccd7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "157e76037f74",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "812cf0b3bea1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "8673eb2ba04d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "d0772b955251",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "f4ad38ada9a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/models/decorators/Lifecycle.ts",
+      "lineHash": "fbf4a3d8a37b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/scenes/Settings/components/EmojisTable.tsx",
+      "lineHash": "8e22ace3320e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/stores/DocumentsStore.ts",
+      "lineHash": "4f9da86094d5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/stores/UiStore.ts",
+      "lineHash": "a2527dd5109d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/stores/UiStore.ts",
+      "lineHash": "c0b9ec37dfbb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/styles/animations.ts",
+      "lineHash": "846547aff1e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/types.ts",
+      "lineHash": "4eecc7b5d056",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/types.ts",
+      "lineHash": "571405af8c76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/types.ts",
+      "lineHash": "ef5ee1809a58",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/utils/ApiClient.ts",
+      "lineHash": "e46b3081c3f4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/utils/files.ts",
+      "lineHash": "899d5e6c0534",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/utils/sentry.ts",
+      "lineHash": "3a1d916e1a82",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "app/utils/splitView.ts",
+      "lineHash": "a9ca5fb1d490",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "plugins/gitlab/shared/GitLabUtils.ts",
+      "lineHash": "43d084cf207f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/commands/accountProvisioner.ts",
+      "lineHash": "094c2a2def2f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/commands/subscriptionCreator.ts",
+      "lineHash": "6c56ef6617c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/editor/index.ts",
+      "lineHash": "2409764ef73f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/editor/index.ts",
+      "lineHash": "37b0c91f9c6f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/editor/index.ts",
+      "lineHash": "4cc0f90d19b8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/middlewares/feature.ts",
+      "lineHash": "2c93361dae40",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/Document.ts",
+      "lineHash": "030a7b025029",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/FileOperation.ts",
+      "lineHash": "7b809cbe3967",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/Integration.ts",
+      "lineHash": "90bcdd6f74ce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/IntegrationAuthentication.ts",
+      "lineHash": "331bf3d251bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/IntegrationAuthentication.ts",
+      "lineHash": "5929fe27eb1e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/Team.ts",
+      "lineHash": "ca8d271ddf07",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/helpers/Filters.ts",
+      "lineHash": "5dc2b98030f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/models/helpers/Filters.ts",
+      "lineHash": "f49627248f50",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/policies/utils.ts",
+      "lineHash": "42b1de0c24da",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/presenters/index.ts",
+      "lineHash": "b919c036bb2e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/csrf.ts",
+      "lineHash": "6b706a8f5305",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/fetch.ts",
+      "lineHash": "be8f9744b72e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/fs.ts",
+      "lineHash": "28cc5bbf68d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/permissions.ts",
+      "lineHash": "15d2a1e7f849",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/permissions.ts",
+      "lineHash": "882e5c4138a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/readManifestFile.ts",
+      "lineHash": "aecefa3afc9d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/requestFilteringAgent/index.ts",
+      "lineHash": "0920a1f9497e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/requestFilteringAgent/index.ts",
+      "lineHash": "1399fabb9fa0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/requestFilteringAgent/index.ts",
+      "lineHash": "a6a1cafdc8da",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/requestFilteringAgent/index.ts",
+      "lineHash": "ad1918e038c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/requestFilteringAgent/index.ts",
+      "lineHash": "b4c1eef935e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "server/utils/url.ts",
+      "lineHash": "548e98fb5577",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/collaboration/CloseEvents.ts",
+      "lineHash": "5893adc83f2c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/components/EventBoundary.tsx",
+      "lineHash": "0ae1479d35f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/components/EventBoundary.tsx",
+      "lineHash": "d8f8270790e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/components/Icon.tsx",
+      "lineHash": "306bb86eb8cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/commands/toggleBlock.ts",
+      "lineHash": "0a24fea64502",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/commands/toggleBlock.ts",
+      "lineHash": "28c0ec884865",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/ResizeHandle.tsx",
+      "lineHash": "47d4c6e38298",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/ResizeHandle.tsx",
+      "lineHash": "517a9c5e06a6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/ResizeHandle.tsx",
+      "lineHash": "790b7c145bb7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/ResizeHandle.tsx",
+      "lineHash": "8fd2037f8b79",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/ResizeHandle.tsx",
+      "lineHash": "93677bd32283",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/ResizeHandle.tsx",
+      "lineHash": "c0d3524546e2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/Styles.ts",
+      "lineHash": "306bb86eb8cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/Styles.ts",
+      "lineHash": "97182fefc11e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/components/Styles.ts",
+      "lineHash": "c5ef44aa6df3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/extensions/Math.ts",
+      "lineHash": "3146f7c36d0c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/extensions/Math.ts",
+      "lineHash": "6e81144a6a72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/DiagramsNetClient.ts",
+      "lineHash": "0084d95f4c75",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/DiagramsNetClient.ts",
+      "lineHash": "70a8795a0bd3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/DiagramsNetClient.ts",
+      "lineHash": "a18b05de30c7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/DiagramsNetClient.ts",
+      "lineHash": "e36ab13f9ef9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/markInputRule.ts",
+      "lineHash": "5b218944c3d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/prosemirror-recreate-transform/recreateTransform.ts",
+      "lineHash": "8736a0cf814c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/table.ts",
+      "lineHash": "5191931a5481",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/table.ts",
+      "lineHash": "8395b9db5c2c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/lib/tableFilter.ts",
+      "lineHash": "13ffe2bec461",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/nodes/Heading.ts",
+      "lineHash": "cbceb372ba92",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/nodes/Image.tsx",
+      "lineHash": "530881262e70",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/nodes/Table.ts",
+      "lineHash": "1d4773f191c3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/nodes/index.ts",
+      "lineHash": "20439d388488",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/nodes/index.ts",
+      "lineHash": "7db528a21ca4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/nodes/index.ts",
+      "lineHash": "b1b6addbe9af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/plugins/AnchorPlugin.ts",
+      "lineHash": "30dc70014f30",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/plugins/CommentedImagePlugin.ts",
+      "lineHash": "451bfb1214ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/queries/findChildren.ts",
+      "lineHash": "357b771337b0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/queries/table.ts",
+      "lineHash": "87fa88faed78",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/queries/table.ts",
+      "lineHash": "ea8cf09f5779",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/editor/queries/toggleBlock.ts",
+      "lineHash": "aaa1528d4f31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/IconNames.ts",
+      "lineHash": "72baf434b167",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/counters.ts",
+      "lineHash": "2097638fcfa6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/counters.ts",
+      "lineHash": "8be61e356e58",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/date.ts",
+      "lineHash": "20e8c8301590",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/keyboard.ts",
+      "lineHash": "a23baa715cdf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/keyboard.ts",
+      "lineHash": "dd36bf1aeeee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/markdown.ts",
+      "lineHash": "0c61872910ee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/passkeys.ts",
+      "lineHash": "9699ec336c9d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/diff.ts",
+      "lineHash": "6ccd4c21ac66",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/diff.ts",
+      "lineHash": "86847f8e4532",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/diff.ts",
+      "lineHash": "d1f3a29fcba7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/diff.ts",
+      "lineHash": "e5ec70276015",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/index.ts",
+      "lineHash": "2b060cc884cc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/index.ts",
+      "lineHash": "dbee236b8b53",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/index.ts",
+      "lineHash": "e3cf47115d06",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/patch.ts",
+      "lineHash": "0a9b2e342415",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/patch.ts",
+      "lineHash": "2781d51c2e3b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/patch.ts",
+      "lineHash": "304b4697a0c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/patch.ts",
+      "lineHash": "4f78770e8153",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/patch.ts",
+      "lineHash": "7c32bf776c03",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "shared/utils/rfc6902/patch.ts",
+      "lineHash": "aec4d71def86",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "app/menus/EmojisMenu.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "app/menus/ShareMenu.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "app/menus/TemplateMenu.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "app/scenes/Login/components/WorkspaceSetup.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/azure/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/diagrams/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/discord/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/figma/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/figma/client/Settings.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/github/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/gitlab/client/components/GitLabButton.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/google/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/googleanalytics/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/linear/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/matomo/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/notion/client/index.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/slab/client/index.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/slack/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/umami/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/webhooks/client/components/WebhookSubscriptionDeleteDialog.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/zapier/client/Icon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "plugins/zapier/client/Settings.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/CollectionCreatedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/CollectionSharedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/CommentCreatedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/CommentMentionedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/CommentResolvedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ConfirmTeamDeleteEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ConfirmUpdateEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ConfirmUserDeleteEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/DocumentAccessRequestEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/DocumentMentionedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/DocumentPublishedOrUpdatedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/DocumentSharedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/EmailUpdatedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ExportFailureEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ExportSuccessEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/GroupCommentMentionedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/GroupDocumentMentionedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/InviteAcceptedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/InviteEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/InviteReminderEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ShareDocumentUpdatedEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/ShareSubscriptionConfirmEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/WebhookDisabledEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/WelcomeEmail.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/components/EmptySpace.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/emails/templates/components/Header.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "server/utils/prefetchTags.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/components/IssueStatusIcon/DefaultIssueStatusIcon.tsx",
+      "lineHash": "699b0069d522",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/components/IssueStatusIcon/WorkflowStatusIcon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/components/IssueStatusIcon/index.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/components/PullRequestIcon.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/components/FileExtension.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/components/Img.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Berrycast.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Diagrams.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Dropbox.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Gist.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/JSFiddle.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Linkedin.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/PlantUml.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Spotify.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Trello.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/embeds/Vimeo.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/nodes/Embed.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "shared/editor/nodes/SimpleImage.tsx",
+      "lineHash": "5576d7253deb",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

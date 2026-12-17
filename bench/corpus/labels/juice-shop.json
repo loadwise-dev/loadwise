@@ -4,6 +4,7 @@
     "ruleId": "duplicate-implementation",
     "file": "data/static/codefixes/chatbotGreedyInjectionChallenge_1.ts",
     "line": 75,
+    "code": "fa13f8780b40",
     "verdict": "fp",
     "note": "static code-fix variants are parallel snippets on purpose"
   },
@@ -12,6 +13,7 @@
     "ruleId": "high-branch-complexity",
     "file": "data/datacreator.ts",
     "line": 67,
+    "code": "5bb84b993b6d",
     "verdict": "tp",
     "note": "createChallenges has branch complexity 26"
   },
@@ -20,6 +22,7 @@
     "ruleId": "large-module",
     "file": "data/datacreator.ts",
     "line": 1,
+    "code": "f779b662a5fb",
     "verdict": "tp",
     "note": "745 lines of code"
   },
@@ -28,6 +31,7 @@
     "ruleId": "long-parameter-list",
     "file": "frontend/src/assets/private/three.js",
     "line": 4062,
+    "code": "ca4f1bf615e8",
     "verdict": "fp",
     "note": "vendored third-party three.js build"
   },
@@ -36,6 +40,7 @@
     "ruleId": "swallowed-error",
     "file": "frontend/src/assets/private/three.js",
     "line": 26899,
+    "code": "422c7e3035fb",
     "verdict": "fp",
     "note": "vendored third-party three.js build"
   },
@@ -44,6 +49,7 @@
     "ruleId": "swallowed-error",
     "file": "routes/profileImageFileUpload.ts",
     "line": 43,
+    "code": "47a508e89c7f",
     "verdict": "tp",
     "note": "file write failure is only logged and the request continues as a success"
   },
@@ -52,6 +58,7 @@
     "ruleId": "unreferenced-file",
     "file": "data/static/codefixes/accessLogDisclosureChallenge_1_correct.ts",
     "line": 1,
+    "code": "4ea3f0ffaf1b",
     "verdict": "fp",
     "note": "code-fix snippets are read from disk by challenge key"
   },
@@ -60,6 +67,7 @@
     "ruleId": "unreferenced-file",
     "file": "data/static/codefixes/accessLogDisclosureChallenge_2.ts",
     "line": 1,
+    "code": "4ea3f0ffaf1b",
     "verdict": "fp",
     "note": "code-fix snippets are read from disk by challenge key"
   },
@@ -68,6 +76,7 @@
     "ruleId": "unreferenced-file",
     "file": "data/static/codefixes/accessLogDisclosureChallenge_4.ts",
     "line": 1,
+    "code": "4ea3f0ffaf1b",
     "verdict": "fp",
     "note": "code-fix snippets are read from disk by challenge key"
   },
@@ -76,6 +85,7 @@
     "ruleId": "floating-promise",
     "file": "routes/fileUpload.ts",
     "line": 88,
+    "code": "9f675b17c6dc",
     "verdict": "tp",
     "note": "challengeUtils.solve is async and its result is dropped"
   },
@@ -84,6 +94,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
     "line": 18,
+    "code": "a073711069d3",
     "verdict": "fp",
     "note": "one-time boot work, not a request path"
   },
@@ -92,6 +103,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
     "line": 25,
+    "code": "bb7fb2ac27d6",
     "verdict": "fp",
     "note": "one-time boot work"
   },
@@ -100,6 +112,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
     "line": 34,
+    "code": "2efe9a814e7f",
     "verdict": "fp",
     "note": "one-time boot work"
   },
@@ -108,6 +121,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "routes/videoHandler.ts",
     "line": 21,
+    "code": "f2c1fc8beaaf",
     "verdict": "tp",
     "note": "statSync on every video request"
   },
@@ -116,6 +130,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "routes/vulnCodeFixes.ts",
     "line": 82,
+    "code": "98ef0af7ec2a",
     "verdict": "tp",
     "note": "existsSync on every fix request"
   },
@@ -124,6 +139,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "routes/vulnCodeFixes.ts",
     "line": 83,
+    "code": "c7800a0e6df3",
     "verdict": "tp",
     "note": "readFileSync of the fix info on every request"
   },
@@ -132,6 +148,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "rsn/rsnUtil.ts",
     "line": 66,
+    "code": "831cb8970aeb",
     "verdict": "fp",
     "note": "release-check script, not a request path"
   },
@@ -140,6 +157,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "rsn/rsnUtil.ts",
     "line": 155,
+    "code": "73d331e1a432",
     "verdict": "fp",
     "note": "release-check script, not a request path"
   },
@@ -148,6 +166,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "rsn/rsnUtil.ts",
     "line": 55,
+    "code": "ba8de6d0cc86",
     "verdict": "tp",
     "note": "object spread of the accumulator in reduce"
   },
@@ -156,6 +175,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "routes/vulnCodeFixes.ts",
     "line": 42,
+    "code": "196f45a09e19",
     "verdict": "fp",
     "note": "keyed by the fixed set of challenge keys"
   },
@@ -164,6 +184,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "routes/vulnCodeFixes.ts",
     "line": 83,
+    "code": "c7800a0e6df3",
     "verdict": "fp",
     "note": "reads a small yml info file selected from a fixed key set"
   },
@@ -172,6 +193,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "routes/vulnCodeSnippet.ts",
     "line": 90,
+    "code": "138194bf0048",
     "verdict": "fp",
     "note": "reads a small yml info file selected from a fixed key set"
   },
@@ -180,6 +202,7 @@
     "ruleId": "committed-secret",
     "file": "infrastructure/terraform/networking.tf",
     "line": 171,
+    "code": "1cf245be66f5",
     "verdict": "tp",
     "note": "RSA private key literal in terraform"
   },
@@ -188,6 +211,7 @@
     "ruleId": "committed-secret",
     "file": "lib/insecurity.ts",
     "line": 21,
+    "code": "d7ea4e38a599",
     "verdict": "tp",
     "note": "JWT RSA private key literal in source"
   },
@@ -196,6 +220,7 @@
     "ruleId": "committed-secret",
     "file": "terraform/networking.tf",
     "line": 171,
+    "code": "1cf245be66f5",
     "verdict": "tp",
     "note": "RSA private key literal in terraform"
   },
@@ -204,6 +229,7 @@
     "ruleId": "cookie-missing-security-flags",
     "file": "lib/insecurity.ts",
     "line": 192,
+    "code": "0252902d43c0",
     "verdict": "tp",
     "note": "res.cookie('token', token) sets the auth token with no flags"
   },
@@ -212,6 +238,7 @@
     "ruleId": "cookie-missing-security-flags",
     "file": "routes/updateUserProfile.ts",
     "line": 42,
+    "code": "7efccbdc7b81",
     "verdict": "tp",
     "note": "res.cookie('token', updatedToken) sets the auth token with no flags"
   },
@@ -220,6 +247,7 @@
     "ruleId": "dockerfile-unpinned-base-image",
     "file": "Dockerfile",
     "line": 22,
+    "code": "409a7363efd5",
     "verdict": "tp",
     "note": "distroless base referenced without a tag"
   },
@@ -228,6 +256,7 @@
     "ruleId": "error-stack-in-response",
     "file": "server.ts",
     "line": 722,
+    "code": "59ba9d911032",
     "verdict": "missed",
     "note": "errorhandler renders stack traces and is registered unconditionally"
   },
@@ -236,6 +265,7 @@
     "ruleId": "hardcoded-secret",
     "file": "lib/insecurity.ts",
     "line": 21,
+    "code": "d7ea4e38a599",
     "verdict": "tp",
     "note": "private key literal in source"
   },
@@ -244,6 +274,7 @@
     "ruleId": "hardcoded-secret",
     "file": "lib/insecurity.ts",
     "line": 42,
+    "code": "71ac6915da07",
     "verdict": "tp",
     "note": "HMAC key literal in source"
   },
@@ -252,6 +283,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "lib/insecurity.ts",
     "line": 53,
+    "code": "424f2745b152",
     "verdict": "fp",
     "note": "random value is a throwaway secret for denyAll, no token is issued from it"
   },
@@ -260,6 +292,7 @@
     "ruleId": "jwt-verify-without-algorithms",
     "file": "lib/insecurity.ts",
     "line": 189,
+    "code": "0d419671cd14",
     "verdict": "tp",
     "note": "jwt.verify without an algorithms list"
   },
@@ -268,6 +301,7 @@
     "ruleId": "jwt-verify-without-algorithms",
     "file": "routes/verify.ts",
     "line": 125,
+    "code": "9786da736c36",
     "verdict": "tp",
     "note": "jwt.verify without an algorithms list"
   },
@@ -276,6 +310,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/likeProductReviews.ts",
     "line": 25,
+    "code": "c1a6cc9e6624",
     "verdict": "tp",
     "note": "req.body.id used directly as the _id filter"
   },
@@ -284,6 +319,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/likeProductReviews.ts",
     "line": 36,
+    "code": "185eec067717",
     "verdict": "tp",
     "note": "req.body.id used directly as the _id filter"
   },
@@ -292,6 +328,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/likeProductReviews.ts",
     "line": 43,
+    "code": "61585d603e54",
     "verdict": "tp",
     "note": "req.body.id used directly as the _id filter"
   },
@@ -300,6 +337,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/likeProductReviews.ts",
     "line": 51,
+    "code": "185eec067717",
     "verdict": "tp",
     "note": "req.body.id used directly as the _id filter"
   },
@@ -308,6 +346,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/showProductReviews.ts",
     "line": 36,
+    "code": "876345f5daf8",
     "verdict": "tp",
     "note": "req.params.id concatenated into a $where expression"
   },
@@ -316,6 +355,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/trackOrder.ts",
     "line": 18,
+    "code": "9529d58a956d",
     "verdict": "tp",
     "note": "fixed since the first campaign: now reported|$where built from the request id"
   },
@@ -324,6 +364,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "routes/updateProductReviews.ts",
     "line": 18,
+    "code": "8c3bc323d53c",
     "verdict": "tp",
     "note": "fixed since the first campaign: now reported|req.body.id can be an operator object such as $ne"
   },
@@ -332,6 +373,7 @@
     "ruleId": "open-redirect",
     "file": "routes/redirect.ts",
     "line": 18,
+    "code": "1a482994b473",
     "verdict": "tp",
     "note": "res.redirect(query.to) with only an allowlist substring check"
   },
@@ -340,6 +382,7 @@
     "ruleId": "path-traversal",
     "file": "routes/fileServer.ts",
     "line": 32,
+    "code": "7bf73364de31",
     "verdict": "tp",
     "note": "True positive on Windows hosts (issue 486): file name is checked for slashes and an allowlisted extension before resolve, but a slash-only rejection is bypassable with a backslash traversal or a drive prefix."
   },
@@ -348,6 +391,7 @@
     "ruleId": "path-traversal",
     "file": "routes/keyServer.ts",
     "line": 14,
+    "code": "a51b5b5b68c7",
     "verdict": "tp",
     "note": "True positive on Windows hosts (issue 486): file name containing a slash is rejected, but a slash-only rejection is bypassable with a backslash traversal or a drive prefix."
   },
@@ -356,6 +400,7 @@
     "ruleId": "path-traversal",
     "file": "routes/logfileServer.ts",
     "line": 14,
+    "code": "7cfa922a6d62",
     "verdict": "tp",
     "note": "True positive on Windows hosts (issue 486): file name containing a slash is rejected, but a slash-only rejection is bypassable with a backslash traversal or a drive prefix."
   },
@@ -364,6 +409,7 @@
     "ruleId": "path-traversal",
     "file": "routes/profileImageUrlUpload.ts",
     "line": 29,
+    "code": "4976c02383cd",
     "verdict": "fp",
     "note": "path uses the user id and a whitelisted extension, not the raw url"
   },
@@ -372,6 +418,7 @@
     "ruleId": "path-traversal",
     "file": "routes/quarantineServer.ts",
     "line": 14,
+    "code": "3876b108c9d1",
     "verdict": "tp",
     "note": "True positive on Windows hosts (issue 486): file name containing a slash is rejected, but a slash-only rejection is bypassable with a backslash traversal or a drive prefix."
   },
@@ -380,6 +427,7 @@
     "ruleId": "sequelize-dynamic-query-text",
     "file": "routes/login.ts",
     "line": 34,
+    "code": "4614be9cf3e5",
     "verdict": "tp",
     "note": "req.body.email interpolated into raw SQL"
   },
@@ -388,6 +436,7 @@
     "ruleId": "sequelize-dynamic-query-text",
     "file": "routes/search.ts",
     "line": 23,
+    "code": "a3a71a550fb7",
     "verdict": "tp",
     "note": "req.query.q interpolated into raw SQL"
   },
@@ -396,6 +445,7 @@
     "ruleId": "ssrf-request-url",
     "file": "routes/profileImageUrlUpload.ts",
     "line": 24,
+    "code": "35860e394e03",
     "verdict": "tp",
     "note": "fetch(req.body.imageUrl) with no host restriction"
   },
@@ -404,6 +454,7 @@
     "ruleId": "weak-password-hash",
     "file": "models/user.ts",
     "line": 73,
+    "code": "c4a6e70e382e",
     "verdict": "tp",
     "note": "passwords stored as unsalted md5"
   },
@@ -412,6 +463,7 @@
     "ruleId": "weak-password-hash",
     "file": "routes/2fa.ts",
     "line": 107,
+    "code": "dcb08617e7c2",
     "verdict": "tp",
     "note": "compares an unsalted md5 password hash"
   },
@@ -420,6 +472,7 @@
     "ruleId": "weak-password-hash",
     "file": "routes/2fa.ts",
     "line": 152,
+    "code": "dcb08617e7c2",
     "verdict": "tp",
     "note": "compares an unsalted md5 password hash"
   },
@@ -428,6 +481,7 @@
     "ruleId": "weak-password-hash",
     "file": "routes/changePassword.ts",
     "line": 39,
+    "code": "b0d673ed526b",
     "verdict": "tp",
     "note": "compares an unsalted md5 password hash"
   },
@@ -436,6 +490,7 @@
     "ruleId": "weak-password-hash",
     "file": "routes/login.ts",
     "line": 34,
+    "code": "4614be9cf3e5",
     "verdict": "tp",
     "note": "login hashes the password with unsalted md5"
   },
@@ -444,6 +499,7 @@
     "ruleId": "zip-slip-extraction",
     "file": "routes/fileUpload.ts",
     "line": 34,
+    "code": "3d75177509ba",
     "verdict": "tp",
     "note": "archive entry name written under uploads with only a weak includes check"
   },
@@ -452,6 +508,7 @@
     "ruleId": "database-error-in-response",
     "file": "routes/likeProductReviews.ts",
     "line": 56,
+    "code": "7e55093d5a86",
     "verdict": "tp",
     "note": "raw DB error object returned in 500 response"
   },
@@ -460,6 +517,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "lib/startup/validateDependencies.ts",
     "line": 15,
+    "code": "1f5876d7eb64",
     "verdict": "fp",
     "note": "startup check of own package.json; failing loudly is intended"
   },
@@ -468,6 +526,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "server.ts",
     "line": 281,
+    "code": "12fcb60b855f",
     "verdict": "fp",
     "note": "small infra text files post-processed in memory, not streamable"
   },
@@ -476,6 +535,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "routes/order.ts",
     "line": 45,
+    "code": "8f6029221819",
     "verdict": "tp",
     "note": "pdfkit piped to file write stream with no error handler"
   },
@@ -484,6 +544,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "routes/videoHandler.ts",
     "line": 38,
+    "code": "1a70c480765a",
     "verdict": "tp",
     "note": "file read stream piped to res with no error handler"
   },
@@ -492,6 +553,7 @@
     "ruleId": "unbounded-list-query",
     "file": "routes/address.ts",
     "line": 11,
+    "code": "eeb48e870d66",
     "verdict": "fp",
     "note": "scoped to one user own addresses"
   },
@@ -500,6 +562,7 @@
     "ruleId": "unbounded-list-query",
     "file": "routes/authenticatedUsers.ts",
     "line": 12,
+    "code": "0b9ce5a2ce1c",
     "verdict": "tp",
     "note": "findAll over every user returned from handler"
   },
@@ -508,6 +571,7 @@
     "ruleId": "unbounded-list-query",
     "file": "routes/memory.ts",
     "line": 24,
+    "code": "e180fc35a587",
     "verdict": "tp",
     "note": "findAll memories with user include, no limit"
   },
@@ -516,6 +580,7 @@
     "ruleId": "unbounded-list-query",
     "file": "routes/passkey.ts",
     "line": 247,
+    "code": "bcc0a5ff46c5",
     "verdict": "fp",
     "note": "scoped to one user own passkeys"
   },
@@ -524,6 +589,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "frontend/src/app/score-board/score-board.component.html",
     "line": 41,
+    "code": "c66505ecde2e",
     "verdict": "tp",
     "note": "The one-pixel padding image omits the empty alt text appropriate for a spacer."
   },
@@ -532,6 +598,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "frontend/tsconfig.base.json",
     "line": 7,
+    "code": "41b1c959b3ff",
     "verdict": "tp",
     "note": "The Angular frontend base compiler config disables strict mode and is inherited by the application config chain."
   },
@@ -540,6 +607,7 @@
     "ruleId": "stray-console",
     "file": "server.ts",
     "line": 730,
+    "code": "4fb3711a9397",
     "verdict": "tp",
     "note": "The server startup restoration promise sends its caught exception directly to console on the non-test runtime path."
   },
@@ -548,6 +616,7 @@
     "ruleId": "double-type-assertion",
     "file": "data/datacache.ts",
     "line": 14,
+    "code": "1ecde25641bf",
     "verdict": "tp",
     "note": "An empty object is double-cast to a record of ready challenge models, bypassing the required key initialization check. The adjacent comment confirms the initialization gap."
   },
@@ -556,6 +625,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "frontend/src/assets/private/threejs-demo.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The application serves this Easter egg document with a text title and no document language."
   },
@@ -564,6 +634,7 @@
     "ruleId": "path-traversal",
     "file": "routes/vulnCodeFixes.ts",
     "line": 83,
+    "code": "c7800a0e6df3",
     "verdict": "fp",
     "note": "The handler returns early unless readFixes finds an entry from the on-disk directory listing with the corresponding filename prefix. The metadata read is constrained to keys with packaged fix files."
   },
@@ -572,6 +643,7 @@
     "ruleId": "path-traversal",
     "file": "routes/vulnCodeSnippet.ts",
     "line": 90,
+    "code": "138194bf0048",
     "verdict": "fp",
     "note": "The handler returns before reading metadata unless the key exists in the Map of coding challenge keys extracted from packaged source markers."
   },
@@ -580,6 +652,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "lib/utils.ts",
     "line": 41,
+    "code": "726577ffc8c2",
     "verdict": "fp",
     "note": "This substring comparison recognizes a spelling with literal quote escapes. Its caller also compares the unmodified spelling. The helper does not encode a string for a downstream parser."
   },
@@ -588,6 +661,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "routes/profileImageUrlUpload.ts",
     "line": 24,
+    "code": "35860e394e03",
     "verdict": "tp",
     "note": "The authenticated handler fetches the supplied image address and has no redirect policy or destination-time check."
   },
@@ -596,6 +670,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "lib/insecurity.ts",
     "line": 192,
+    "code": "0252902d43c0",
     "verdict": "fp",
     "note": "The apparent PUT in this file updates an in-memory token store. This middleware does not register a state-changing HTTP route."
   },
@@ -604,6 +679,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "server.ts",
     "line": 707,
+    "code": "08af0c1a336a",
     "verdict": "missed",
     "note": "Known miss (issue 471). POST /profile is registered at server.ts:707 and updateUserProfile reads req.cookies.token to update the username, with no CSRF check. The cookie parser is installed at server.ts:321. Other routes use security.isAuthorized(), which uses express-jwt and reads the Authorization header, so they do not establish ambient cookie auth."
   },
@@ -612,6 +688,7 @@
     "ruleId": "vm-sandbox-escape",
     "file": "routes/fileUpload.ts",
     "line": 114,
+    "code": "68fc24dda2ac",
     "verdict": "tp",
     "note": "The upload is passed to js-yaml 3 yaml.load, a host-realm object whose full schema allows !!js/function. A toJSON function then runs in the host when JSON.stringify is called, and the vm does not isolate it."
   },
@@ -620,6 +697,7 @@
     "ruleId": "vm-sandbox-escape",
     "file": "routes/b2bOrder.ts",
     "line": 23,
+    "code": "94cc1cb67f3d",
     "verdict": "tp",
     "note": "The request body's orderLinesData is evaluated as code by notevil inside a node:vm context. This is the intentional RCE challenge."
   },
@@ -628,6 +706,7 @@
     "ruleId": "vm-sandbox-escape",
     "file": "lib/xml.ts",
     "line": 38,
+    "code": "8c548398418a",
     "verdict": "fp",
     "note": "The vm runs a constant libxml2 parse call only to enforce a timeout. The untrusted input is XML data, not JavaScript (its XXE risk belongs to a separate rule)."
   },
@@ -636,6 +715,7 @@
     "ruleId": "sequelize-missing-raw",
     "file": "routes/address.ts",
     "line": 11,
+    "code": "eeb48e870d66",
     "verdict": "tp",
     "note": "AddressModel.findAll constructs instances solely for the JSON response. No address instance methods are used."
   },
@@ -644,6 +724,7 @@
     "ruleId": "sequelize-missing-raw",
     "file": "routes/address.ts",
     "line": 18,
+    "code": "6c4bef83c741",
     "verdict": "tp",
     "note": "The ID lookup checks for null and serializes the address directly, without using model methods."
   },
@@ -652,6 +733,7 @@
     "ruleId": "sequelize-missing-raw",
     "file": "routes/passkey.ts",
     "line": 247,
+    "code": "bcc0a5ff46c5",
     "verdict": "tp",
     "note": "Passkey rows are mapped to plain scalar response fields after findAll without any instance operations."
   },
@@ -660,6 +742,7 @@
     "ruleId": "sequelize-missing-raw",
     "file": "routes/securityQuestion.ts",
     "line": 22,
+    "code": "1dab5967a625",
     "verdict": "tp",
     "note": "The security question is loaded by primary key and immediately passed to res.json without instance operations."
   },
@@ -668,6 +751,7 @@
     "ruleId": "find-then-create-race",
     "file": "routes/passkey.ts",
     "line": 148,
+    "code": "d6b2fc8510bf",
     "verdict": "missed",
     "note": "The lookup by credentialID at line 140 and insert at line 148 are separate operations. models/passkey.ts defines credentialID as a plain string with no unique key, so concurrent inserts can duplicate it."
   },
@@ -676,6 +760,7 @@
     "ruleId": "a11y-button-missing-type",
     "file": "frontend/src/app/photo-wall/photo-wall.component.html",
     "line": 94,
+    "code": "37ce8784bf32",
     "verdict": "fp",
     "note": "The photo-wall submitButton is the intended submit control, labelled BTN_SUBMIT. save() uploads the memory and the reactive form has no second submit handler. The adjacent file picker explicitly uses type=button."
   },
@@ -684,6 +769,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "frontend/src/app/forgot-password/forgot-password.component.html",
     "line": 25,
+    "code": "d406da66a763",
     "verdict": "tp",
     "note": "The account recovery input explicitly asks for the user's own email, binds forgotPasswordForm.email and lacks an autocomplete token."
   },
@@ -692,6 +778,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "frontend/src/app/register/register.component.html",
     "line": 16,
+    "code": "b3681e53532f",
     "verdict": "missed",
     "note": "The registration emailControl text input binds registerForm.email and declares Email address field. The component validates and submits that personal email for the new account. There is no autocomplete attribute."
   },
@@ -700,6 +787,7 @@
     "ruleId": "explicit-any",
     "file": "frontend/src/app/last-login-ip/last-login-ip.component.ts",
     "line": 23,
+    "code": "1f206968a7bd",
     "verdict": "tp",
     "note": "lastLoginIp has an any annotation despite the string initializer."
   },
@@ -708,6 +796,7 @@
     "ruleId": "double-type-assertion",
     "file": "frontend/src/hacking-instructor/index.ts",
     "line": 89,
+    "code": "219595d397a2",
     "verdict": "tp",
     "note": "The missing target branch explicitly returns null as unknown as HTMLElement."
   },
@@ -716,6 +805,7 @@
     "ruleId": "large-module",
     "file": "server.ts",
     "line": 1,
+    "code": "f779b662a5fb",
     "verdict": "tp",
     "note": "The server startup and shutdown module exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -724,6 +814,7 @@
     "ruleId": "deep-control-flow",
     "file": "frontend/src/assets/private/three.js",
     "line": 17098,
+    "code": "af63a3002ccc",
     "verdict": "fp",
     "note": "renderLine belongs to a bundled Three.js asset with third-party authorship in its header."
   },
@@ -732,6 +823,7 @@
     "ruleId": "high-branch-complexity",
     "file": "frontend/src/assets/private/three.js",
     "line": 12036,
+    "code": "fb7c6f8cf8b4",
     "verdict": "fp",
     "note": "parseModel belongs to the third-party Three.js asset, outside the application's own control flow."
   },
@@ -740,6 +832,7 @@
     "ruleId": "duplicate-implementation",
     "file": "frontend/src/assets/private/three.js",
     "line": 12519,
+    "code": "b382a6a20a75",
     "verdict": "fp",
     "note": "The identical load methods are part of the bundled third-party Three.js revision 67 asset."
   },
@@ -748,6 +841,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "frontend/src/app/login/login.component.html",
     "line": 18,
+    "code": "2c0673b5fdf1",
     "verdict": "tp",
     "note": "The sign-in form asks for the visitor's email without indicating the input purpose to autofill."
   },
@@ -756,6 +850,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "routes/web3Wallet.ts",
     "line": 26,
+    "code": "699938a844a2",
     "verdict": "tp",
     "note": "Registration awaits the provider import before setting the shared listener flag. Concurrent requests can each create a lasting subscription with no disposal."
   },
@@ -764,6 +859,7 @@
     "ruleId": "path-traversal",
     "file": "routes/vulnCodeSnippet.ts",
     "line": 89,
+    "code": "11c3249ff61c",
     "verdict": "fp",
     "note": "retrieveCodeSnippet returns null for keys outside the registered challenges map. The handler exits on missing entries and exceptions before the file check."
   },
@@ -772,6 +868,7 @@
     "ruleId": "path-traversal",
     "file": "server.ts",
     "line": 281,
+    "code": "12fcb60b855f",
     "verdict": "fp",
     "note": "The handler normalizes the rooted URL path before converting it to a relative path and checks the resolved infrastructure location before reading."
   }

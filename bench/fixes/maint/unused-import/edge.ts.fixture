@@ -1,0 +1,6 @@
+// paths helpers
+import { join,   resolve } from 'node:path'; // trailing note
+import { basename } from 'node:path';
+
+export const target = join('a', 'b');
+export const name = basename(target);

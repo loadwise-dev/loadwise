@@ -1,0 +1,29 @@
+{
+  "description": "Labelled sites from projects Loadwise was not tuned on. A performance, reliability or security rule shows its findings by default only when this pool admits it; see scripts/rule-admission.ts.",
+  "holdoutLabels": "bench/corpus/holdout/labels",
+  "blindLabels": ["bench/corpus/blind/fresh-1/labels", "bench/corpus/blind/fresh-2/labels"],
+  "devLabels": "bench/corpus/labels",
+  "devRepos": [
+    "PeerTube",
+    "umami",
+    "dub",
+    "ghostfolio",
+    "trigger.dev",
+    "typebot.io",
+    "postiz-app",
+    "dittofeed",
+    "rallly",
+    "lobe-chat",
+    "actual",
+    "infisical",
+    "teable",
+    "nocodb"
+  ],
+  "pillars": ["perf", "rel", "sec"],
+  "criteria": {
+    "minLabelledSites": 8,
+    "minRepos": 2,
+    "minPrecision": 0.6,
+    "minLowerBound": 0.35
+  }
+}

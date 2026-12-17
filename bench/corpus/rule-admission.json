@@ -1,0 +1,1431 @@
+{
+  "pool": "bench/corpus/admission-pool.json",
+  "criteria": {
+    "minLabelledSites": 8,
+    "minRepos": 2,
+    "minPrecision": 0.6,
+    "minLowerBound": 0.35
+  },
+  "rules": [
+    {
+      "rule": "angular-ngfor-missing-trackby",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "angular-route-missing-title",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 1,
+      "repos": 1,
+      "precision": 1,
+      "lowerBound": 0.2065,
+      "admitted": false
+    },
+    {
+      "rule": "angular-template-method-call",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 5,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "angular-track-by-index",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 2,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "array-repeated-find",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 37,
+      "repos": 17,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "array-repeated-membership",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 8,
+      "repos": 5,
+      "precision": 0.125,
+      "lowerBound": 0.0224,
+      "admitted": false
+    },
+    {
+      "rule": "dom-layout-thrashing",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 4,
+      "repos": 4,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 2,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "drizzle-query-in-loop",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 7,
+      "repos": 3,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "external-call-in-transaction",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 1,
+      "repos": 1,
+      "precision": 1,
+      "lowerBound": 0.2065,
+      "admitted": false
+    },
+    {
+      "rule": "filter-for-existence",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 6,
+      "repos": 6,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 2,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "frontend-navigation-without-link",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 14,
+      "repos": 5,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "frontend-render-blocking-script",
+      "pillar": "perf",
+      "tp": 3,
+      "n": 10,
+      "repos": 6,
+      "precision": 0.3,
+      "lowerBound": 0.1078,
+      "admitted": false
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 5,
+      "repos": 3,
+      "precision": 0.2,
+      "lowerBound": 0.0362,
+      "admitted": false
+    },
+    {
+      "rule": "index-missing-filter",
+      "pillar": "perf",
+      "tp": 4,
+      "n": 13,
+      "repos": 7,
+      "precision": 0.3077,
+      "lowerBound": 0.1268,
+      "admitted": false
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "pillar": "perf",
+      "tp": 2,
+      "n": 8,
+      "repos": 3,
+      "precision": 0.25,
+      "lowerBound": 0.0715,
+      "admitted": false
+    },
+    {
+      "rule": "index-missing-order",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 3,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "pillar": "perf",
+      "tp": 32,
+      "n": 32,
+      "repos": 13,
+      "precision": 1,
+      "lowerBound": 0.8928,
+      "admitted": true
+    },
+    {
+      "rule": "json-roundtrip-clone",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 13,
+      "repos": 8,
+      "precision": 0.0769,
+      "lowerBound": 0.0137,
+      "admitted": false
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 54,
+      "repos": 25,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "list-query-overfetch",
+      "pillar": "perf",
+      "tp": 4,
+      "n": 13,
+      "repos": 7,
+      "precision": 0.3077,
+      "lowerBound": 0.1268,
+      "admitted": false
+    },
+    {
+      "rule": "loop-copy-accumulator",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 26,
+      "repos": 11,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "next-missing-route-metadata",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 3,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "pillar": "perf",
+      "tp": 10,
+      "n": 66,
+      "repos": 25,
+      "precision": 0.1515,
+      "lowerBound": 0.0844,
+      "admitted": false
+    },
+    {
+      "rule": "node-sync-compression-in-async",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 11,
+      "repos": 6,
+      "precision": 0.0909,
+      "lowerBound": 0.0162,
+      "admitted": false
+    },
+    {
+      "rule": "node-sync-crypto-in-async",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 3,
+      "repos": 3,
+      "precision": 0.3333,
+      "lowerBound": 0.0615,
+      "admitted": false
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "pillar": "perf",
+      "tp": 3,
+      "n": 40,
+      "repos": 14,
+      "precision": 0.075,
+      "lowerBound": 0.0258,
+      "admitted": false
+    },
+    {
+      "rule": "node-sync-process-in-async",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 5,
+      "repos": 3,
+      "precision": 0.2,
+      "lowerBound": 0.0362,
+      "admitted": false
+    },
+    {
+      "rule": "nuxt-missing-route-metadata",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 4,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "orm-first-materialization",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "pillar": "perf",
+      "tp": 2,
+      "n": 13,
+      "repos": 5,
+      "precision": 0.1538,
+      "lowerBound": 0.0433,
+      "admitted": false
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "pillar": "perf",
+      "tp": 5,
+      "n": 6,
+      "repos": 3,
+      "precision": 0.8333,
+      "lowerBound": 0.4365,
+      "admitted": false
+    },
+    {
+      "rule": "pg-first-materialization",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 3,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "pg-query-in-loop",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 2,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-count-for-existence",
+      "pillar": "perf",
+      "tp": 2,
+      "n": 2,
+      "repos": 1,
+      "precision": 1,
+      "lowerBound": 0.3424,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-distinct-in-memory",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 7,
+      "repos": 3,
+      "precision": 0.1429,
+      "lowerBound": 0.0257,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-query-in-loop",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 20,
+      "repos": 8,
+      "precision": 0.05,
+      "lowerBound": 0.0089,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-relation-count-in-list",
+      "pillar": "perf",
+      "tp": 4,
+      "n": 5,
+      "repos": 3,
+      "precision": 0.8,
+      "lowerBound": 0.3755,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 8,
+      "repos": 4,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "react-component-defined-in-component",
+      "pillar": "perf",
+      "tp": 12,
+      "n": 16,
+      "repos": 9,
+      "precision": 0.75,
+      "lowerBound": 0.505,
+      "admitted": true
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "pillar": "perf",
+      "tp": 18,
+      "n": 54,
+      "repos": 21,
+      "precision": 0.3333,
+      "lowerBound": 0.2224,
+      "admitted": false
+    },
+    {
+      "rule": "react-fetch-in-effect-no-abort",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 11,
+      "repos": 7,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "pillar": "perf",
+      "tp": 3,
+      "n": 25,
+      "repos": 12,
+      "precision": 0.12,
+      "lowerBound": 0.0417,
+      "admitted": false
+    },
+    {
+      "rule": "redis-command-in-loop",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 4,
+      "repos": 3,
+      "precision": 0.25,
+      "lowerBound": 0.0456,
+      "admitted": false
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "pillar": "perf",
+      "tp": 1,
+      "n": 31,
+      "repos": 13,
+      "precision": 0.0323,
+      "lowerBound": 0.0057,
+      "admitted": false
+    },
+    {
+      "rule": "sequential-http-in-loop",
+      "pillar": "perf",
+      "tp": 2,
+      "n": 20,
+      "repos": 13,
+      "precision": 0.1,
+      "lowerBound": 0.0279,
+      "admitted": false
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "pillar": "perf",
+      "tp": 14,
+      "n": 47,
+      "repos": 20,
+      "precision": 0.2979,
+      "lowerBound": 0.1865,
+      "admitted": false
+    },
+    {
+      "rule": "service-query-in-loop",
+      "pillar": "perf",
+      "tp": 2,
+      "n": 4,
+      "repos": 2,
+      "precision": 0.5,
+      "lowerBound": 0.15,
+      "admitted": false
+    },
+    {
+      "rule": "session-memory-store",
+      "pillar": "perf",
+      "tp": 3,
+      "n": 4,
+      "repos": 2,
+      "precision": 0.75,
+      "lowerBound": 0.3006,
+      "admitted": false
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 10,
+      "repos": 4,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "svelte-each-missing-key",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 3,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "unbounded-list-query",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 3,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 15,
+      "repos": 11,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "vue-index-as-key",
+      "pillar": "perf",
+      "tp": 2,
+      "n": 9,
+      "repos": 3,
+      "precision": 0.2222,
+      "lowerBound": 0.0632,
+      "admitted": false
+    },
+    {
+      "rule": "vue-v-for-missing-key",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "whole-payload-in-memory",
+      "pillar": "perf",
+      "tp": 0,
+      "n": 6,
+      "repos": 4,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "async-array-predicate",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "pillar": "rel",
+      "tp": 14,
+      "n": 45,
+      "repos": 27,
+      "precision": 0.3111,
+      "lowerBound": 0.1953,
+      "admitted": false
+    },
+    {
+      "rule": "async-promise-executor",
+      "pillar": "rel",
+      "tp": 1,
+      "n": 13,
+      "repos": 7,
+      "precision": 0.0769,
+      "lowerBound": 0.0137,
+      "admitted": false
+    },
+    {
+      "rule": "async-route-unhandled-rejection",
+      "pillar": "rel",
+      "tp": 3,
+      "n": 5,
+      "repos": 4,
+      "precision": 0.6,
+      "lowerBound": 0.2307,
+      "admitted": false
+    },
+    {
+      "rule": "browser-not-closed",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "child-process-without-error-listener",
+      "pillar": "rel",
+      "tp": 2,
+      "n": 12,
+      "repos": 9,
+      "precision": 0.1667,
+      "lowerBound": 0.047,
+      "admitted": false
+    },
+    {
+      "rule": "drizzle-unfiltered-write",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "error-logged-without-stack",
+      "pillar": "rel",
+      "tp": 21,
+      "n": 44,
+      "repos": 23,
+      "precision": 0.4773,
+      "lowerBound": 0.3375,
+      "admitted": false
+    },
+    {
+      "rule": "error-rethrown-without-cause",
+      "pillar": "rel",
+      "tp": 12,
+      "n": 22,
+      "repos": 11,
+      "precision": 0.5455,
+      "lowerBound": 0.3466,
+      "admitted": false
+    },
+    {
+      "rule": "file-handle-not-closed",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "find-then-create-race",
+      "pillar": "rel",
+      "tp": 2,
+      "n": 5,
+      "repos": 4,
+      "precision": 0.4,
+      "lowerBound": 0.1176,
+      "admitted": false
+    },
+    {
+      "rule": "floating-promise",
+      "pillar": "rel",
+      "tp": 35,
+      "n": 71,
+      "repos": 31,
+      "precision": 0.493,
+      "lowerBound": 0.3801,
+      "admitted": false
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "pillar": "rel",
+      "tp": 40,
+      "n": 85,
+      "repos": 33,
+      "precision": 0.4706,
+      "lowerBound": 0.3681,
+      "admitted": false
+    },
+    {
+      "rule": "interval-not-cleared",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 14,
+      "repos": 10,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "pillar": "rel",
+      "tp": 1,
+      "n": 44,
+      "repos": 21,
+      "precision": 0.0227,
+      "lowerBound": 0.004,
+      "admitted": false
+    },
+    {
+      "rule": "lit-state-mutated-in-place",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 3,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "loop-index-past-length",
+      "pillar": "rel",
+      "tp": 1,
+      "n": 1,
+      "repos": 1,
+      "precision": 1,
+      "lowerBound": 0.2065,
+      "admitted": false
+    },
+    {
+      "rule": "next-server-env-in-client",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 2,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "orm-unfiltered-write",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "promise-return-escapes-catch",
+      "pillar": "rel",
+      "tp": 21,
+      "n": 37,
+      "repos": 19,
+      "precision": 0.5676,
+      "lowerBound": 0.4091,
+      "admitted": false
+    },
+    {
+      "rule": "react-list-missing-key",
+      "pillar": "rel",
+      "tp": 12,
+      "n": 17,
+      "repos": 11,
+      "precision": 0.7059,
+      "lowerBound": 0.4687,
+      "admitted": true
+    },
+    {
+      "rule": "request-number-unvalidated",
+      "pillar": "rel",
+      "tp": 4,
+      "n": 7,
+      "repos": 4,
+      "precision": 0.5714,
+      "lowerBound": 0.2505,
+      "admitted": false
+    },
+    {
+      "rule": "retry-without-backoff",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 3,
+      "repos": 3,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "return-in-finally",
+      "pillar": "rel",
+      "tp": 4,
+      "n": 7,
+      "repos": 4,
+      "precision": 0.5714,
+      "lowerBound": 0.2505,
+      "admitted": false
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "pillar": "rel",
+      "tp": 9,
+      "n": 30,
+      "repos": 14,
+      "precision": 0.3,
+      "lowerBound": 0.1666,
+      "admitted": false
+    },
+    {
+      "rule": "swallowed-error",
+      "pillar": "rel",
+      "tp": 4,
+      "n": 84,
+      "repos": 31,
+      "precision": 0.0476,
+      "lowerBound": 0.0187,
+      "admitted": false
+    },
+    {
+      "rule": "switch-not-exhaustive",
+      "pillar": "rel",
+      "tp": 2,
+      "n": 13,
+      "repos": 9,
+      "precision": 0.1538,
+      "lowerBound": 0.0433,
+      "admitted": false
+    },
+    {
+      "rule": "test-cleanup-after-await",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "throw-non-error",
+      "pillar": "rel",
+      "tp": 3,
+      "n": 17,
+      "repos": 11,
+      "precision": 0.1765,
+      "lowerBound": 0.0619,
+      "admitted": false
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "pillar": "rel",
+      "tp": 5,
+      "n": 60,
+      "repos": 25,
+      "precision": 0.0833,
+      "lowerBound": 0.0361,
+      "admitted": false
+    },
+    {
+      "rule": "uncaught-exception-continues",
+      "pillar": "rel",
+      "tp": 4,
+      "n": 8,
+      "repos": 6,
+      "precision": 0.5,
+      "lowerBound": 0.2152,
+      "admitted": false
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "pillar": "rel",
+      "tp": 3,
+      "n": 15,
+      "repos": 10,
+      "precision": 0.2,
+      "lowerBound": 0.0705,
+      "admitted": false
+    },
+    {
+      "rule": "unguarded-boundary-access",
+      "pillar": "rel",
+      "tp": 4,
+      "n": 36,
+      "repos": 20,
+      "precision": 0.1111,
+      "lowerBound": 0.0441,
+      "admitted": false
+    },
+    {
+      "rule": "unreachable-code",
+      "pillar": "rel",
+      "tp": 7,
+      "n": 10,
+      "repos": 4,
+      "precision": 0.7,
+      "lowerBound": 0.3968,
+      "admitted": true
+    },
+    {
+      "rule": "vite-env-missing-prefix",
+      "pillar": "rel",
+      "tp": 0,
+      "n": 4,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "pillar": "sec",
+      "tp": 3,
+      "n": 27,
+      "repos": 15,
+      "precision": 0.1111,
+      "lowerBound": 0.0385,
+      "admitted": false
+    },
+    {
+      "rule": "committed-secret",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 18,
+      "repos": 11,
+      "precision": 0.0556,
+      "lowerBound": 0.0099,
+      "admitted": false
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "pillar": "sec",
+      "tp": 3,
+      "n": 12,
+      "repos": 5,
+      "precision": 0.25,
+      "lowerBound": 0.0889,
+      "admitted": false
+    },
+    {
+      "rule": "config-unsafe-security-header",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 2,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 3,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "cors-credentials-any-origin",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 9,
+      "repos": 7,
+      "precision": 0.1111,
+      "lowerBound": 0.0199,
+      "admitted": false
+    },
+    {
+      "rule": "database-error-in-response",
+      "pillar": "sec",
+      "tp": 4,
+      "n": 4,
+      "repos": 2,
+      "precision": 1,
+      "lowerBound": 0.5101,
+      "admitted": false
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "pillar": "sec",
+      "tp": 30,
+      "n": 57,
+      "repos": 25,
+      "precision": 0.5263,
+      "lowerBound": 0.3992,
+      "admitted": false
+    },
+    {
+      "rule": "dockerfile-secret-in-build",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 6,
+      "repos": 4,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "dockerfile-unpinned-base-image",
+      "pillar": "sec",
+      "tp": 4,
+      "n": 5,
+      "repos": 5,
+      "precision": 0.8,
+      "lowerBound": 0.3755,
+      "admitted": false
+    },
+    {
+      "rule": "error-stack-in-response",
+      "pillar": "sec",
+      "tp": 2,
+      "n": 4,
+      "repos": 3,
+      "precision": 0.5,
+      "lowerBound": 0.15,
+      "admitted": false
+    },
+    {
+      "rule": "escape-replace-incomplete",
+      "pillar": "sec",
+      "tp": 5,
+      "n": 17,
+      "repos": 10,
+      "precision": 0.2941,
+      "lowerBound": 0.1328,
+      "admitted": false
+    },
+    {
+      "rule": "frontend-storage-secret-token",
+      "pillar": "sec",
+      "tp": 5,
+      "n": 10,
+      "repos": 7,
+      "precision": 0.5,
+      "lowerBound": 0.2366,
+      "admitted": false
+    },
+    {
+      "rule": "github-actions-pull-request-target-checkout",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 2,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "github-actions-script-injection",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "pillar": "sec",
+      "tp": 90,
+      "n": 105,
+      "repos": 32,
+      "precision": 0.8571,
+      "lowerBound": 0.7776,
+      "admitted": true
+    },
+    {
+      "rule": "hardcoded-secret",
+      "pillar": "sec",
+      "tp": 2,
+      "n": 19,
+      "repos": 12,
+      "precision": 0.1053,
+      "lowerBound": 0.0294,
+      "admitted": false
+    },
+    {
+      "rule": "insecure-cipher",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 4,
+      "repos": 3,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "pillar": "sec",
+      "tp": 3,
+      "n": 12,
+      "repos": 10,
+      "precision": 0.25,
+      "lowerBound": 0.0889,
+      "admitted": false
+    },
+    {
+      "rule": "jenkinsfile-credential-interpolation",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 1,
+      "repos": 1,
+      "precision": 1,
+      "lowerBound": 0.2065,
+      "admitted": false
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 2,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "jwt-none-algorithm",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 2,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "pillar": "sec",
+      "tp": 4,
+      "n": 5,
+      "repos": 2,
+      "precision": 0.8,
+      "lowerBound": 0.3755,
+      "admitted": false
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 3,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "jwt-weak-secret-literal",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 4,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "nest-validation-without-whitelist",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 4,
+      "repos": 2,
+      "precision": 0.25,
+      "lowerBound": 0.0456,
+      "admitted": false
+    },
+    {
+      "rule": "open-redirect",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 20,
+      "repos": 10,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "path-traversal",
+      "pillar": "sec",
+      "tp": 4,
+      "n": 23,
+      "repos": 10,
+      "precision": 0.1739,
+      "lowerBound": 0.0698,
+      "admitted": false
+    },
+    {
+      "rule": "plaintext-password-storage",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 6,
+      "repos": 4,
+      "precision": 0.1667,
+      "lowerBound": 0.0301,
+      "admitted": false
+    },
+    {
+      "rule": "postmessage-missing-origin-check",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 9,
+      "repos": 4,
+      "precision": 0.1111,
+      "lowerBound": 0.0199,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-operator-injection",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 3,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "prisma-raw-unsafe-dynamic",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 2,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "prototype-pollution",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 8,
+      "repos": 5,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "pillar": "sec",
+      "tp": 4,
+      "n": 8,
+      "repos": 7,
+      "precision": 0.5,
+      "lowerBound": 0.2152,
+      "admitted": false
+    },
+    {
+      "rule": "regex-from-input",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "secret-compared-non-constant-time",
+      "pillar": "sec",
+      "tp": 21,
+      "n": 28,
+      "repos": 14,
+      "precision": 0.75,
+      "lowerBound": 0.5664,
+      "admitted": true
+    },
+    {
+      "rule": "secret-in-log",
+      "pillar": "sec",
+      "tp": 2,
+      "n": 14,
+      "repos": 8,
+      "precision": 0.1429,
+      "lowerBound": 0.0401,
+      "admitted": false
+    },
+    {
+      "rule": "secret-in-url-query",
+      "pillar": "sec",
+      "tp": 7,
+      "n": 25,
+      "repos": 12,
+      "precision": 0.28,
+      "lowerBound": 0.1428,
+      "admitted": false
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 3,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "server-action-missing-auth",
+      "pillar": "sec",
+      "tp": 3,
+      "n": 17,
+      "repos": 7,
+      "precision": 0.1765,
+      "lowerBound": 0.0619,
+      "admitted": false
+    },
+    {
+      "rule": "ssrf-redirect-bypass",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 24,
+      "repos": 11,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "ssrf-request-url",
+      "pillar": "sec",
+      "tp": 1,
+      "n": 17,
+      "repos": 10,
+      "precision": 0.0588,
+      "lowerBound": 0.0105,
+      "admitted": false
+    },
+    {
+      "rule": "storage-object-public-acl",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 2,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "template-autoescape-disabled",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 6,
+      "repos": 3,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "template-injection",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "tls-verification-disabled",
+      "pillar": "sec",
+      "tp": 6,
+      "n": 14,
+      "repos": 7,
+      "precision": 0.4286,
+      "lowerBound": 0.2138,
+      "admitted": false
+    },
+    {
+      "rule": "typeorm-dynamic-query-text",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 4,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "weak-password-hash",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 9,
+      "repos": 6,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "web-server-version-exposed",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 1,
+      "repos": 1,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    },
+    {
+      "rule": "zip-slip-extraction",
+      "pillar": "sec",
+      "tp": 0,
+      "n": 3,
+      "repos": 2,
+      "precision": 0,
+      "lowerBound": 0,
+      "admitted": false
+    }
+  ]
+}

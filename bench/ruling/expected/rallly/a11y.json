@@ -1,0 +1,44 @@
+{
+  "repo": "rallly",
+  "commit": "3eb3a9700163a27b1b2514723786a058df1b74cc",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/ui/src/event-calendar/event-calendar-resource-view.tsx",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/ui/src/event-calendar/event-calendar-time-grid.tsx",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "apps/web/src/components/image-upload/image-upload.tsx",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "apps/web/src/features/contact/components/import-contacts-dialog.tsx",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "apps/web/src/features/poll/components/invite-by-email-dialog.tsx",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

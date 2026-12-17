@@ -1,0 +1,737 @@
+{
+  "repo": "rallly",
+  "commit": "3eb3a9700163a27b1b2514723786a058df1b74cc",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "array-repeated-membership",
+      "file": "apps/web/src/features/conferencing/constants.ts",
+      "lineHash": "22ffbad0bc76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "apps/web/src/features/conferencing/loaders.ts",
+      "lineHash": "175fc5d0cdd6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "apps/web/src/features/poll/utils.ts",
+      "lineHash": "ca114b6c01bc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "apps/web/src/instrumentation.ts",
+      "lineHash": "f20c71417a0c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/database/prisma/seed/personas/helpers.ts",
+      "lineHash": "9e7e88bdb751",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/database/prisma/seed/personas/helpers.ts",
+      "lineHash": "c8b39fd42ed6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/translations/src/run.ts",
+      "lineHash": "11b7c33538eb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/ui/src/event-calendar/event-calendar-recurrence.tsx",
+      "lineHash": "96fbc3b9a578",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/ui/src/event-calendar/event-calendar-recurrence.tsx",
+      "lineHash": "ff3b20900bd4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/ui/src/event-calendar/event-calendar.tsx",
+      "lineHash": "0e997f0c6d64",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/ui/src/event-calendar/event-calendar.tsx",
+      "lineHash": "2039216f57cc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "packages/posthog/src/client.ts",
+      "lineHash": "e1dbb3c5fa52",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "apps/landing/src/components/home/hero-backdrop.tsx",
+      "lineHash": "8b3bbd370004",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/database/prisma/migrations/20220511180705_naming_convention_update/migration.sql",
+      "lineHash": "8d716fc12da6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/database/prisma/migrations/20251202151504_better_auth_joins/migration.sql",
+      "lineHash": "72241d0d83f8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/database/prisma/migrations/20260514165732_migrate_hash_indexes_to_btree_small_tables/migration.sql",
+      "lineHash": "59da1153ddfa",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "apps/web/src/lib/asset-load-report.ts",
+      "lineHash": "155c81e8eeff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/posthog/src/scripts/backfill-space-type.ts",
+      "lineHash": "613c0ed3d0a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/posthog/src/scripts/purge-guest-profiles.ts",
+      "lineHash": "613c0ed3d0a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "be02f5e5b62c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "13038f98d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "1dcde45eaa15",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "200577ef6ac0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "3adecb7a32fe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "4681ba824f85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "57c019bd411c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "585a7d8de9b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "5c740f1ff732",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "5d588a35440e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "6a57718e5598",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "6f7c971e69d4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "7a8cf08179bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "8181c60ffb99",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "8181c60ffb99",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "9990682a1a83",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "9990682a1a83",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "b92f87b5ca51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "b92f87b5ca51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "bae6737b5ca4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "f5bb169ab08b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "fa6f21644645",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.test.ts",
+      "lineHash": "fd410157a49d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "0156de674168",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "a2c9e7c7ce73",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "b97f134894fd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "c5d430b84ef2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "c5d430b84ef2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/posts.ts",
+      "lineHash": "da78a057b7a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "0053541310cf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "0053541310cf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "1c3ea0a82421",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "1e4de4be4ef2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "30c4244714bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "3b766dcc91a1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "61386bcadab9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "63df7841b63d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "63df7841b63d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "6e5c114a41db",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "769fa655ff1e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "97851b428faa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "9957fa603972",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "9957fa603972",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "a2c9e7c7ce73",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "e73d4e5eed20",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "e73d4e5eed20",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/translations/src/run.test.ts",
+      "lineHash": "e9b82f372961",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "apps/web/src/components/modal/modal-provider.tsx",
+      "lineHash": "f47b8855be6e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "apps/web/src/features/contact/client.tsx",
+      "lineHash": "5c398095d139",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "apps/web/src/features/navigation/components/command-menu/command-menu.tsx",
+      "lineHash": "e5a5c9cb43a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "apps/web/src/features/navigation/components/settings-search.tsx",
+      "lineHash": "e5a5c9cb43a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "apps/web/src/features/poll/components/visibility.tsx",
+      "lineHash": "f47b8855be6e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/event-calendar/event-calendar-agenda-view.tsx",
+      "lineHash": "3f669715d517",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/event-calendar/event-calendar-event.tsx",
+      "lineHash": "3b64d89ad951",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/event-calendar/event-calendar-month-view.tsx",
+      "lineHash": "9838fb83e125",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/event-calendar/event-calendar-resource-view.tsx",
+      "lineHash": "7eb7c50eba76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/event-calendar/event-calendar-time-grid.tsx",
+      "lineHash": "7ec2dfcd6260",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/form.tsx",
+      "lineHash": "0a00433d484d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "packages/ui/src/form.tsx",
+      "lineHash": "202fec2cd0e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/landing/src/components/home/how-it-works/decide-step-demo.tsx",
+      "lineHash": "e42ddaec7278",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/landing/src/components/tools/time-zone-planner/planner.tsx",
+      "lineHash": "9158be3a81b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/web/src/app/[locale]/(space)/(dashboard)/components/events-list.tsx",
+      "lineHash": "9158be3a81b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/web/src/app/[locale]/(space)/(dashboard)/members/loading.tsx",
+      "lineHash": "9158be3a81b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/web/src/app/[locale]/invite/[urlId]/components/help/decide-step-demo.tsx",
+      "lineHash": "e42ddaec7278",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/web/src/features/contact/components/import-contacts-dialog.tsx",
+      "lineHash": "953064be731e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/web/src/features/poll/components/forms/poll-options-form/month-calendar/month-calendar.tsx",
+      "lineHash": "9158be3a81b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "apps/web/src/features/poll/components/forms/poll-options-form/month-calendar/month-calendar.tsx",
+      "lineHash": "9158be3a81b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "packages/ui/src/code-block.tsx",
+      "lineHash": "2f97ef888bea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "apps/landing/src/components/home/hero-backdrop.tsx",
+      "lineHash": "15c362af9d37",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "apps/web/src/components/scroll-container.tsx",
+      "lineHash": "591bb0fb2cf9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "apps/web/src/components/scroll-container.tsx",
+      "lineHash": "b998e317d948",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "apps/web/src/features/poll/invite/components/invite-open-recorder.tsx",
+      "lineHash": "528d151c0f88",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "packages/ui/src/event-calendar/event-calendar-resource-view.tsx",
+      "lineHash": "f1bff778f953",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "packages/ui/src/event-calendar/event-calendar-time-grid.tsx",
+      "lineHash": "f1bff778f953",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "apps/web/tests/zoom-deauthorization.spec.ts",
+      "lineHash": "4f2e9b199401",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/landing/src/components/tools/time-zone-planner/time.ts",
+      "lineHash": "5701fda74a5e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/format.ts",
+      "lineHash": "a0933d5922d2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/format.ts",
+      "lineHash": "a856600ea4ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/format.ts",
+      "lineHash": "c065303618f5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/format.ts",
+      "lineHash": "f0485aeca0a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/locales.ts",
+      "lineHash": "06033c6b1686",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/locales.ts",
+      "lineHash": "a41347b5cd26",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/time-zone-overrides.ts",
+      "lineHash": "5a5a2f64e38b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "apps/web/src/lib/datetime/wall-time.ts",
+      "lineHash": "934624da66b1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "packages/translations/src/validate.ts",
+      "lineHash": "fea48aabaac1",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

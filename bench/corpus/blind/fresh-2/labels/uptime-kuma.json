@@ -1,0 +1,570 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "src/pages/EditMaintenance.vue",
+    "line": 238,
+    "verdict": "fp",
+    "note": "lastDays is a fixed list of checkbox options that is never inserted into or reordered, and each checkbox binds to the maintenance.daysOfMonth model, not row state, so an index key cannot misattach input."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "server/model/maintenance.js",
+    "line": 50,
+    "verdict": "fp",
+    "note": "maintenance.toJSON awaits getTimezone, getTimezoneOffset and getStatus, which only compute from this.timezone or the cached serverTimezone setting (uptime-kuma-server.ts:445); there is no meaningful wait to overlap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "extra/precompile-server.js",
+    "line": 65,
+    "verdict": "fp",
+    "note": "extra/precompile-server.js is a one-shot build script that rewrites a few ESM entry files in order; nothing else runs on its event loop."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "server/notification-providers/kwtsms.js",
+    "line": 48,
+    "verdict": "fp",
+    "note": "The loop sends one request per batch of MAX_NUMBERS_PER_REQUEST numbers and stops at the first rejected batch (kwtsms.js:51); a notification has only a few recipients, so serial batches are intentional and cheap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "extra/check-lang-json.js",
+    "line": 19,
+    "verdict": "fp",
+    "note": "Each iteration formats a different lang file to compare it with its source text; serialising once per file is the purpose of this formatting check script."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-process-in-async",
+    "file": "extra/rebase-pr.js",
+    "line": 11,
+    "verdict": "fp",
+    "note": "extra/rebase-pr.js is a developer CLI that must run gh commands in order; blocking its own event loop has no cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "src/pages/EditMaintenance.vue",
+    "line": 195,
+    "verdict": "fp",
+    "note": "weekdays is a static list of seven weekday checkboxes bound to maintenance.weekdays; the list never changes order, so the index key is stable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/database.js",
+    "line": 313,
+    "verdict": "fp",
+    "note": "copyFileSync copies the template SQLite database once at startup inside Database.connect before the server serves traffic; nothing is blocked."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "server/notification-providers/kudosity.js",
+    "line": 45,
+    "verdict": "fp",
+    "note": "Kudosity's /v2/sms takes one recipient per request (kudosity.js:38) and the recipient list is a handful of numbers from the notification config; serial sends with a 10s timeout are acceptable and keep failure reporting simple."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "db/knex_migrations/2026-10-27-0001-migrate-system-service-to-config.js",
+    "line": 23,
+    "verdict": "fp",
+    "note": "The migration writes each monitor's own merged config row; each row needs its own JSON.stringify and there is nothing to hoist."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-process-in-async",
+    "file": "extra/rebase-pr.js",
+    "line": 15,
+    "verdict": "fp",
+    "note": "extra/rebase-pr.js is a developer CLI that must run gh commands in order; blocking its own event loop has no cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/database.js",
+    "line": 311,
+    "verdict": "fp",
+    "note": "existsSync runs once at startup in Database.connect to decide whether to copy the template database; nothing else is being served yet."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "server/notification-providers/webhook.js",
+    "line": 54,
+    "verdict": "tp",
+    "note": "The catch replaces the JSON.parse SyntaxError with a generic message and drops it, so the user loses the parse position that would show what is wrong in webhookAdditionalHeaders."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "server/monitor-types/rabbitmq.js",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The JSON.parse SyntaxError for monitor.rabbitmqNodes is dropped and replaced by \"Invalid RabbitMQ Nodes\", losing the detail of where the configured JSON is malformed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "server/notification-providers/teltonika.js",
+    "line": 26,
+    "verdict": "fp",
+    "note": "The new message already includes the offending notification.teltonikaUrl, and the dropped URL TypeError only says \"Invalid URL\", so no diagnostic information is lost."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "server/notification-providers/opush.js",
+    "line": 132,
+    "verdict": "fp",
+    "note": "The only error new URL() can raise here is a generic \"Invalid URL\" TypeError; the replacement message conveys the same information for this configuration check."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "server/prometheus.js",
+    "line": 221,
+    "verdict": "fp",
+    "note": "Each Prometheus gauge update is deliberately isolated in its own try/catch so one bad metric value cannot break the heartbeat path; logging and continuing is the intended behaviour."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "extra/download-dist.js",
+    "line": 61,
+    "verdict": "tp",
+    "note": "response has no error listener; a connection reset during download emits error on the IncomingMessage and crashes the script after ./dist was already renamed to ./dist-backup (download-dist.js:36), leaving no dist and no restore."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-route-unhandled-rejection",
+    "file": "server/routers/api-router.js",
+    "line": 354,
+    "verdict": "tp",
+    "note": "Express is ~4.22 (package.json:98); if Settings.get(\"trustProxy\") rejects (DB error) the /api/entry-page handler never responds and the request hangs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "server/routers/api-router.js",
+    "line": 496,
+    "verdict": "fp",
+    "note": "sendStats is deliberate background broadcasting (also fired at monitor.js:1131) so the push response is not delayed; a rejection is caught by the process unhandledRejection listener at server.js:1709 and only logged."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "server/server.js",
+    "line": 1452,
+    "verdict": "fp",
+    "note": "A rejection from shutdownFunction is caught by the process-wide unhandledRejection listener (server.js:1709), so it cannot crash the process as the rule claims; this listener only runs when listen already failed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "extra/coverage-report.mjs",
+    "line": 37,
+    "verdict": "fp",
+    "note": "The files are V8 coverage JSON that Node itself wrote to NODE_V8_COVERAGE for this local coverage script; they are not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "server/notification-providers/smsir.js",
+    "line": 66,
+    "verdict": "fp",
+    "note": "formattedMobiles comes from the notification's own recipient field (a few numbers), so the fan-out is bounded; note the map callback also omits return, a separate bug."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "extra/release/lib.mjs",
+    "line": 235,
+    "verdict": "fp",
+    "note": "This release script only reads data.results after response.ok from the Docker Hub tags endpoint, whose success response always includes results; a failure just aborts a manual release run."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "server/notification-providers/jira-service-management.js",
+    "line": 59,
+    "verdict": "tp",
+    "note": "this.post is async (jira-service-management.js:90) and returned without await inside the try, so an axios rejection skips throwGeneralAxiosError and reaches the caller without the formatted HTTP status and body."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "extra/push-examples/javascript-fetch/index.js",
+    "line": 6,
+    "verdict": "fp",
+    "note": "This is a minimal push-client example for users to copy, not server code; a slow upstream only delays one timer tick in that standalone script."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "browser-not-closed",
+    "file": "server/monitor-types/real-browser-monitor-type.js",
+    "line": 219,
+    "verdict": "fp",
+    "note": "Between launch and close only the synchronous browser.version() runs, which does not throw, so there is no path that skips close."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "extra/kuma-pr/index.mjs",
+    "line": 15,
+    "verdict": "fp",
+    "note": "kuma-pr is a one-shot CLI whose only job is this docker spawn with inherited stdio; if docker is missing the crash with ENOENT is the error report the user needs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "server/docker.js",
+    "line": 87,
+    "verdict": "fp",
+    "note": "dockerDaemon is configured by the logged-in admin in the Docker host settings; an uptime monitor that reaches admin-chosen internal hosts is its intended function, not attacker-controlled SSRF."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "server/docker.js",
+    "line": 87,
+    "verdict": "fp",
+    "note": "The Docker daemon URL is admin-configured for monitoring and the request goes to the Docker API, so redirect-following gives no reach beyond what the admin already chose."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "extra/prepare-v1-test-db.mjs",
+    "line": 29,
+    "verdict": "fp",
+    "note": "This is a throwaway admin password for a local Docker container used to build a test fixture database; it protects nothing real."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/debian-base.dockerfile",
+    "line": 68,
+    "verdict": "fp",
+    "note": "debian-base builds the base image only; the shipped images in docker/dockerfile set the runtime user, and a rootless variant with USER node is published (dockerfile:57-58)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "server/server.js",
+    "line": 1631,
+    "verdict": "fp",
+    "note": "Each monitor ID is a numeric key looked up in server.monitorList and the write sets the fixed property active, not a key from the input."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "server/notification-providers/gotify.js",
+    "line": 18,
+    "verdict": "fp",
+    "note": "This is a server-to-server POST to the user's own Gotify server using Gotify's documented token query parameter; there is no browser history or Referer exposure and the access logs belong to the token owner."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "server/notification-providers/aliyun-sms.js",
+    "line": 63,
+    "verdict": "fp",
+    "note": "SignatureNonce is Aliyun's anti-replay value that only has to be unique per request; it is not a secret or token."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "server/notification-providers/teltonika.js",
+    "line": 51,
+    "verdict": "fp",
+    "note": "Verification is only disabled when the user opts into teltonikaUnsafeTls for routers with self-signed certificates, as the comment at teltonika.js:46 explains."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-cipher",
+    "file": "server/modules/axios-ntlm/lib/hash.js",
+    "line": 58,
+    "verdict": "fp",
+    "note": "DES-ECB here computes the NTLMv1 challenge response, which the NTLM protocol mandates; it is not a choice of cipher for protecting data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "extra/prepare-v2-test-db.mjs",
+    "line": 29,
+    "verdict": "fp",
+    "note": "This is a throwaway admin password for a local Docker container used to build a test fixture database; it protects nothing real."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/builder-go.dockerfile",
+    "line": 4,
+    "verdict": "fp",
+    "note": "builder-go is a build-stage image that only compiles the healthcheck binary; it is never run as the application container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "server/notification-providers/goalert.js",
+    "line": 28,
+    "verdict": "fp",
+    "note": "This is a server-to-server POST to the user's GoAlert instance using its generic incoming API token parameter; there is no browser or Referer exposure and the logs belong to the token owner."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "server/notification-providers/indigo.js",
+    "line": 47,
+    "verdict": "fp",
+    "note": "Verification is only disabled when the user enables indigoIgnoreTlsError for a LAN Indigo server with a self-signed certificate, as the comment at indigo.js:44 says."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "src/pages/Settings.vue",
+    "line": 28,
+    "verdict": "tp",
+    "note": "The mobile logout anchor has no href, so it is not in the tab order and keyboard users cannot reach the logout action; it should be a button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "src/components/TwoFADialog.vue",
+    "line": 76,
+    "verdict": "tp",
+    "note": "The input has no id while the preceding label points at for=\"basic-url\", so the 2FA token field has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "src/pages/EditMonitor.vue",
+    "line": 183,
+    "verdict": "tp",
+    "note": "The Down button sits inside the EditMonitor <form @submit.prevent=\"submit\"> (EditMonitor.vue:5) with no type, so clicking it also submits and saves the monitor."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/components/settings/Tags.vue",
+    "line": 11,
+    "verdict": "tp",
+    "note": "Each tag row is a div with @click=\"editTag\" and no role, tabindex or key handler, and it is the only way to open the tag editor, so keyboard users cannot edit tags."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "src/components/notifications/JiraServiceManagement.vue",
+    "line": 19,
+    "verdict": "fp",
+    "note": "This is the Jira account email used for API authentication of an integration, not personal data about the user filling the form, so an email autocomplete token is not required."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "src/components/HiddenInput.vue",
+    "line": 18,
+    "verdict": "tp",
+    "note": "The hide-password anchor has no href and an icon-only body, so it is neither focusable nor named for keyboard and screen-reader users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "src/components/notifications/Telegram.vue",
+    "line": 73,
+    "verdict": "tp",
+    "note": "The checkbox has no id and its sibling label has no for, so the telegramUseTemplate switch has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "src/pages/EditMonitor.vue",
+    "line": 179,
+    "verdict": "tp",
+    "note": "The Up button sits inside the EditMonitor <form @submit.prevent=\"submit\"> (EditMonitor.vue:5) with no type, so clicking it also submits and saves the monitor."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/pages/Details.vue",
+    "line": 317,
+    "verdict": "tp",
+    "note": "Clicking the screenshot opens the enlarged ScreenshotDialog, but the img has no tabindex or key handler, so keyboard users cannot open it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "src/components/notifications/Threema.vue",
+    "line": 49,
+    "verdict": "fp",
+    "note": "The field holds the Threema recipient's email, not the user's own, so autocomplete=\"email\" would offer the wrong value."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "src/components/MonitorList.vue",
+    "line": 7,
+    "verdict": "tp",
+    "note": "The clear-search anchor has no href and only an icon, so it is not focusable and has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "src/pages/EditMaintenance.vue",
+    "line": 309,
+    "verdict": "tp",
+    "note": "The start date input is preceded by a plain div of text, not a label, and has no id or aria-label, so it has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/components/MonitorListItem.vue",
+    "line": 32,
+    "verdict": "tp",
+    "note": "The collapse toggle is a span with @click and no role, tabindex or key handler, so keyboard users cannot expand or collapse grouped monitors."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "src/components/HiddenInput.vue",
+    "line": 15,
+    "verdict": "tp",
+    "note": "The show-password anchor has no href and an icon-only body, so it is neither focusable nor named for keyboard and screen-reader users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "src/components/notifications/AliyunSms.vue",
+    "line": 55,
+    "verdict": "tp",
+    "note": "The label before the optionalParameters checkbox has no for attribute and does not wrap it, so the switch has no accessible name."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "server/image-data-uri.js",
+    "line": 27,
+    "verdict": "tp",
+    "note": "new Buffer(string, \"base64\") is the deprecated DEP0005 constructor and emits a runtime deprecation warning; Buffer.from is the drop-in replacement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "server/routers/api-router.js",
+    "line": 835,
+    "verdict": "tp",
+    "note": "The cert-expiry branch of the badge handler nests else, else, else and if/else-if to four levels; guard clauses for the no-cert and bad-cert cases would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "server/util.ts",
+    "line": 223,
+    "verdict": "tp",
+    "note": "radius takes eight positional parameters including adjacent calledStationId and callingStationId strings that are easy to swap at call sites."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "server/model/remote_browser.js",
+    "line": 1,
+    "verdict": "fp",
+    "note": "redbean-node autoloads every file in server/model when Database.connect runs with autoloadModels (database.js:436), and remote_browser beans are used at remote-browser.js:10."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "server/routers/api-router.js",
+    "line": 1,
+    "verdict": "tp",
+    "note": "api-router.js holds push, badge, status-page and entry-page endpoints in 751 code lines, several unrelated responsibilities in one module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/util.ts",
+    "line": 80,
+    "verdict": "fp",
+    "note": "CONSOLE_STYLE_Underscore is one entry of a complete ANSI style palette (util.ts:77-83) kept for completeness; it is a harmless constant."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "extra/release/lib.mjs",
+    "line": 628,
+    "verdict": "fp",
+    "note": "This is a release CLI script where console.log is the intended progress output for the person running it, not server code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "server/model/monitor.js",
+    "line": 49,
+    "verdict": "tp",
+    "note": "monitor.js requires uptime-kuma-server at line 49 while uptime-kuma-server.ts requires ./model/monitor at line 659, a real load-order cycle between the two core modules."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "server/setup-database.js",
+    "line": 170,
+    "verdict": "tp",
+    "note": "The /setup-database POST handler packs validation for each database type, running-state checks and the setup flow into one async callback with branch complexity 17."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "test/backend-test/test-better-auth-offline.ts",
+    "line": 103,
+    "verdict": "tp",
+    "note": "stopServer here is identical to stopServer in test/backend-test/test-initial-admin-env.ts:95; a shared test helper would keep the kill-and-wait logic in one place."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/util-frontend.ts",
+    "line": 113,
+    "verdict": "tp",
+    "note": "colorOptions is exported and shared between components but types its component parameter as any; it only needs an object with $t."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "test/backend-test/test-migration-v2-to-v3.ts",
+    "line": 16,
+    "verdict": "tp",
+    "note": "The @ts-ignore above the password-hash import gives no reason, so a reader cannot tell what type error it hides or whether it still exists."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "server/model/monitor.js",
+    "line": 80,
+    "verdict": "tp",
+    "note": "Monitor has 56 methods mixing check execution, notification dispatch, stats broadcasting and serialisation, several responsibilities in one class."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "server/image-data-uri.js",
+    "line": 45,
+    "verdict": "tp",
+    "note": "new Buffer(data) is the deprecated DEP0005 constructor; it emits a deprecation warning and Buffer.from(data) is the direct replacement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "extra/release/generate-changelog.mjs",
+    "line": 131,
+    "verdict": "tp",
+    "note": "The author loop sits inside if inside if inside the PR loop, and it re-sorts the whole set on every author, which is easy to miss at that depth."
+  }
+]

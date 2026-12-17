@@ -411,6 +411,9 @@ jobs:
       - run: npm run bench:detection -- --expected bench/detection/known-failures.json
       - run: npm run bench:incremental
       - run: npm run bench:parity:fixtures
+      # Compares against the baseline for this runner's platform in bench/perf-baseline.json; without one it only reports.
+      # Seed linux-x64 from this job's own output, never from a local machine (see bench/perf-gate.ts).
+      - run: npm run bench:perf-gate -- --runs 3
 
   # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
   macos:

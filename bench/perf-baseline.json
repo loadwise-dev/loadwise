@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "platforms": {
+    "win32-x64": {
+      "node": "v26.15.0",
+      "runs": 5,
+      "scenarios": {
+        "cold": {
+          "medianMs": 8057,
+          "peakRssMiB": 420.1
+        },
+        "warm": {
+          "medianMs": 1421,
+          "peakRssMiB": 125.2
+        },
+        "incremental": {
+          "medianMs": 7819,
+          "peakRssMiB": 328.9
+        },
+        "changed-since": {
+          "medianMs": 3277,
+          "peakRssMiB": 353.5
+        },
+        "uncommitted": {
+          "medianMs": 3656,
+          "peakRssMiB": 351.6
+        }
+      }
+    }
+  }
+}

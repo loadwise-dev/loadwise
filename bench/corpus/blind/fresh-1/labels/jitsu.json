@@ -1,0 +1,762 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "webapps/console/components/SyncEditorPage/SyncEditorPage.tsx",
+    "line": 350,
+    "verdict": "tp",
+    "note": "SettingsLocker is declared inside the sync editor component and rendered as <SettingsLocker />; clicking it toggles settingsLocked (line 361), which re-renders the parent and remounts the Tooltip/Button subtree each time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "webapps/console/lib/server/migrate-reverse-sync-settings.ts",
+    "line": 66,
+    "verdict": "fp",
+    "note": "migrateReverseSyncSettings is a one-off operator migration run inside a single locked transaction (lines 43-50) over one workspace's legacy reverse-sync links, so the per-link count is a handful of round trips once."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "webapps/console/components/ConfigObjectEditor/ConfigEditor.tsx",
+    "line": 619,
+    "verdict": "fp",
+    "note": "EditorComponentContext's consumers sit inside <Form>, which already re-renders on every ConfigEditor render because it gets inline templates/widgets objects (lines 623-624), so memoizing the value saves nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "webapps/console/pages/[workspaceId]/index.tsx",
+    "line": 202,
+    "verdict": "fp",
+    "note": "FaviconLoader gets potentialUrl from a list item's static name (index.tsx:310), so the effect runs once per item and there is no realistic stale-response race to abort."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-order",
+    "file": "webapps/console/lib/server/config-objects-service.ts",
+    "line": 184,
+    "verdict": "fp",
+    "note": "The deleted/createdAt ordered page is only taken for platform admins (isPlatformAdmin, line 178) over the Workspace table, which is small and read rarely, so a sort over its rows is not a real cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "webapps/console/lib/server/config-objects-service.ts",
+    "line": 318,
+    "verdict": "tp",
+    "note": "ConfigurationObject has only @@index(updatedAt) (schema.prisma), so this count by workspaceId and type after every destination/service create scans the shared multi-tenant config table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "webapps/console/prisma/schema.prisma",
+    "line": 161,
+    "verdict": "fp",
+    "note": "The OAuthClient rows are never deleted or updated by key in the app and the only lookup by oauthClientId (mcp-server/oauth.ts:379) also filters by userId on the small UserApiToken table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "webapps/console/pages/api/[workspaceId]/config/profile-builder/init.ts",
+    "line": 84,
+    "verdict": "fp",
+    "note": "Profile builder init returns the workspace's profile builders, which are one per workspace (created under an advisory lock at line 46), so the include and Json columns load a single small row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "pg-first-materialization",
+    "file": "services/retl-runner/src/execute.test.ts",
+    "line": 2641,
+    "verdict": "fp",
+    "note": "Test file: newjitsu.source_state holds a single row in this fixture database, so reading rows[0] without LIMIT transfers nothing extra."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "services/retl-runner/src/artifacts/store.ts",
+    "line": 51,
+    "verdict": "fp",
+    "note": "retl-runner runs one task per pod (main.ts reads a single TASK_ID) and awaits each artifact before continuing, so a sync gzip of a batch-bounded artifact only delays that task's own sequential work."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "webapps/console/pages/_app.tsx",
+    "line": 562,
+    "verdict": "fp",
+    "note": "These router.events listeners are registered in the root App component's effect with deps [router.events], which is stable, so App mounts once and the listeners are added once, not repeatedly."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "webapps/console/prisma/schema.prisma",
+    "line": 608,
+    "verdict": "tp",
+    "note": "@@unique([workspaceId, oidcProviderId]) already starts with workspaceId (line 607), so the separate @@index(workspaceId) is redundant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "webapps/console/pages/[workspaceId]/syncs/tasks.tsx",
+    "line": 109,
+    "verdict": "tp",
+    "note": "SyncStatus is declared inside TaskStatus0 and holds showPopover state (line 123); each re-render of the task row remounts it and closes an open popover."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "webapps/console/lib/server/migrate-reverse-sync-settings.ts",
+    "line": 57,
+    "verdict": "fp",
+    "note": "Same one-off operator migration in a single transaction (lines 43-50); the per-link findMany calls run once over a small set of legacy reverse-sync links."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "webapps/console/lib/modal.tsx",
+    "line": 120,
+    "verdict": "fp",
+    "note": "PromptContextProvider's value contains all of its own state, so it changes whenever that state changes anyway; memoizing only helps when the root-level parent re-renders, which is rare."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "webapps/console/lib/server/user-preferences.ts",
+    "line": 55,
+    "verdict": "tp",
+    "note": "UserPreferences has no index at all (schema.prisma:32-45), and this userId/workspaceId lookup also backs getPreferences, called on every /api/me and init-user request (pages/api/me.ts:90)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "webapps/console/prisma/schema.prisma",
+    "line": 261,
+    "verdict": "fp",
+    "note": "ConfigurationObject rows are soft-deleted (deleted flag) and the only toId lookup also filters by the indexed workspaceId (config-objects-service.ts:432), so the missing toId index causes no scan in practice."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "webapps/console/lib/server/sync-service.ts",
+    "line": 209,
+    "verdict": "tp",
+    "note": "latestSyncTasks only uses s.id from these rows (line 219), yet findMany loads each sync link's data Json, which carries the per-stream sync options."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "pg-first-materialization",
+    "file": "services/retl-runner/src/persistence/persistence.test.ts",
+    "line": 1064,
+    "verdict": "fp",
+    "note": "Test file: the fixture source_state table holds one row, so the SELECT without LIMIT returns exactly the row being checked."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "services/retl-runner/src/artifacts/store.ts",
+    "line": 81,
+    "verdict": "fp",
+    "note": "Single-task retl-runner pod: gunzipSync is bounded by maxOutputLength (16 MB cap at line 47) and runs inside a sequential awaited get, so there is no concurrent work on the event loop to starve."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "webapps/console/pages/_app.tsx",
+    "line": 561,
+    "verdict": "fp",
+    "note": "These listeners are added once in the root App component (deps [router.events] are stable), so they do not accumulate."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "webapps/console/prisma/schema.prisma",
+    "line": 422,
+    "verdict": "tp",
+    "note": "@@index([sync_id, started_at(sort: Desc)]) at line 427 already leads with sync_id, so @@index(sync_id) at line 422 is redundant write cost on source_task."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "webapps/console/lib/server/migrate-reverse-sync-settings.ts",
+    "line": 101,
+    "verdict": "fp",
+    "note": "One-off operator migration inside one transaction; this count runs once per not-ready legacy setup link, which is a handful of rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "webapps/console/lib/server/events-log-service.ts",
+    "line": 287,
+    "verdict": "tp",
+    "note": "ConfigurationObject has no index starting with workspaceId (only updatedAt), so this per-workspace stream lookup for the events-log actor filter scans the shared config table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "webapps/console/prisma/schema.prisma",
+    "line": 36,
+    "verdict": "tp",
+    "note": "UserPreferences.userId has no index and is filtered on every /api/me and init-user call through getPreferences (user-preferences.ts:44), so the missing FK index costs real reads, not just deletes."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "webapps/console/pages/api/[workspaceId]/config/profile-builder/init.ts",
+    "line": 48,
+    "verdict": "fp",
+    "note": "Same workspace-scoped profile builder lookup under an advisory lock; there is at most one profile builder per workspace, so the include returns one small row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "pg-first-materialization",
+    "file": "services/retl-runner/src/persistence/persistence.test.ts",
+    "line": 310,
+    "verdict": "fp",
+    "note": "Test file: reverse_sync_control holds a single row in this fixture, so reading rows[0] without LIMIT transfers nothing extra."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "libs/destination-functions/src/functions/salesforce-destination.ts",
+    "line": 345,
+    "verdict": "fp",
+    "note": "gzipSync compresses a single Salesforce record payload (JSON.stringify of one envelope), a few KB, so the event-loop block is microseconds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "webapps/console/pages/_app.tsx",
+    "line": 563,
+    "verdict": "fp",
+    "note": "Root App component effect with stable deps [router.events]; the listener is registered once per app lifetime."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "webapps/console/prisma/schema.prisma",
+    "line": 650,
+    "verdict": "tp",
+    "note": "@@id([job_id, worker_index]) at line 649 already leads with job_id, so @@index([job_id]) is redundant."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "services/rotor/src/functions-server.ts",
+    "line": 231,
+    "verdict": "fp",
+    "note": "setupMongoPoolMetrics is called once from main() at startup (functions-server.ts:1001), so this is a single process-lifetime interval, not one per owner."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "libs/jitsu-js/src/destination-plugins/tag.ts",
+    "line": 77,
+    "verdict": "fp",
+    "note": "execJs runs customer tag code through eval; the stack of the eval'd anonymous function has no useful frames, and the full code is logged alongside the message."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "libs/core-functions-lib/src/functions/lib/json-fetch.ts",
+    "line": 82,
+    "verdict": "tp",
+    "note": "The JSON.parse SyntaxError is dropped when rethrowing, losing the parse position; passing { cause: e } is a one-line fix."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-route-unhandled-rejection",
+    "file": "services/rotor/src/index.ts",
+    "line": 319,
+    "verdict": "fp",
+    "note": "The handler awaits only Prometheus.register.metrics(), which rejects only if a collector throws, and the default collectors used here (functions-server.ts:88, index.ts:70) do not; rotor also logs unhandled rejections without crashing (index.ts:51-58)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "services/rotor/src/lib/clickhouse-logger.ts",
+    "line": 98,
+    "verdict": "fp",
+    "note": "flushLog and flushDeadLetter each end in .catch that logs the failure (clickhouse-logger.ts:61-63, 93-95), so the awaited Promise.all cannot reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "webapps/console/components/ProfileBuilderPage/ProfileBuilderPage.tsx",
+    "line": 758,
+    "verdict": "fp",
+    "note": "The chain ends with .catch(e => {}) before .finally(() => setSaving(false)) (lines 783-784), and setSaving cannot throw, so no rejection is left unhandled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "webapps/console/pages/api/admin/catalog-refresh.ts",
+    "line": 124,
+    "verdict": "fp",
+    "note": "Admin-only manual catalog refresh fetching from raw.githubusercontent.com; a hang would only stall that operator's request, not user traffic."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "webapps/console/components/SyncEditorPage/SyncEditorPage.tsx",
+    "line": 513,
+    "verdict": "tp",
+    "note": "The fragment returned from destinationNamespaces.map has no key (the key='ns' sits on the inner <code>), so React warns and cannot tell the namespace items apart."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "libs/destination-functions/src/functions/facebook/reverse-meta.ts",
+    "line": 91,
+    "verdict": "fp",
+    "note": "Misread code: this is zod's schema .pipe() (number.pipe(z.number()...)), not a Node stream pipe."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "libs/jitsu-js/src/analytics-plugin.ts",
+    "line": 1349,
+    "verdict": "fp",
+    "note": "The catch covers a fetch that is aborted after 1 s or fails on the network; the stack of such an error adds nothing to the logged message."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "webapps/console/pages/api/[workspaceId]/sources/logs.ts",
+    "line": 110,
+    "verdict": "tp",
+    "note": "If the Postgres streamQuery or findFirst inside the async 'end' handler rejects, nothing catches it, gzip.end() is never called and the log download request hangs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "webapps/console/pages/[workspaceId]/syncs/index.tsx",
+    "line": 376,
+    "verdict": "fp",
+    "note": "toTasks only returns router.push(...) (line 283-291), a client navigation whose promise does not reject in normal use, and the call is inside a try/catch flow that just navigates away."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "libs/core-functions-lib/src/lib/entity-store.ts",
+    "line": 50,
+    "verdict": "tp",
+    "note": "The repository refresh awaits this fetch with no timeout; a hung repository response stalls the initial store load and every later refresh because refresh is awaited in sequence (inmem-store.ts:63-87)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "services/rotor/src/lib/maxmind.ts",
+    "line": 334,
+    "verdict": "tp",
+    "note": "gunzip.pipe(tarParser) only has error handlers on tarParser; a corrupt download makes gunzip emit 'error' with no listener, which throws instead of rejecting the promise."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "webapps/console/components/OidcAuthorizer/OidcAuthorizer.tsx",
+    "line": 99,
+    "verdict": "fp",
+    "note": "checkAndRenewSession catches every error and returns false (OidcAuthorizer.tsx:87-92), so okPromis and the awaited renewals never reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "webapps/console/pages/api/workspace/[workspaceIdOrSlug]/index.ts",
+    "line": 128,
+    "verdict": "fp",
+    "note": "withProductAnalytics wraps the callback in try/catch and logs failures (telemetry.ts:190-198); the call is an intentional fire-and-forget analytics event."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "webapps/console/pages/api/admin/notifications.ts",
+    "line": 1578,
+    "verdict": "tp",
+    "note": "The notification job sends each Slack webhook with no timeout and awaits it in sequence, so one hung webhook endpoint stalls the whole notifications run."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "libs/destination-functions/src/functions/facebook/reverse-meta.ts",
+    "line": 75,
+    "verdict": "fp",
+    "note": "Misread code: zod schema .pipe() on a number schema, not a stream."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "webapps/console/pages/[workspaceId]/syncs/index.tsx",
+    "line": 312,
+    "verdict": "fp",
+    "note": "toTasks only performs router.push navigation (lines 283-291) and the handler returns right after, so there is no work to await and no realistic rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "services/retl-runner/src/lease.ts",
+    "line": 102,
+    "verdict": "fp",
+    "note": "The request has a 5 s deadline that destroys it (lease.ts:132-133) and an error handler that rejects, so it cannot hang."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "services/rotor/src/index.ts",
+    "line": 304,
+    "verdict": "fp",
+    "note": "/wtfheap is an internal debug endpoint that pipes a heap snapshot to the response; a client disconnect just unpipes, and the endpoint is not part of normal traffic."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "webapps/console/pages/api/sources/[packageType]/[...packageId].ts",
+    "line": 11,
+    "verdict": "fp",
+    "note": "The route is auth: false and returns public connector catalog data from jitsuSources/connectorPackage, so reflecting the origin with credentials exposes nothing user-specific."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/warehouse-readers.yml",
+    "line": 42,
+    "verdict": "tp",
+    "note": "pnpm/action-setup is a third-party action referenced by the mutable tag v4 rather than a commit SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "error-stack-in-response",
+    "file": "webapps/console/lib/api.ts",
+    "line": 571,
+    "verdict": "tp",
+    "note": "Every unexpected 500 sends details: e?.stack and stackArray to the client, unconditionally (no env gate around line 571)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-unpinned-base-image",
+    "file": "all.Dockerfile",
+    "line": 41,
+    "verdict": "tp",
+    "note": "FROM jitsucom/jitsu-builder:latest uses :latest, so the build depends on whichever builder image was last pushed (builder-image.yml:69 retags latest on each build)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "webapps/console/pages/api/[workspaceId]/metrics/index.ts",
+    "line": 109,
+    "verdict": "tp",
+    "note": "Prometheus exposition requires escaping backslash and newline in label values; connection names and event-derived tableName values are only quote-escaped, so a backslash or newline corrupts the metrics output."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "bulker/reprocessing-worker.Dockerfile",
+    "line": 44,
+    "verdict": "tp",
+    "note": "The final stage FROM main is debian:bullseye-slim (line 1) with no USER, so the worker runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "services/rotor/src/lib/kafka.ts",
+    "line": 35,
+    "verdict": "fp",
+    "note": "Verification is disabled only when the operator sets KAFKA_SSL_SKIP_VERIFY (line 27); the default path verifies with the system or a configured CA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "services/rotor/src/http/profile-events.ts",
+    "line": 69,
+    "verdict": "tp",
+    "note": "The raw MongoDB error message is returned in the response, and the console proxies it to workspace users (profile-builder/events.ts:48-57), which can leak internal hosts and driver details."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "webapps/console/pages/api/destinations.ts",
+    "line": 12,
+    "verdict": "fp",
+    "note": "auth: false route returning the static coreDestinations catalog; there is no credentialed data for a cross-origin caller to read."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/builder-image.yml",
+    "line": 62,
+    "verdict": "tp",
+    "note": "docker/build-push-action is referenced by the mutable tag v7 in a job that holds Docker Hub push secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "error-stack-in-response",
+    "file": "webapps/console/lib/api.ts",
+    "line": 571,
+    "verdict": "tp",
+    "note": "Duplicate of the same site: the 500 path always returns e?.stack and stackArray to the client."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "libs/destination-functions/src/functions/salesforce-destination.ts",
+    "line": 387,
+    "verdict": "tp",
+    "note": "escapeQuotes leaves backslashes unescaped and typecast feeds event-supplied matcher values into SOQL (line 419), so a value ending in a backslash can close the string and alter the WHERE clause."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "bulker/bulker.Dockerfile",
+    "line": 49,
+    "verdict": "tp",
+    "note": "The final stage FROM main is debian:bullseye-slim with no USER, so bulker runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "webapps/console/lib/server/mail.tsx",
+    "line": 43,
+    "verdict": "tp",
+    "note": "SMTP TLS sets rejectUnauthorized: false unconditionally, so the SMTP password and mail go over TLS that accepts any certificate."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "webapps/console/pages/api/sources/index.ts",
+    "line": 185,
+    "verdict": "fp",
+    "note": "auth: false route listing public connector packages; reflecting the origin with credentials gives a cross-origin caller only public data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/services.yaml",
+    "line": 151,
+    "verdict": "tp",
+    "note": "docker/login-action is referenced by the mutable tag v4 and receives the Docker Hub credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "bulker/syncctl.Dockerfile",
+    "line": 46,
+    "verdict": "tp",
+    "note": "The final stage FROM main is debian:bullseye-slim with no USER, so syncctl runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "services/rotor/src/lib/redis.ts",
+    "line": 43,
+    "verdict": "tp",
+    "note": "Every rediss:// URL gets rejectUnauthorized: false with no opt-in, so Redis TLS accepts any certificate."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/lint.yml",
+    "line": 492,
+    "verdict": "tp",
+    "note": "dorny/paths-filter is a third-party action referenced by the mutable tag v4 in a job with actions: write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "bulker/all.Dockerfile",
+    "line": 100,
+    "verdict": "tp",
+    "note": "The base stage is debian:bookworm-slim with no USER, so the reprocessing-worker target runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "webapps/shared/src/email.tsx",
+    "line": 149,
+    "verdict": "tp",
+    "note": "SMTP transport sets rejectUnauthorized: false unconditionally, so credentials are sent over TLS that accepts any certificate."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "libs/jitsu-js/__tests__/playwright/cases/segment-reference.html",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Playwright test fixture page (segment-reference.html) loaded only by automated tests, not served to users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "webapps/console/components/ConfigObjectEditor/ConfigEditor.tsx",
+    "line": 335,
+    "verdict": "tp",
+    "note": "CopyConstant is a <div> with onClick that copies the value, with no role, tabIndex or key handler, so keyboard users cannot copy."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "webapps/console/pages/workspaces.tsx",
+    "line": 472,
+    "verdict": "tp",
+    "note": "<a> with only onClick={sessionControl.logout} and no href is not focusable, so keyboard users cannot sign out from here."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "webapps/console/components/TrackingIntegrationDocumentation/TrackingIntegrationDocumentation.tsx",
+    "line": 79,
+    "verdict": "tp",
+    "note": "The domain selector trigger is a <div onClick> with only an icon, not focusable and with no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "webapps/console/components/DomainsEditor/DomainsEditor.tsx",
+    "line": 224,
+    "verdict": "tp",
+    "note": "<a> without href opening the configuration instructions modal is not keyboard focusable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "webapps/console/lib/ui.tsx",
+    "line": 133,
+    "verdict": "tp",
+    "note": "The 'Show details' control in error notifications is a <div onClick>, unreachable by keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "webapps/console/components/Billing/BillingManager.tsx",
+    "line": 245,
+    "verdict": "tp",
+    "note": "The 'Manage subscription' <a> has only onClick and no href, so it cannot be focused or activated by keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "webapps/console/pages/[workspaceId]/settings/index.tsx",
+    "line": 330,
+    "verdict": "tp",
+    "note": "Each role option in the popover is a <div onClick> with no role or keyboard handling, so roles cannot be changed by keyboard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "webapps/console/pages/api/admin/sync-logs-trim.ts",
+    "line": 177,
+    "verdict": "tp",
+    "note": "This admin route uses the structured log (log.atInfo at line 163) elsewhere but prints the final summary with console.log."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "webapps/console/components/ConnectionsDiagram/ConnectionsDiagram.tsx",
+    "line": 38,
+    "verdict": "tp",
+    "note": "indexArray is declared and never referenced anywhere in ConnectionsDiagram.tsx."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "libs/destination-functions/src/functions/statsig-destination.ts",
+    "line": 117,
+    "verdict": "tp",
+    "note": "StatsigDestination handles anonymous users, user fields, event types and context in one function with complexity 33."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "webapps/console/pages/api/admin/notifications.ts",
+    "line": 1042,
+    "verdict": "tp",
+    "note": "Inside processChunk, for await > for > if(tableName) > if(!entityWithTable) reaches four levels."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "webapps/console/tsconfig.json",
+    "line": 19,
+    "verdict": "tp",
+    "note": "The console sets strict: true but disables useUnknownInCatchVariables, so catch variables are any across the app."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "bulker/jitsubase/jsoniter/reflect_optional.go",
+    "line": 98,
+    "verdict": "fp",
+    "note": "These are two forked copies of json-iterator (jsoniter and jsonorder) carrying the upstream method; extracting a shared function across vendored forks is not a reasonable change."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "libs/destination-functions/src/functions/webhook/runtime.ts",
+    "line": 68,
+    "verdict": "fp",
+    "note": "options comes from bindWebhookConfig, which validates it (writer.ts:27-33); the unknown hop only bridges a typed object to JsonObject's index signature."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "libs/juava/src/index.ts",
+    "line": 10,
+    "verdict": "tp",
+    "note": "singleton.ts imports getErrorMessage, getLog and others from ./index (line 1), while index.ts re-exports ./singleton, a real cycle."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "e2e/src/rotor.test.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "expect is imported from @jest/globals and never used in rotor.test.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "libs/jitsu-js/src/analytics-plugin.ts",
+    "line": 1484,
+    "verdict": "tp",
+    "note": "uuid() declares c, r and v with var inside the while loop."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "webapps/console/pages/api/admin/notifications.ts",
+    "line": 307,
+    "verdict": "tp",
+    "note": "loadNotificationsChannels awaits a findMany(...).then(rows => ...) chain instead of awaiting the rows."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "services/retl-runner/src/artifacts/journal.ts",
+    "line": 63,
+    "verdict": "fp",
+    "note": "ObjectJournal's 36 methods are mostly the DeliveryJournal contract (init, batch, abort, finish, checkpoint) over one shared head state, a cohesive state machine just over the limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "services/retl-runner/src/artifacts/journal.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "journal.ts is 916 lines, with long bodies such as publish (186-280) and saveProviderState (381-560) that could move into their own modules."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "libs/jitsu-js/src/destination-plugins/ga4.ts",
+    "line": 123,
+    "verdict": "tp",
+    "note": "@ts-ignore on the gtag('config', ...) call has no explanation; the error comes from gtag being declared without parameters."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "libs/juava/src/shorts.ts",
+    "line": 15,
+    "verdict": "fp",
+    "note": "Function is used only as the excluded type in Exclude<any, Function>, not as an accepted value type, so the rule's concern does not apply."
+  }
+]

@@ -1,0 +1,8 @@
+export function check(value: number): string {
+  let flag = 0;
+  flag = value;
+  if (flag === value) {
+    return 'set';
+  }
+  return 'unset';
+}

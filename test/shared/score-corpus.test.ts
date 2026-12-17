@@ -142,6 +142,19 @@ test('findRegressions reports a precision or recall drop below the baseline', ()
   assert.deepEqual(findRegressions(baseline, current, { compareMetrics: true }), []);
 });
 
+test('findRegressions skips the precision comparison for a reviewed corpus change but keeps label checks', () => {
+  const labels = [label(1, 'tp'), label(2, 'fp'), label(6, 'tp')];
+  const baseline = score([finding(1)], labels);
+  const relabelled = score([finding(1), finding(2)], labels);
+  assert.deepEqual(findRegressions(relabelled, baseline, { compareMetrics: false }), []);
+  const lostTruePositive = score([finding(2)], labels);
+  const baselineWithLabels = { ...baseline, labels: labelStates(baseline.labelResults) };
+  assert.match(
+    findRegressions(lostTruePositive, baselineWithLabels, { compareMetrics: false })[0] ?? '',
+    /labelled TP disappeared/,
+  );
+});
+
 test('countDeltas lists only rules whose default finding count changed', () => {
   const baseline = score([finding(1), finding(2)], []);
   const current = score([finding(1)], []);

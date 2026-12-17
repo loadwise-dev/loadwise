@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "apps/remix/app/components/embed/authoring/configure-fields-view.tsx",
     "line": 204,
+    "code": "dfba46ddd4f0",
     "verdict": "tp",
     "note": "loop body nested four levels deep"
   },
@@ -12,6 +13,7 @@
     "ruleId": "dependency-cycle",
     "file": "apps/remix/app/components/dialogs/organisation-create-dialog.tsx",
     "line": 40,
+    "code": "32fe83ba9d1c",
     "verdict": "tp",
     "note": "dialog imports billing-plans which imports the dialog back"
   },
@@ -20,6 +22,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/remix/app/components/dialogs/admin-organisation-member-delete-dialog.tsx",
     "line": 56,
+    "code": "e995d80bd17d",
     "verdict": "tp",
     "note": "identical onError handlers across dialogs"
   },
@@ -28,6 +31,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/remix/app/components/forms/editor/editor-field-checkbox-form.tsx",
     "line": 110,
+    "code": "0c82a9e50f6d",
     "verdict": "tp",
     "note": "removeValue repeated across editor field forms"
   },
@@ -36,6 +40,7 @@
     "ruleId": "large-module",
     "file": "apps/remix/app/components/dialogs/template-use-dialog.tsx",
     "line": 1,
+    "code": "502276b25b83",
     "verdict": "tp",
     "note": "739 lines of code"
   },
@@ -44,6 +49,7 @@
     "ruleId": "long-parameter-list",
     "file": "packages/lib/universal/content-renderer/content-geometry.ts",
     "line": 66,
+    "code": "037f1268a0fb",
     "verdict": "tp",
     "note": "six positional parameters"
   },
@@ -52,6 +58,7 @@
     "ruleId": "swallowed-error",
     "file": "apps/remix/app/routes/embed+/v2+/authoring+/envelope.edit.$id.tsx",
     "line": 137,
+    "code": "47a508e89c7f",
     "verdict": "fp",
     "note": "logged fallback to default embed params"
   },
@@ -60,6 +67,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/ee/server-only/signing/csc/client/index.ts",
     "line": 1,
+    "code": "3e409f60925a",
     "verdict": "tp",
     "note": "no file imports this barrel"
   },
@@ -68,6 +76,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/ee/server-only/stripe/get-customer.ts",
     "line": 1,
+    "code": "00487280f4f9",
     "verdict": "tp",
     "note": "nothing imports get-customer"
   },
@@ -76,6 +85,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/ee/server-only/stripe/update-customer.ts",
     "line": 1,
+    "code": "00487280f4f9",
     "verdict": "tp",
     "note": "nothing imports update-customer"
   },
@@ -84,6 +94,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/lib/jobs/client/index.ts",
     "line": 1,
+    "code": "e1d80173a901",
     "verdict": "fp",
     "note": "intentionally empty file required by the Vite build"
   },
@@ -92,6 +103,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/ui/primitives/aspect-ratio.tsx",
     "line": 1,
+    "code": "581817a0a86d",
     "verdict": "tp",
     "note": "no file imports this UI primitive"
   },
@@ -100,6 +112,7 @@
     "ruleId": "unused-export",
     "file": "apps/openpage-api/lib/growth/get-monthly-completed-document.ts",
     "line": 40,
+    "code": "619a72aa2868",
     "verdict": "tp",
     "note": "type is only referenced in its own file"
   },
@@ -108,6 +121,7 @@
     "ruleId": "unused-export",
     "file": "apps/remix/server/api/ai/detect-fields.client.ts",
     "line": 6,
+    "code": "05981f5a81de",
     "verdict": "tp",
     "note": "type re-export nobody imports"
   },
@@ -116,6 +130,7 @@
     "ruleId": "unused-export",
     "file": "apps/remix/server/api/ai/detect-fields.client.ts",
     "line": 39,
+    "code": "d87b147f0392",
     "verdict": "tp",
     "note": "type export nobody imports"
   },
@@ -124,6 +139,7 @@
     "ruleId": "floating-promise",
     "file": "packages/lib/server-only/envelope/update-envelope.ts",
     "line": 82,
+    "code": "e7c434afb705",
     "verdict": "tp",
     "note": "assertEnvelopeMutable returns Promise<void> and is not awaited so the guard does not block"
   },
@@ -132,6 +148,7 @@
     "ruleId": "floating-promise",
     "file": "packages/lib/server-only/recipient/delete-envelope-recipient.ts",
     "line": 68,
+    "code": "e7c434afb705",
     "verdict": "tp",
     "note": "async assertEnvelopeMutable guard is not awaited"
   },
@@ -140,6 +157,7 @@
     "ruleId": "floating-promise",
     "file": "packages/trpc/server/envelope-router/replace-envelope-item-pdf.ts",
     "line": 63,
+    "code": "e7c434afb705",
     "verdict": "tp",
     "note": "fixed since the first campaign: now reported|async assertEnvelopeMutable guard is not awaited"
   },
@@ -148,6 +166,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/openpage-api/app/community/total-forks/route.ts",
     "line": 5,
+    "code": "9cfd5105b452",
     "verdict": "tp",
     "note": "server route fetches an external service with no timeout"
   },
@@ -156,6 +175,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/openpage-api/app/github/issues/route.ts",
     "line": 4,
+    "code": "5c9c87dc1600",
     "verdict": "tp",
     "note": "server route fetches GitHub with no timeout"
   },
@@ -164,6 +184,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/lib/client-only/hooks/use-embed-popup-auth.ts",
     "line": 149,
+    "code": "7dae7d1cbf84",
     "verdict": "fp",
     "note": "browser code under client-only, not a Node socket"
   },
@@ -172,6 +193,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/lib/jobs/client/local.ts",
     "line": 380,
+    "code": "734d04a1db06",
     "verdict": "fp",
     "note": "job request intentionally stops waiting after 150 ms"
   },
@@ -180,6 +202,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 112,
+    "code": "a29d8a076301",
     "verdict": "tp",
     "note": "UserSecurityAuditLog.userId has no @@index"
   },
@@ -188,6 +211,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 126,
+    "code": "a29d8a076301",
     "verdict": "tp",
     "note": "PasswordResetToken.userId has no @@index"
   },
@@ -196,6 +220,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 132,
+    "code": "a29d8a076301",
     "verdict": "tp",
     "note": "Passkey.userId has no @@index"
   },
@@ -204,6 +229,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 163,
+    "code": "a29d8a076301",
     "verdict": "tp",
     "note": "VerificationToken.userId has no @@index"
   },
@@ -212,6 +238,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 192,
+    "code": "a29d8a076301",
     "verdict": "tp",
     "note": "Webhook.userId has no @@index"
   },
@@ -220,6 +247,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 194,
+    "code": "c75782ed5036",
     "verdict": "tp",
     "note": "Webhook.teamId has no @@index"
   },
@@ -228,6 +256,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 214,
+    "code": "255501aa77df",
     "verdict": "tp",
     "note": "WebhookCall.webhookId has no @@index"
   },
@@ -236,6 +265,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 230,
+    "code": "cb659c59af84",
     "verdict": "tp",
     "note": "ApiToken.userId has no @@index"
   },
@@ -244,6 +274,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 232,
+    "code": "c75782ed5036",
     "verdict": "tp",
     "note": "ApiToken.teamId has no @@index"
   },
@@ -252,6 +283,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "packages/lib/server-only/template/create-document-from-direct-template.ts",
     "line": 520,
+    "code": "75b2a8ca05be",
     "verdict": "tp",
     "note": "concat on the accumulator in a for loop over recipients"
   },
@@ -260,6 +292,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/lib/server-only/pdf/render-certificate.ts",
     "line": 584,
+    "code": "f1dbd218203d",
     "verdict": "tp",
     "note": "readFileSync of the logo while rendering a certificate in a request"
   },
@@ -268,6 +301,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/signing/transports/google-cloud.ts",
     "line": 59,
+    "code": "21e8904270b5",
     "verdict": "tp",
     "note": "existsSync in the async signing path"
   },
@@ -276,6 +310,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/signing/transports/google-cloud.ts",
     "line": 15,
+    "code": "4fa35a1151f3",
     "verdict": "tp",
     "note": "readFileSync of the certificate chain in the async signing path"
   },
@@ -284,6 +319,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/signing/transports/google-cloud.ts",
     "line": 27,
+    "code": "bb49641a0763",
     "verdict": "tp",
     "note": "readFileSync of the certificate in the async signing path"
   },
@@ -292,6 +328,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/signing/transports/google-cloud.ts",
     "line": 62,
+    "code": "e773a65b6ec1",
     "verdict": "tp",
     "note": "existsSync of the credentials file in the async signing path"
   },
@@ -300,6 +337,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "packages/lib/server-only/recipient/get-recipient-suggestions.ts",
     "line": 33,
+    "code": "d0ca73ee841c",
     "verdict": "tp",
     "note": "findMany with distinct email reads all matching rows first"
   },
@@ -308,6 +346,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/ee/server-only/signing/csc/execute-tsp-sign.ts",
     "line": 211,
+    "code": "2e9399d3c562",
     "verdict": "tp",
     "note": "findUniqueOrThrow per session item"
   },
@@ -316,6 +355,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/ee/server-only/signing/csc/execute-tsp-sign.ts",
     "line": 375,
+    "code": "4a7a8a40657d",
     "verdict": "tp",
     "note": "update per item inside a transaction loop"
   },
@@ -324,6 +364,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/ee/server-only/signing/csc/finalize-tsp-completion.ts",
     "line": 94,
+    "code": "4a7a8a40657d",
     "verdict": "tp",
     "note": "update per item inside a transaction loop"
   },
@@ -332,6 +373,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/lib/jobs/definitions/internal/seal-document.handler.ts",
     "line": 302,
+    "code": "b4b4cfdf6e7d",
     "verdict": "tp",
     "note": "update per item inside a transaction loop"
   },
@@ -340,6 +382,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/lib/server-only/ai/envelope/detect-fields/index.ts",
     "line": 60,
+    "code": "67c7ba915435",
     "verdict": "tp",
     "note": "findMany per envelope item inside a loop"
   },
@@ -348,6 +391,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/lib/server-only/document/send-document.ts",
     "line": 359,
+    "code": "d1660a820125",
     "verdict": "tp",
     "note": "field update per field inside a transaction map"
   },
@@ -356,6 +400,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/trpc/server/embedding-router/create-embedding-template.ts",
     "line": 56,
+    "code": "8fa39e03a64c",
     "verdict": "tp",
     "note": "The recipients.map callback calls prisma.recipient.create once per recipient at line 56. Line 54 starts the surrounding Promise.all."
   },
@@ -364,6 +409,7 @@
     "ruleId": "prisma-relation-count-in-list",
     "file": "packages/lib/server-only/user/get-all-users.ts",
     "line": 30,
+    "code": "0f0884c9d417",
     "verdict": "tp",
     "note": "paged findMany selects _count of a relation"
   },
@@ -372,6 +418,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/lib/client-only/providers/i18n-server.tsx",
     "line": 51,
+    "code": "d39764e80439",
     "verdict": "fp",
     "note": "reduces over the handful of locales"
   },
@@ -380,6 +427,7 @@
     "ruleId": "open-redirect",
     "file": "apps/remix/app/routes/_authenticated+/t.$teamUrl+/documents.$id._layout.tsx",
     "line": 62,
+    "code": "c53c4f79c918",
     "verdict": "fp",
     "note": "redirect stays on the same origin, only the path segment is rewritten"
   },
@@ -388,6 +436,7 @@
     "ruleId": "open-redirect",
     "file": "apps/remix/app/routes/_authenticated+/t.$teamUrl+/templates.$id._layout.tsx",
     "line": 80,
+    "code": "bd11315ceb23",
     "verdict": "fp",
     "note": "only the path segment of the own url is rewritten"
   },
@@ -396,6 +445,7 @@
     "ruleId": "open-redirect",
     "file": "apps/remix/app/routes/_unauthenticated+/signin.tsx",
     "line": 63,
+    "code": "e3496517097a",
     "verdict": "fp",
     "note": "returnTo is checked with isValidReturnTo and normalised first"
   },
@@ -404,6 +454,7 @@
     "ruleId": "prototype-pollution",
     "file": "packages/trpc/server/admin-router/update-subscription-claim.ts",
     "line": 65,
+    "code": "3d1335ccd722",
     "verdict": "fp",
     "note": "assigns true to a typed flag key, a primitive cannot change a prototype"
   },
@@ -412,6 +463,7 @@
     "ruleId": "secret-in-log",
     "file": "packages/trpc/server/envelope-router/signing-status-envelope.ts",
     "line": 20,
+    "code": "cfb93ca9f329",
     "verdict": "tp",
     "note": "signing token written to the request log"
   },
@@ -420,6 +472,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 182,
+    "code": "559d7f1587be",
     "verdict": "fp",
     "note": "embed playground only displays received messages in a log"
   },
@@ -428,6 +481,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "packages/ee/server-only/signing/csc/hono/session-status.ts",
     "line": 38,
+    "code": "3eb1fea05c23",
     "verdict": "tp",
     "note": "session token compared with === to query token"
   },
@@ -436,6 +490,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "packages/ee/server-only/signing/csc/hono/session-status.ts",
     "line": 45,
+    "code": "9dbc3687987d",
     "verdict": "tp",
     "note": "recipient token compared with === to query token"
   },
@@ -444,6 +499,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "packages/lib/server-only/2fa/verify-2fa-token.ts",
     "line": 44,
+    "code": "f6c5e83779fc",
     "verdict": "tp",
     "note": "TOTP code compared with === instead of timing-safe"
   },
@@ -452,6 +508,7 @@
     "ruleId": "ssrf-request-url",
     "file": "packages/lib/jobs/client/local.ts",
     "line": 380,
+    "code": "734d04a1db06",
     "verdict": "fp",
     "note": "host fixed from internal URL; job id only in path"
   },
@@ -460,6 +517,7 @@
     "ruleId": "dependency-cycle",
     "file": "apps/remix/app/components/general/document-signing/document-signing-auth-2fa.tsx",
     "line": 18,
+    "code": "fcdc3b52c54b",
     "verdict": "tp",
     "note": "2fa -> provider -> dialog -> 2fa runtime cycle"
   },
@@ -468,6 +526,7 @@
     "ruleId": "unused-export",
     "file": "apps/openpage-api/lib/growth/get-signer-conversion.ts",
     "line": 39,
+    "code": "56cffab16973",
     "verdict": "tp",
     "note": "type unused; remix imports packages/lib copy instead"
   },
@@ -476,6 +535,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "packages/ui/primitives/document-flow/field-item-advanced-settings.tsx",
     "line": 167,
+    "code": "53733d2e79a7",
     "verdict": "tp",
     "note": "localStorage value parsed unguarded in useState init"
   },
@@ -484,6 +544,7 @@
     "ruleId": "react-fetch-in-effect-no-abort",
     "file": "apps/remix/app/components/general/unified-settings-layout.tsx",
     "line": 113,
+    "code": "f5f0883211db",
     "verdict": "fp",
     "note": "fire-and-forget preference POST, no stale state to race"
   },
@@ -492,6 +553,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/ee/server-only/signing/csc/materialize-anchors.ts",
     "line": 195,
+    "code": "55f33c8a4496",
     "verdict": "fp",
     "note": "per-item update paired with per-item upload, data differs, cannot batch"
   },
@@ -500,6 +562,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/lib/jobs/client/bullmq.ts",
     "line": 139,
+    "code": "7d5625c5274a",
     "verdict": "fp",
     "note": "per-job create run in Promise.all, rows need returned ids"
   },
@@ -508,6 +571,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/lib/server-only/auth/create-passkey.ts",
     "line": 44,
+    "code": "e62b1cce6e01",
     "verdict": "tp",
     "note": "userId+identifier lookup on VerificationToken with no index"
   },
@@ -516,6 +580,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/lib/server-only/auth/create-passkey.ts",
     "line": 60,
+    "code": "e62b1cce6e01",
     "verdict": "tp",
     "note": "userId+identifier deleteMany with no index"
   },
@@ -524,6 +589,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/lib/server-only/user/disable-user.ts",
     "line": 33,
+    "code": "666907908b8c",
     "verdict": "tp",
     "note": "ApiToken.userId FK filtered with no index"
   },
@@ -532,6 +598,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/lib/server-only/user/disable-user.ts",
     "line": 40,
+    "code": "666907908b8c",
     "verdict": "tp",
     "note": "Webhook.userId FK filtered with no index"
   },
@@ -540,6 +607,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/lib/server-only/user/disable-user.ts",
     "line": 47,
+    "code": "666907908b8c",
     "verdict": "tp",
     "note": "VerificationToken.userId filtered with no index"
   },
@@ -548,6 +616,7 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/trpc/server/admin-router/email-transport/find-email-transports.ts",
     "line": 27,
+    "code": "872217b1805e",
     "verdict": "fp",
     "note": "admin-only list over small email transport table"
   },
@@ -556,6 +625,7 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/trpc/server/envelope-router/find-envelope-audit-logs.ts",
     "line": 54,
+    "code": "80712e1bf790",
     "verdict": "tp",
     "note": "page has min(1) but no max; user-facing audit log offset"
   },
@@ -564,6 +634,7 @@
     "ruleId": "unbounded-list-query",
     "file": "packages/trpc/server/organisation-router/get-organisation-member-invites.ts",
     "line": 18,
+    "code": "73ba1efabfb1",
     "verdict": "fp",
     "note": "scoped to the user own email invites"
   },
@@ -572,6 +643,7 @@
     "ruleId": "index-missing-foreign-key",
     "file": "packages/prisma/schema.prisma",
     "line": 52,
+    "code": "e393c0c88322",
     "verdict": "tp",
     "note": "User.avatarImageId FK without index"
   },
@@ -580,6 +652,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/prisma/schema.prisma",
     "line": 77,
+    "code": "6378570a84a0",
     "verdict": "tp",
     "note": "index on email duplicates the unique email constraint"
   },
@@ -588,6 +661,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/prisma/schema.prisma",
     "line": 148,
+    "code": "691dd10dcc0b",
     "verdict": "tp",
     "note": "@id @unique on id is a duplicate of the primary key"
   },
@@ -596,6 +670,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/remix/app/components/tables/admin-organisation-overview-table.tsx",
     "line": 57,
+    "code": "c8633c353e3e",
     "verdict": "tp",
     "note": "The organisation name sort header uses a div instead of a keyboard-operable sort control."
   },
@@ -604,6 +679,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/remix/app/components/general/document/document-page-view-recipients.tsx",
     "line": 201,
+    "code": "d0d5392cf2a7",
     "verdict": "fp",
     "note": "The wrapper click only clears its pulse hint. The actual copy action lives on the child CopyTextButton."
   },
@@ -612,6 +688,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/components/general/envelope-editor/envelope-editor-title-input.tsx",
     "line": 70,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The editable envelope title has only a placeholder and an unassociated sizing span."
   },
@@ -620,6 +697,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 412,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The token entry has a visible sibling label with no htmlFor or input id."
   },
@@ -628,6 +706,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 436,
+    "code": "44f21f45edc1",
     "verdict": "tp",
     "note": "The mode select is beside an unassociated Mode label and has no accessible name attribute."
   },
@@ -636,6 +715,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "packages/ui/primitives/signature-pad/signature-pad-type.tsx",
     "line": 28,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The signature input relies on the placeholder to convey what should be entered."
   },
@@ -644,6 +724,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/lib/server-only/ai/envelope/detect-recipients/index.ts",
     "line": 220,
+    "code": "06533da51212",
     "verdict": "tp",
     "note": "Each document chunk serializes the entire growing recipient list again into the retained conversation history."
   },
@@ -652,6 +733,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/prisma/seed/analytics-seed.ts",
     "line": 909,
+    "code": "971510582b36",
     "verdict": "fp",
     "note": "One-off seed summary logs the distinct document status counts for each team."
   },
@@ -660,6 +742,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "apps/remix/app/components/general/envelope-editor/canvas/use-envelope-canvas-line-anchors.ts",
     "line": 125,
+    "code": "cc493662a79b",
     "verdict": "fp",
     "note": "The effect owns each Konva anchor and destroys the anchors on effect cleanup."
   },
@@ -668,6 +751,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "apps/remix/app/components/general/envelope-editor/canvas/use-envelope-canvas-line-anchors.ts",
     "line": 127,
+    "code": "3bc5afaa61c6",
     "verdict": "fp",
     "note": "The drag listener belongs to a fresh Konva anchor that the effect destroys on cleanup."
   },
@@ -676,6 +760,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "apps/remix/app/components/general/envelope-editor/canvas/use-envelope-canvas-line-anchors.ts",
     "line": 146,
+    "code": "253529e4ebda",
     "verdict": "fp",
     "note": "The drag-end callback is attached to an effect-owned anchor that is destroyed on cleanup."
   },
@@ -684,6 +769,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "packages/lib/server-only/template/create-document-from-template.ts",
     "line": 728,
+    "code": "da9342677a5b",
     "verdict": "tp",
     "note": "Document creation copies the growing fields array once per recipient before appending that recipient’s fields."
   },
@@ -692,6 +778,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/remix/app/components/embed/authoring/configure-document-context.tsx",
     "line": 42,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The provider creates a fresh configuration object even when template flags and feature props stay the same."
   },
@@ -700,6 +787,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/remix/app/components/embed/embed-signing-context.tsx",
     "line": 80,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The provider creates a fresh signing configuration object on every rerender with the same props."
   },
@@ -708,6 +796,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/remix/app/components/general/document-signing/document-signing-auth-provider.tsx",
     "line": 186,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The auth provider passes a fresh context value even if the user and auth options are unchanged."
   },
@@ -716,6 +805,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/remix/app/components/general/document-signing/document-signing-provider.tsx",
     "line": 71,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "A new signing state wrapper causes context value identity to change even when the state has not changed."
   },
@@ -724,6 +814,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/remix/app/components/general/document-signing/document-signing-recipient-provider.tsx",
     "line": 40,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The recipient provider creates a new wrapper even when the recipient and target signer references are unchanged."
   },
@@ -732,6 +823,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/remix/app/components/general/envelope-editor/content-settings-form-provider.tsx",
     "line": 86,
+    "code": "137527a1c4fa",
     "verdict": "tp",
     "note": "The provider passes a fresh wrapper around content and readiness on each render."
   },
@@ -740,6 +832,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/lib/client-only/providers/session.tsx",
     "line": 121,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "A new context wrapper changes identity on rerenders even with the same session data and refresh function."
   },
@@ -748,6 +841,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/primitives/form/form.tsx",
     "line": 72,
+    "code": "0a00433d484d",
     "verdict": "tp",
     "note": "The form item wraps its stable useId result in a fresh object each render."
   },
@@ -756,6 +850,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/lib/server-only/recipient/update-recipient-next-reminder.ts",
     "line": 90,
+    "code": "5e2db5382efe",
     "verdict": "tp",
     "note": "An unpaginated envelope-recipient query is mapped to concurrent Prisma updates without a limiter."
   },
@@ -764,6 +859,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/ee/server-only/signing/csc/materialize-anchors.ts",
     "line": 39,
+    "code": "5ad178220740",
     "verdict": "tp",
     "note": "materializeTspAnchorsForEnvelope scores 20 and interleaves envelope eligibility, existing-annotation detection, anchor creation, per-page stamp placement and persistence. It repeats the recipient-field page selection loop, which is a separable decision."
   },
@@ -772,6 +868,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/prisma/schema.prisma",
     "line": 384,
+    "code": "5c23c1ac9323",
     "verdict": "tp",
     "note": "The PostgreSQL Session sessionToken field is already unique. The additional index repeats the same column with the default index options."
   },
@@ -780,6 +877,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/lib/server-only/team/find-team-members.ts",
     "line": 106,
+    "code": "5f339efd8b4c",
     "verdict": "tp",
     "note": "The paginated team list loads full nested group and team-group rows. Its mapping uses only role and type fields and filters team groups to the requested team after retrieval."
   },
@@ -788,6 +886,7 @@
     "ruleId": "stray-console",
     "file": "apps/remix/server/api/ai/detect-fields.ts",
     "line": 120,
+    "code": "e45b8fcadbb4",
     "verdict": "tp",
     "note": "The AI field detection HTTP handler writes the error directly to console before logging the same failure through the structured logger."
   },
@@ -796,6 +895,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/remix/app/components/general/template/template-page-view-documents-table.tsx",
     "line": 178,
+    "code": "ba35610914b0",
     "verdict": "tp",
     "note": "The status search value is cast through unknown to string before it is passed to the enum membership check."
   },
@@ -804,6 +904,7 @@
     "ruleId": "unused-local-variable",
     "file": "apps/remix/app/components/dialogs/webhook-create-dialog.tsx",
     "line": 51,
+    "code": "4c73d66acf7d",
     "verdict": "tp",
     "note": "The webhook dialog assigns the current team hook result to team but never reads that binding. This concerns the binding, independent of the hook call."
   },
@@ -812,6 +913,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/lib/server-only/webhooks/zapier/validateApiToken.ts",
     "line": 18,
+    "code": "2018069f98ac",
     "verdict": "tp",
     "note": "Zapier token validation maps missing-token or lookup failures to a generic Error without linking the cause."
   },
@@ -820,6 +922,7 @@
     "ruleId": "ssrf-request-url",
     "file": "apps/remix/app/routes/_redirects+/ingest.$.tsx",
     "line": 34,
+    "code": "3ac8ddf6ae56",
     "verdict": "fp",
     "note": "The proxy replaces protocol, hostname, and port before fetching. The first-hop host is one of two hard-coded PostHog origins."
   },
@@ -828,6 +931,7 @@
     "ruleId": "unbounded-list-query",
     "file": "packages/trpc/server/document-router/get-documents-by-ids.ts",
     "line": 37,
+    "code": "410c0bd7bfc5",
     "verdict": "tp",
     "note": "documentIds is z.array(z.number()).min(1) with no max, so one request can fetch every team document with recipients included."
   },
@@ -836,6 +940,7 @@
     "ruleId": "unbounded-list-query",
     "file": "packages/trpc/server/template-router/get-templates-by-ids.ts",
     "line": 39,
+    "code": "410c0bd7bfc5",
     "verdict": "tp",
     "note": "templateIds has no max, and each row includes documentData, fields and recipients, so one request can load every team template."
   },
@@ -844,6 +949,7 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/trpc/server/admin-router/find-document-audit-logs.ts",
     "line": 55,
+    "code": "80712e1bf790",
     "verdict": "tp",
     "note": "The admin search schema caps perPage but has no upper bound on page. The single-envelope filter does not cap matching audit rows or the computed offset."
   },
@@ -852,6 +958,7 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/trpc/server/admin-router/find-document-jobs.ts",
     "line": 33,
+    "code": "c78dcb9c7e4d",
     "verdict": "fp",
     "note": "This is an admin-only route, and the offset runs over the seal-document jobs of a single document, only a handful of rows."
   },
@@ -860,6 +967,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/lib/server-only/team/get-team-members.ts",
     "line": 17,
+    "code": "782aaf8461c7",
     "verdict": "tp",
     "note": "Loads all organisation groups and teamGroups for each selected member, then filters teamGroups to one team in memory."
   },
@@ -868,6 +976,7 @@
     "ruleId": "prisma-relation-count-in-list",
     "file": "packages/trpc/server/admin-router/email-transport/find-email-transports.ts",
     "line": 27,
+    "code": "872217b1805e",
     "verdict": "tp",
     "note": "The paged transports query requests relation counts for both subscriptionClaims and organisationClaims. The list limit applies to transports."
   },
@@ -876,6 +985,7 @@
     "ruleId": "prisma-relation-count-in-list",
     "file": "packages/trpc/server/admin-router/find-email-domains.ts",
     "line": 51,
+    "code": "d321db5c5434",
     "verdict": "tp",
     "note": "The paged domain list includes an emails relation count for each domain, with no limit on related emails."
   },
@@ -884,6 +994,7 @@
     "ruleId": "prisma-relation-count-in-list",
     "file": "packages/trpc/server/enterprise-router/find-organisation-email-domain.ts",
     "line": 82,
+    "code": "d321db5c5434",
     "verdict": "tp",
     "note": "A paginated organisation domain read selects _count.emails and maps it to emailCount for each result."
   },
@@ -892,6 +1003,7 @@
     "ruleId": "dockerfile-secret-in-build",
     "file": "docker/Dockerfile",
     "line": 50,
+    "code": "eb13e62cd802",
     "verdict": "fp",
     "note": "The installer stage provides a dummy hex placeholder for building Remix. The runner starts from base and does not inherit that build argument or environment."
   },
@@ -900,6 +1012,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/lib/server-only/pdf/render-certificate.ts",
     "line": 587,
+    "code": "5093873479a6",
     "verdict": "tp",
     "note": "The Skia image is cast through unknown to HTMLImageElement."
   },
@@ -908,6 +1021,7 @@
     "ruleId": "large-module",
     "file": "packages/prisma/seed/initial-seed.ts",
     "line": 1,
+    "code": "b145aa7b6fd6",
     "verdict": "tp",
     "note": "Database and alignment document seeding exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -916,6 +1030,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/lib/advanced-fields-validation/validate-checkbox.ts",
     "line": 59,
+    "code": "b54aa23372f0",
     "verdict": "tp",
     "note": "validateCheckboxField reaches the signing-page branch inside three validation checks."
   },
@@ -924,6 +1039,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/trpc/server/team-router/update-team-settings.ts",
     "line": 17,
+    "code": "aaf9a6500d8a",
     "verdict": "tp",
     "note": "The team settings update callback contains seven ifs and eight ternaries."
   },
@@ -932,6 +1048,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/lib/server-only/document/find-documents.ts",
     "line": 82,
+    "code": "f5d25b11ccf5",
     "verdict": "tp",
     "note": "recipientExists has identical body syntax at all 3 reported sites after excluding comments."
   },
@@ -940,6 +1057,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 425,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "A visible sibling label has no htmlFor and does not contain the field."
   },
@@ -948,6 +1066,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 450,
+    "code": "44f21f45edc1",
     "verdict": "tp",
     "note": "A visible sibling label has no htmlFor and does not contain the field."
   },
@@ -956,6 +1075,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 462,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "A visible sibling label has no htmlFor and does not contain the field."
   },
@@ -964,6 +1084,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 476,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "A visible sibling label has no htmlFor and does not contain the field."
   },
@@ -972,6 +1093,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/remix/app/routes/embed+/playground.tsx",
     "line": 489,
+    "code": "44f21f45edc1",
     "verdict": "tp",
     "note": "A visible sibling label has no htmlFor and does not contain the field."
   },
@@ -980,6 +1102,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/remix/app/routes/_share+/share.$slug.opengraph.tsx",
     "line": 33,
+    "code": "8083592c7a15",
     "verdict": "tp",
     "note": "OpenGraph generation waits for an external font fetch with no timeout."
   },
@@ -988,6 +1111,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/lib/server-only/template/create-document-from-direct-template.ts",
     "line": 303,
+    "code": "9d22cd9ad187",
     "verdict": "tp",
     "note": "Each direct recipient field starts asynchronous authentication work at once."
   },
@@ -996,6 +1120,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
     "line": 144,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document completion message includes a recipient token inside data. The sender should restrict delivery to the intended parent origin."
   },
@@ -1004,6 +1129,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/components/embed/embed-direct-template-client-page.tsx",
     "line": 241,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   },
@@ -1012,6 +1138,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 178,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   },
@@ -1020,6 +1147,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 224,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   },
@@ -1028,6 +1156,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 306,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   },
@@ -1036,6 +1165,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 322,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   },
@@ -1044,6 +1174,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
     "line": 161,
+    "code": "424627542b6c",
     "verdict": "missed",
     "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
   }

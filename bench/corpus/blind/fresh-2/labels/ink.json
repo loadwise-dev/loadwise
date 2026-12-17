@@ -1,0 +1,154 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "src/components/App.tsx",
+    "line": 648,
+    "verdict": "fp",
+    "note": "The input listener is registered inside a useEffect whose cleanup calls emitter.off('input', handleTabNavigation) (App.tsx:651-653), so each re-run removes the previous handler."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/ink.tsx",
+    "line": 936,
+    "verdict": "fp",
+    "note": "writeBestEffort is documented as a best-effort write because streams may already be destroyed during shutdown (ink.tsx:932); ignoring the throw is the intended behaviour."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/components/App.tsx",
+    "line": 500,
+    "verdict": "fp",
+    "note": "The guarded write only turns off bracketed paste on a TTY while pausing input; if stdout is already closed there is no terminal to restore, so ignoring the error is deliberate best effort."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/components/App.tsx",
+    "line": 531,
+    "verdict": "fp",
+    "note": "Same best-effort escape write re-enabling bracketed paste on resume; a closed stdout has nothing to restore and raw-mode recovery continues regardless."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/input-parser.ts",
+    "line": 64,
+    "verdict": "tp",
+    "note": "The CSI loop nests for > if > if > if > if to reach the X10 mouse-report length check, five levels deep in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "test/focus.tsx",
+    "line": 22,
+    "verdict": "tp",
+    "note": "test/focus.tsx redefines emitReadable (and createStdin) although identical helpers are exported from test/helpers/create-stdin.ts:16-27 and already imported by sibling tests such as test/focus-order.tsx:5."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/render-border.ts",
+    "line": 22,
+    "verdict": "tp",
+    "note": "renderBorder scores 20 branches, most from per-side colour, background and dim fallbacks plus the border-style lookup, all in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "src/ink.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "src/ink.tsx has 1192 lines of code, well over the 600 limit, combining rendering, terminal modes, input, exit handling and devtools wiring."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "src/ink.tsx",
+    "line": 267,
+    "verdict": "tp",
+    "note": "The Ink class carries 47 methods and accessors, covering output throttling, alternate screen, cursor, exit, suspend and concurrent-render handling in one type."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "media/demo.tsx",
+    "line": 1,
+    "verdict": "fp",
+    "note": "media/demo.tsx is the standalone source used to record media/demo.svg, which readme.md:75 embeds; it is run by hand and is not meant to be imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "src/devtools.ts",
+    "line": 7,
+    "verdict": "tp",
+    "note": "The @ts-expect-error on the react-devtools-core import has no explanation of the missing typings, only an eslint disable for ban-ts-comment."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/reconciler.ts",
+    "line": 501,
+    "verdict": "fp",
+    "note": "React's createContext returns a React.Context while react-reconciler's host config expects its own ReactContext type; the two library types are unrelated, so the cast through unknown is the necessary bridge."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/ansi-tokenizer.ts",
+    "line": 351,
+    "verdict": "tp",
+    "note": "tokenizeAnsi nests for > if (escape) > if ('[') > if (csiSequence undefined), reaching four levels inside a 27-branch function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/ansi-tokenizer.ts",
+    "line": 326,
+    "verdict": "tp",
+    "note": "tokenizeAnsi scores 27 branches, handling text, CSI, OSC/DCS control strings, C1 introducers and malformed input in one loop."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "src/components/App.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "src/components/App.tsx has 686 lines of code, over the 600 limit, mixing raw-mode, bracketed paste, focus management and suspend/resume handling."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/output.ts",
+    "line": 378,
+    "verdict": "tp",
+    "note": "applyWriteOperation nests for > for > if (wide character) > for to blank trailing cells, four levels deep."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/parse-keypress.ts",
+    "line": 439,
+    "verdict": "tp",
+    "note": "parseKeypress scores 24 branches, handling meta-byte input, ctrl and function-key sequences and kitty-protocol decoding in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/wrap-text.ts",
+    "line": 68,
+    "verdict": "tp",
+    "note": "The truncate branch nests else-if > if (multi-line) > for > if to split styled characters into lines, four levels deep."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/output.ts",
+    "line": 260,
+    "verdict": "tp",
+    "note": "applyWriteOperation scores 22 branches covering clipping, transformers, wide characters and overlap repair in one method."
+  }
+]

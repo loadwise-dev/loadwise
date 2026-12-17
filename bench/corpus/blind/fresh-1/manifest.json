@@ -1,0 +1,54 @@
+{
+  "repos": [
+    {
+      "name": "keystone",
+      "url": "https://github.com/keystonejs/keystone.git",
+      "commit": "72a585a2590c966450f2f3e74cbdbf4d013d8afd"
+    },
+    {
+      "name": "verdaccio",
+      "url": "https://github.com/verdaccio/verdaccio.git",
+      "commit": "9ada3b9062bf02dca26e387d27d2ee57e3df8fa1"
+    },
+    {
+      "name": "grist-core",
+      "url": "https://github.com/gristlabs/grist-core.git",
+      "commit": "cb55146978aeddced9ab335a52b453f1bd6fda54"
+    },
+    {
+      "name": "jitsu",
+      "url": "https://github.com/jitsucom/jitsu.git",
+      "commit": "4bb9115752d38cf1de56ae35bfb601e72612ff23"
+    },
+    {
+      "name": "node-red",
+      "url": "https://github.com/node-red/node-red.git",
+      "commit": "da85f1cf05a581560f0571ad24332903c7804bfc"
+    },
+    {
+      "name": "better-auth",
+      "url": "https://github.com/better-auth/better-auth.git",
+      "commit": "faa646af70d459399081980c71197cfc28f39024"
+    },
+    {
+      "name": "changesets",
+      "url": "https://github.com/changesets/changesets.git",
+      "commit": "f7561c3ad954f41558a17ad780d124349bf562c8"
+    },
+    {
+      "name": "openai-node",
+      "url": "https://github.com/openai/openai-node.git",
+      "commit": "e6df88fa55c5e9f4e9c6de5ec700cd1f0d3eccf2"
+    },
+    {
+      "name": "express-ts-auth-service",
+      "url": "https://github.com/Louis3797/express-ts-auth-service.git",
+      "commit": "fc6722badf8b43c02adba9de7e11bb342c09a6f1"
+    },
+    {
+      "name": "arkos",
+      "url": "https://github.com/Uanela/arkos.git",
+      "commit": "ae0830316b41fee7e5d9ab494f666f47c9d0e0ad"
+    }
+  ]
+}

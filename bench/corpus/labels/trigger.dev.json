@@ -1,0 +1,929 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/webapp/app/components/primitives/Timeline.tsx",
+    "line": 85,
+    "code": "1a39cce226c4",
+    "verdict": "tp",
+    "note": "Root builds a fresh {startMs,durationMs} object each render, so every Timeline consumer re-renders whenever Root does."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/webapp/app/v3/services/createBackgroundWorker.server.ts",
+    "line": 1900,
+    "code": "b7729c7e4f4b",
+    "verdict": "fp",
+    "note": "The stringify hashes a different prompt per iteration and each distinct value must be serialized once; nothing can be hoisted (createBackgroundWorker.server.ts:1900)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "whole-payload-in-memory",
+    "file": "apps/webapp/app/mcp/server.server.ts",
+    "line": 290,
+    "code": "bfca3393405a",
+    "verdict": "fp",
+    "note": "MCP JSON-RPC responses are small and Express needs the full body to end the response; no large download is buffered here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/webapp/app/v3/environmentVariables/environmentVariablesRepository.server.ts",
+    "line": 816,
+    "code": "601b3cee9e48",
+    "verdict": "fp",
+    "note": "Each iteration upserts a different key inside one transaction with per-item read, unchanged check and version logic (lines 800-830), over a user-submitted variable list of modest size."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/webapp/app/services/docsKeys.server.ts",
+    "line": 111,
+    "code": "a412907d5bf5",
+    "verdict": "fp",
+    "note": "catalogue is the small static API-key capability list (a handful of entries) and the find runs only for required capabilities of a chosen level."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/docs/lib/sdk-type-gen.ts",
+    "line": 21,
+    "code": "108b7931ba23",
+    "verdict": "fp",
+    "note": "Build-time docs generator that reads one small types file once per build; blocking the event loop is harmless."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/webapp/app/v3/services/upsertTaskSchedule.server.ts",
+    "line": 363,
+    "code": "c18726612522",
+    "verdict": "fp",
+    "note": "existingInstances is one schedule's instances, one per environment (a handful), and the included relations feed the InstanceWithEnvironment results used below."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/core/src/v3/zodMessageHandler.ts",
+    "line": 179,
+    "code": "30ec46bcbe8c",
+    "verdict": "fp",
+    "note": "registerHandlers runs once per emitter at setup, not per request, so listeners do not accumulate."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-list-query",
+    "file": "apps/webapp/app/routes/api.v1.projects.$projectRef.branches.ts",
+    "line": 333,
+    "code": "fbcc971741f9",
+    "verdict": "fp",
+    "note": "Preview branches per project are capped by the plan branch limit (upsertBranch.server.ts:545) and archived ones are excluded; the list is small by construction."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/webapp/app/presenters/v3/TestTaskPresenter.server.ts",
+    "line": 367,
+    "code": "49422d9eac38",
+    "verdict": "tp",
+    "note": "The returned object awaits the version-info and taskRunTemplates prettyPrintPacket work one property after another, so independent async work is serialized and could overlap with Promise.all."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "filter-for-existence",
+    "file": "packages/trigger-sdk/test/transcript-changesets.test.ts",
+    "line": 150,
+    "code": "fdf6728b6e17",
+    "verdict": "fp",
+    "note": "Test code over a handful of chunks; a filter().length check is irrelevant to cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "apps/webapp/test/waitpointPresenter.nativeCallbackUrl.test.ts",
+    "line": 349,
+    "code": "cdc35879680b",
+    "verdict": "fp",
+    "note": "Test helper comparing two small fixtures per state; not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "redis-command-in-loop",
+    "file": "apps/webapp/app/routes/admin.api.v1.runs-replication.status.ts",
+    "line": 35,
+    "code": "64ca5e99cb93",
+    "verdict": "fp",
+    "note": "Admin-only status route iterating a few replication sources, and the client has enableAutoPipelining (line 29) so the commands are already batched."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "apps/webapp/app/hooks/useRunStatusBackstop.ts",
+    "line": 37,
+    "code": "67b471617bb8",
+    "verdict": "fp",
+    "note": "The stopped flag (line 39 and 41) discards stale responses after cleanup and the interval is cleared, so no stale state update can occur; polling fetches are tiny."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/slack/src/index.ts",
+    "line": 1513,
+    "code": "090b04473633",
+    "verdict": "fp",
+    "note": "Retry path bounded by STREAM_MAX_RATE_LIMIT_RETRIES and the copied task chunks are small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-count-for-existence",
+    "file": "apps/webapp/app/v3/environmentVariables/environmentVariablesRepository.server.ts",
+    "line": 1155,
+    "code": "61895b7a9229",
+    "verdict": "tp",
+    "note": "count() > 0 is only an existence test inside a transaction; findFirst with a small select would stop at the first row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "apps/webapp/app/v3/services/worker/workerGroupService.server.ts",
+    "line": 436,
+    "code": "6e6b81709046",
+    "verdict": "fp",
+    "note": "workerInstanceGroup is a tiny table (a few groups per project/org) and the count only runs when naming a new worker group."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/webapp/app/components/primitives/charts/Chart.tsx",
+    "line": 54,
+    "code": "f7b62bd176f7",
+    "verdict": "tp",
+    "note": "The Provider value is a new {config} object every render, so every chart context consumer re-renders even when the config is unchanged."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/webapp/app/components/runs/v3/ai/extractAISpanData.ts",
+    "line": 290,
+    "code": "18bdc4535b40",
+    "verdict": "fp",
+    "note": "Each loop item is a different tool call whose input must be stringified once; display-sized data."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/webapp/app/models/vercelIntegration.server.ts",
+    "line": 1135,
+    "code": "fc8f534f3a53",
+    "verdict": "fp",
+    "note": "The findMany sits inside a per-Vercel-mapping callback with a bounded in-filter for all keys, not a per-key query; mappings per project are few."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/webapp/app/utils/apiKeyAccess.ts",
+    "line": 470,
+    "code": "cfed69ef00e1",
+    "verdict": "fp",
+    "note": "catalogue is the small static capability list and the options array has a few entries, used only to build an error message."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/build/src/extensions/prisma.ts",
+    "line": 729,
+    "code": "9390a710788e",
+    "verdict": "fp",
+    "note": "Build extension runs once per deploy in the CLI; a sync existsSync is harmless."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/webapp/app/services/upsertBranch.server.ts",
+    "line": 545,
+    "code": "a6e30f5cdcf3",
+    "verdict": "tp",
+    "note": "findMany returns whole RuntimeEnvironment rows with several Json columns but the result is only counted or filtered by branchName (lines 557-559)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/webapp/app/services/runsReplicationService.server.ts",
+    "line": 484,
+    "code": "a1d873c071f6",
+    "verdict": "fp",
+    "note": "Runs once in the service setup for the MemoryDB source, not repeatedly, so only one listener is added."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/webapp/app/routes/admin.back-office.orgs.$orgId.tsx",
+    "line": 145,
+    "code": "1876f757fde3",
+    "verdict": "tp",
+    "note": "loadAllowedRegionsProjects and loadConcurrency are independent lookups awaited back to back in the literal, so they could run concurrently."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/trigger-sdk/src/v3/managedChatResponse.test.ts",
+    "line": 440,
+    "code": "56e927e8b9d2",
+    "verdict": "fp",
+    "note": "Test fixture round trip deliberately simulates persistence with fresh objects, as the comment says."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-count-for-existence",
+    "file": "apps/webapp/app/services/secretProxy/variables.server.ts",
+    "line": 256,
+    "code": "f197a9f59387",
+    "verdict": "tp",
+    "note": "count() > 0 only answers whether a proxy-only value exists; findFirst on the same where would suffice."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "apps/webapp/app/services/deleteOrganization.server.ts",
+    "line": 112,
+    "code": "31c6a5bcc684",
+    "verdict": "fp",
+    "note": "The query runs on organization deletion for a tiny table of integrations per organization, so a missing index does not matter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/webapp/app/components/primitives/Timeline.tsx",
+    "line": 108,
+    "code": "d29bd77d8d64",
+    "verdict": "tp",
+    "note": "Same inline value object as Root: a fresh {startMs,durationMs} per render re-renders all consumers inside Scale."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/trigger-sdk/src/v3/subAgentStream.ts",
+    "line": 77,
+    "code": "24ced8be1d01",
+    "verdict": "fp",
+    "note": "Each streamed chunk is a distinct value whose size is needed to batch it; stringify per item cannot be hoisted."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/webapp/app/routes/api.v1.authorization-code.ts",
+    "line": 78,
+    "code": "1986f6eddde9",
+    "verdict": "tp",
+    "note": "Only error.message is logged, so the stack and cause are lost for a failed authorization-code creation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "apps/webapp/app/services/runsReplicationService.server.ts",
+    "line": 709,
+    "code": "9a41d6fc162f",
+    "verdict": "fp",
+    "note": "The interval handle is stored on runtime.acknowledgeInterval and cleared when the service stops."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/build/src/extensions/core/neonSyncEnvVars.ts",
+    "line": 238,
+    "code": "1d218d49d6bc",
+    "verdict": "tp",
+    "note": "Neon API call has no timeout, so a hung console.neon.tech call stalls the deploy build until undici defaults expire."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/cli-v3/e2e/fixtures/build-extensions/prisma-image/generator.cjs",
+    "line": 31,
+    "code": "d4215011ae23",
+    "verdict": "fp",
+    "note": "E2E fixture generator driven only by prisma with a fixed request shape; a throw just fails the fixture."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/cli-v3/src/entryPoints/dev-index-worker.ts",
+    "line": 91,
+    "code": "4e1685397ea2",
+    "verdict": "fp",
+    "note": "The manifest is a file the CLI writes itself and the throw is intended to crash the worker at bootstrap; BuildManifest.parse follows."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/cli-v3/src/entryPoints/managed/controller.ts",
+    "line": 295,
+    "code": "3c3b7d3b3659",
+    "verdict": "fp",
+    "note": "waitForNextRun is documented as never throwing (line 301) and handles its own errors."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/cli-v3/src/indexing/fillCompileCache.ts",
+    "line": 38,
+    "code": "c40139ed7e35",
+    "verdict": "tp",
+    "note": "fork() has no 'error' listener so a spawn failure emits an unhandled error event and crashes the CLI build process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "apps/webapp/prisma/populate.ts",
+    "line": 179,
+    "code": "54975d285047",
+    "verdict": "fp",
+    "note": "Dev seed script run by hand against a local database, not concurrent requests."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "packages/cli-v3/src/entryPoints/managed-run-worker.ts",
+    "line": 110,
+    "code": "c3b65436966a",
+    "verdict": "fp",
+    "note": "The worker reports UNCAUGHT_EXCEPTION to the parent over IPC (lines 113-130) which tears the worker down; staying alive long enough to report is intentional."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/webapp/app/services/ssoManagedIdentity.server.ts",
+    "line": 71,
+    "code": "de3cc8020092",
+    "verdict": "fp",
+    "note": "memberships are one user's org memberships, a handful, and each getStatus is a small lookup."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "apps/webapp/app/routes/otel.v1.logs.ts",
+    "line": 14,
+    "code": "b4e55c8d2f9c",
+    "verdict": "fp",
+    "note": "OTLP JSON arrives on an authenticated ingest route inside a try/catch (line 7) returning an error response, and the exporter handles missing fields."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "test-cleanup-after-await",
+    "file": "apps/webapp/test/otlpWorkerPoolTimeout.test.ts",
+    "line": 69,
+    "code": "3872d881340c",
+    "verdict": "fp",
+    "note": "Test where the interval is cleared on the normal path and the pool is shut down by registered cleanups (line 41), so a failure cannot leak work."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/webapp/app/routes/_app.orgs.$organizationSlug.projects.$projectParam.env.$envParam.alerts.channels/route.tsx",
+    "line": 203,
+    "code": "6fc3e98daacf",
+    "verdict": "fp",
+    "note": "The catch only handles ServiceValidationError and rethrows everything else; the redirect helper does not throw it, so nothing is bypassed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/webapp/app/v3/runEngineHandlers.server.ts",
+    "line": 643,
+    "code": "cbacfa4445ee",
+    "verdict": "fp",
+    "note": "The body wraps the awaited work in tryCatch (line 650) and logs the failure, so nothing rejects unhandled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "apps/webapp/app/components/alerts/EditChannelDialog.tsx",
+    "line": 29,
+    "code": "ddbbc312fcad",
+    "verdict": "fp",
+    "note": "A missing properties value returns undefined which the dialog treats as an empty field; properties is optional on purpose."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-route-unhandled-rejection",
+    "file": "apps/webapp/test/ingressBodyCap.test.ts",
+    "line": 1048,
+    "code": "9de90f642c4d",
+    "verdict": "fp",
+    "note": "Test server with a draining handler on a local express app; an unhandled rejection only fails the test."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/webapp/app/presenters/v3/WaitpointListPresenter.server.ts",
+    "line": 467,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Intentional fallback: a malformed merged cursor is treated as a bare id (line 469-470), as the comment says."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/cli-v3/src/commands/login.ts",
+    "line": 763,
+    "code": "7ce3492aaca3",
+    "verdict": "fp",
+    "note": "Logs the user-facing message of an ApprovalCodeRejectedError; other errors are rethrown (line 760), so there is no stack to lose."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "apps/webapp/server.ts",
+    "line": 95,
+    "code": "ac8f14d4ea21",
+    "verdict": "fp",
+    "note": "One-shot interval in the primary's graceful shutdown; the process exits from maybeExit or the 30s timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/webapp/app/routes/resources.packets.$environmentId.$.ts",
+    "line": 49,
+    "code": "dc98ebda6ba7",
+    "verdict": "tp",
+    "note": "fetch of the presigned object-store URL has no timeout and its body is streamed to the client, so a stalled store holds the request open."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/cli-v3/src/entryPoints/dev-run-worker.ts",
+    "line": 240,
+    "code": "4e1685397ea2",
+    "verdict": "fp",
+    "note": "Reads the manifest the dev CLI wrote for the worker; throwing at bootstrap is the desired failure and WorkerManifest.parse follows."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/core/src/v3/zodIpc.ts",
+    "line": 193,
+    "code": "9478086f4650",
+    "verdict": "tp",
+    "note": "#handlePacket awaits sendPacket and the handler (lines 224-251) without a catch around the whole body, so a rejection becomes an unhandled promise from the message listener."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "apps/webapp/app/services/queryService.server.ts",
+    "line": 657,
+    "code": "41eb85d1c6f4",
+    "verdict": "fp",
+    "note": "The history row only deduplicates against the last query; a rare duplicate is harmless and no unique key is intended."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "packages/cli-v3/src/entryPoints/managed-index-worker.ts",
+    "line": 44,
+    "code": "c3b65436966a",
+    "verdict": "fp",
+    "note": "The index worker reports UNCAUGHT_EXCEPTION to the parent over IPC (line 46) which handles shutdown; staying alive to report is intentional."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/core/src/v3/realtimeStreams/manager.ts",
+    "line": 195,
+    "code": "7a9039d5b472",
+    "verdict": "fp",
+    "note": "activeStreams are a run's few realtime streams and the Promise.all is raced against a timeout that aborts them (lines 195-204)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/webapp/app/routes/resources.packets.$environmentId.$.ts",
+    "line": 49,
+    "code": "dc98ebda6ba7",
+    "verdict": "fp",
+    "note": "The fetched URL is a presigned URL from the object-store client built from fixed config, with only the object key derived from params."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "apps/webapp/app/routes/invite-accept.tsx",
+    "line": 10,
+    "code": "d54bdf1b567b",
+    "verdict": "fp",
+    "note": "Invite links are emailed with a token in the query by design; the loader consumes it immediately."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/webapp/app/presenters/v3/TaskDetailPage.server.ts",
+    "line": 97,
+    "code": "f3ada8781b88",
+    "verdict": "fp",
+    "note": "Redirect targets are app paths built from slugs by v3RunsPath/v3TaskPagePath, always starting with the app prefix, not a user-supplied URL."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "apps/webapp/app/v3/getDeploymentImageRef.server.ts",
+    "line": 45,
+    "code": "870909277ce3",
+    "verdict": "fp",
+    "note": "The random suffix only makes an STS session name unique for debugging (lines 42-43); it is not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "base-images/Dockerfile",
+    "line": 69,
+    "code": "b6bcbe621a74",
+    "verdict": "fp",
+    "note": "Base-image build stage for installing packages (apt) whose consumers set their own user; the image is a build base, not a served workload."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/webapp/app/v3/webhookSigningSecret.ts",
+    "line": 25,
+    "code": "f201da56bb03",
+    "verdict": "fp",
+    "note": "Compares a new signing secret to the stored one to decide rotation, not an authentication check an attacker can time."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "apps/webapp/app/utils/signupConversionPages.ts",
+    "line": 12,
+    "code": "662ebbfa624a",
+    "verdict": "fp",
+    "note": "The regex only strips trailing slashes from a pathname bounded by URL length limits, so the quadratic worst case is negligible."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "apps/webapp/app/services/docsReader.server.ts",
+    "line": 59,
+    "code": "1050bb6c55b5",
+    "verdict": "fp",
+    "note": "Origin is checked against the DOCS_ORIGINS allowlist (line 14, 58) before credentials are allowed, so it is not any origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "apps/webapp/app/components/dashboard-agent/agent-markdown-table.ts",
+    "line": 46,
+    "code": "ddea8c094e0d",
+    "verdict": "tp",
+    "note": "Only the pipe is escaped, so a cell ending in a backslash (e.g. from model or user text) escapes the pipe and corrupts the generated markdown table."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "apps/webapp/app/routes/resources.packets.$environmentId.$.ts",
+    "line": 49,
+    "code": "dc98ebda6ba7",
+    "verdict": "fp",
+    "note": "The URL host is a presigned object-store host from fixed config; params supply only the object name."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/docs/lib/gated-action.tsx",
+    "line": 18,
+    "code": "43c7f79695e9",
+    "verdict": "fp",
+    "note": "loadGated verifies the signed grant against DOCS_GRANT_PUBLIC_KEY (lines 20-22) before returning anything; that is the access check."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/webapp/app/routes/resources.orgs.$organizationSlug.projects.$projectParam.env.$envParam.dashboard-agent.in.$.ts",
+    "line": 286,
+    "code": "78150e6a63a1",
+    "verdict": "fp",
+    "note": "upstreamUrl is the fixed dashboard-agent service URL; request params only choose the chat id, so redirects cannot be steered by a caller."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "apps/webapp/app/routes/account.email.confirm.tsx",
+    "line": 21,
+    "code": "8d53de3d1598",
+    "verdict": "fp",
+    "note": "The emailed token is swapped for a cookie and redirected away immediately, with no-store and no-referrer headers (lines 23-27)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/webapp/app/routes/projects.v3.$projectRef.dashboards.$dashboardId.ts",
+    "line": 33,
+    "code": "0ac6e78a535d",
+    "verdict": "fp",
+    "note": "v3CustomDashboardPath builds an in-app path from slugs, so the redirect cannot leave the site."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/Dockerfile.postgres17",
+    "line": 1,
+    "code": "97dab6604f6d",
+    "verdict": "fp",
+    "note": "Local dev docker image extending postgres to add partman; no production container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/webapp/app/routes/unsubscribe.$userId.$token.tsx",
+    "line": 43,
+    "code": "86f6b34b1ace",
+    "verdict": "tp",
+    "note": "Compares the unsubscribe HMAC-style hash with !== so timing can leak the expected token; use timingSafeEqual."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "apps/docs/lib/sdk-type-table.ts",
+    "line": 21,
+    "code": "413ea02fee2b",
+    "verdict": "fp",
+    "note": "Controlled build-time JSDoc from the SDK, not attacker input, rendered into the docs table."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "apps/webapp/app/routes/ph.$.ts",
+    "line": 64,
+    "code": "9794097b7d2e",
+    "verdict": "fp",
+    "note": "The upstream host is POSTHOG_INGEST_HOST or POSTHOG_ASSETS_HOST from env (line 22); callers only control the path."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/webapp/app/routes/api.v1.schedules.$scheduleId.ts",
+    "line": 24,
+    "code": "064d7d4f9bd8",
+    "verdict": "fp",
+    "note": "The action authenticates with authenticateApiKeyWithScope at line 26, so auth is present."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/webapp/app/routes/ph.$.ts",
+    "line": 64,
+    "code": "9794097b7d2e",
+    "verdict": "fp",
+    "note": "The upstream host is fixed from env configuration (line 22), so a caller cannot redirect it elsewhere."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/webapp/app/routes/orgs.$organizationSlug.projects.$projectParam.apikeys.ts",
+    "line": 44,
+    "code": "fb1c43136a53",
+    "verdict": "fp",
+    "note": "Redirect built from slugs by v3ApiKeysPath to an in-app path."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/Dockerfile.postgres",
+    "line": 1,
+    "code": "1e273bc21d06",
+    "verdict": "fp",
+    "note": "Local dev docker image extending postgres to add partman; no production container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/webapp/app/v3/environmentVariables/environmentVariablesRepository.server.ts",
+    "line": 1123,
+    "code": "27ece261af18",
+    "verdict": "fp",
+    "note": "Compares an incoming value to the stored variable value to detect unchanged writes, not to authenticate a caller."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/webapp/app/routes/api.v1.deployments.$deploymentVersion.promote.ts",
+    "line": 20,
+    "code": "064d7d4f9bd8",
+    "verdict": "fp",
+    "note": "The action authorizes via promotionPermission and the API key authentication below the method check."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/webapp/app/routes/_app.orgs.$organizationSlug.projects.$projectParam.env.$envParam.session-upgrades/route.tsx",
+    "line": 27,
+    "code": "f3ada8781b88",
+    "verdict": "fp",
+    "note": "In-app path from the validated slug params, after the user and project checks."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/webapp/app/components/primitives/Input.tsx",
+    "line": 100,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The wrapper only forwards pointer clicks to focus the nested input; keyboard users reach the input directly."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/webapp/app/components/primitives/Calendar.tsx",
+    "line": 29,
+    "code": "44f21f45edc1",
+    "verdict": "tp",
+    "note": "The month select has no label or aria-label, so screen readers announce it without a purpose (only the prev/next buttons have aria-label)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/webapp/app/routes/storybook.design-engineer-test.$scenario/RunPage.tsx",
+    "line": 154,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "Capture-phase handler only prevents link navigation in a storybook preview; no interaction is implemented on the div."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/webapp/app/routes/resources.orgs.$organizationSlug.projects.$projectParam.schedules.new.natural-language.tsx",
+    "line": 104,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The Label above (line 95) is not tied to the textarea (no htmlFor or id) and the placeholder is the only name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/docs/components/analytics.tsx",
+    "line": 17,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "Wrapper uses onClickCapture only to record analytics for the real links and buttons inside; the controls are keyboard reachable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/webapp/app/routes/admin.llm-models.new.tsx",
+    "line": 508,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The price input has only a sibling span with no label association or aria-label, in an admin form."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/webapp/app/components/code/TSQLEditor.tsx",
+    "line": 274,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The mount div only forwards pointer focus to CodeMirror, which is keyboard accessible itself (the oxlint disable comment explains)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/webapp/app/routes/_app.orgs.$organizationSlug.projects.$projectParam.env.$envParam.playground.$agentParam/route.tsx",
+    "line": 667,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The chat textarea is named only by its placeholder, with no label or aria-label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/core/src/v3/apiClient/index.ts",
+    "line": 280,
+    "code": "0c55fbacf77f",
+    "verdict": "fp",
+    "note": "ApiClient is a facade with one thin method per API endpoint sharing the same headers; splitting it would break the public SDK for little gain."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/core/src/v3/apiClient/index.ts",
+    "line": 2407,
+    "code": "43e455c407ea",
+    "verdict": "tp",
+    "note": "createStream chains .then on zodfetch inside an async function, mixing promise styles."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/core/src/v3/types/jsonSchema.ts",
+    "line": 63,
+    "code": "ce4149aad866",
+    "verdict": "fp",
+    "note": "any in JSON Schema default/examples/index signature is intentional since values are arbitrary JSON."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "internal-packages/run-store/src/activeRunStore/snapshots.ts",
+    "line": 233,
+    "code": "9ec9ba881505",
+    "verdict": "fp",
+    "note": "The cast builds a documented echo row for a suppressed snapshot (comment at lines 231-232) with no feasible narrower type."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/supervisor/src/workloadServer/index.ts",
+    "line": 681,
+    "code": "70df0c90f4a4",
+    "verdict": "tp",
+    "note": "The six-parameter wideRoute takes positional op, route, method and fn arguments that are easy to swap."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "packages/build/src/extensions/prisma.ts",
+    "line": 151,
+    "code": "db724834a515",
+    "verdict": "tp",
+    "note": "BINARY_TARGET is declared and never read in prisma.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "apps/webapp/app/components/primitives/charts/DateRangeContext.tsx",
+    "line": 1,
+    "code": "5d310596faff",
+    "verdict": "tp",
+    "note": "The default React import is unused: the file only uses named imports and JSX with the automatic runtime."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/core/src/v3/build/resolvedConfig.ts",
+    "line": 7,
+    "code": "52027f3a4438",
+    "verdict": "fp",
+    "note": "{} is the empty defaults tuple entry for Defu (line 12), where an empty object type is the intended shape."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/webapp/app/v3/services/atomicProductionDeployment.server.test.ts",
+    "line": 10,
+    "code": "92813cffd8b0",
+    "verdict": "fp",
+    "note": "Test fixture extension that duplicates a small setup also in triggerDeployNow.server.test.ts; extracting is optional churn."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "internal-packages/dashboard-agent-db/migrate-status.mjs",
+    "line": 60,
+    "code": "4069ba470b00",
+    "verdict": "fp",
+    "note": "CLI script whose purpose is to print migration status to stdout and its exit code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/schema-to-json/tests/index.test.ts",
+    "line": 6,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "Bare @ts-ignore on the arktype import with no reason, so nobody can tell if it is still needed."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "packages/cli-v3/src/build/packageModules.ts",
+    "line": 231,
+    "code": "7eda40635116",
+    "verdict": "tp",
+    "note": "isConfigEntryPoint is a local function with no callers and can be removed."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "internal-packages/tsql/src/grammar/TSQLLexer.ts",
+    "line": 1,
+    "code": "695402988036",
+    "verdict": "fp",
+    "note": "Generated ANTLR lexer file (header line 1), not hand-maintained."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/supervisor/src/services/secretProxyBindings.ts",
+    "line": 890,
+    "code": "2ef44cc89fb1",
+    "verdict": "tp",
+    "note": "The catch inside two nested ifs inside the method reaches four levels and could be a guard clause or extracted helper."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/webapp/app/components/deployments/SkewProtectionThreshold.tsx",
+    "line": 154,
+    "code": "c7d589ba3231",
+    "verdict": "tp",
+    "note": "UpgradeSessionsBody holds many conditional branches in one component, so extracting the pieces would help readers."
+  }
+]

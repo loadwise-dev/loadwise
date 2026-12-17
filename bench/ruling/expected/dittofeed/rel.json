@@ -1,0 +1,765 @@
+{
+  "repo": "dittofeed",
+  "commit": "91277939a9afcee797ab2562025f6b02d823b00c",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 1,
+  "findings": [
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "packages/dashboard/src/components/authorizeGmail.tsx",
+      "lineHash": "99b072dc230e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "child-process-without-error-listener",
+      "file": "packages/admin-cli/src/spawn.ts",
+      "lineHash": "42b55d94a8bc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "child-process-without-error-listener",
+      "file": "packages/admin-cli/src/spawn.ts",
+      "lineHash": "42b55d94a8bc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "floating-promise",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "8032654d1117",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "floating-promise",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "8032654d1117",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "151dc58087e0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "41d94efe2422",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "41d94efe2422",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "562e07b70193",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "93488def58bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "c9fad6bba03a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "c9fad6bba03a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "ea88be0f6773",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "ea88be0f6773",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "a6ad63c98864",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/apiRequestHandlerFactory.ts",
+      "lineHash": "179af2e7a01d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/apiRequestHandlerFactory.ts",
+      "lineHash": "28f191475e9f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/oauth.ts",
+      "lineHash": "abe73b9a34c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useAnalysisChartQuery.ts",
+      "lineHash": "49083c942cc0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useAnalysisSummaryQuery.ts",
+      "lineHash": "52a870832e29",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useArchiveBroadcastMutation.ts",
+      "lineHash": "892dcafcfbfb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useBroadcastMutation.ts",
+      "lineHash": "892dcafcfbfb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useBroadcastsQuery.ts",
+      "lineHash": "be51f6542eb1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useCancelBroadcastMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useComputedPropertyPeriodsQuery.ts",
+      "lineHash": "8e5ee347bace",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useCreateBroadcastMutation.ts",
+      "lineHash": "892dcafcfbfb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useCreateJourneyMutation.ts",
+      "lineHash": "78da73a1e1f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useCreateSubscriptionGroupMutation.ts",
+      "lineHash": "106e9c9d33f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteJourneyMutation.ts",
+      "lineHash": "a0912cd46e8a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteMessageTemplateMutation.ts",
+      "lineHash": "38ff9445dfa0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteSegmentMutation.ts",
+      "lineHash": "ace8707cd9a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteSubscriptionGroupMutation.ts",
+      "lineHash": "d1d7c475aaa3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteUserMutation.ts",
+      "lineHash": "85177700ecf3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteUserPropertyIndexMutation.ts",
+      "lineHash": "07aee6e433dd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDeleteUserPropertyMutation.ts",
+      "lineHash": "7882c7e86f70",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDownloadDeliveriesMutation.ts",
+      "lineHash": "0222b9291bf3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDownloadEventsMutation.ts",
+      "lineHash": "94f3a1f01365",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDownloadSegmentsMutation.ts",
+      "lineHash": "611f8eb5b706",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useDuplicateResourceMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useEventsQuery.ts",
+      "lineHash": "ea6831152f65",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useGmailAuthorizationQuery.ts",
+      "lineHash": "8e5ee347bace",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useJourneyMutation.ts",
+      "lineHash": "78da73a1e1f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useJourneyStats.ts",
+      "lineHash": "1ee5a8e0b2a0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useJourneyStatsQueryV2.ts",
+      "lineHash": "8e5ee347bace",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useJourneysQuery.ts",
+      "lineHash": "ce8d176c315b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useMessageTemplateUpdateMutation.ts",
+      "lineHash": "3bf6739dd3a6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useMessageTemplatesQuery.ts",
+      "lineHash": "19d875f7f89b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/usePauseBroadcastMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/usePermissionsMutations.ts",
+      "lineHash": "0bd4ccea216f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/usePermissionsMutations.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/usePermissionsMutations.ts",
+      "lineHash": "282aa4b0a5f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/usePermissionsQuery.ts",
+      "lineHash": "f7d9d9303cb4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/usePropertiesQuery.ts",
+      "lineHash": "a3a4cf687df2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useRecomputeBroadcastSegmentMutation.ts",
+      "lineHash": "282aa4b0a5f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useRenderTemplateQuery.ts",
+      "lineHash": "12e4c0f099a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useResourcesQuery.ts",
+      "lineHash": "848c49aad990",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useResumeBroadcastMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useSegmentStatusMutation.ts",
+      "lineHash": "7b4ae0fbca58",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useSegmentsQuery.ts",
+      "lineHash": "f8c770707305",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useSingleTenantLoginMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useStartBroadcastMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useSubscriptionGroupsQuery.ts",
+      "lineHash": "5e5cdd7b5fe9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useTestTemplateMutation.ts",
+      "lineHash": "fcb67eae697c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useTraitsQuery.ts",
+      "lineHash": "845a82a5468e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useTriggerRecomputePropertiesMutation.ts",
+      "lineHash": "186a788e95c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUpdateSegmentsMutation.ts",
+      "lineHash": "282aa4b0a5f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUpdateSubscriptionAssignmentMutation.ts",
+      "lineHash": "914eb6892f79",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUpdateSubscriptionsMutation.ts",
+      "lineHash": "6a4fd78aa6d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUploadCsvMutation.ts",
+      "lineHash": "8d1b1ed88571",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUpsertUserPropertyIndexMutation.ts",
+      "lineHash": "914eb6892f79",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUpsertUserPropertyMutation.ts",
+      "lineHash": "282aa4b0a5f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUserPropertiesQuery.ts",
+      "lineHash": "412388a5748d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUserPropertyIndicesQuery.ts",
+      "lineHash": "6fe785b6d0d2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUserPropertyStatusMutation.ts",
+      "lineHash": "12464ab3d234",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUsersCountQuery.ts",
+      "lineHash": "b51d2199e164",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/dashboard/src/lib/useUsersQuery.ts",
+      "lineHash": "321336ecea35",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "packages/api/scripts/generateSegmentRequest.ts",
+      "lineHash": "c36983173325",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "packages/backend-lib/scripts/fcmNotification.ts",
+      "lineHash": "4e766755d54c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "numeric-array-default-sort",
+      "file": "packages/backend-lib/src/userEvents.test.ts",
+      "lineHash": "261d5e0062a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-list-missing-key",
+      "file": "packages/dashboard/src/components/journeys/sidebar.tsx",
+      "lineHash": "d3270f852a92",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow.ts",
+      "lineHash": "e746567d1886",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "5e2db5382efe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "6284cd827902",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "1805043c8d5c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "258d82d2b5a5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/admin-cli/src/upgrades.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/apps/files.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/broadcasts/activities.ts",
+      "lineHash": "37e89ade13bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.ts",
+      "lineHash": "d45f547f6667",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.ts",
+      "lineHash": "f78556c1f61d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "481455719bb8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/lifecycle.ts",
+      "lineHash": "5e2db5382efe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/lifecycle.ts",
+      "lineHash": "5e2db5382efe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/features.ts",
+      "lineHash": "c6b5ef661a10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/features.ts",
+      "lineHash": "c6b5ef661a10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/journeys.ts",
+      "lineHash": "9377fe232959",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "9fb8b59003f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "d641f4bc4de1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/messaging/email.ts",
+      "lineHash": "c4f52e5a6994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/messaging/sms.ts",
+      "lineHash": "c4f52e5a6994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "packages/backend-lib/src/restartUserJourneyWorkflow/activities.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unguarded-boundary-access",
+      "file": "packages/api/src/controllers/webhooksController.ts",
+      "lineHash": "c8fe70056e3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreachable-code",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "db2eeaf2f910",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreachable-code",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/activities/computeProperties.ts",
+      "lineHash": "db2eeaf2f910",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreachable-code",
+      "file": "packages/dashboard/src/components/journeys/nodeTypes/journeyNode.tsx",
+      "lineHash": "db2eeaf2f910",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreachable-code",
+      "file": "packages/dashboard/src/lib/oauth.ts",
+      "lineHash": "db2eeaf2f910",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+[
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/nodejs.yml",
+    "line": 12,
+    "verdict": "tp",
+    "note": "The CI job calls a reusable workflow from the separate node-modules organisation on the mutable master branch and hands it CODECOV_TOKEN, so a push there changes what runs with that secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 10,
+    "verdict": "fp",
+    "note": "koajs/github-actions belongs to the same koajs organisation that owns this repository, so it is not a third-party action; whoever can move its master branch already controls koajs."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/context.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "The public ContextSession constructor takes ctx as any although @types/koa is a devDependency and the Context type is available."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "__snapshots__/index.test.ts.js",
+    "line": 1,
+    "verdict": "fp",
+    "note": "__snapshots__/index.test.ts.js is a snap-shot-it snapshot store that the library reads from disk by test name, not a module meant to be imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/context.ts",
+    "line": 12,
+    "verdict": "tp",
+    "note": "The public ctx member of the exported ContextSession class is typed any although koa's Context type is available from @types/koa."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/context.ts",
+    "line": 13,
+    "verdict": "tp",
+    "note": "The public app member is typed any although koa's Application type is available from @types/koa."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/session.ts",
+    "line": 127,
+    "verdict": "tp",
+    "note": "Session.commit is public and takes options as any, though ContextSession.commit (context.ts:212) only accepts { save, regenerate } booleans that could be typed."
+  }
+]

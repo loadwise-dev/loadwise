@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
     "line": 931,
+    "code": "48d4ca18199d",
     "verdict": "tp",
     "note": "condition nested four levels deep inside loops"
   },
@@ -12,6 +13,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/hoppscotch-backend/src/auth/auth.controller.ts",
     "line": 117,
+    "code": "a386a996f619",
     "verdict": "tp",
     "note": "three controller handlers have the same body"
   },
@@ -20,6 +22,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/hoppscotch-common/src/helpers/graphql/eq.ts",
     "line": 16,
+    "code": "44b4cdfd591d",
     "verdict": "tp",
     "note": "equality helper repeated in the same module"
   },
@@ -28,6 +31,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 745,
+    "code": "af4e84cea140",
     "verdict": "tp",
     "note": "validateEnvValues has branch complexity 16"
   },
@@ -36,6 +40,7 @@
     "ruleId": "large-class",
     "file": "packages/hoppscotch-backend/src/admin/admin.service.ts",
     "line": 36,
+    "code": "887ab5153d67",
     "verdict": "tp",
     "note": "AdminService has 37 methods"
   },
@@ -44,6 +49,7 @@
     "ruleId": "large-module",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 1,
+    "code": "8b96a6bc8ef5",
     "verdict": "tp",
     "note": "627 lines of code"
   },
@@ -52,6 +58,7 @@
     "ruleId": "long-parameter-list",
     "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
     "line": 729,
+    "code": "9737e8cd0441",
     "verdict": "tp",
     "note": "six positional parameters"
   },
@@ -60,6 +67,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/hoppscotch-cli/src/index.ts",
     "line": 107,
+    "code": "f61b4e5c8215",
     "verdict": "tp",
     "note": "empty catch around parseAsync hides CLI failures"
   },
@@ -68,6 +76,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/hoppscotch-backend/src/types/Email.ts",
     "line": 1,
+    "code": "270cbfb97a50",
     "verdict": "tp",
     "note": "nothing imports types/Email"
   },
@@ -76,6 +85,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/hoppscotch-desktop/plugin-workspace/tauri-plugin-appload/guest-js/index.ts",
     "line": 1,
+    "code": "43c6760b706e",
     "verdict": "fp",
     "note": "package entry point of the Tauri plugin"
   },
@@ -84,6 +94,7 @@
     "ruleId": "unreferenced-file",
     "file": "packages/hoppscotch-desktop/plugin-workspace/tauri-plugin-relay/guest-js/index.ts",
     "line": 1,
+    "code": "43c6760b706e",
     "verdict": "fp",
     "note": "package entry point of the Tauri plugin"
   },
@@ -92,6 +103,7 @@
     "ruleId": "unused-export",
     "file": "packages/hoppscotch-backend/src/auth/helper.ts",
     "line": 169,
+    "code": "8e5fdfcabab5",
     "verdict": "tp",
     "note": "export is only referenced in its own file"
   },
@@ -100,6 +112,7 @@
     "ruleId": "unused-export",
     "file": "packages/hoppscotch-backend/src/errors.ts",
     "line": 63,
+    "code": "eac6376356bb",
     "verdict": "tp",
     "note": "error constant nobody imports"
   },
@@ -108,6 +121,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/hoppscotch-common/src/helpers/teams/TeamsSearch.service.ts",
     "line": 150,
+    "code": "e87053064e85",
     "verdict": "tp",
     "note": "collections.find per collection in forEach is quadratic in collection count"
   },
@@ -116,6 +130,7 @@
     "ruleId": "floating-promise",
     "file": "packages/hoppscotch-backend/src/auth/auth.service.ts",
     "line": 323,
+    "code": "2e4b610423dd",
     "verdict": "fp",
     "note": "updateUserLastLoggedOn catches internally and cannot reject"
   },
@@ -124,6 +139,7 @@
     "ruleId": "floating-promise",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 379,
+    "code": "c34e3bb4e029",
     "verdict": "tp",
     "note": "async enableAndDisableSSO is called without await or catch"
   },
@@ -132,6 +148,7 @@
     "ruleId": "floating-promise",
     "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
     "line": 847,
+    "code": "8a714130bca0",
     "verdict": "fp",
     "note": "pubsub.publish is deliberate fire-and-forget subscription fan-out"
   },
@@ -140,6 +157,7 @@
     "ruleId": "floating-promise",
     "file": "packages/hoppscotch-backend/src/team/team.service.ts",
     "line": 101,
+    "code": "0f50cd87e6f6",
     "verdict": "fp",
     "note": "pubsub.publish is deliberate fire-and-forget subscription fan-out"
   },
@@ -148,6 +166,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/hoppscotch-cli/src/utils/auth/digest.ts",
     "line": 103,
+    "code": "1b80d97e04eb",
     "verdict": "tp",
     "note": "axios.request with no timeout option"
   },
@@ -156,6 +175,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/hoppscotch-common/src/platform/std/kernel-interceptors/agent/store.ts",
     "line": 200,
+    "code": "6e67fef7446a",
     "verdict": "fp",
     "note": "desktop client call to a localhost agent, not a server request"
   },
@@ -164,6 +184,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "packages/hoppscotch-common/src/helpers/teams/TeamsSearch.service.ts",
     "line": 705,
+    "code": "22dc50661b86",
     "verdict": "fp",
     "note": "prepends along a parent chain, bounded by folder depth"
   },
@@ -172,6 +193,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/hoppscotch-backend/src/gql-schema.ts",
     "line": 113,
+    "code": "21ff10798cc0",
     "verdict": "fp",
     "note": "schema emit at startup, not per request"
   },
@@ -180,6 +202,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/hoppscotch-backend/src/gql-schema.ts",
     "line": 114,
+    "code": "08d84e81d00f",
     "verdict": "fp",
     "note": "schema emit at startup, not per request"
   },
@@ -188,6 +211,7 @@
     "ruleId": "prisma-count-for-existence",
     "file": "packages/hoppscotch-backend/src/infra-config/helper.ts",
     "line": 367,
+    "code": "6daa091934cc",
     "verdict": "tp",
     "note": "count() === 0 only checks whether any row exists"
   },
@@ -196,6 +220,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 279,
+    "code": "807e38e59c98",
     "verdict": "tp",
     "note": "update per config inside a loop"
   },
@@ -204,6 +229,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "packages/hoppscotch-backend/src/team/team.service.ts",
     "line": 398,
+    "code": "7dbfb0ea0b43",
     "verdict": "tp",
     "note": "count per owned team inside a loop"
   },
@@ -212,6 +238,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "packages/hoppscotch-backend/src/posthog/posthog.service.ts",
     "line": 46,
+    "code": "ad26193031ba",
     "verdict": "tp",
     "note": "two independent counts awaited in sequence"
   },
@@ -220,6 +247,7 @@
     "ruleId": "cors-credentials-any-origin",
     "file": "packages/hoppscotch-backend/src/main.ts",
     "line": 91,
+    "code": "4444666316c8",
     "verdict": "tp",
     "note": "The else branch reflects any origin with credentials whenever PRODUCTION is not exactly 'true', including when it is unset. Only prod.Dockerfile sets PRODUCTION=true, so a source or custom deployment that omits it fails open."
   },
@@ -228,6 +256,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "packages/hoppscotch-backend/Dockerfile",
     "line": 31,
+    "code": "eaf4008650bd",
     "verdict": "tp",
     "note": "prod stage extends builder and has no USER"
   },
@@ -236,6 +265,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "packages/hoppscotch-sh-admin/Dockerfile",
     "line": 16,
+    "code": "407aa481cf80",
     "verdict": "tp",
     "note": "final caddy stage has no USER"
   },
@@ -244,6 +274,7 @@
     "ruleId": "dockerfile-secret-in-build",
     "file": "packages/hoppscotch-backend/Dockerfile",
     "line": 8,
+    "code": "da5aa5e9302b",
     "verdict": "tp",
     "note": "COPY .env . bakes the env file into the image"
   },
@@ -252,6 +283,7 @@
     "ruleId": "hardcoded-secret",
     "file": "packages/hoppscotch-backend/src/posthog/posthog.service.ts",
     "line": 12,
+    "code": "bb84a50a0003",
     "verdict": "fp",
     "note": "public ingest-only analytics project key"
   },
@@ -260,6 +292,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "packages/hoppscotch-common/src/platform/std/kernel-interceptors/agent/store.ts",
     "line": 216,
+    "code": "e36c070a7847",
     "verdict": "tp",
     "note": "registration OTP built from Math.random"
   },
@@ -268,6 +301,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 639,
+    "code": "1df1267d335a",
     "verdict": "tp",
     "note": "recovery token compared with ==="
   },
@@ -276,6 +310,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/hoppscotch-backend/src/prisma/prisma.service.ts",
     "line": 70,
+    "code": "c31a19c19d5b",
     "verdict": "fp",
     "note": "matches libpq sslmode require and prefer semantics"
   },
@@ -284,6 +319,7 @@
     "ruleId": "index-unusable-expression",
     "file": "packages/hoppscotch-backend/src/admin/admin.service.ts",
     "line": 100,
+    "code": "754aeb318745",
     "verdict": "tp",
     "note": "ILIKE email lookup on btree, per invite"
   },
@@ -292,6 +328,7 @@
     "ruleId": "index-unusable-expression",
     "file": "packages/hoppscotch-backend/src/admin/admin.service.ts",
     "line": 175,
+    "code": "8d872b559922",
     "verdict": "tp",
     "note": "insensitive IN on inviteeEmail, no trigram index"
   },
@@ -300,6 +337,7 @@
     "ruleId": "index-unusable-expression",
     "file": "packages/hoppscotch-backend/src/user/user.service.ts",
     "line": 69,
+    "code": "ba73b97d2a7c",
     "verdict": "tp",
     "note": "case-insensitive email lookup on login path"
   },
@@ -308,6 +346,7 @@
     "ruleId": "secret-in-url-query",
     "file": "packages/hoppscotch-backend/src/infra-config/onboarding.controller.ts",
     "line": 106,
+    "code": "394dc87b5923",
     "verdict": "tp",
     "note": "onboarding token read from query string"
   },
@@ -316,6 +355,7 @@
     "ruleId": "secret-in-url-query",
     "file": "packages/hoppscotch-sh-admin/src/helpers/backend/rest/authQuery.ts",
     "line": 38,
+    "code": "19173afc7cf8",
     "verdict": "tp",
     "note": "onboarding token appended to query string"
   },
@@ -324,6 +364,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "packages/hoppscotch-cli/src/utils/hopp-fetch.ts",
     "line": 231,
+    "code": "bdff4e250c1f",
     "verdict": "fp",
     "note": "json() mirrors fetch Response.json which throws by contract"
   },
@@ -332,6 +373,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "packages/hoppscotch-desktop/src/router.ts",
     "line": 16,
+    "code": "3ac7574057c4",
     "verdict": "tp",
     "note": "dynamic import returned un-awaited; load failure skips fallback catch"
   },
@@ -340,6 +382,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
     "line": 1448,
+    "code": "d6d2f1f98566",
     "verdict": "tp",
     "note": "folders and requests lookups are independent but serial"
   },
@@ -348,6 +391,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/hoppscotch-backend/src/access-token/access-token.service.ts",
     "line": 135,
+    "code": "39b751ceb6eb",
     "verdict": "tp",
     "note": "PersonalAccessToken.userUid filtered with no index"
   },
@@ -356,6 +400,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
     "line": 1056,
+    "code": "4e6f9b94fccf",
     "verdict": "tp",
     "note": "parentID children lookup not leading in any index"
   },
@@ -364,6 +409,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
     "line": 1083,
+    "code": "4e6f9b94fccf",
     "verdict": "tp",
     "note": "parentID children lookup not leading in any index"
   },
@@ -372,6 +418,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/hoppscotch-backend/src/shortcode/shortcode.service.ts",
     "line": 165,
+    "code": "7216088bfd96",
     "verdict": "tp",
     "note": "creatorUid only second column of unique index"
   },
@@ -380,6 +427,7 @@
     "ruleId": "index-missing-filter",
     "file": "packages/hoppscotch-backend/src/shortcode/shortcode.service.ts",
     "line": 219,
+    "code": "7216088bfd96",
     "verdict": "tp",
     "note": "creatorUid only second column of unique index"
   },
@@ -388,6 +436,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
     "line": 175,
+    "code": "8dd73a06f20f",
     "verdict": "fp",
     "note": "export needs full data Json of each collection"
   },
@@ -396,6 +445,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
     "line": 923,
+    "code": "0129ca46176c",
     "verdict": "fp",
     "note": "tree export needs full data Json of each collection"
   },
@@ -404,6 +454,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
     "line": 986,
+    "code": "0129ca46176c",
     "verdict": "fp",
     "note": "export needs full data Json of each collection"
   },
@@ -412,6 +463,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/hoppscotch-backend/prisma/migrations/20230406064219_init/migration.sql",
     "line": 195,
+    "code": "70bafb8cb379",
     "verdict": "tp",
     "note": "teamID index is prefix of unique (teamID, inviteeEmail)"
   },
@@ -420,6 +472,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/hoppscotch-backend/prisma/migrations/20231106120154_embeds_addition/migration.sql",
     "line": 12,
+    "code": "01c29b94a95a",
     "verdict": "tp",
     "note": "unique index on id duplicates the primary key"
   },
@@ -428,6 +481,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "packages/hoppscotch-common/src/components/collections/documentation/FolderItem.vue",
     "line": 3,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The documentation folder toggle is attached to a plain div with no keyboard handler."
   },
@@ -436,6 +490,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "packages/hoppscotch-common/src/components/collections/documentation/RequestItem.vue",
     "line": 2,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The request row selects a request on div click and has no keyboard activation."
   },
@@ -444,6 +499,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "packages/hoppscotch-common/src/components/collections/documentation/MarkdownEditor.vue",
     "line": 9,
+    "code": "0aa155d3f8e4",
     "verdict": "tp",
     "note": "The markdown textarea relies on a placeholder without a persistent programmatic label."
   },
@@ -452,6 +508,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "packages/hoppscotch-common/src/components/collections/documentation/sections/CurlView.vue",
     "line": 33,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The cURL language filter only names itself through the translated Search placeholder."
   },
@@ -460,6 +517,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "packages/hoppscotch-common/src/components/gql/SchemaSearch.vue",
     "line": 4,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The GraphQL schema search input has keyboard handling but only a placeholder for its label."
   },
@@ -468,6 +526,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "packages/hoppscotch-sh-admin/src/components/users/Details.vue",
     "line": 12,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The user photo img has neither alternative text nor an explicit decorative marker."
   },
@@ -476,6 +535,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
     "line": 1444,
+    "code": "3180112d3e40",
     "verdict": "fp",
     "note": "Each collection has distinct metadata and the CLI response expects its data field as a JSON string."
   },
@@ -484,6 +544,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/hoppscotch-common/src/helpers/import-export/import/openapi/index.ts",
     "line": 309,
+    "code": "81d7d0448d7d",
     "verdict": "fp",
     "note": "Each OpenAPI media example is serialized into its own imported request body."
   },
@@ -492,6 +553,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/hoppscotch-common/src/helpers/mockServer/exampleMockCollection.ts",
     "line": 226,
+    "code": "f5cffbf4ef60",
     "verdict": "fp",
     "note": "Each example request is serialized once for the create-request mutation."
   },
@@ -500,6 +562,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/hoppscotch-common/src/helpers/teams/TeamListAdapter.ts",
     "line": 85,
+    "code": "30f29ab1a268",
     "verdict": "fp",
     "note": "Serialization constructs the error message for a throw that exits pagination."
   },
@@ -508,6 +571,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/hoppscotch-common/src/lib/sync/collections/gqlCollections.sync.ts",
     "line": 173,
+    "code": "25c44b8f04dd",
     "verdict": "fp",
     "note": "The mutation requires a serialized body for each distinct GraphQL request."
   },
@@ -516,6 +580,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "packages/hoppscotch-common/src/composables/useScrollerRef.ts",
     "line": 98,
+    "code": "0350127cd9ac",
     "verdict": "fp",
     "note": "onBeforeUnmount removes the same scroll handler using the stored scroller element."
   },
@@ -524,6 +589,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "packages/hoppscotch-backend/src/main.ts",
     "line": 120,
+    "code": "7a67bf481ac8",
     "verdict": "tp",
     "note": "The process signal callback awaits Nest app.close with no handler for a shutdown rejection."
   },
@@ -532,6 +598,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "packages/hoppscotch-common/src/composables/whats-new.ts",
     "line": 40,
+    "code": "6a93a04b694c",
     "verdict": "fp",
     "note": "The awaited release-note helper catches its fetch and JSON failures and resolves undefined, which the callback handles."
   },
@@ -540,6 +607,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/hoppscotch-common/src/helpers/teams/TeamsSearch.service.ts",
     "line": 308,
+    "code": "19463a0839fa",
     "verdict": "tp",
     "note": "A fetch starts per request from the team search result tree with no concurrency cap in the client."
   },
@@ -548,6 +616,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/hoppscotch-selfhost-web/src/platform/auth/web/index.ts",
     "line": 131,
+    "code": "53139d543c40",
     "verdict": "fp",
     "note": "The branch checks res.data and res.data.me before assigning the const alias used for the property read."
   },
@@ -556,6 +625,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
     "line": 370,
+    "code": "83d3bb11a3c7",
     "verdict": "fp",
     "note": "The code checks the length of JSON serialized from a typed collection list before indexing its first entry."
   },
@@ -564,6 +634,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
     "line": 1405,
+    "code": "6b0e73eef4f0",
     "verdict": "tp",
     "note": "The collection tree export maps five TeamRequest properties. The unprojected query also loads mockExamples JSON, which the complete mapping omits."
   },
@@ -572,6 +643,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "packages/hoppscotch-backend/tsconfig.json",
     "line": 15,
+    "code": "41b1c959b3ff",
     "verdict": "tp",
     "note": "The backend compiler config disables strict mode as well as strictNullChecks and noImplicitAny."
   },
@@ -580,6 +652,7 @@
     "ruleId": "stray-console",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 755,
+    "code": "f1da3554009d",
     "verdict": "tp",
     "note": "The backend infrastructure config validation branch logs the failed key to console directly before returning a typed validation failure."
   },
@@ -588,6 +661,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "packages/hoppscotch-backend/src/access-token/access-token.service.spec.ts",
     "line": 17,
+    "code": "33f251d9f906",
     "verdict": "tp",
     "note": "The suppression before constructing the test service with mockPrisma is bare. The preceding ESLint directive only disables the lint rule."
   },
@@ -596,6 +670,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
     "line": 588,
+    "code": "2d57568acd7e",
     "verdict": "tp",
     "note": "The infrastructure DTO is asserted through unknown to a string record before validation runs on that shape."
   },
@@ -604,6 +679,7 @@
     "ruleId": "unused-import",
     "file": "packages/hoppscotch-cli/src/__tests__/functions/pre-request/getPreRequestMetrics.spec.ts",
     "line": 1,
+    "code": "47f2e95db570",
     "verdict": "tp",
     "note": "The test uses PreRequestMetrics and never references the co-imported RequestMetrics type."
   },
@@ -612,6 +688,7 @@
     "ruleId": "unused-local-variable",
     "file": "packages/hoppscotch-data/src/utils/akamai-eg.ts",
     "line": 15,
+    "code": "83b2e1ec5708",
     "verdict": "tp",
     "note": "The utility creates a TextDecoder and never reads its decoder binding."
   },
@@ -620,6 +697,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "packages/hoppscotch-common/src/components/lenses/renderers/HTMLLensRenderer.vue",
     "line": 97,
+    "code": "1dec2c1887a0",
     "verdict": "tp",
     "note": "The user can show the HTML-response preview iframe, which has no title or accessible name."
   },
@@ -628,6 +706,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "packages/hoppscotch-common/src/composables/useScrollerRef.ts",
     "line": 100,
+    "code": "3fd1aed938b0",
     "verdict": "tp",
     "note": "The scroller initializer logs only the caught message, leaving no stack to diagnose failed setup."
   },
@@ -636,6 +715,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
     "line": 64,
+    "code": "5875d1d3112d",
     "verdict": "missed",
     "note": "The myTeams query declares a list return at line 110. The nested teamMembers field invokes getTeamMembers with the parent team ID. The method reads Prisma teamMember.findMany at team.service.ts:437, one query per team reaching the resolver."
   },
@@ -644,6 +724,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
     "line": 76,
+    "code": "4769cc1e2e62",
     "verdict": "missed",
     "note": "The myTeams query declares a list return at line 110. The myRole field passes the parent team ID into getRoleOfUserInTeam. That calls getTeamMember at team.service.ts:380, which uses Prisma teamMember.findUnique at line 342."
   },
@@ -652,6 +733,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/hoppscotch-backend/src/team/team-member.resolver.ts",
     "line": 15,
+    "code": "346b7b810ab0",
     "verdict": "missed",
     "note": "Team.teamMembers returns a list. Each selected member.user calls findUserById with the parent member UID; user/user.service.ts:87 invokes Prisma user.findUniqueOrThrow."
   },
@@ -660,6 +742,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/hoppscotch-common/src/services/spotlight/searchers/workspace.searcher.ts",
     "line": 176,
+    "code": "784f6686a0e2",
     "verdict": "fp",
     "note": "The only await is getUserTeams, which goes through runGQLQuery and returns network and GraphQL failures as an Either left instead of rejecting."
   },
@@ -668,6 +751,7 @@
     "ruleId": "guard-query-per-request",
     "file": "packages/hoppscotch-backend/src/guards/infra-token.guard.ts",
     "line": 32,
+    "code": "3ee7d4d2ccd1",
     "verdict": "tp",
     "note": "InfraTokenGuard performs a token lookup on every syntactically valid authenticated request. Any reuse must respect expiry and revocation."
   },
@@ -676,6 +760,7 @@
     "ruleId": "vue-watch-missing-cleanup",
     "file": "packages/hoppscotch-sh-admin/src/components/settings/ServerRestart.vue",
     "line": 94,
+    "code": "e86da3a82c67",
     "verdict": "tp",
     "note": "The restart countdown clears its own interval only at zero. Earlier component removal leaves callbacks active until reload."
   },
@@ -684,6 +769,7 @@
     "ruleId": "vue-index-as-key",
     "file": "packages/hoppscotch-common/src/components/lenses/HeadersRenderer.vue",
     "line": 21,
+    "code": "cb49f4bffba7",
     "verdict": "tp",
     "note": "Editable headers use their array index as identity while deleteHeader removes entries by position, shifting the surviving rows."
   },
@@ -692,6 +778,7 @@
     "ruleId": "vue-v-for-missing-key",
     "file": "packages/hoppscotch-sh-admin/src/components/onboarding/CompleteScreen.vue",
     "line": 29,
+    "code": "bf664125055b",
     "verdict": "tp",
     "note": "The onboarding summary repeats config rows without keys even though each row has a configuration name."
   },
@@ -700,6 +787,7 @@
     "ruleId": "vue-v-for-missing-key",
     "file": "packages/hoppscotch-sh-admin/src/components/settings/OAuthProviderConfigurations.vue",
     "line": 17,
+    "code": "efb2474f96e4",
     "verdict": "tp",
     "note": "Provider configuration controls are rendered without a key on their repeated wrapper despite having provider names."
   },
@@ -708,6 +796,7 @@
     "ruleId": "unsafe-wide-type",
     "file": "packages/hoppscotch-common/src/helpers/functional/primtive.ts",
     "line": 11,
+    "code": "d3f8209a5715",
     "verdict": "fp",
     "note": "TypeFromPrimitive maps typeof results for objHasProperty in object.ts. A function match cannot establish any particular call signature, as the nearby comment explains."
   },
@@ -716,6 +805,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "packages/hoppscotch-common/src/services/oauth/flows/authCode.ts",
     "line": 339,
+    "code": "6ea2511d3ece",
     "verdict": "tp",
     "note": "The OAuth authorization code flow uses Math.random to select each character of its PKCE verifier."
   },
@@ -724,6 +814,7 @@
     "ruleId": "explicit-any",
     "file": "packages/hoppscotch-common/src/helpers/import-export/import/import-sources/UrlSource.ts",
     "line": 9,
+    "code": "eb8506c311e4",
     "verdict": "tp",
     "note": "The URL import callback can return any directly or inside a Promise."
   },
@@ -732,6 +823,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/hoppscotch-common/src/helpers/import-export/import/postman.ts",
     "line": 282,
+    "code": "8806056ef3eb",
     "verdict": "tp",
     "note": "hoppAuth is cast through unknown to PMRequestAuthDef."
   },
@@ -740,6 +832,7 @@
     "ruleId": "large-module",
     "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
     "line": 1,
+    "code": "33a51feaaafe",
     "verdict": "tp",
     "note": "The AI chat service exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -748,6 +841,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/hoppscotch-common/src/services/persistence/index.ts",
     "line": 1018,
+    "code": "65205e1b8110",
     "verdict": "tp",
     "note": "setupMQTTPersistence checks the result, data, success and result data at successive levels."
   },
@@ -756,6 +850,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/hoppscotch-js-sandbox/src/cage-modules/utils/chai-helpers.ts",
     "line": 76,
+    "code": "642788d3df87",
     "verdict": "tp",
     "note": "formatValue has thirty-seven ifs, a ternary and a catch."
   },
@@ -764,6 +859,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/hoppscotch-js-sandbox/src/bootstrap-code/post-request.js",
     "line": 2184,
+    "code": "70567ab38f30",
     "verdict": "tp",
     "note": "The bootstrap test registration callback has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -772,6 +868,7 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/hoppscotch-backend/src/access-token/access-token.controller.ts",
     "line": 74,
+    "code": "940661d5d0f3",
     "verdict": "missed",
     "note": "listAllUserPAT passes an integer offset with no upper bound through the access token service to the Prisma skip option."
   },
@@ -780,6 +877,7 @@
     "ruleId": "orm-deep-offset",
     "file": "packages/hoppscotch-backend/src/infra-token/infra-token.controller.ts",
     "line": 109,
+    "code": "1dd2fe42813c",
     "verdict": "missed",
     "note": "OffsetPaginationArgs requires a nonnegative skip without an upper bound. The admin service forwards it to the invitedUsers query."
   }

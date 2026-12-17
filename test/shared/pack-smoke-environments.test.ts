@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  classifyDocCommand,
+  docCommandCoverage,
+  documentedCommands,
+  extractDocCommands,
+  loadDocSkips,
+  parseSmokeArguments,
+  tokenizeCommand,
+} from '../../scripts/pack-smoke-environments.js';
+
+const FIXTURE_FILES = new Set(['src/orders.ts', 'src/avatar.tsx', 'src/load.py']);
+
+test('smoke arguments accept a tarball and a version list', () => {
+  assert.deepEqual(parseSmokeArguments(['a.tgz', '--previous-versions', '0.12.2,0.12.1']), {
+    tarball: 'a.tgz',
+    previousVersions: ['0.12.2', '0.12.1'],
+  });
+  assert.deepEqual(parseSmokeArguments([]), { previousVersions: [] });
+  assert.throws(() => parseSmokeArguments(['--previous-versions=latest']), /Not a version number/);
+  assert.throws(() => parseSmokeArguments(['--bogus']), /Unknown package smoke argument/);
+});
+
+test('tokenizeCommand honours quotes', () => {
+  assert.deepEqual(tokenizeCommand(`npx loadwise check 'C:\\Work Projects\\api' --only perf`), [
+    'npx',
+    'loadwise',
+    'check',
+    'C:\\Work Projects\\api',
+    '--only',
+    'perf',
+  ]);
+});
+
+test('extractDocCommands reads fenced commands without prompts, comments or redirects', () => {
+  const markdown = [
+    'npx loadwise check outside the fence',
+    '```bash',
+    '$ npx loadwise check --only perf',
+    '  loadwise completion bash > out.bash   # save it',
+    "npx loadwise check 'a # b' --json",
+    'npm install loadwise',
+    '```',
+  ].join('\n');
+  assert.deepEqual(extractDocCommands(markdown), [
+    'npx loadwise check --only perf',
+    'loadwise completion bash',
+    "npx loadwise check 'a # b' --json",
+  ]);
+});
+
+test('classifyDocCommand runs read-only commands and rejects the unsafe ones', () => {
+  assert.deepEqual(classifyDocCommand('npx loadwise check --only perf', FIXTURE_FILES), {
+    args: ['check', '--only', 'perf'],
+  });
+  assert.deepEqual(classifyDocCommand('npx loadwise sec src/orders.ts', FIXTURE_FILES), {
+    args: ['sec', 'src/orders.ts'],
+  });
+  for (const command of [
+    'npx loadwise fix --only perf',
+    'npx loadwise perf --fix --only abc',
+    'npx loadwise sec deps --online',
+    'npx loadwise check --staged',
+    'npx loadwise a11y picture.tsx',
+    'npx loadwise a11y --fix --only <id>',
+  ]) {
+    assert.ok('reason' in classifyDocCommand(command, FIXTURE_FILES), command);
+  }
+});
+
+test('docCommandCoverage reports unlisted commands and stale skips', () => {
+  const skips = new Map([
+    ['npx loadwise fix', 'edits files'],
+    ['npx loadwise gone', 'removed'],
+  ]);
+  const result = docCommandCoverage(
+    ['npx loadwise check', 'npx loadwise fix', 'npx loadwise agent init'],
+    skips,
+    FIXTURE_FILES,
+  );
+  assert.deepEqual(result, {
+    uncovered: ['npx loadwise agent init'],
+    stale: ['npx loadwise gone'],
+    runnable: ['npx loadwise check'],
+  });
+});
+
+test('every documented command is run or skipped with a reason', () => {
+  const { uncovered, stale } = docCommandCoverage(documentedCommands(), loadDocSkips(), FIXTURE_FILES);
+  assert.deepEqual(uncovered, [], 'add these to scripts/doc-command-skips.json or make them runnable');
+  assert.deepEqual(stale, [], 'remove these from scripts/doc-command-skips.json');
+});

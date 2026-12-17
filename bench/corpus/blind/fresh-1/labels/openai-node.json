@@ -1,0 +1,226 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "examples/computer-desktop/guest/setup.ts",
+    "line": 100,
+    "verdict": "fp",
+    "note": "One-shot CLI provisioning check: diskIdentity is a single stat and digest hashes one local binary, run once per invocation, so overlapping them saves negligible time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "examples/computer-desktop/guest.ts",
+    "line": 259,
+    "verdict": "fp",
+    "note": "The data listener is attached once per spawned vfkit child to its own stdout/stderr and dies with that child process; it is not re-registered on a shared emitter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "whole-payload-in-memory",
+    "file": "examples/live/webrtc-server.ts",
+    "line": 56,
+    "verdict": "fp",
+    "note": "Only two fixed example module files are allowed (line 54 whitelist) and stripTypeScriptTypes needs the whole source text anyway, so streaming is impossible here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "src/helpers/computer.ts",
+    "line": 643,
+    "verdict": "fp",
+    "note": "Intentional: the comment and lint disable at computer.ts:641-642 explain the replay must match the native JSON encoder, which structuredClone would not guarantee."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "examples/computer-desktop/guest/setup.ts",
+    "line": 322,
+    "verdict": "fp",
+    "note": "Final receipt write in a one-shot setup CLI: one stat plus one hash of the copied vfkit binary; serial order costs nothing meaningful."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "whole-payload-in-memory",
+    "file": "examples/computer-desktop/guest/container/bridge.ts",
+    "line": 35,
+    "verdict": "fp",
+    "note": "The request is capped at 16,384 bytes (bridge.ts:28) and must be forwarded as one newline-terminated message, so buffering is bounded and intended."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "whole-payload-in-memory",
+    "file": "examples/live/webrtc-server.ts",
+    "line": 69,
+    "verdict": "fp",
+    "note": "Local example dev server serving small SDK .mjs files from the package dist with a prefix check (line 65); file sizes are bounded and it is not a production server."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "examples/computer-desktop/guest/setup.ts",
+    "line": 251,
+    "verdict": "fp",
+    "note": "One-shot setup CLI; a read error on initrd.gz just crashes the script, which is the same outcome as the surrounding pipeline rejecting, and no long-lived process leaks a descriptor."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "ecosystem-tests/browser-direct-import/public/index.js",
+    "line": 225,
+    "verdict": "fp",
+    "note": "Browser ecosystem test fetching a fixture file inside a test runner; the test harness timeout bounds it and there is no server request to hold."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "examples/browser-use-demo/booking.ts",
+    "line": 42,
+    "verdict": "tp",
+    "note": "popup.close() can reject if the context is torn down while a popup opens, and the async listener's rejection is unhandled, which crashes Node 15+; the guard has no try/catch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "ecosystem-tests/browser-direct-import/public/index.js",
+    "line": 235,
+    "verdict": "fp",
+    "note": "Same browser ecosystem test: fetching a static fixture under the test runner's timeout, not a server path."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "ecosystem-tests/browser-direct-import/public/index.html",
+    "line": 2,
+    "verdict": "fp",
+    "note": "Ecosystem-test harness page that only shows 'Running tests...' for an automated bundle check; it is not served to users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "ecosystem-tests/ts-browser-webpack/public/index.html",
+    "line": 2,
+    "verdict": "fp",
+    "note": "Webpack ecosystem-test harness page loaded by headless Chrome in CI; no assistive-technology users read it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "ecosystem-tests/cloudflare-worker/src/worker.ts",
+    "line": 130,
+    "verdict": "fp",
+    "note": "Each ecosystem-tests project (bun, cloudflare-worker, vercel-edge) is a standalone package for a different runtime, so each carries its own copy of the test helper on purpose."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "tests/utils/mock-fetch.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "Fetch is imported in mock-fetch.ts:1 but never referenced; only RequestInfo, RequestInit and Response are used."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "ecosystem-tests/node-ts-cjs-auto/moduleResolution/node/type-tests.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Compile-only module-resolution fixture checked by tsc in its ecosystem test project; it is meant to have no importer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/lib/AbstractChatCompletionRunner.ts",
+    "line": 617,
+    "verdict": "tp",
+    "note": "The rejection check sits at else > if > for > if inside the runner loop (five levels); a helper that throws the first rejection would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "ecosystem-tests/ts-browser-webpack/src/test-bundle.mts",
+    "line": 52,
+    "verdict": "fp",
+    "note": "Ecosystem test script running under Node to report the result of a headless browser check; console output is the intended test log, not server logging."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "ecosystem-tests/ts-browser-webpack/src/index.ts",
+    "line": 176,
+    "verdict": "fp",
+    "note": "Test code in a browser ecosystem test where a short fetch().then() chain builds a File fixture; the style concern does not matter here."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "ecosystem-tests/node-ts-cjs-web/types-test.ts",
+    "line": 5,
+    "verdict": "fp",
+    "note": "Type-test fixture: the annotated const asserts response.url is a string at compile time, so being unread is the point."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "src/helpers/browser.ts",
+    "line": 1417,
+    "verdict": "tp",
+    "note": "BrowserToolset.perform takes nine positional parameters including two adjacent booleans (privateRead, skip) that are easy to swap at call sites."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/lib/RunnableFunction.ts",
+    "line": 152,
+    "verdict": "fp",
+    "note": "[any[]] extends [FunctionsArgs] is the standard check for the unconstrained default tuple; any is required for that type-level test and does not flow into runtime values."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/realtime/translations/ws.ts",
+    "line": 410,
+    "verdict": "fp",
+    "note": "Documented cast with a SAFETY comment and lint suppression (ws.ts:408-409): the server error envelope is forwarded unchanged after the type discriminator selected the error branch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "src/resources/webhooks/webhooks.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Header says the file is generated from the OpenAPI spec by Castiron; maintainers do not hand-split generated resource modules."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "src/lib/AssistantStream.ts",
+    "line": 161,
+    "verdict": "tp",
+    "note": "AssistantStream has 36 methods and accessors and accumulates messages, run steps and tool-call snapshots in one class, beyond the limit of 30."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "src/internal/qs/utils.ts",
+    "line": 371,
+    "verdict": "tp",
+    "note": "Bare @ts-ignore on the compact assignment gives no reason, so a later reader cannot tell what type error it hides."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/lib/ChatCompletionStream.ts",
+    "line": 1634,
+    "verdict": "tp",
+    "note": "#validateStructuredSnapshots has branch complexity 19, mixing budget tracking, format checks and per-choice validation in one method."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "src/_vendor/zod-to-json-schema/parsers/never.ts",
+    "line": 2,
+    "verdict": "fp",
+    "note": "Vendored zod-to-json-schema type mirrors the JSON Schema output literally: never is emitted as {not: {}}, so {} is the exact shape, not a loose parameter type."
+  }
+]

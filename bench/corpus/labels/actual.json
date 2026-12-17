@@ -1,0 +1,767 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "filter-for-existence",
+    "file": "packages/loot-core/src/server/budget/category-template-context.ts",
+    "line": 492,
+    "code": "fa5f06fa5b5e",
+    "verdict": "fp",
+    "note": "Existence check over the small per-category template array at category-template-context.ts:492; the filter cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/desktop-client/src/hooks/useMobileAppUrlOpen.ts",
+    "line": 64,
+    "code": "8974f85d0621",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at useMobileAppUrlOpen.ts:85 that calls handle.remove() on the registered listener."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/sync-server/src/app-pluggyai/app-pluggyai.ts",
+    "line": 132,
+    "code": "13afab2958fa",
+    "verdict": "fp",
+    "note": "concat loops over the few Pluggy item ids at app-pluggyai.ts:126, so the quadratic copy is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/desktop-client/src/components/reports/reports/monte-carlo/monteCarloSimulation.ts",
+    "line": 2134,
+    "code": "e266f64e758e",
+    "verdict": "fp",
+    "note": "findIndex over user-defined contributions times pots, both a handful of entries, computed once per simulation setup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-crypto-in-async",
+    "file": "packages/loot-core/src/server/encryption/encryption-internals.electron.ts",
+    "line": 87,
+    "code": "26fe02302ec0",
+    "verdict": "fp",
+    "note": "pbkdf2Sync runs once per key creation in the Electron backend process (not a request path), a one-off ~100ms derivation while the user is setting up encryption."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/desktop-client/src/hooks/useSingleActiveEditForm.tsx",
+    "line": 81,
+    "code": "f47b8855be6e",
+    "verdict": "tp",
+    "note": "Provider value is a fresh object each render at useSingleActiveEditForm.tsx:81, so every consumer field re-renders whenever the form re-renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/desktop-client/src/hooks/useTransactionBatchActions.ts",
+    "line": 300,
+    "code": "34c80afeaf1d",
+    "verdict": "fp",
+    "note": "reduce concat over the user-selected transactions with 1-3 items appended each; sizes are in the hundreds at most."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/desktop-client/src/style/customThemes.ts",
+    "line": 610,
+    "code": "234c487b93cf",
+    "verdict": "fp",
+    "note": "Sequential fetch is deliberate (comment at customThemes.ts:601) to enforce a running total size budget, and each fetch has a timeout."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/loot-core/src/shared/forecast-contributors.ts",
+    "line": 108,
+    "code": "f7d44621655f",
+    "verdict": "fp",
+    "note": "JSON.stringify builds a composite Map key per occurrence at forecast-contributors.ts:108; it is needed per item and cannot be hoisted."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/loot-core/src/platform/server/fs/index.electron.ts",
+    "line": 142,
+    "code": "56fd91d7e640",
+    "verdict": "fp",
+    "note": "statSync in removeDirRecursively of a local budget folder, a rare maintenance operation over a few entries in the Electron backend."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/loot-core/migrations/1561751833510_indexes.sql",
+    "line": 4,
+    "code": "35a37b637127",
+    "verdict": "tp",
+    "note": "trans_category(category) is a leading prefix of trans_category_date(category, date) at line 3, so it only adds write cost and storage on the large transactions table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/desktop-client/src/hooks/useOnVisible.ts",
+    "line": 53,
+    "code": "385c6aab6408",
+    "verdict": "fp",
+    "note": "Cleanup at useOnVisible.ts:60-63 removes the document listener and the native appStateChange handle."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/loot-core/src/server/aql/schema/executors.test.ts",
+    "line": 19,
+    "code": "88ce3675476c",
+    "verdict": "fp",
+    "note": "Test helper repeat() in executors.test.ts with tiny fixtures."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/desktop-client/src/components/reports/reports/monte-carlo/monteCarloSimulation.ts",
+    "line": 2173,
+    "code": "d3ce501acd01",
+    "verdict": "fp",
+    "note": "findIndex over lump sums times pots, both small user-entered lists computed once per run."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/desktop-client/src/auth/AuthProvider.tsx",
+    "line": 35,
+    "code": "1ba112a38073",
+    "verdict": "fp",
+    "note": "AuthProvider re-renders only when userData changes, and hasPermission closes over userData, so consumers would need to update then anyway."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/loot-core/src/server/undo.ts",
+    "line": 149,
+    "code": "7e90446259e7",
+    "verdict": "fp",
+    "note": "Undo reduce concat over the few history entries in the undo range (undo.ts:142), each with a small message list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/loot-core/src/server/budget/cleanup-template-notes.ts",
+    "line": 54,
+    "code": "28e3a8378ab0",
+    "verdict": "fp",
+    "note": "JSON.stringify produces a different cleanup_def per category and is awaited per DB write at cleanup-template-notes.ts:52; nothing to hoist."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/desktop-electron/index.ts",
+    "line": 453,
+    "code": "d7d08e331d72",
+    "verdict": "fp",
+    "note": "existsSync runs once when forking the sync server at startup in the Electron main process."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/loot-core/src/server/app.ts",
+    "line": 62,
+    "code": "d04a32987870",
+    "verdict": "fp",
+    "note": "Re-registers module listeners once at App construction (app.ts:60), not per request; no repeated growth."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/loot-core/src/server/sync/index.ts",
+    "line": 216,
+    "code": "76a45ea5daba",
+    "verdict": "fp",
+    "note": "concat loops over chunked id batches for a query (sync/index.ts:211-216); the chunk count is small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/loot-core/src/server/accounts/app.ts",
+    "line": 1678,
+    "code": "c662ed916637",
+    "verdict": "fp",
+    "note": "find over the accounts being synced, tens at most, per SimpleFIN response."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/desktop-client/src/components/budget/tracking/TrackingBudgetContext.tsx",
+    "line": 42,
+    "code": "f47b8855be6e",
+    "verdict": "tp",
+    "note": "Inline provider value at TrackingBudgetContext.tsx:42 is rebuilt on each render, re-rendering all budget row consumers."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/loot-core/migrations/1722717601000_reports_move_selected_categories.js",
+    "line": 38,
+    "code": "a8477ec6bcca",
+    "verdict": "fp",
+    "note": "Migration runs once over a small custom_reports table; each stringify is of a different value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/desktop-electron/window-state.ts",
+    "line": 25,
+    "code": "9a83cec1e5a5",
+    "verdict": "fp",
+    "note": "Single readFileSync of a tiny window.json at Electron startup inside a try/catch."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/desktop-client/bin/serve-build.mjs",
+    "line": 87,
+    "code": "48275c5fd73c",
+    "verdict": "fp",
+    "note": "createReadStream at serve-build.mjs:87 has an error handler and ends with pipe; no listener accumulation, and this is a dev static server."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/loot-core/src/server/aql/exec.test.ts",
+    "line": 56,
+    "code": "7c1b993eccc6",
+    "verdict": "fp",
+    "note": "Test setup concat in exec.test.ts with a handful of rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/desktop-client/src/budgetfiles/budgetfilesSlice.ts",
+    "line": 592,
+    "code": "6c8651093776",
+    "verdict": "fp",
+    "note": "find over remote budget files per local file (budgetfilesSlice.ts:592), a few dozen at most."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/desktop-client/src/components/sidebar/AccountTree.tsx",
+    "line": 53,
+    "code": "c6581e665404",
+    "verdict": "tp",
+    "note": "Provider value {editingKey, setEditingKey} at AccountTree.tsx:53 is a new object on every sidebar render, re-rendering all tree item consumers."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.ts",
+    "line": 2750,
+    "code": "b70c802a0a91",
+    "verdict": "fp",
+    "note": "Stringify builds the dedupe key for each scope; required per item."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/desktop-electron/index.ts",
+    "line": 794,
+    "code": "f8013c282979",
+    "verdict": "fp",
+    "note": "existsSync in a rare IPC handler for choosing a data folder."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/sync-server/src/migrations.ts",
+    "line": 51,
+    "code": "6c1b207b3317",
+    "verdict": "fp",
+    "note": "Catch at migrations.ts:69 only logs and rethrows, so not awaiting the returned promise loses no handling."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/loot-core/src/platform/client/connection/index.electron.ts",
+    "line": 172,
+    "code": "353b35e2e5f4",
+    "verdict": "fp",
+    "note": "closeSocket only calls socketClient.close(), which does not meaningfully reject; used in clearServer for teardown."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/loot-core/src/platform/server/fs/fs.legacy.ts",
+    "line": 301,
+    "code": "7db5242fea54",
+    "verdict": "fp",
+    "note": "Fetches bundled static files served from the same origin during initial filesystem population; no remote upstream."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/loot-core/src/server/budgetfiles/backups.ts",
+    "line": 264,
+    "code": "0cb80764b8cf",
+    "verdict": "tp",
+    "note": "Interval callback awaits makeBackup (backups.ts:106) with file IO that can throw; a rejection is unhandled in the backend with no catch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/loot-core/src/server/accounts/sync.ts",
+    "line": 1419,
+    "code": "a5ca18fcbc42",
+    "verdict": "fp",
+    "note": "Promise.all over the per-account sync promises (sync.ts:1409), bounded by the number of linked accounts."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/ci-actions/bin/release-notes-check.mjs",
+    "line": 28,
+    "code": "c6555dcf2310",
+    "verdict": "fp",
+    "note": "CI helper script that exits after streaming a README; pipe errors would only matter in a failing CI step."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/loot-core/src/mocks/budget.ts",
+    "line": 467,
+    "code": "245a66aa6806",
+    "verdict": "fp",
+    "note": "Mock demo data generator: Income category exists in the groups the same file builds, so find cannot miss."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/loot-core/src/server/budgetfiles/backups.ts",
+    "line": 210,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Best-effort re-upload after restoring a backup; failure is intentionally ignored and the next sync will upload again."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "bin/validate-publish-imports.mts",
+    "line": 172,
+    "code": "0395e7148c27",
+    "verdict": "fp",
+    "note": "Dev script run against the repo own package.json files that were just written by fixPackage."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/loot-core/src/platform/server/fs/fs.web.ts",
+    "line": 173,
+    "code": "1270fee38c56",
+    "verdict": "fp",
+    "note": "Same-origin fetch of bundled static files with a status check at fs.web.ts:174."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/desktop-electron/index.ts",
+    "line": 638,
+    "code": "004009d1fc38",
+    "verdict": "fp",
+    "note": "Electron ready handler; if loading prefs fails the app cannot start anyway, and a rejection surfaces rather than being masked."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/desktop-client/src/components/reports/spreadsheets/budgetDataQuery.ts",
+    "line": 44,
+    "code": "ff19f3a6ea2b",
+    "verdict": "fp",
+    "note": "This is the bounded worker pool itself: safeConcurrency workers pull from a shared index (budgetDataQuery.ts:30-41)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/ci-actions/bin/release-notes-check.mjs",
+    "line": 30,
+    "code": "63cbda4c258b",
+    "verdict": "fp",
+    "note": "CI helper script that exits after streaming a README to the step summary."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/loot-core/src/mocks/budget.ts",
+    "line": 323,
+    "code": "e8693c0d2966",
+    "verdict": "fp",
+    "note": "Mock demo data: the Power payee and category are created by the same file, so find cannot miss."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/desktop-client/src/hooks/useFormulaExecution.ts",
+    "line": 198,
+    "code": "47a508e89c7f",
+    "verdict": "fp",
+    "note": "Failure to load formula preferences falls back to defaults and evaluation continues deliberately (useFormulaExecution.ts:198)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "bin/validate-publish-imports.mts",
+    "line": 47,
+    "code": "6f9b730468c6",
+    "verdict": "fp",
+    "note": "Dev script reading package.json files discovered by globbing the repo; malformed JSON would be a developer error with a clear stack trace."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/loot-core/src/server/auth/app.ts",
+    "line": 135,
+    "code": "a148ccea6d42",
+    "verdict": "fp",
+    "note": "Fetch to a user-configured sync server from the client/Electron backend for the login screen; unreachable hosts error quickly and the call has a catch (auth/app.ts:138)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/desktop-client/src/components/FinancesApp.tsx",
+    "line": 129,
+    "code": "6a93a04b694c",
+    "verdict": "fp",
+    "note": "setTimeout runs dispatch(sync()), a thunk that reports its own errors; the callback has nothing else to fail."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/loot-core/src/mocks/budget.ts",
+    "line": 350,
+    "code": "d4a26e7ab2d4",
+    "verdict": "fp",
+    "note": "Mock demo data: Mortgage category exists in the Bills group created in the same file (budget.ts:821-823)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/loot-core/src/server/schedules/app.ts",
+    "line": 925,
+    "code": "8f3653a8bebe",
+    "verdict": "fp",
+    "note": "The catch logs a failure of an optional post-sync schedule advance via logger.error; it is a background task with nobody to return to."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/loot-core/src/server/cloud-storage.ts",
+    "line": 181,
+    "code": "f194e96f9dcf",
+    "verdict": "fp",
+    "note": "metadata.json is written by the app itself for the open budget; malformed JSON would fail upload and surface as an upload error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/loot-core/src/platform/server/fs/fs.legacy.ts",
+    "line": 295,
+    "code": "e4cf0f7c7d14",
+    "verdict": "fp",
+    "note": "Same-origin fetch of bundled index file at fs.legacy.ts:295 in the web filesystem setup."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.ts",
+    "line": 2203,
+    "code": "a5433cec843c",
+    "verdict": "fp",
+    "note": "Access is node?.type with an optional chain at sankey-spreadsheet.ts:2203, so a missing node is handled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/sync-server/src/util/mutex.ts",
+    "line": 11,
+    "code": "b320b0d5d981",
+    "verdict": "tp",
+    "note": "The empty catch around operation() at mutex.ts:11 swallows a synchronous throw without calling reject, so the returned promise never settles."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/loot-core/src/server/budgetfiles/app.ts",
+    "line": 456,
+    "code": "308851034166",
+    "verdict": "fp",
+    "note": "Reads the app-written metadata.json of a budget being duplicated; read errors already propagate."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/sync-server/src/app-cors-proxy.ts",
+    "line": 217,
+    "code": "1cd7eb2e49c1",
+    "verdict": "fp",
+    "note": "URL must match the allowlist (app-cors-proxy.ts:168), GET/HEAD only, and GitHub allowlisted hosts do not redirect to internal targets; Node fetch also drops Authorization on cross-origin redirects."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "packages/desktop-electron/server-certificates.ts",
+    "line": 195,
+    "code": "7b7f8621b4e1",
+    "verdict": "fp",
+    "note": "Deliberate pin of a user-trusted fingerprint: the connect hook re-verifies the certificate manually right after (server-certificates.ts:202)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/loot-core/src/platform/server/connection/index.ts",
+    "line": 37,
+    "code": "ba503db0a892",
+    "verdict": "fp",
+    "note": "The listener is on the backend worker own channel, which only its creating page can reach; no cross-origin window messaging."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-autoescape-disabled",
+    "file": "packages/loot-core/src/server/rules/action.ts",
+    "line": 69,
+    "code": "415f834e13cb",
+    "verdict": "fp",
+    "note": "Handlebars templates here set plain transaction field values (notes etc.), not HTML; escaping would corrupt values like quotes and ampersands."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "packages/sync-server/docker/alpine.Dockerfile",
+    "line": 38,
+    "code": "578bc2dd66a5",
+    "verdict": "tp",
+    "note": "Production alpine image creates the actual user but never sets USER (no USER line in the file), so the server runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "config-unsafe-security-header",
+    "file": "packages/desktop-client/public/_headers",
+    "line": 7,
+    "code": "37370b2e3b91",
+    "verdict": "fp",
+    "note": "unsafe-eval is documented as required at runtime for the Electron app (sync-server/src/app.ts:141); it is an intentional constraint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "packages/desktop-electron/server-certificates.ts",
+    "line": 107,
+    "code": "7b7f8621b4e1",
+    "verdict": "fp",
+    "note": "Read-only probe that reads the peer certificate then destroys the socket without sending data (server-certificates.ts:106, 111)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 8,
+    "code": "c849cf79e3e7",
+    "verdict": "fp",
+    "note": "Development-only container (header comment says docker-compose dev), not a production image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "config-unsafe-security-header",
+    "file": "packages/desktop-client/public/_headers",
+    "line": 4,
+    "code": "37370b2e3b91",
+    "verdict": "fp",
+    "note": "unsafe-eval is documented as required at runtime for the Electron app (sync-server/src/app.ts:141); it is an intentional constraint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "sync-server.Dockerfile",
+    "line": 54,
+    "code": "b8c941233376",
+    "verdict": "tp",
+    "note": "Production image creates the actual user (line 59-64) but has no USER instruction, so the container runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "packages/sync-server/docker/ubuntu.Dockerfile",
+    "line": 28,
+    "code": "b8c941233376",
+    "verdict": "tp",
+    "note": "Production ubuntu image creates the actual user (line 33) but has no USER instruction, so the container runs as root."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "packages/api/e2e/harness.html",
+    "line": 2,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "Internal e2e test harness page that only loads a script and is not user-facing."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/desktop-client/src/components/Notes.tsx",
+    "line": 56,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The notes textarea at Notes.tsx:56 has only a placeholder and no aria-label or label, so it has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "packages/desktop-client/index.html",
+    "line": 5,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "Viewport meta at index.html:5 sets maximum-scale=1 and user-scalable=no, blocking pinch zoom in the main app."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/desktop-client/src/components/mobile/transactions/FocusableAmountInput.tsx",
+    "line": 180,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Visible input at FocusableAmountInput.tsx:180 has transparent text and no label or aria-label, so screen readers cannot name it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/loot-core/src/server/transactions/transaction-rules.ts",
+    "line": 550,
+    "code": "c93d14ceb62d",
+    "verdict": "tp",
+    "note": "mapConditionToActualQL is a large closure with 28 branches covering many op/type cases in transaction-rules.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/desktop-client/src/components/reports/reports/BalanceForecast.tsx",
+    "line": 1,
+    "code": "bb9c62166f85",
+    "verdict": "tp",
+    "note": "BalanceForecast.tsx is an 865-line component module mixing data, state and layout."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/eslint-plugin-actual/lib/rules/prefer-const.js",
+    "line": 134,
+    "code": "680815c5a5f5",
+    "verdict": "tp",
+    "note": "Four nested levels in extractVariableNames at prefer-const.js:134 that could be flattened with helpers."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "packages/desktop-client/tsconfig.service-worker.json",
+    "line": 15,
+    "code": "41b1c959b3ff",
+    "verdict": "fp",
+    "note": "The service-worker tsconfig mirrors the repo-wide strict:false with the typescript-strict-plugin enforcing strictness per file (see tsconfig.json of the packages)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": ".claude/skills/review-actual-pr/references/highlight-element.js",
+    "line": 1,
+    "code": "6fdeef895acc",
+    "verdict": "fp",
+    "note": "Playwright run-code script invoked by the review skill by filename (header comment), not imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/desktop-client/src/components/reports/spreadsheets/summary-spreadsheet.ts",
+    "line": 14,
+    "code": "e0af11d2e45e",
+    "verdict": "tp",
+    "note": "summarySpreadsheet takes 6 positional parameters with defaults in the middle, easy to misorder."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "packages/loot-core/src/platform/server/fs/index.electron.ts",
+    "line": 63,
+    "code": "c55f103ba115",
+    "verdict": "tp",
+    "note": "exists() wraps fs.access with a callback while the rest of the module could use fs/promises."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/loot-core/src/server/spreadsheet/spreadsheet.ts",
+    "line": 29,
+    "code": "8517c274cbec",
+    "verdict": "tp",
+    "note": "Spreadsheet class has 43 methods covering graph, cache, queue and events state."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/sync-server/src/migrations.ts",
+    "line": 63,
+    "code": "4f82cc142229",
+    "verdict": "fp",
+    "note": "One-line startup progress message in the migration CLI path, consistent with the other console output in this script (migrations.ts:44, 70)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/sync-server/src/account-db.js",
+    "line": 11,
+    "code": "14785694cad9",
+    "verdict": "tp",
+    "note": "account-db.js imports accounts/password, which imports #account-db (password.js:5), a real two-module cycle."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/loot-core/src/platform/server/indexeddb/index.ts",
+    "line": 117,
+    "code": "5c5dacdcac36",
+    "verdict": "tp",
+    "note": "closeDatabase awaits a .then() chain at indexeddb/index.ts:117 where a plain await of openedDb is possible."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "packages/eslint-plugin-actual/lib/utils/import-helpers.js",
+    "line": 96,
+    "code": "bba7188f101e",
+    "verdict": "fp",
+    "note": "hasImport is used internally by ensureImport (line 89) and exported as part of the helper module surface of the lint plugin."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/loot-core/src/platform/server/sqlite/engine.wasm.ts",
+    "line": 177,
+    "code": "73001ba3063a",
+    "verdict": "fp",
+    "note": "Deliberate adapter cast of the wasm DB handle to the shared Database interface, with asWasm() used for the reverse direction (engine.wasm.ts:181)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/sync-server/src/app-gocardless/banks/abnamro_abnanl2a.ts",
+    "line": 40,
+    "code": "e2305584e6a5",
+    "verdict": "tp",
+    "note": "calculateStartingBalance is copied verbatim across about ten bank files (abnamro, ing, mbank etc.), a candidate for the shared fallback."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/desktop-client/src/components/reports/reports/monte-carlo/MonteCarlo.tsx",
+    "line": 56,
+    "code": "8690544d6290",
+    "verdict": "tp",
+    "note": "The MonteCarlo component has 27 branches in a single function body covering many view states."
+  }
+]

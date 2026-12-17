@@ -4,6 +4,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "backend/src/db/seed-saml.ts",
     "line": 59,
+    "code": "718f5d85073f",
     "verdict": "fp",
     "note": "dev seed script"
   },
@@ -12,6 +13,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "backend/src/services/pki-sync/pki-sync-certificate-map-fns.ts",
     "line": 89,
+    "code": "71fb317ddf99",
     "verdict": "missed",
     "note": "Known miss (issue 484). findOne per certificate inside a loop. The caller gets a Pick<> method from a project-local factory that delegates to a second factory. Following the factory body through that chain is fragile, and the in-memory twin has the identical type."
   },
@@ -20,6 +22,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "backend-go/docker-compose.test.yml",
     "line": 7,
+    "code": "212bd7ad65f5",
     "verdict": "fp",
     "note": "test compose file with a throwaway database password"
   },
@@ -28,6 +31,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.dev-read-replica.yml",
     "line": 23,
+    "code": "fe872f6b7485",
     "verdict": "fp",
     "note": "dev-only compose file with a throwaway database password"
   },
@@ -36,6 +40,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.dev-read-replica.yml",
     "line": 28,
+    "code": "d97b267cb6d1",
     "verdict": "fp",
     "note": "dev-only replication password in a dev compose file"
   },
@@ -44,6 +49,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.dev-read-replica.yml",
     "line": 39,
+    "code": "fe872f6b7485",
     "verdict": "fp",
     "note": "dev-only database password in a dev compose file"
   },
@@ -52,6 +58,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.dev-read-replica.yml",
     "line": 44,
+    "code": "d97b267cb6d1",
     "verdict": "fp",
     "note": "dev-only replication password in a dev compose file"
   },
@@ -60,6 +67,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.dev.yml",
     "line": 23,
+    "code": "212bd7ad65f5",
     "verdict": "fp",
     "note": "throwaway dev database password"
   },
@@ -68,6 +76,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "backend-go/docker-test/Dockerfile",
     "line": 4,
+    "code": "dcaf0a6d0e5a",
     "verdict": "fp",
     "note": "test-only image for HSM tests under testcontainers"
   },
@@ -76,6 +85,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "backend/Dockerfile",
     "line": 59,
+    "code": "0733ec9bcf77",
     "verdict": "tp",
     "note": "production stage has no USER instruction"
   },
@@ -84,6 +94,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "backend/Dockerfile.fips-toolchain",
     "line": 49,
+    "code": "0733ec9bcf77",
     "verdict": "fp",
     "note": "build toolchain image, not a runtime image"
   },
@@ -92,6 +103,7 @@
     "ruleId": "open-redirect",
     "file": "backend/src/server/routes/v1/sso-router.ts",
     "line": 681,
+    "code": "10d5f63f3510",
     "verdict": "fp",
     "note": "host comes from SITE_URL, only the query varies"
   },
@@ -100,6 +112,7 @@
     "ruleId": "path-traversal",
     "file": "backend/src/server/routes/v1/announcement-router.ts",
     "line": 109,
+    "code": "36f3b94f0cae",
     "verdict": "fp",
     "note": "filename is validated against an allowlist regex first"
   },
@@ -108,6 +121,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "backend/src/ee/services/pki-discovery/pki-discovery-fns.ts",
     "line": 228,
+    "code": "7b7f8621b4e1",
     "verdict": "fp",
     "note": "certificate discovery connects without verification on purpose to read the peer certificate"
   },
@@ -116,6 +130,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "backend/src/db/migrations/20240226094411_instance-id.ts",
     "line": 2,
+    "code": "518a63deee75",
     "verdict": "tp",
     "note": "The migration disables checking file-wide with ts-nocheck. The adjacent ESLint suppression explains no TypeScript issue."
   },
@@ -124,6 +139,7 @@
     "ruleId": "double-type-assertion",
     "file": "backend/e2e-test/setup/reset-shared-org-flags.ts",
     "line": 30,
+    "code": "da4d5dc7459f",
     "verdict": "fp",
     "note": "This beforeAll hook is in the dedicated e2e-test setup tree. Its narrow global testDb cast is test harness code, which the rule intends to skip."
   },
@@ -132,6 +148,7 @@
     "ruleId": "frontend-render-blocking-script",
     "file": "frontend/index.html",
     "line": 23,
+    "code": "64c413c02935",
     "verdict": "tp",
     "note": "The browser must download and execute runtime-ui-env.js in the head before reaching the app root. Any scheduling change must preserve initialization order."
   },
@@ -140,6 +157,7 @@
     "ruleId": "explicit-any",
     "file": "frontend/src/pages/organization/AuditLogsPage/components/types.tsx",
     "line": 61,
+    "code": "4aded78dc07e",
     "verdict": "tp",
     "note": "SetValueType accepts an unchecked value parameter."
   },
@@ -148,6 +166,7 @@
     "ruleId": "double-type-assertion",
     "file": "backend/src/ee/services/pki-discovery/pki-discovery-host-scan-fns.ts",
     "line": 196,
+    "code": "785aa718d4bc",
     "verdict": "tp",
     "note": "Decrypted credentials are cast through unknown to TCredentials."
   },
@@ -156,6 +175,7 @@
     "ruleId": "large-module",
     "file": "frontend/src/pages/secret-manager/integrations/GitlabConfigurePage/GitlabConfigurePage.tsx",
     "line": 1,
+    "code": "e4e86b364b67",
     "verdict": "tp",
     "note": "GitlabConfigurePage exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -164,6 +184,7 @@
     "ruleId": "large-module",
     "file": "backend/src/services/secret-v2-bridge/secret-v2-bridge-fns.ts",
     "line": 1,
+    "code": "14243ba4a201",
     "verdict": "tp",
     "note": "The secret bridge including bulk inserts exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -172,6 +193,7 @@
     "ruleId": "deep-control-flow",
     "file": "backend/src/services/secret-sync/laravel-forge/laravel-forge-sync-fns.ts",
     "line": 72,
+    "code": "b58cb60a7245",
     "verdict": "tp",
     "note": "parseEnv nests the multiline closing-quote search inside line scanning and quote handling."
   },
@@ -180,6 +202,7 @@
     "ruleId": "deep-control-flow",
     "file": "backend/src/services/ai/ai-judge-fns.ts",
     "line": 186,
+    "code": "b2e2600d712b",
     "verdict": "tp",
     "note": "runAiJudge nests tool error handling inside round, stream and tool-call processing."
   },
@@ -188,6 +211,7 @@
     "ruleId": "high-branch-complexity",
     "file": "backend/src/services/certificate-policy/certificate-policy-service.ts",
     "line": 807,
+    "code": "3af9046772f4",
     "verdict": "tp",
     "note": "updatePolicy has eleven ifs, two ternaries and a loop."
   },
@@ -196,6 +220,7 @@
     "ruleId": "high-branch-complexity",
     "file": "backend/src/services/identity-v2/identity-service.ts",
     "line": 125,
+    "code": "f26465eec013",
     "verdict": "tp",
     "note": "createIdentity has twelve ifs, a loop and a ternary."
   },
@@ -204,6 +229,7 @@
     "ruleId": "duplicate-implementation",
     "file": "backend/src/lib/validator/password-policy.ts",
     "line": 120,
+    "code": "7f6d64c98fcd",
     "verdict": "tp",
     "note": "hasMoreThanMaxConsecutiveCharacters has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -212,7 +238,899 @@
     "ruleId": "duplicate-implementation",
     "file": "backend/e2e-test/mocks/keystore.ts",
     "line": 80,
+    "code": "6ed7861fc65a",
     "verdict": "tp",
     "note": "incrementBy has identical body syntax at all 4 reported sites after excluding comments."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "frontend/src/pages/secret-manager/SecretDashboardPage/components/DynamicSecretListView/CreateDynamicSecretLease.tsx",
+    "line": 106,
+    "code": "e32c606d83b8",
+    "verdict": "fp",
+    "note": "The flagged call is a state setter inside a setInterval callback, not an event listener, and the interval is cleared on line 105 and in the effect cleanup at line 113."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "pg-query-in-loop",
+    "file": "backend/src/ee/services/pam-web-access/postgres/pam-postgres-connection-controller.ts",
+    "line": 212,
+    "code": "4bf7364dfb90",
+    "verdict": "fp",
+    "note": "Statements run one after another on a single pg client with a cursor each (lines 212-216); they cannot be batched or parallelised on one connection, and the loop is over user-typed statements."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "backend/src/services/pki-sync/aws-certificate-manager/aws-certificate-manager-pki-sync-fns.ts",
+    "line": 374,
+    "code": "45d15cd671e0",
+    "verdict": "fp",
+    "note": "Reduce over the certificates of a single sync run; each element was just fetched over the network, so the object-spread cost is negligible next to the I/O."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "backend/src/services/secret-import/secret-import-service.ts",
+    "line": 1151,
+    "code": "bb1f70ce03e4",
+    "verdict": "fp",
+    "note": "deepPaths holds only the folders of one import lookup, a small list, so the nested find at line 1151 is not a measurable cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "backend/src/server/plugins/serve-ui.ts",
+    "line": 80,
+    "code": "f57d6173eb8b",
+    "verdict": "fp",
+    "note": "readFileSync runs once while the plugin registers at boot (standalone mode setup), not per request."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "backend/src/db/migrations/20260508140759_backfill-org-custom-role-project-request-access.ts",
+    "line": 40,
+    "code": "baf99907873e",
+    "verdict": "fp",
+    "note": "Each iteration stringifies a different per-role permission array, so there is nothing to hoist; this is a one-off migration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "session-memory-store",
+    "file": "backend/src/server/routes/v1/identity-ldap-auth-router.ts",
+    "line": 35,
+    "code": "35407f9db062",
+    "verdict": "tp",
+    "note": "fastifySession is registered with only a secret and no store (line 35), so passport sessions for each LDAP login sit in the default in-process memory store, which is lost on restart and not shared between replicas."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "backend/src/db/seed-saml.ts",
+    "line": 314,
+    "code": "498b3ce12686",
+    "verdict": "fp",
+    "note": "Bounded 30-attempt readiness poll with a 1s wait (lines 312-321) in a dev seed script; it is intentionally sequential."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "backend/src/services/app-connection/clickhouse/clickhouse-connection-fns.ts",
+    "line": 57,
+    "code": "b1afa4aa548c",
+    "verdict": "fp",
+    "note": "gunzipSync is on an error-only path with maxOutputLength capped at MAX_RESPONSE_BYTES (line 57), so the blocking time is bounded and small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "backend/src/services/app-connection/github/github-connection-fns.ts",
+    "line": 491,
+    "code": "27264e7deda9",
+    "verdict": "fp",
+    "note": "concat in a paginated GitHub fetch bounded by the page counter i; a handful of pages, with a network round trip per page dominating."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "backend/src/services/org/org-dal.ts",
+    "line": 1433,
+    "code": "04d4d142c4d6",
+    "verdict": "fp",
+    "note": "The two active() calls are independent but each is only two small whereIn queries, and conn may be a caller-supplied transaction (line 1397), where queries serialise on one connection anyway."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "backend/src/ee/services/secret-change-policy/secret-change-policy-fns.ts",
+    "line": 280,
+    "code": "07e588a63b58",
+    "verdict": "fp",
+    "note": "userApproverNames is the short approver list from a secret-change policy and includes() runs over a handful of usernames."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "frontend/src/pages/auth/SelectOrgPage/SelectOrgPage.tsx",
+    "line": 345,
+    "code": "f1b0e26c7465",
+    "verdict": "fp",
+    "note": "toggleShowMfa.on() is a state toggle inside a useEffect, not an event listener registration; nothing is leaked."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "backend/src/services/pki-sync/azure-key-vault/azure-key-vault-pki-sync-fns.ts",
+    "line": 330,
+    "code": "45d15cd671e0",
+    "verdict": "fp",
+    "note": "Reduce over the certificates fetched for one Azure Key Vault sync; every element required a network call, which dominates the spread cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "backend/src/ee/services/permission/permission-service.ts",
+    "line": 1373,
+    "code": "5cf7dc82d645",
+    "verdict": "fp",
+    "note": "Runs only on the error path when roles are missing, over the small list of role slugs a member is assigned."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "backend/src/ee/services/secret-replication/secret-replication-service.ts",
+    "line": 436,
+    "code": "6458534e39d8",
+    "verdict": "fp",
+    "note": "The stringified metadata depends on the current secret and the destination entry for its key, so it cannot be hoisted; each secret needs its own comparison."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "session-memory-store",
+    "file": "backend/src/ee/routes/v1/saml-router.ts",
+    "line": 56,
+    "code": "35407f9db062",
+    "verdict": "tp",
+    "note": "Session middleware registered with only a secret (line 56), so SAML sessions use the default in-memory store: lost on restart and not shared across instances."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "backend/src/services/app-connection/terraform-cloud/terraform-cloud-connection-fns.ts",
+    "line": 79,
+    "code": "875d1a394377",
+    "verdict": "fp",
+    "note": "concat across paginated Terraform Cloud responses, a few pages with a network round trip each."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "backend/src/services/cert-manager-export/cert-manager-export-service.ts",
+    "line": 254,
+    "code": "b44620733918",
+    "verdict": "fp",
+    "note": "Two reencrypt calls for one CA certificate inside a loop that already runs within a transaction tx, so parallelism gains almost nothing; one-off export operation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "backend/src/services/membership-user/org/org-membership-user-factory.ts",
+    "line": 276,
+    "code": "04ae47aacd7f",
+    "verdict": "fp",
+    "note": "newUsers is the batch of invited users of one request (small), so includes() over their ids is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "backend/src/services/secret/secret-service.ts",
+    "line": 1592,
+    "code": "0c29e87a78a4",
+    "verdict": "tp",
+    "note": "Spreads the whole accumulator for every unique imported secret (line 1592); an imported secret set can reach thousands, making it quadratic. A push on one array would do."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "backend/src/services/integration-auth/integration-sync-secret.ts",
+    "line": 2992,
+    "code": "5c49b2caee84",
+    "verdict": "fp",
+    "note": "Each key already triggers a GitLab HTTP request in this loop (line 2994), so the find over the existing variables is dwarfed by network latency."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "backend/src/db/migrations/20250903191434_audit-log-stream-v2.ts",
+    "line": 91,
+    "code": "64e1d325f17b",
+    "verdict": "fp",
+    "note": "Each row has its own credentials object that is encrypted separately, so stringify cannot be hoisted; one-off migration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "session-memory-store",
+    "file": "backend/src/ee/routes/v1/ldap-router.ts",
+    "line": 34,
+    "code": "35407f9db062",
+    "verdict": "tp",
+    "note": "LDAP login router registers fastifySession with no store (line 34), using the default in-memory store that is lost on restart and not shared between replicas."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "backend/src/services/integration-auth/integration-team.ts",
+    "line": 30,
+    "code": "049cb5c913bb",
+    "verdict": "fp",
+    "note": "Paginated GitLab team fetch; few pages and each needs a network call."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "backend/src/domains/platform/kms-core/ce/testing/kms-key-store-contract.ts",
+    "line": 133,
+    "code": "20189ff4dea2",
+    "verdict": "fp",
+    "note": "Test contract file: two project setup awaits in a test body, no production cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "backend/src/services/project/project-service.ts",
+    "line": 2568,
+    "code": "1e976bb56e57",
+    "verdict": "fp",
+    "note": "Role slug lists for a project are small (a few custom roles), so includes() over them is cheap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "backend/src/services/secret-sync/azure-key-vault/azure-key-vault-sync-fns.ts",
+    "line": 125,
+    "code": "45d15cd671e0",
+    "verdict": "fp",
+    "note": "Built from secrets that each needed an Azure network call (lines 110-121), so the spread cost is minor next to the I/O."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "backend/src/services/secret-v2-bridge/secret-v2-bridge-service.ts",
+    "line": 339,
+    "code": "5db23646672e",
+    "verdict": "fp",
+    "note": "validReferences is the set of secret references inside one secret value, a small list."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "backend/src/main.ts",
+    "line": 118,
+    "code": "1c092677dc59",
+    "verdict": "tp",
+    "note": "The production uncaughtException handler only logs (lines 118-120) and never exits, so the process keeps running in an undefined state."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "backend/src/services/integration-auth/integration-sync-secret.ts",
+    "line": 2503,
+    "code": "1dbf654fa14f",
+    "verdict": "tp",
+    "note": "The catch at line 2502 discards err and throws a fresh Error, losing the original CircleCI failure; err should be passed as cause."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "backend/src/server/routes/v1/invite-org-router.ts",
+    "line": 255,
+    "code": "d42d9a179540",
+    "verdict": "tp",
+    "note": "The body is cast before validation (rate-limit keyGenerator runs ahead of the zod schema), and a non-string membershipId would make .trim() throw in the key generator."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "frontend/src/pages/secret-manager/SecretDashboardPage/components/DynamicSecretListView/CreateDynamicSecretLease.tsx",
+    "line": 260,
+    "code": "6e0bdfca658d",
+    "verdict": "tp",
+    "note": "handleLeaseRegeneration does not await handleDynamicSecretLeaseCreate, which awaits mutateAsync (line 241) and rejects on API failure, causing an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "frontend/src/hooks/usePersistentState.ts",
+    "line": 14,
+    "code": "8ab53d257094",
+    "verdict": "fp",
+    "note": "The value is only written by this hook itself (line 20) as JSON, same-origin storage; a malformed value is not an expected input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "frontend/src/pages/secret-manager/OverviewPage/components/SecretRotationTableRow/SecretRotationTableRow.tsx",
+    "line": 451,
+    "code": "7128362ad12e",
+    "verdict": "tp",
+    "note": "The isExpanded branch returns a TableCell without a key inside environments.map (line 451); the other branch sets a key."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "sink/oidc-server/test-infisical.js",
+    "line": 75,
+    "code": "73779da8e1da",
+    "verdict": "fp",
+    "note": "Standalone manual test script under sink/ that logs the failure and exits; not product code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "backend/src/domains/platform/license/ce/services/helpers/usage-queue.ts",
+    "line": 123,
+    "code": "9510571a9c97",
+    "verdict": "fp",
+    "note": "Fire-and-forget metering enqueue in a CE stub; the failure is logged with orgId and count, and the caller deliberately does not depend on it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "backend/src/services/app-connection/hc-vault/hc-vault-connection-fns.ts",
+    "line": 1292,
+    "code": "4787153bcc84",
+    "verdict": "fp",
+    "note": "Fans out over Vault Kubernetes auth roles of one mount, a small set, inside a request with error handling."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "sink/oidc-server/test-infisical.js",
+    "line": 65,
+    "code": "f1dd23e21399",
+    "verdict": "fp",
+    "note": "Local manual test script calling localhost:8080; no production exposure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "retry-without-backoff",
+    "file": "frontend/src/components/utilities/checks/password/checkIsPasswordBreached.ts",
+    "line": 70,
+    "code": "20732ad07670",
+    "verdict": "fp",
+    "note": "Retry is capped at 3 attempts (line 46) on a browser-side advisory breach check that degrades to unavailable; adding backoff has little value."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "backend/src/server/plugins/secret-scanner-v2.ts",
+    "line": 43,
+    "code": "28e4e4b88ba8",
+    "verdict": "fp",
+    "note": "Probot wraps webhook handlers and routes handler rejections to its error handling, so the async handler awaiting the service call does not leak an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "backend/src/server/routes/v2/secret-folder-router.ts",
+    "line": 266,
+    "code": "2ed88d0686a2",
+    "verdict": "fp",
+    "note": "The route declares a zod body schema, so req.body.folders is validated and typed before the handler."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "frontend/src/components/v3/generic/Combobox/Combobox.stories.tsx",
+    "line": 1077,
+    "code": "e4878e7e245a",
+    "verdict": "fp",
+    "note": "Storybook story deliberately throws false to simulate a failed create; not production code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "backend/src/server/routes/v1/identity-ldap-auth-router.ts",
+    "line": 97,
+    "code": "5c0b3c5233ef",
+    "verdict": "fp",
+    "note": "The strategy callback already rejects missing username, password and identityId (lines 103-109) before using the body."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "frontend/src/pages/auth/SelectOrgPage/SelectOrgPage.tsx",
+    "line": 319,
+    "code": "14007de43270",
+    "verdict": "tp",
+    "note": "navigateUserToOrg is async and awaits fetchOrganizations and navigation (Login.utils.tsx:39-43) but is called without handling, so a failure becomes an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "frontend/src/pages/middlewares/restrict-login-signup.tsx",
+    "line": 34,
+    "code": "e4959f0c83c9",
+    "verdict": "fp",
+    "note": "Read from sessionStorage that this app writes itself as JSON; corrupt content is not an expected input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "backend/src/ee/services/project-events/project-events-sse-service.ts",
+    "line": 434,
+    "code": "74b9fb049c68",
+    "verdict": "fp",
+    "note": "Best-effort cleanup during connection close; the catch logs the keystore failure and the rest of teardown must continue."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "backend/src/server/routes/v1/deprecated-secret-folder-router.ts",
+    "line": 259,
+    "code": "5e2db5382efe",
+    "verdict": "fp",
+    "note": "Fan-out of audit log creation per folder in a request body of folders; entries go through the audit log queue and batch sizes are small."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "frontend/src/hooks/api/auth/refresh.ts",
+    "line": 66,
+    "code": "6c831bb5b7e0",
+    "verdict": "tp",
+    "note": "The refresh request has no timeout and activeRefreshPromise is shared (line 62), so a hung request blocks every caller waiting on the token."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "backend/src/server/plugins/secret-scanner-v2.ts",
+    "line": 18,
+    "code": "b57598a1708a",
+    "verdict": "fp",
+    "note": "Probot catches and reports handler rejections, so the async handler awaiting the service call is not an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "backend/src/server/routes/v1/signer-routers/approval-policy-router.ts",
+    "line": 77,
+    "code": "fe519d66b53f",
+    "verdict": "fp",
+    "note": "Route has a zod body schema, so req.body.steps is validated before the handler."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "backend/src/ee/routes/v1/saml-router.ts",
+    "line": 188,
+    "code": "230d6caa68f3",
+    "verdict": "fp",
+    "note": "The cast is guarded by typeof object and Buffer.byteLength, and the parse sits inside try/catch (lines 186-194)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "frontend/src/pages/secret-manager/SecretDashboardPage/components/DynamicSecretListView/CreateDynamicSecretLease.tsx",
+    "line": 700,
+    "code": "6e0bdfca658d",
+    "verdict": "tp",
+    "note": "handleLeaseRegeneration calls the async lease create without await or catch (line 700); a rejected mutateAsync is an unhandled rejection, and setIsPreloading is left on."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "frontend/src/pages/auth/CliRedirectPage/CliRedirectPage.tsx",
+    "line": 25,
+    "code": "42496083fcc4",
+    "verdict": "fp",
+    "note": "Value written by this app into sessionStorage as JSON and expires; malformed content is not an expected input."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "backend/src/services/external-migration/external-migration-fns/import.ts",
+    "line": 196,
+    "code": "cbb429152c28",
+    "verdict": "tp",
+    "note": "Logs the full secret object (line 196) and the type carries the secret value field (external-migration-types.ts:28), so plaintext values reach the logs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-autoescape-disabled",
+    "file": "backend/src/ee/services/dynamic-secret/providers/sql-database.ts",
+    "line": 315,
+    "code": "aa971e00c76d",
+    "verdict": "fp",
+    "note": "noEscape disables HTML escaping for a SQL statement template authored by the admin; there is no HTML view here, and escaping would corrupt the SQL."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "backend/src/server/plugins/go-sidecar-shadowing.ts",
+    "line": 204,
+    "code": "9cc6b3ff525d",
+    "verdict": "fp",
+    "note": "Runs only for routes in the fixed SHADOWED_ROUTES set (line 171) and the base is the operator-configured sidecarUrl, so a caller cannot redirect it to another host."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-decode-for-auth",
+    "file": "frontend/src/hooks/api/auth/refresh.ts",
+    "line": 44,
+    "code": "1e2508c58f67",
+    "verdict": "fp",
+    "note": "jwtDecode is used on the client only to read exp and avoid a refresh; no trust decision depends on it, the server verifies tokens."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.example",
+    "line": 9,
+    "code": "b38ad2079062",
+    "verdict": "fp",
+    "note": "Example env file marked as a sample key that must not be used for production (lines 8-9)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "backend/src/ee/services/secret-scanning-v2/github/github-secret-scanning-fns.ts",
+    "line": 621,
+    "code": "c18cfff5d3f3",
+    "verdict": "fp",
+    "note": "Escapes a value for a Markdown table cell in a GitHub check annotation; a stray backslash only affects cosmetic rendering, not security."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "backend/src/services/app-connection/github-radar/github-radar-connection-fns.ts",
+    "line": 93,
+    "code": "61d5dbb9bd3b",
+    "verdict": "tp",
+    "note": "GitHub OAuth code exchange sends client_secret as a query parameter on a GET (lines 93-97); it should go in a POST body so it stays out of URL logs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "backend/src/server/plugins/go-sidecar-shadowing.ts",
+    "line": 204,
+    "code": "9cc6b3ff525d",
+    "verdict": "fp",
+    "note": "Target is the fixed sidecarUrl base for allow-listed routes (line 171), not an attacker-chosen host, so redirect handling is not an SSRF risk."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "frontend/src/hooks/api/auth/queries.tsx",
+    "line": 141,
+    "code": "1e1a45733320",
+    "verdict": "fp",
+    "note": "Client-side API wrapper in the frontend; rate limiting is a server concern and cannot be enforced in this hook."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "frontend/src/components/secret-scanning/forms/SecretScanningDataSourceConnectionField.tsx",
+    "line": 104,
+    "code": "e4f22651dcb6",
+    "verdict": "fp",
+    "note": "Stores the in-progress form (connection reference and settings) to survive the OAuth redirect; no raw credential is in the secret scanning form."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "frontend/src/pages/secret-manager/OverviewPage/components/SecretDropzone/PasteSecretsDialog.tsx",
+    "line": 84,
+    "code": "57b28208cb7e",
+    "verdict": "fp",
+    "note": "Placeholder example JSON in the paste-secrets help text (sk_live_abc123), not a real credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-autoescape-disabled",
+    "file": "backend/src/ee/services/dynamic-secret/providers/cassandra.ts",
+    "line": 151,
+    "code": "24c1a78d2257",
+    "verdict": "fp",
+    "note": "noEscape on an admin-authored CQL revocation statement; the context values are the generated username and keyspace, and no HTML is rendered."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.dev.example",
+    "line": 9,
+    "code": "b38ad2079062",
+    "verdict": "fp",
+    "note": "Example env file marked as a sample key that must not be used for production (lines 8-9)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "backend/scripts/migrate-organization.ts",
+    "line": 14,
+    "code": "551406d9f578",
+    "verdict": "fp",
+    "note": "Interactive local migration script prompting the operator for their own database parameters; not attacker-reachable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "backend/src/server/routes/v1/user-router.ts",
+    "line": 116,
+    "code": "506ccb34ecf4",
+    "verdict": "fp",
+    "note": "The unlock token is delivered by email as a link opened with GET, so it has to be a query parameter; it is single-use."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "frontend/src/hooks/api/auth/queries.tsx",
+    "line": 54,
+    "code": "99cb050f2d04",
+    "verdict": "fp",
+    "note": "Client-side API wrapper in the frontend; brute-force limits live on the server route."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "frontend/src/components/secret-rotations-v2/forms/SecretRotationV2ConnectionField.tsx",
+    "line": 87,
+    "code": "e4f22651dcb6",
+    "verdict": "fp",
+    "note": "Stores the rotation form so it survives the OAuth connection redirect, and the replacer strips temporaryParameters and channels (line 90); it holds a connection reference, not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-autoescape-disabled",
+    "file": "backend/src/ee/services/dynamic-secret/providers/aws-memorydb.ts",
+    "line": 233,
+    "code": "24c1a78d2257",
+    "verdict": "fp",
+    "note": "noEscape on an admin-authored MemoryDB revocation JSON template and the output is parsed with a zod schema (line 236); no HTML."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.example",
+    "line": 4,
+    "code": "c4ecf218fcd6",
+    "verdict": "fp",
+    "note": "Example env file marked as a sample key that must not be used for production (line 3)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "backend/src/services/integration-auth/integration-token.ts",
+    "line": 334,
+    "code": "75c1776680de",
+    "verdict": "tp",
+    "note": "GitHub OAuth code exchange sends client_secret in the query string of a GET (lines 334-339) instead of a POST body."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "frontend/src/hooks/api/admin/mutation.ts",
+    "line": 34,
+    "code": "cf2535998fc5",
+    "verdict": "fp",
+    "note": "Client-side API wrapper for admin signup; throttling belongs to the server route."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "frontend/src/pages/middlewares/inject-org-details.tsx",
+    "line": 32,
+    "code": "eb1249ca1ee1",
+    "verdict": "fp",
+    "note": "Short-lived MFA temp token kept in sessionStorage only to survive a same-tab redirect and removed on use (SelectOrgPage.tsx:343); it only completes the MFA step."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-autoescape-disabled",
+    "file": "backend/src/ee/services/dynamic-secret/providers/sap-hana.ts",
+    "line": 122,
+    "code": "aa971e00c76d",
+    "verdict": "fp",
+    "note": "noEscape on an admin-authored SQL creation statement for SAP HANA; the values are generated, and nothing is rendered as HTML."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "frontend/src/pages/organization/AuditLogsPage/components/AuditSearchFilter.tsx",
+    "line": 356,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The composing input has only a visible text prefix in a span and no label or aria-label, so screen readers announce an unnamed edit field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "frontend/src/pages/secret-manager/OverviewPage/components/FolderBreadCrumbs/FolderBreadCrumbs.tsx",
+    "line": 25,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The role=button div has onKeyDown={() => null} (line 28), so Enter or Space does nothing and keyboard users cannot activate the crumb."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "frontend/src/components/secret-rotations-v2/forms/SecretRotationV2ConfigurationFields.tsx",
+    "line": 163,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "The link text is \"Read more\", which gives no destination out of context in a list of links."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "docs/snippets/AgentVaultQuickstartConfigurator.jsx",
+    "line": 345,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The search input has only a placeholder and no label or aria-label (lines 345-352), unlike the other control in this file that has aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "frontend/src/pages/secret-manager/OverviewPage/components/FolderBreadCrumbs/FolderBreadCrumbs.tsx",
+    "line": 38,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Each breadcrumb div has role=button with a no-op onKeyDown (line 44), so it cannot be activated from the keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "frontend/src/pages/organization/SecretSharingPage/components/SecretSharingSettings/SecretSharingBrandingSection.tsx",
+    "line": 174,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "A visually hidden file input (className hidden, display none) that is triggered from a visible button, so it is not exposed to assistive tech."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "frontend/src/pages/organization/AuditLogsPage/components/AuditSearchFilter.tsx",
+    "line": 472,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The main search input relies on a placeholder only, with no label or aria-label in lines 472-490."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "backend/src/services/certificate-v3/certificate-approval-fns.ts",
+    "line": 604,
+    "code": "e929deabdcd4",
+    "verdict": "tp",
+    "note": "certificate is cast through unknown to Buffer (line 604) to satisfy extractCertificateFromBuffer, hiding a type mismatch between the issuance result and the function input."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "backend/src/lib/red-lock/index.ts",
+    "line": 514,
+    "code": "bdb2817a7a07",
+    "verdict": "tp",
+    "note": "The @ts-expect-error at line 514 has no explanation of why evalsha needs suppression."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "backend/src/services/integration-auth/integration-sync-secret.ts",
+    "line": 2060,
+    "code": "52cafb7ebd90",
+    "verdict": "tp",
+    "note": "The async function awaits sodium.ready.then(async () => ...) at line 2060, mixing styles; plain await sodium.ready would do."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "backend/src/domains/platform/kms-core/ce/models/kms-key.ts",
+    "line": 66,
+    "code": "46fd1afdb556",
+    "verdict": "fp",
+    "note": "A domain entity with private state and many property accessors and small mutators; the 50 count is accessors on one cohesive model, not separate responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "backend/src/services/certificate-authority/azure-ad-cs/azure-ad-cs-certificate-authority-fns.ts",
+    "line": 1340,
+    "code": "7380c64a91ee",
+    "verdict": "tp",
+    "note": "The retry block nests for/try-catch/if to depth 4 at line 1340; the backoff could move into a helper."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "backend/src/ee/services/secret-replication/secret-replication-dal.ts",
+    "line": 1,
+    "code": "f8261dcf95d6",
+    "verdict": "tp",
+    "note": "secret-replication-dal.ts is referenced by no other file in backend/src, so it appears to be dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "frontend/src/hooks/api/users/types.ts",
+    "line": 90,
+    "code": "1c60490cc5cc",
+    "verdict": "tp",
+    "note": "deniedPermissions: any[] types a permissions list as any, disabling checking for consumers."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "backend-go/internal/server/api/platform/projects/gen.go",
+    "line": 109,
+    "code": "7863d2709342",
+    "verdict": "fp",
+    "note": "gen.go starts with \"Code generated by oapi-codegen. DO NOT EDIT.\" so duplicate bodies are generator output that cannot be refactored by hand."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "backend/src/services/certificate-v3/certificate-approval-fns.ts",
+    "line": 900,
+    "code": "b291c31c3224",
+    "verdict": "tp",
+    "note": "$processCASignedRequest takes a long positional parameter list that is easy to misorder; grouping into an options object would help."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "frontend/src/helpers/appConnections.ts",
+    "line": 1,
+    "code": "8f7ea1563d2c",
+    "verdict": "tp",
+    "note": "appConnections.ts is a 1063-line module mixing maps, hooks and helpers for all app connection types."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "frontend/src/types/project.ts",
+    "line": 9,
+    "code": "41efa9f7b7c4",
+    "verdict": "tp",
+    "note": "ApprovalControlTabs is declared at types/project.ts:9 and no other frontend file references it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "frontend/src/pages/cert-manager/CertificateAuthoritiesPage/components/ExternalCaModal.tsx",
+    "line": 871,
+    "code": "0b30fff4adc3",
+    "verdict": "tp",
+    "note": "onFormSubmit branches over many CA types and validations (complexity 15) in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "backend/src/services/smtp/emails/BaseLink.tsx",
+    "line": 2,
+    "code": "699b0069d522",
+    "verdict": "tp",
+    "note": "backend tsconfig uses jsx react-jsx (line 26), so the React import is not needed for JSX and is unused."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "backend/src/lib/crypto/cryptography/hash-fips.ts",
+    "line": 22,
+    "code": "6649d2794337",
+    "verdict": "fp",
+    "note": "The callback API is already wrapped once in a Promise (lines 21-28), which is the recommended promisification."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "backend/src/services/reminder/reminder-dal.ts",
+    "line": 102,
+    "code": "a69ab4867c40",
+    "verdict": "tp",
+    "note": "Raw query rows are cast through unknown to Record<string,string> for joined columns (lines 98, 102-104); a typed row would avoid disabling checking."
   }
 ]

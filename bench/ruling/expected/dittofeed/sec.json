@@ -1,0 +1,240 @@
+{
+  "repo": "dittofeed",
+  "commit": "91277939a9afcee797ab2562025f6b02d823b00c",
+  "checker": "sec",
+  "status": "incomplete scan (1 skipped file)",
+  "skippedFiles": 1,
+  "findings": [
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "packages/api/src/buildApp.ts",
+      "lineHash": "267d9753b680",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/admin-cli/Dockerfile",
+      "lineHash": "a5d7ecc29051",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/api/Dockerfile",
+      "lineHash": "3432b9adf066",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/dashboard/Dockerfile",
+      "lineHash": "3432b9adf066",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/lite/Dockerfile",
+      "lineHash": "3432b9adf066",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/worker/Dockerfile",
+      "lineHash": "3432b9adf066",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "render/clickhouse/Dockerfile",
+      "lineHash": "04b65f33660c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "render/temporal/server/auto-setup/Dockerfile",
+      "lineHash": "5f6169d61148",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "render/temporal/web/Dockerfile",
+      "lineHash": "384b2c648a2d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "escape-replace-incomplete",
+      "file": "packages/emailo/src/tipTapExtensions/unsubscribeLink/utils.ts",
+      "lineHash": "f8dcbbe2f7aa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "escape-replace-incomplete",
+      "file": "packages/emailo/src/tipTapExtensions/userProperty/utils.ts",
+      "lineHash": "f8dcbbe2f7aa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build-publish.yaml",
+      "lineHash": "a58db4c2d4ff",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build-publish.yaml",
+      "lineHash": "ad2322117310",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build-publish.yaml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build-publish.yaml",
+      "lineHash": "ffabd650274f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/shared-workflow.yaml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/shared-workflow.yaml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/shared-workflow.yaml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/shared-workflow.yaml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "packages/backend-lib/src/logger.ts",
+      "lineHash": "dd5687ed777f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "packages/backend-lib/src/auth.ts",
+      "lineHash": "53b908199f2b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-none-algorithm",
+      "file": "packages/backend-lib/test/factories/jwt.ts",
+      "lineHash": "527005143aff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "packages/backend-lib/src/apps/files.ts",
+      "lineHash": "0bb56c11e2a0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "packages/backend-lib/src/messaging.ts",
+      "lineHash": "29711a7ca7df",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "packages/dashboard/src/pages/_document.page.tsx",
+      "lineHash": "f6ab19e4deab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-compared-non-constant-time",
+      "file": "packages/api/src/controllers/singleTenantController.ts",
+      "lineHash": "0fbe36c13038",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "secret-compared-non-constant-time",
+      "file": "packages/api/src/controllers/webhooksController.ts",
+      "lineHash": "1c441d0af6c0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "secret-compared-non-constant-time",
+      "file": "packages/api/src/controllers/webhooksController.ts",
+      "lineHash": "d5e99c0f0925",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "ssrf-request-url",
+      "file": "packages/backend-lib/src/destinations/amazonses.ts",
+      "lineHash": "cf1e4a4b4340",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "template-autoescape-disabled",
+      "file": "packages/backend-lib/src/liquid.ts",
+      "lineHash": "06b5403271a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-autoescape-disabled",
+      "file": "packages/backend-lib/src/subscriptionManagementTemplate.ts",
+      "lineHash": "5d4f63704b7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-autoescape-disabled",
+      "file": "packages/emailo/scripts/rpc.ts",
+      "lineHash": "06b5403271a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-autoescape-disabled",
+      "file": "packages/emailo/src/toMjml.test.ts",
+      "lineHash": "02ded045abfb",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

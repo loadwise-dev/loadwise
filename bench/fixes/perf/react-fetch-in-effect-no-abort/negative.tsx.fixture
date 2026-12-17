@@ -1,0 +1,10 @@
+import { useEffect } from 'react';
+
+export function Panel({ render }: { render: (value: unknown) => void }) {
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/data', { signal: controller.signal }).then((response) => response.json()).then(render);
+    return () => controller.abort();
+  }, [render]);
+  return null;
+}

@@ -1,0 +1,704 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/admin/store/instance.store.ts",
+    "line": 187,
+    "code": "772c55b779ee",
+    "verdict": "fp",
+    "note": "instanceConfigurations is the instance settings list (tens of keys) and response is the same small list, so the nested find is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/editor/src/extensions/custom-image/components/block.tsx",
+    "line": 184,
+    "code": "097f37787361",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at block.tsx:188-193 that removes every listener added at 182-186."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/web/components/core/modals/issue-search-modal-empty-state.tsx",
+    "line": 36,
+    "code": "62adf0c73481",
+    "verdict": "tp",
+    "note": "EmptyStateContainer is declared inside the component body at line 36, so its identity changes each render and React remounts the subtree."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "apps/web/store/workspace/webhook.store.ts",
+    "line": 101,
+    "code": "c16c0d0dda3e",
+    "verdict": "fp",
+    "note": "Webhooks per workspace are a handful of rows, so spreading the accumulator per item is not a measurable cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/app/(all)/[workspaceSlug]/(projects)/profile/[userId]/header.tsx",
+    "line": 96,
+    "code": "92ccb2f8b60e",
+    "verdict": "fp",
+    "note": "MenuItem in an authenticated dropdown has no href API and router.push is the intended navigation; crawler discovery is irrelevant behind login."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/live/src/extensions/force-close-handler.ts",
+    "line": 130,
+    "code": "c883af50a64d",
+    "verdict": "fp",
+    "note": "The stringify runs once per connection of a single document (a few clients) in a rare force-close path; hoisting saves nothing meaningful."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/components/issues/issue-modal/provider.tsx",
+    "line": 35,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "The provider already carries an explicit oxlint dismissal and wraps a modal-scoped context with a few consumers, so the extra re-renders are negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/editor/src/extensions/custom-image/components/block.tsx",
+    "line": 182,
+    "code": "0fc79dd04fd0",
+    "verdict": "fp",
+    "note": "Same effect as line 184: cleanup at block.tsx:188-193 removes the mousemove listener."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "apps/web/store/workspace/api-token.store.ts",
+    "line": 70,
+    "code": "c16c0d0dda3e",
+    "verdict": "fp",
+    "note": "API tokens per user are a small list, so the per-item accumulator copy is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/components/workspace/sidebar/projects-list-item.tsx",
+    "line": 417,
+    "code": "3ae2e7adbbc4",
+    "verdict": "fp",
+    "note": "Sidebar MenuItem uses router.push in an authenticated dropdown; no crawler or open-in-new-tab need for a settings shortcut."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/live/src/extensions/force-close-handler.ts",
+    "line": 59,
+    "code": "c883af50a64d",
+    "verdict": "fp",
+    "note": "Per-connection stringify of a tiny message for the few clients on one document; negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/hooks/src/use-outside-click-detector.tsx",
+    "line": 54,
+    "code": "20d8d2507d1f",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at lines 55-57 removing the same mousedown listener with the same capture flag."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/app/(all)/[workspaceSlug]/(projects)/projects/(detail)/[projectId]/archives/issues/(detail)/[archivedIssueId]/page.tsx",
+    "line": 84,
+    "code": "b74638f5f03a",
+    "verdict": "fp",
+    "note": "A Button in an authenticated banner navigating with router.push; not a crawlable link context."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/web/components/inbox/content/inbox-issue-header.tsx",
+    "line": 234,
+    "code": "34b4d5c0ed27",
+    "verdict": "fp",
+    "note": "Cleanup at inbox-issue-header.tsx:235-237 removes the keydown listener under the same condition."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/components/workspace/sidebar/workspace-menu-header.tsx",
+    "line": 69,
+    "code": "7ddf89da39a2",
+    "verdict": "fp",
+    "note": "Authenticated workspace menu item using router.push; no SEO concern and the menu primitive takes onClick."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/web/store/issue/workspace-draft/issue.store.ts",
+    "line": 384,
+    "code": "777040d691dd",
+    "verdict": "tp",
+    "note": "updateIssue is returned without await inside try, so a rejection skips the catch at 385-388 and the loader stays \"update\"."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/web/store/issue/helpers/base-issues.store.ts",
+    "line": 666,
+    "code": "de824e7709b8",
+    "verdict": "fp",
+    "note": "The array holds at most two promises (cycle and module add) built at lines 659-664."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/web/services/issue/issue.service.ts",
+    "line": 458,
+    "code": "9be72f622ca2",
+    "verdict": "fp",
+    "note": "Deliberate service-wide convention: callers read the plain API error payload (and status) from the thrown object, see issue.service.ts:456-459 and the other services."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/components/issues/issue-modal/form.tsx",
+    "line": 266,
+    "code": "9510571a9c97",
+    "verdict": "fp",
+    "note": "The catch keeps the form open and unreset on failure, and the error is logged; submit handlers upstream surface failures to the user."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/web/components/issues/issue-layouts/utils.tsx",
+    "line": 387,
+    "code": "6a93a04b694c",
+    "verdict": "fp",
+    "note": "The awaited scrollIntoView is a cosmetic smooth scroll in a 200ms timeout; a failure would only skip an animation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/store/issue/workspace-draft/filter.store.ts",
+    "line": 238,
+    "code": "687f1ef998a2",
+    "verdict": "tp",
+    "note": "profileIssues.fetchIssuesWithExistingPagination awaits fetchIssues with no catch, so its rejection from this unawaited call goes unhandled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/space/app/issues/[anchor]/layout.tsx",
+    "line": 42,
+    "code": "2c19142975d6",
+    "verdict": "tp",
+    "note": "Server-side metadata fetch to the API has no timeout or abort, so a hung API stalls the page render for the undici default."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "apps/live/src/start.ts",
+    "line": 60,
+    "code": "ae089526be1a",
+    "verdict": "tp",
+    "note": "The uncaughtException handler at start.ts:60-63 only logs, so the live server keeps running after an uncaught exception while SIGINT paths exit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/components/inbox/inbox-filter/applied-filters/date.tsx",
+    "line": 53,
+    "code": "9044852bc09f",
+    "verdict": "fp",
+    "note": "The empty fragment is returned only for a missing option and renders nothing; no list of stateful siblings is affected."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/editor/src/components/menus/block-menu.tsx",
+    "line": 201,
+    "code": "556364ce3b05",
+    "verdict": "fp",
+    "note": "The editor menu catch logs error.message for a failed insert and nothing depends on the stack."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/web/components/issues/peek-overview/header.tsx",
+    "line": 145,
+    "code": "0c01fa8de1c6",
+    "verdict": "tp",
+    "note": "deleteIssue(...).then is returned inside try without await, so a failed delete skips the catch toast at 148-154."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/services/src/module/module.service.ts",
+    "line": 146,
+    "code": "85e348c78b7c",
+    "verdict": "fp",
+    "note": "Deletes one request per module of a single issue, a handful of items."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/store/cycle.store.ts",
+    "line": 721,
+    "code": "9510571a9c97",
+    "verdict": "tp",
+    "note": "Store restoreCycle swallows the failure after logging, so callers that await it cannot detect the failure and proceed as if restored."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/store/issue/issue-details/relation.store.ts",
+    "line": 260,
+    "code": "8bca023fdbed",
+    "verdict": "tp",
+    "note": "fetchActivities is a promise-returning root store method with no catch, called unawaited at relation.store.ts:260, so a failure is an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/live/src/services/pdf-export/pdf-export.service.ts",
+    "line": 45,
+    "code": "1270fee38c56",
+    "verdict": "tp",
+    "note": "downloadAsset fetches a storage URL with no timeout or abort signal; the size cap at 51 does not bound a stalled response, which hangs the PDF export."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/components/gantt-chart/blocks/block-row-list.tsx",
+    "line": 40,
+    "code": "d3270f852a92",
+    "verdict": "tp",
+    "note": "The fragment wrapping each blockId in map at line 40 cannot take a key, so React warns and reconciles the gantt rows poorly."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/services/src/module/operations.service.ts",
+    "line": 105,
+    "code": "85e348c78b7c",
+    "verdict": "fp",
+    "note": "Deletes one request per module of a single issue, a handful of items."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/store/cycle.store.ts",
+    "line": 699,
+    "code": "9510571a9c97",
+    "verdict": "tp",
+    "note": "Store archiveCycle swallows the error, so archived-cycles/modal.tsx:42-58 shows its success toast and navigates even when the archive failed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/components/onboarding/profile-setup.tsx",
+    "line": 201,
+    "code": "14e6a9d7b3f0",
+    "verdict": "tp",
+    "note": "finishOnboarding() is an async callback called unawaited at 201; a rejection escapes the try/catch (although root.tsx:40-51 catches internally)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/components/issues/issue-layouts/kanban/swimlanes.tsx",
+    "line": 265,
+    "code": "303adea9d365",
+    "verdict": "fp",
+    "note": "The empty fragment is returned only for hidden groups and renders nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/services/src/module/module.service.ts",
+    "line": 127,
+    "code": "85e348c78b7c",
+    "verdict": "fp",
+    "note": "Bulk delete by issue ids is capped by a UI selection and browsers limit connections per host, so no memory risk."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/editor/src/hooks/use-yjs-setup.ts",
+    "line": 265,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "The catch guards a provider.off call during teardown and the rest of cleanup must continue; logging is appropriate."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/store/global-view.store.ts",
+    "line": 181,
+    "code": "5933a2ad1bd9",
+    "verdict": "tp",
+    "note": "workspaceIssues.fetchIssuesWithExistingPagination is not awaited and has no catch, so a failure becomes an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/components/inbox/inbox-filter/applied-filters/priority.tsx",
+    "line": 39,
+    "code": "9044852bc09f",
+    "verdict": "fp",
+    "note": "The empty fragment is returned only for a missing option and renders nothing."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-unpinned-base-image",
+    "file": "deployments/aio/community/Dockerfile",
+    "line": 2,
+    "code": "8b8c37b68b60",
+    "verdict": "tp",
+    "note": "tonistiigi/binfmt is pulled with no tag or digest, so builds are not reproducible and take whatever is latest."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-branch.yml",
+    "line": 453,
+    "code": "4bad7cef64ac",
+    "verdict": "fp",
+    "note": "makeplane/actions is the project own org action at an explicit release tag, not third-party code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/space/Dockerfile.space",
+    "line": 79,
+    "code": "72441040407f",
+    "verdict": "tp",
+    "note": "No USER instruction exists in the Dockerfile, so the runner stage of node:22-alpine runs the app as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-branch.yml",
+    "line": 374,
+    "code": "7b988cda7d1f",
+    "verdict": "fp",
+    "note": "makeplane/actions is the project own org action at an explicit release tag, not third-party code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/proxy/Dockerfile.ce",
+    "line": 41,
+    "code": "cedb4eecc347",
+    "verdict": "tp",
+    "note": "No USER instruction in Dockerfile.ce; the caddy alpine image runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-branch.yml",
+    "line": 221,
+    "code": "7b988cda7d1f",
+    "verdict": "fp",
+    "note": "makeplane/actions is the project own org action at an explicit release tag, not third-party code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/live/Dockerfile.live",
+    "line": 54,
+    "code": "72441040407f",
+    "verdict": "tp",
+    "note": "No USER instruction in Dockerfile.live; the runner stage runs the live server as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-branch.yml",
+    "line": 249,
+    "code": "4bad7cef64ac",
+    "verdict": "fp",
+    "note": "makeplane/actions is the project own org action at an explicit release tag, not third-party code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/admin/Dockerfile.admin",
+    "line": 114,
+    "code": "e44441e821eb",
+    "verdict": "tp",
+    "note": "No USER instruction in Dockerfile.admin; the production caddy stage runs as root."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/web/components/core/activity.tsx",
+    "line": 363,
+    "code": "76249b4aa1b1",
+    "verdict": "fp",
+    "note": "The link sits in the sentence \"added this link\", so the text is understood in its sentence context (WCAG 2.4.4) and the activity feed is not a link list."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/components/navigation/top-nav-power-k.tsx",
+    "line": 233,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The search input at 233 has only a placeholder and no label or aria-label (242-245), so its accessible name is not reliable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/api/templates/emails/user/email_updated.html",
+    "line": 721,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "The img inside the GitHub link has no alt, leaving the link with no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/editor/src/components/editors/editor-container.tsx",
+    "line": 165,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The container click only focuses the editor; the contenteditable editor inside is itself keyboard reachable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "apps/web/components/integration/slack/select-channel.tsx",
+    "line": 88,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "The role=switch button at 88 has only an aria-hidden span child and no label, so it has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/api/templates/emails/user/email_updated.html",
+    "line": 2,
+    "code": "ae204a597056",
+    "verdict": "tp",
+    "note": "The email html element at line 2 has no lang attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "apps/web/components/user/user-greetings.tsx",
+    "line": 53,
+    "code": "84e177404d8e",
+    "verdict": "tp",
+    "note": "h5 follows h2 in the greeting block, skipping levels 3 and 4."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/web/components/core/activity.tsx",
+    "line": 403,
+    "code": "76249b4aa1b1",
+    "verdict": "fp",
+    "note": "The link sits in the sentence \"removed this link\", so the text is understood in its sentence context."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/components/core/theme/import-config-button.tsx",
+    "line": 95,
+    "code": "97387de00840",
+    "verdict": "fp",
+    "note": "The file input is hidden (className hidden) and driven by a labelled Import config button at 96-103."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/api/templates/emails/user/email_updated.html",
+    "line": 901,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "The img inside the website link has no alt, leaving the link with no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/components/issues/issue-layouts/gantt/blocks.tsx",
+    "line": 67,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The gantt block div has onClick and no role, tabIndex or key handler; the oxlint disable shows the issue is known but the barrier is real."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/api/templates/emails/notifications/issue-updates.html",
+    "line": 2,
+    "code": "c653aded17a1",
+    "verdict": "tp",
+    "note": "The email html element at line 2 has no lang attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "apps/web/components/home/user-greetings.tsx",
+    "line": 53,
+    "code": "84e177404d8e",
+    "verdict": "tp",
+    "note": "h5 follows h2 in the greeting block, skipping levels 3 and 4."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/web/components/issues/issue-detail/issue-activity/activity/actions/link.tsx",
+    "line": 48,
+    "code": "76249b4aa1b1",
+    "verdict": "fp",
+    "note": "The link sits in the sentence \"updated the link\", so the text is understood in its sentence context."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/components/pages/editor/ai/ask-pi-menu.tsx",
+    "line": 105,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The Ask AI input at 105 relies only on a placeholder with no label or aria-label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/blocks/src/emoji-icon-picker/material-icons.tsx",
+    "line": 1,
+    "code": "3e409f60925a",
+    "verdict": "fp",
+    "note": "The file is a static data list of icon names, so length does not reflect mixed responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "apps/web/store/issue/helpers/base-issues.store.ts",
+    "line": 176,
+    "code": "5d0f03f04ee0",
+    "verdict": "tp",
+    "note": "BaseIssuesStore has 51 members spanning fetching, pagination, grouping and CRUD, so it plausibly mixes responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/types/src/issues/activity/issue_comment.ts",
+    "line": 41,
+    "code": "1476e2d04c88",
+    "verdict": "tp",
+    "note": "comment_reactions typed any[] turns off checking for a shape that has a known reaction type in the codebase."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/api/plane/bgtasks/issue_activities_task.py",
+    "line": 788,
+    "code": "358e946c7af7",
+    "verdict": "fp",
+    "note": "Activity task handlers share one uniform dispatch signature (requested_data, current_instance, issue_id, ...), so the parameter count is a convention."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web/services/file.service.ts",
+    "line": 261,
+    "code": "e8b56e8ea43d",
+    "verdict": "fp",
+    "note": "The two methods hit different endpoints; identical promise-then-throw syntax is service boilerplate, not duplicated logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/web/store/module.store.ts",
+    "line": 401,
+    "code": "899d4420bc2b",
+    "verdict": "tp",
+    "note": "The async arrow awaits a .then chain, mixing styles where plain await would be shorter."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "apps/space/components/issues/issue-layouts/utils.tsx",
+    "line": 245,
+    "code": "e285d82b0733",
+    "verdict": "tp",
+    "note": "isSubGrouped is imported only by apps/web; no file under apps/space references it, so the space copy is dead."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/components/workspace/settings/members-list-item.tsx",
+    "line": 111,
+    "code": "7a79389492b5",
+    "verdict": "tp",
+    "note": "The cast through unknown to RowData[] bypasses type checking of the member rows."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "apps/web/components/comments/index.ts",
+    "line": 1,
+    "code": "3e409f60925a",
+    "verdict": "tp",
+    "note": "Importers use subpaths such as @/components/comments/card/root; no file imports the barrel index.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/api/plane/app/views/search/base.py",
+    "line": 633,
+    "code": "6256728ad24c",
+    "verdict": "tp",
+    "note": "The for loop sits inside if inside the elif branch of the query-type chain within the view, giving four nested levels."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "apps/web/public/workbox-9f2f79cf.js",
+    "line": 455,
+    "code": "33f251d9f906",
+    "verdict": "fp",
+    "note": "This is a vendored generated Workbox bundle in public/, not maintained source."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/web/components/issues/issue-modal/base.tsx",
+    "line": 163,
+    "code": "c8fa12745543",
+    "verdict": "tp",
+    "note": "handleCreateIssue contains multiple nested branches (draft vs create, template, module, cycle, toasts), which warrants splitting."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "apps/web/components/issues/issue-layouts/gantt/blocks.tsx",
+    "line": 58,
+    "code": "bf96e95e667b",
+    "verdict": "tp",
+    "note": "duration at line 58 is computed and never read in the component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/web/hooks/use-issues-actions.tsx",
+    "line": 1,
+    "code": "3e409f60925a",
+    "verdict": "tp",
+    "note": "The hooks module is 724 lines combining actions for many issue store types."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "apps/web/services/issue/issue.service.ts",
+    "line": 24,
+    "code": "4f3b87ea863c",
+    "verdict": "fp",
+    "note": "IssueService is a cohesive API client with one thin method per endpoint, so 34 methods is not a mixed responsibility."
+  }
+]

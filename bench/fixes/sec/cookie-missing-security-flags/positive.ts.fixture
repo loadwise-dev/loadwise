@@ -1,0 +1,3 @@
+export function login(res: { cookie(name: string, value: string, options?: object): void }, token: string) {
+  res.cookie('session', token);
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "index.js",
+    "line": 599,
+    "verdict": "tp",
+    "note": "getcookie nests if (header), if (raw), if (raw starts with s:) and if (val === false) four deep, and the same unsign block is repeated for req.cookies below; an early return or helper would flatten it."
+  }
+]

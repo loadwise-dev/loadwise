@@ -1,0 +1,1017 @@
+{
+  "repo": "hoppscotch",
+  "commit": "55908a76a1d0555c9bbb5d74244c14173df95b06",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "code-injection",
+      "file": "packages/hoppscotch-js-sandbox/src/web/pre-request/worker.ts",
+      "lineHash": "03edc8c93c7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "code-injection",
+      "file": "packages/hoppscotch-js-sandbox/src/web/test-runner/worker.ts",
+      "lineHash": "d2498c2d0b0c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": "packages/hoppscotch-common/src/helpers/aichat/__tests__/secret-references.spec.ts",
+      "lineHash": "7a58256412ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.deploy.yml",
+      "lineHash": "00dba48c94a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "docker-compose.yml",
+      "lineHash": "00dba48c94a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "cors-credentials-any-origin",
+      "file": "packages/hoppscotch-backend/src/main.ts",
+      "lineHash": "4444666316c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/hoppscotch-backend/Dockerfile",
+      "lineHash": "eaf4008650bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/hoppscotch-selfhost-web/Dockerfile",
+      "lineHash": "407aa481cf80",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/hoppscotch-sh-admin/Dockerfile",
+      "lineHash": "407aa481cf80",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "prod.Dockerfile",
+      "lineHash": "1d833e26ff38",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-secret-in-build",
+      "file": "packages/hoppscotch-backend/Dockerfile",
+      "lineHash": "da5aa5e9302b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-xss-sink",
+      "file": "packages/hoppscotch-common/src/composables/lens-actions.ts",
+      "lineHash": "5f7ca226f402",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-xss-sink",
+      "file": "packages/hoppscotch-common/src/helpers/editor/extensions/HoppEnvironment.ts",
+      "lineHash": "028e068ac280",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-xss-sink",
+      "file": "packages/hoppscotch-common/src/helpers/editor/extensions/HoppEnvironment.ts",
+      "lineHash": "fb515a8c7c33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-xss-sink",
+      "file": "packages/hoppscotch-common/src/helpers/editor/extensions/HoppPredefinedVariables.ts",
+      "lineHash": "bea7b644bfa4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-stack-in-response",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "07543e457e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "13667f8acf69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "2b09d9efcede",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "2b09d9efcede",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "2b09d9efcede",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "2b09d9efcede",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "2b09d9efcede",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "2b09d9efcede",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "4a34805b6670",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9be11c70a790",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9be11c70a790",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9ec9c02ff8b8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9ec9c02ff8b8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9ec9c02ff8b8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9ec9c02ff8b8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9ec9c02ff8b8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "9ec9c02ff8b8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "bf83c1a3f178",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "bf83c1a3f178",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "bf83c1a3f178",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "bf83c1a3f178",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "bf83c1a3f178",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "bf83c1a3f178",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-agent.yml",
+      "lineHash": "e6c4fc4237f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "06b8a8831fca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "06b8a8831fca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "06b8a8831fca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "06b8a8831fca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "328da51145bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "328da51145bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "328da51145bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "328da51145bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "4a34805b6670",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "91a0cd198e3d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "91a0cd198e3d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "af57fc844006",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "af57fc844006",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "af57fc844006",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "af57fc844006",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "d33007a94efd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "d33007a94efd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "d33007a94efd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "d33007a94efd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "ebbf92a34a42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "ebbf92a34a42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "ebbf92a34a42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/build-hoppscotch-desktop.yml",
+      "lineHash": "ebbf92a34a42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "4a34805b6670",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "611c8ff17a19",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "611c8ff17a19",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "69345e58b349",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "69345e58b349",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "69345e58b349",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "69345e58b349",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "7d378925dd16",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "7d378925dd16",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "7f7d3dc29ae7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "936c3341cabe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "936c3341cabe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/release-push-docker.yml",
+      "lineHash": "97ad21f255cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/tests.yml",
+      "lineHash": "0014abc5015e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/tests.yml",
+      "lineHash": "24135ebf64b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/tests.yml",
+      "lineHash": "7f7d3dc29ae7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-query-depth-unbounded",
+      "file": "packages/hoppscotch-backend/src/app.module.ts",
+      "lineHash": "4fff34458bfb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "packages/hoppscotch-common/src/helpers/aichat/__tests__/secret-references.spec.ts",
+      "lineHash": "7a58256412ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "packages/hoppscotch-common/src/helpers/hopp-fetch.ts",
+      "lineHash": "13cd3034ce2f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "packages/hoppscotch-common/src/platform/std/kernel-interceptors/agent/store.ts",
+      "lineHash": "e36c070a7847",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "packages/hoppscotch-common/src/services/oauth/flows/authCode.ts",
+      "lineHash": "6ea2511d3ece",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "packages/hoppscotch-data/src/predefinedVariables.ts",
+      "lineHash": "66e1e9d248b9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "packages/hoppscotch-sh-admin/src/components/ui/Accordion.vue",
+      "lineHash": "22bedda1d52d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "packages/hoppscotch-data/src/utils/jwt.ts",
+      "lineHash": "5bd75cc8d0f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "packages/hoppscotch-backend/src/auth/strategies/jwt.strategy.ts",
+      "lineHash": "adb35b8d45ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "packages/hoppscotch-backend/src/auth/strategies/rt-jwt.strategy.ts",
+      "lineHash": "adb35b8d45ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server-logging.interceptor.ts",
+      "lineHash": "0c8619652c76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.controller.ts",
+      "lineHash": "24c04a93b618",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "38b7ae023ac2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/components/MonacoScriptEditor.vue",
+      "lineHash": "6eb330f0473f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/helpers/aichat/commands.ts",
+      "lineHash": "150e3f50df4a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/helpers/aichat/commands.ts",
+      "lineHash": "8eba6e62bd31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/helpers/aichat/secret-references.ts",
+      "lineHash": "67c3ec6ce29a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "ee977806d728",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/services/context-menu/menu/__tests__/url.menu.spec.ts",
+      "lineHash": "a72c267827b9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/hoppscotch-common/src/services/context-menu/menu/url.menu.ts",
+      "lineHash": "3feddfd3cefb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-compared-non-constant-time",
+      "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
+      "lineHash": "1df1267d335a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "packages/hoppscotch-backend/src/infra-config/onboarding.controller.ts",
+      "lineHash": "394dc87b5923",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "packages/hoppscotch-selfhost-web/src/pages/device-login.vue",
+      "lineHash": "df3fa9df0bc7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "packages/hoppscotch-sh-admin/src/helpers/backend/rest/authQuery.ts",
+      "lineHash": "19173afc7cf8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "packages/hoppscotch-common/src/components/app/Share.vue",
+      "lineHash": "c1d1464d6afc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "packages/hoppscotch-common/src/components/aichat/Message.vue",
+      "lineHash": "4b0b070d1221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "packages/hoppscotch-common/src/components/aichat/Message.vue",
+      "lineHash": "4e10d2975f75",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "packages/hoppscotch-common/src/components/app/Markdown.vue",
+      "lineHash": "68d4790b92aa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/MarkdownEditor.vue",
+      "lineHash": "6cd717026062",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/sections/CurlView.vue",
+      "lineHash": "05b59c80f3e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "packages/hoppscotch-desktop/plugin-workspace/tauri-plugin-appload/examples/tauri-app/src/App.svelte",
+      "lineHash": "58c16036c387",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

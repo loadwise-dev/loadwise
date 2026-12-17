@@ -1,0 +1,569 @@
+{
+  "repo": "umami",
+  "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/lib/auth.ts",
+      "lineHash": "2463dd62bb60",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/lib/auth.ts",
+      "lineHash": "72fd97ef5c00",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "src/lib/auth.ts",
+      "lineHash": "daa99d674e8a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "f827aa970b0a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "3cb0256145f9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "d487dd7a75f8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/heatmaps/Heatmap.tsx",
+      "lineHash": "b8eacfb2baa3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/utm/BoardUTM.tsx",
+      "lineHash": "da0fdd547196",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx",
+      "lineHash": "da0fdd547196",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayer.tsx",
+      "lineHash": "b8eacfb2baa3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "scripts/seed/index.ts",
+      "lineHash": "c642e6f22380",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "2e84955510fa",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "2e84955510fa",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "328a7da3730e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "328a7da3730e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "491394006493",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "a272cb2bed8c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "b11d4cf480f0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "b11d4cf480f0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "prisma/schema.prisma",
+      "lineHash": "b11d4cf480f0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "scripts/check-missing-messages.js",
+      "lineHash": "ba9f3b83efb5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "src/app/api/batch/route.ts",
+      "lineHash": "fa211ae6e910",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "src/lib/kafka.ts",
+      "lineHash": "30e3836761de",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "c5a474d92168",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "next-sitewide-noindex",
+      "file": "src/app/layout.tsx",
+      "lineHash": "81ee54d44eb2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-compression-in-async",
+      "file": "src/queries/sql/replays/saveRecording.ts",
+      "lineHash": "fa6435d07727",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "scripts/build-geo.js",
+      "lineHash": "781953c773c3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "scripts/build-geo.js",
+      "lineHash": "a41dddd0551b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "scripts/download-country-names.js",
+      "lineHash": "1272e1d71a97",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "scripts/download-country-names.js",
+      "lineHash": "a08c1e5774c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "scripts/download-language-names.js",
+      "lineHash": "1272e1d71a97",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "scripts/download-language-names.js",
+      "lineHash": "a08c1e5774c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-process-in-async",
+      "file": "scripts/check-db.js",
+      "lineHash": "27fb4ba9060c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/2fa/disable/route.test.ts",
+      "lineHash": "e0c62a542fd6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/auth/login/route.test.ts",
+      "lineHash": "1910d9d79420",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/auth/login/route.test.ts",
+      "lineHash": "1910d9d79420",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/auth/login/route.test.ts",
+      "lineHash": "a73e36c6f24e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/auth/login/route.test.ts",
+      "lineHash": "a73e36c6f24e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/auth/login/route.test.ts",
+      "lineHash": "a73e36c6f24e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/auth/login/route.test.ts",
+      "lineHash": "a73e36c6f24e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/me/password/route.test.ts",
+      "lineHash": "5c16293a1360",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/me/password/route.test.ts",
+      "lineHash": "5c16293a1360",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/me/password/route.test.ts",
+      "lineHash": "b1616bfcb068",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/me/password/route.test.ts",
+      "lineHash": "b1ff7d699eae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/users/[userId]/route.test.ts",
+      "lineHash": "d768f19a1eaa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/app/api/users/[userId]/route.test.ts",
+      "lineHash": "edb0093e1830",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/lib/password.ts",
+      "lineHash": "0ff806ced736",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "src/lib/password.ts",
+      "lineHash": "8c5c5ab415f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-component-defined-in-component",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/attribution/Attribution.tsx",
+      "lineHash": "4282def21df6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "src/app/(main)/boards/BoardProvider.tsx",
+      "lineHash": "e4ced31348e0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "src/app/(main)/dashboard/DashboardProvider.tsx",
+      "lineHash": "e4ced31348e0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "src/app/share/ShareProvider.tsx",
+      "lineHash": "4dc757c9e638",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/Funnel.tsx",
+      "lineHash": "86be31be9730",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelBreakdown.tsx",
+      "lineHash": "953064be731e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelExpandedView.tsx",
+      "lineHash": "953064be731e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/components/common/OtpInput.tsx",
+      "lineHash": "9158be3a81b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/components/input/FilterBar.tsx",
+      "lineHash": "6b702909b435",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/components/input/FilterBar.tsx",
+      "lineHash": "6bd4d17c3812",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/components/metrics/WeeklyTraffic.tsx",
+      "lineHash": "6502c0aa5167",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "src/components/modals/TwoFactorSuccessModal.tsx",
+      "lineHash": "a1de11cb2943",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelChart.tsx",
+      "lineHash": "1f65888d6b0a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelChart.tsx",
+      "lineHash": "b132cc5d5af7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "0a8874742bcd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "src/app/(main)/websites/[websiteId]/session-data/SessionPropertyChart.tsx",
+      "lineHash": "fbfe8f5dcf51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/heatmaps/Heatmap.tsx",
+      "lineHash": "a4c7dcae8d9f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/utm/BoardUTM.tsx",
+      "lineHash": "accbdb10600d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx",
+      "lineHash": "accbdb10600d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayer.tsx",
+      "lineHash": "a4c7dcae8d9f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "src/components/hooks/queries/useWebsiteValuesQuery.ts",
+      "lineHash": "ff220fc6614f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "src/components/hooks/useFilters.ts",
+      "lineHash": "0d8b417b412c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "src/lib/params.ts",
+      "lineHash": "0d8b417b412c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/app/api/share/[slug]/route.ts",
+      "lineHash": "33e06488c066",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "src/app/api/share/[slug]/route.ts",
+      "lineHash": "54188a295732",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

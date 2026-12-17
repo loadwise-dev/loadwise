@@ -1,0 +1,497 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/effects/layouts/src/widgets/check-updates/check-updates.vue",
+    "line": 115,
+    "code": "920144de65d9",
+    "verdict": "fp",
+    "note": "document listener added in onMounted is removed in onUnmounted (check-updates.vue:18)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "internal/vite-config/src/utils/env.ts",
+    "line": 46,
+    "code": "828f4589638c",
+    "verdict": "fp",
+    "note": "One-time existsSync per env file inside a build-time config loader over a handful of .env files; no request path or scale."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/effects/common-ui/src/components/cropper/cropper.vue",
+    "line": 689,
+    "code": "691158741dd5",
+    "verdict": "fp",
+    "note": "mousemove listener added in onMounted is removed in the unmount hook at cropper.vue:703."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "internal/vite-config/src/plugins/inject-app-loading/index.ts",
+    "line": 58,
+    "code": "d5f49d71b5ed",
+    "verdict": "fp",
+    "note": "existsSync runs once per build to pick the loading template; blocking cost is negligible in a Vite plugin."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/effects/common-ui/src/components/cropper/cropper.vue",
+    "line": 688,
+    "code": "31cad03e06a8",
+    "verdict": "fp",
+    "note": "mouseup listener added in onMounted is removed in the unmount hook at cropper.vue:704."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/@core/ui-kit/shadcn-ui/src/components/context-menu/context-menu.vue",
+    "line": 80,
+    "code": "1e6197570753",
+    "verdict": "fp",
+    "note": "Listener is added in onMounted and removed in onUnmounted (context-menu.vue:19) with the same capture option."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/locales/src/i18n.ts",
+    "line": 84,
+    "code": "053dd7eb8bf7",
+    "verdict": "fp",
+    "note": "Locale-change notification callbacks are deliberately isolated and logged so one failing subscriber cannot break the language switch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "docs/src/demos/vben-alert/prompt/index.vue",
+    "line": 89,
+    "code": "1bf49443072f",
+    "verdict": "fp",
+    "note": "Docs demo calls a modal alert() as a fire-and-forget notice before returning false; nothing depends on its completion."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/effects/request/src/request-client/preset-interceptors.ts",
+    "line": 107,
+    "code": "4b3efe0c5371",
+    "verdict": "fp",
+    "note": "The returned retry request is meant to bypass the catch: that catch handles refresh failure (logout), and a failure of the retried request should not trigger re-authentication."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web-antdv-next/src/adapter/component/index.ts",
+    "line": 485,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "Upload change handler wraps user-supplied callbacks so their errors are logged and do not stop the fileList update that follows (index.ts:489)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "playground/src/views/examples/form/collapsible.vue",
+    "line": 377,
+    "code": "97b4df4487be",
+    "verdict": "tp",
+    "note": "baseFormApi.submit() is async (form-api.ts:575) and can reject from validation/onSubmit handlers, yet it is neither awaited nor caught inside an async function that could await it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web-antd/src/adapter/component/index.ts",
+    "line": 463,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "Same upload change handler: errors from user callbacks are logged on purpose so the file list state still updates afterwards."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "playground/src/views/examples/form/collapsible.vue",
+    "line": 343,
+    "code": "c75dcf808f24",
+    "verdict": "tp",
+    "note": "groupFormApi.submit() is async and its rejection goes unhandled although the enclosing function is async and could await it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/effects/plugins/src/vxe-table/viewed-row/use-viewed-row.ts",
+    "line": 369,
+    "code": "b31b4ad1020b",
+    "verdict": "fp",
+    "note": "Best-effort removal of persisted viewed keys after in-memory state is already cleared; logging a persist failure is the intended handling."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "playground/src/views/system/dict/modules/type-form.vue",
+    "line": 55,
+    "code": "8a11836e0863",
+    "verdict": "fp",
+    "note": "modalApi.close() only awaits onBeforeClose and sets state (modal-api.ts:97-106); it is called in a submit handler and cannot meaningfully fail."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "scripts/deploy/Dockerfile",
+    "line": 23,
+    "code": "261e65ef225c",
+    "verdict": "tp",
+    "note": "Final stage is nginx:stable-alpine with no USER; the master process runs as root (nginx.conf has user commented out), though it listens on 8080."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-weak-secret-literal",
+    "file": "apps/backend-mock/utils/jwt-utils.ts",
+    "line": 24,
+    "code": "b97a854b273e",
+    "verdict": "fp",
+    "note": "backend-mock is a demo server with plaintext mock users (mock-data), and the secret is marked TODO; no real tokens are protected."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/actions/setup-node/action.yml",
+    "line": 9,
+    "code": "b673623675ff",
+    "verdict": "tp",
+    "note": "Third-party pnpm/action-setup is referenced by a mutable tag in a shared composite action used by every workflow."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/backend-mock/api/auth/login.post.ts",
+    "line": 25,
+    "code": "496dab63e7f2",
+    "verdict": "fp",
+    "note": "Mock login compares a plaintext demo password against MOCK_USERS entries; no real secret and the response is not a meaningful timing oracle."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-weak-secret-literal",
+    "file": "apps/backend-mock/utils/jwt-utils.ts",
+    "line": 20,
+    "code": "4d99bee79c72",
+    "verdict": "fp",
+    "note": "Same mock-backend demo secret on jwt.sign; backend-mock is example data only."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/changeset-version.yml",
+    "line": 36,
+    "code": "8ec013f33d7b",
+    "verdict": "tp",
+    "note": "changesets/action@v1 runs on a mutable tag in a release workflow that has write access via GITHUB_TOKEN."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-weak-secret-literal",
+    "file": "apps/backend-mock/utils/jwt-utils.ts",
+    "line": 45,
+    "code": "8bc414d9ef6e",
+    "verdict": "fp",
+    "note": "Mock-backend demo secret used in jwt.verify (marked TODO in jwt-utils.ts:10)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/deploy.yml",
+    "line": 88,
+    "code": "6f87c5473da6",
+    "verdict": "tp",
+    "note": "SamKirkland/FTP-Deploy-Action is tag-pinned and receives FTP host/account/password secrets (deploy.yml:94-96)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-weak-secret-literal",
+    "file": "apps/backend-mock/utils/jwt-utils.ts",
+    "line": 64,
+    "code": "065f48789612",
+    "verdict": "fp",
+    "note": "Mock-backend demo secret for refresh token verification."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/lock.yml",
+    "line": 17,
+    "code": "63c235cbc494",
+    "verdict": "tp",
+    "note": "dessant/lock-threads@v6 is unpinned in a workflow with a write token, although low impact."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/effects/layouts/src/widgets/preferences/blocks/theme/builtin.vue",
+    "line": 145,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The hidden color <input> (opacity-0 overlay) has no label or aria-label, so assistive tech cannot identify the custom color picker."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "packages/effects/layouts/src/iframe/iframe-router-view.vue",
+    "line": 78,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The iframe rendering arbitrary route iframeSrc content has no title attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/@core/ui-kit/shadcn-ui/src/components/input-password/input-password.vue",
+    "line": 45,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The show/hide password toggle is a clickable div with no role, tabindex or key handler, so keyboard users cannot reveal the password."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/effects/common-ui/src/ui/fallback/fallback.vue",
+    "line": 132,
+    "code": "cf6e98f309a6",
+    "verdict": "tp",
+    "note": "The fallback illustration <img> has no alt attribute; it should have alt text or alt=\"\"."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "apps/web-antdv-next/index.html",
+    "line": 10,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "Viewport meta sets maximum-scale=1.0 and user-scalable=0, which blocks pinch zoom in the real app shell."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/@core/ui-kit/shadcn-ui/src/ui/textarea/Textarea.vue",
+    "line": 25,
+    "code": "0aa155d3f8e4",
+    "verdict": "fp",
+    "note": "Textarea.vue is a primitive whose single root <textarea> receives attrs (id, aria-label) from consumers, so the label belongs to the call site."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/effects/layouts/src/widgets/preferences/blocks/layout/content.vue",
+    "line": 40,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Layout choice cards are clickable divs without role, tabindex or key handler, so keyboard users cannot select a layout."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/effects/layouts/src/widgets/notification/notification.vue",
+    "line": 102,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Notification avatar <img> has no alt attribute; screen readers announce the file name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "apps/web-naive/index.html",
+    "line": 10,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "Same viewport meta with user-scalable=0 and maximum-scale=1.0 in the naive app template."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "docs/src/demos/vben-cropper/aspect-ratio/index.vue",
+    "line": 52,
+    "code": "f58cd0ebb080",
+    "verdict": "tp",
+    "note": "The <label> at index.vue:6 is not associated with the <select> (no for/wrapping), so the select is unnamed."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/effects/layouts/src/authentication/authentication.vue",
+    "line": 83,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The clickable logo div has no role, tabindex or key handler, so it is not keyboard accessible."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "docs/src/demos/vben-cropper/aspect-ratio/index.vue",
+    "line": 90,
+    "code": "d38544046696",
+    "verdict": "tp",
+    "note": "The cropped-result <img> has no alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "apps/web-antd/index.html",
+    "line": 10,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "Same viewport meta with user-scalable=0 and maximum-scale=1.0 in the antd app template."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/@core/ui-kit/shadcn-ui/src/ui/input/Input.vue",
+    "line": 25,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "Input.vue is a primitive wrapper whose single root <input> receives attrs such as id and aria-label from consumers, so the label belongs to the call site."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/@core/ui-kit/layout-ui/src/components/widgets/sidebar-fixed-button.vue",
+    "line": 20,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The pin/unpin sidebar control is a clickable div with only icons: no role, tabindex, key handler or accessible name."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/backend-mock/utils/jwt-utils.ts",
+    "line": 43,
+    "code": "5f55abf822af",
+    "verdict": "tp",
+    "note": "jwt.verify result is forced through `as unknown as UserPayload` without validating the decoded shape (jwt-utils.ts:43)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/@core/ui-kit/popup-ui/src/modal/use-modal-draggable.ts",
+    "line": 12,
+    "code": "e989e99dec8f",
+    "verdict": "tp",
+    "note": "useModalDraggable takes 6 positional ref parameters, several optional and of similar types, which is easy to call in the wrong order."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "playground/src/api/system/user.ts",
+    "line": 56,
+    "code": "ba70d5ae65cf",
+    "verdict": "fp",
+    "note": "createUser is imported and called in playground/src/views/system/user/modules/form.vue:16,40; the finding missed the direct import."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/@core/ui-kit/form-ui/src/form-value-transform.ts",
+    "line": 226,
+    "code": "172ebb38844d",
+    "verdict": "fp",
+    "note": "Record<string, any> models heterogeneous user form values; unknown would force casts in every caller of this generic transform."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/@core/ui-kit/form-ui/src/form-api.ts",
+    "line": 117,
+    "code": "6f9f65783d3a",
+    "verdict": "tp",
+    "note": "FormApi has about 46 methods and accessors, mixing form state, validation, schema and submit handling."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/effects/hooks/src/use-design-tokens.ts",
+    "line": 178,
+    "code": "e3cbdc78156b",
+    "verdict": "fp",
+    "note": "Large but flat table of CSS-variable assignments with isDark ternaries; the branches are declarative and uniform, not nested decision logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/@core/ui-kit/form-ui/src/types.ts",
+    "line": 1,
+    "code": "dde06b244979",
+    "verdict": "fp",
+    "note": "types.ts is a single-purpose file of form type declarations (about 1,059 lines); no runtime logic, so splitting adds little."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "internal/vite-config/src/utils/env.ts",
+    "line": 54,
+    "code": "2f687092dad0",
+    "verdict": "fp",
+    "note": "console.error in a Vite build-time env loader that reports an unparsable .env file; there is no server logger in this tooling."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "apps/backend-mock/api/table/list.ts",
+    "line": 1,
+    "code": "c49fce458863",
+    "verdict": "fp",
+    "note": "Nitro discovers files under api/ by file-based routing, so api/table/list.ts is served without an import."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web-antd/src/adapter/component/index.ts",
+    "line": 181,
+    "code": "74131fbf54d1",
+    "verdict": "tp",
+    "note": "isImageFile is copied verbatim across app adapter component files, so fixes will miss other copies."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/@core/ui-kit/popup-ui/src/alert/AlertBuilder.ts",
+    "line": 212,
+    "code": "63676f6a6b1c",
+    "verdict": "tp",
+    "note": "Five nested levels of if/else-if/try inside the focus handler make the fallback chain hard to follow."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/@core/ui-kit/form-ui/src/use-vben-form.ts",
+    "line": 75,
+    "code": "e4f2392e7c6a",
+    "verdict": "tp",
+    "note": "`as unknown as UseVbenFormReturn<any, any>` discards the type checker at the composable's public return value (use-vben-form.ts:75)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "playground/src/api/system/user.ts",
+    "line": 56,
+    "code": "ba70d5ae65cf",
+    "verdict": "fp",
+    "note": "deleteUser is imported via the '#/api' barrel and called at playground/src/views/system/user/list.vue:17,147; the barrel import was not resolved."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/effects/request/src/request-client/preset-interceptors.ts",
+    "line": 21,
+    "code": "29eced926412",
+    "verdict": "fp",
+    "note": "`any` in the response interceptor config types arbitrary backend payloads and codes supplied by the app's response shape."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/web-antdv-next/src/adapter/component/index.ts",
+    "line": 1,
+    "code": "3e409f60925a",
+    "verdict": "tp",
+    "note": "681-line adapter module mixes lazy component registration, an upload wrapper and helpers such as isImageFile."
+  }
+]

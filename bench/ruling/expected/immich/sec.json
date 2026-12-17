@@ -1,0 +1,583 @@
+{
+  "repo": "immich",
+  "commit": "08fe0470fa884e1cddd42e9a19539fbe618c44bc",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "server/src/controllers/auth.controller.ts",
+      "lineHash": "0be6f1c37622",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "server/src/controllers/auth.controller.ts",
+      "lineHash": "654d86089472",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "server/src/controllers/maintenance.controller.ts",
+      "lineHash": "0be6f1c37622",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "server/src/controllers/shared-link.controller.ts",
+      "lineHash": "0be6f1c37622",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "server/src/maintenance/maintenance-worker.controller.ts",
+      "lineHash": "e5fb3b1e5792",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "command-injection",
+      "file": "e2e/src/utils.ts",
+      "lineHash": "8d85729b057c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": "packages/e2e-auth-server/test-keys.ts",
+      "lineHash": "6c7459516acb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "e2e/docker-compose.dev.yml",
+      "lineHash": "18119b54e5cc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "e2e/docker-compose.dev.yml",
+      "lineHash": "fa52db703f89",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "e2e/docker-compose.yml",
+      "lineHash": "18119b54e5cc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "compose-hardcoded-secret",
+      "file": "e2e/docker-compose.yml",
+      "lineHash": "fa52db703f89",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "machine-learning/Dockerfile",
+      "lineHash": "5c7c63a338d1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/cli/Dockerfile",
+      "lineHash": "d6ecf2b42197",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "packages/e2e-auth-server/Dockerfile",
+      "lineHash": "5172546e1696",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "server/Dockerfile",
+      "lineHash": "acd46d016834",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "server/Dockerfile.dev",
+      "lineHash": "da2e7862fe70",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/org-pr-require-conventional-commit.yml",
+      "lineHash": "83b272acd4ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/org-zizmor.yml",
+      "lineHash": "f3a380f8a2a0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "packages/e2e-auth-server/test-keys.ts",
+      "lineHash": "6c7459516acb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "packages/e2e-auth-server/auth-server.ts",
+      "lineHash": "c63b6be3a0dc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-weak-secret-literal",
+      "file": "server/src/services/cli.service.spec.ts",
+      "lineHash": "0b3dda56e59b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/repositories/database.repository.ts",
+      "lineHash": "688fab9315ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/repositories/database.repository.ts",
+      "lineHash": "dc4676de77f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/schema/migrations/1746636476623-DropExtraIndexes.ts",
+      "lineHash": "2b514fa3a3ff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/schema/migrations/1746636476623-DropExtraIndexes.ts",
+      "lineHash": "83d3980af988",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/schema/migrations/1752267649968-StandardizeNames.ts",
+      "lineHash": "043e8e77c1e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/schema/migrations/1752267649968-StandardizeNames.ts",
+      "lineHash": "e7c7ee5ed9b9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "kysely-sql-raw-dynamic",
+      "file": "server/src/schema/migrations/1752759108283-ConvertToAbsolutePaths.ts",
+      "lineHash": "6dab625584f8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "open-redirect",
+      "file": "server/src/controllers/asset-media.controller.ts",
+      "lineHash": "491515b11a55",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "path-traversal",
+      "file": "server/src/repositories/storage.repository.ts",
+      "lineHash": "e2b5c719c487",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "server/src/repositories/storage.repository.ts",
+      "lineHash": "e8f65dbbad17",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "path-traversal",
+      "file": "server/src/repositories/storage.repository.ts",
+      "lineHash": "ed89703d7928",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "plaintext-password-storage",
+      "file": "server/src/services/shared-link.service.ts",
+      "lineHash": "0b1ffd1b9f1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "plaintext-password-storage",
+      "file": "server/src/services/shared-link.service.ts",
+      "lineHash": "0b1ffd1b9f1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "server/src/services/sync.service.ts",
+      "lineHash": "aed651b81a71",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "server/src/utils/preferences.ts",
+      "lineHash": "5bd1c446d6a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/src/emails/album-invite.email.tsx",
+      "lineHash": "2586485093c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/src/emails/album-update.email.tsx",
+      "lineHash": "2586485093c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/src/emails/welcome.email.tsx",
+      "lineHash": "2586485093c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reflected-xss-response",
+      "file": "server/src/controllers/notification-admin.controller.ts",
+      "lineHash": "bf583b2a40bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-compared-non-constant-time",
+      "file": "server/src/services/shared-link.service.ts",
+      "lineHash": "56d86a1f764e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-log",
+      "file": "server/src/commands/reset-admin-password.command.ts",
+      "lineHash": "77d1e19c4038",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "e2e/src/specs/server/api/api-key.e2e-spec.ts",
+      "lineHash": "d527e8232573",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-injection",
+      "file": "server/src/services/storage-template.service.ts",
+      "lineHash": "f8f03e271a77",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/admin-settings/StorageTemplateSettings.svelte",
+      "lineHash": "f4eec3e76327",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/album-page/AlbumCardGroup.svelte",
+      "lineHash": "c4c86e97d4b8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/ActivityViewer.svelte",
+      "lineHash": "0c27fb60ea90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/ActivityViewer.svelte",
+      "lineHash": "0c27fb60ea90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/DetailPanel.svelte",
+      "lineHash": "3932136b09f9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/DetailPanel.svelte",
+      "lineHash": "44bd62926f2a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/DetailPanel.svelte",
+      "lineHash": "7fe1e6abbc1a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/DetailPanel.svelte",
+      "lineHash": "cff207b71ab5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/asset-viewer/DetailPanelPeople.svelte",
+      "lineHash": "8782d8c92fc7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/assets/thumbnail/Thumbnail.svelte",
+      "lineHash": "b184a4737ee2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/memories/MemoryCard.svelte",
+      "lineHash": "4c72609b7eca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/shared-components/navigation-bar/NavigationBar.svelte",
+      "lineHash": "23217fdb7498",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/shared-components/search-bar/SearchBar.svelte",
+      "lineHash": "75449218f8c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/shared-components/side-bar/RecentAlbums.svelte",
+      "lineHash": "c4c86e97d4b8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/shared-components/side-bar/ServerStatus.svelte",
+      "lineHash": "1c6864fe551e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/components/shared-components/tree/Tree.svelte",
+      "lineHash": "4cb02c342114",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/modals/AppDownloadModal.svelte",
+      "lineHash": "474b0d93b291",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/modals/AppDownloadModal.svelte",
+      "lineHash": "a585e34e54ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/modals/EmailTemplatePreviewModal.svelte",
+      "lineHash": "971d770d956f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/modals/ObtainiumConfigModal.svelte",
+      "lineHash": "c54a140fad3d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/lib/modals/WorkflowLogsModal.svelte",
+      "lineHash": "ef422558bd38",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/explore/+page.svelte",
+      "lineHash": "4adeac60da93",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/explore/+page.svelte",
+      "lineHash": "4c476b8bb73d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/explore/+page.svelte",
+      "lineHash": "97b6d2bbafad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/explore/+page.svelte",
+      "lineHash": "a39f4eaf74b1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/explore/+page.svelte",
+      "lineHash": "a5c24f4c0d91",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/explore/+page.svelte",
+      "lineHash": "b7c3153c6427",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]/MemoryViewer.svelte",
+      "lineHash": "1697abb79ba1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]/MemoryViewer.svelte",
+      "lineHash": "2e3e9d8d6d41",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/memories/[id]/[[photos=photos]]/[[assetId=id]]/MemoryViewer.svelte",
+      "lineHash": "f76af9eb0e0c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/people/PeopleCard.svelte",
+      "lineHash": "73dac10a3a91",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/places/PlacesCardGroup.svelte",
+      "lineHash": "8dec3c0d3b89",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/sharing/+page.svelte",
+      "lineHash": "51398c8eea75",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/utilities/UtilitiesMenu.svelte",
+      "lineHash": "e026c72e191d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/(user)/workflows/+page.svelte",
+      "lineHash": "545ff0592504",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/UploadAssetPreview.svelte",
+      "lineHash": "71ad0c9c9989",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-javascript-url",
+      "file": "web/src/routes/admin/queues/QueueStorageMigrationDescription.svelte",
+      "lineHash": "136675a12fe7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "template-raw-html-binding",
+      "file": "web/src/routes/auth/login/+page.svelte",
+      "lineHash": "5b161581bd39",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

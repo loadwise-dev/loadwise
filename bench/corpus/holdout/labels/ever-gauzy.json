@@ -1,0 +1,992 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "angular-track-by-index",
+    "file": "packages/desktop-ui-lib/src/lib/settings/plugins/component/plugin-marketplace/plugin-marketplace-upload/plugin-subscription-plan-creator/plugin-subscription-plan-creator.component.ts",
+    "line": 38,
+    "code": "acf2ff04fec3",
+    "verdict": "fp",
+    "note": "Rows are bound with [formGroupName]=\"planIndex\" and per-row state (isPlanLoading(planIndex)) is keyed by index too, so position is the row identity and tracking by index is consistent here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "session-memory-store",
+    "file": "packages/core/src/lib/bootstrap/redis-store.ts",
+    "line": 174,
+    "code": "bdfbc4a7c8dd",
+    "verdict": "fp",
+    "note": "redis-store.ts:171 runs this MemoryStore only as the fallback when Redis is not configured or failed to connect; the Redis-backed store is used otherwise, and the resave comment documents the choice."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/plugins/integration-asana/src/lib/sync/asana-task-details.service.ts",
+    "line": 65,
+    "code": "c4da66454abf",
+    "verdict": "tp",
+    "note": "collect() awaits two independent Asana API calls (stories and attachments) one after the other per task, so each task pays both round trips when Promise.all would overlap them; readPart already isolates failures."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-template-method-call",
+    "file": "apps/gauzy/src/app/pages/goals/goals.component.ts",
+    "line": 216,
+    "code": "4339e40dc33c",
+    "verdict": "fp",
+    "note": "timeFrameOf(group) does a find over the few time frames once per group row; both lists are small and the loop cost is negligible even on every change detection pass."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "apps/gauzy/src/app/pages/candidates/candidate-statistic/candidate-statistic-charts/average-criterions-rating-chart/average-criterions-rating-chart.component.ts",
+    "line": 103,
+    "code": "21ff709fd012",
+    "verdict": "fp",
+    "note": "The accumulator is a short list of distinct criterion names for one chart, so the quadratic copy runs over a handful of entries."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/desktop-lib/src/lib/offline/dao/kb-mouse-activity.dao.ts",
+    "line": 46,
+    "code": "3a9bdf5efc13",
+    "verdict": "fp",
+    "note": "The query returns a single row (limit(1)) of the local SQLite queue table and the caller consumes the full KbMouseActivityTO shape, so SELECT * transfers nothing unneeded."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "service-query-in-loop",
+    "file": "packages/plugins/cart/src/lib/commerce-cart/commerce-cart.service.ts",
+    "line": 758,
+    "code": "d8fef9d425f3",
+    "verdict": "fp",
+    "note": "The loop only touches the promotions already on one cart (a handful of rows) and deletes only those the engine no longer grants, so the per-row write is not a scaling cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-barrel-heavy-import",
+    "file": "apps/gauzy/src/app/pages/employees/schedules/availability-slots/availability-slots.component.ts",
+    "line": 8,
+    "code": "d771fb238fb3",
+    "verdict": "fp",
+    "note": "moment is a pervasive dependency of this Angular app (imported across hundreds of components), so this one import adds no marginal bundle weight and removing it is not a local change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "filter-for-existence",
+    "file": "packages/plugin-ui/src/lib/plugin-version-compat.ts",
+    "line": 208,
+    "code": "f5b99548f40e",
+    "verdict": "fp",
+    "note": "issues is the short list of plugin compatibility problems for one plugin; filtering it fully for a length check is immaterial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/plugins/job-search/src/lib/employee-job/employee-job.service.ts",
+    "line": 132,
+    "code": "51f88b8ff6ed",
+    "verdict": "fp",
+    "note": "The loop maps one page of job results (bounded by data.limit) against the employee list of one organization; the product is small and the work is a UI list build."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/plugins/integration-upwork/src/lib/upwork.service.ts",
+    "line": 1826,
+    "code": "ebb869b0ea86",
+    "verdict": "fp",
+    "note": "integratedOffers.concat runs once per Upwork proposal inside a loop that awaits network and DB calls, so the array copy is dwarfed by I/O and the list is small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/plugins/admin-console/src/lib/schedule/admin-failure-importer.ts",
+    "line": 164,
+    "code": "8e19b4343e5e",
+    "verdict": "fp",
+    "note": "runsHanded is keyed by scheduled jobId, a fixed registered set of jobs, so the map cannot grow without bound."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-process-in-async",
+    "file": "apps/desktop-e2e/src/support/api-server.ts",
+    "line": 63,
+    "code": "ffe2244e2b13",
+    "verdict": "fp",
+    "note": "execFileSync taskkill runs in the e2e harness teardown (stop()), a one-off on shutdown where blocking is harmless."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/agent/src/main/preload/sound.ts",
+    "line": 17,
+    "code": "bc50501feb52",
+    "verdict": "fp",
+    "note": "The sound file is read once and cached in soundCache (line 10) in an Electron preload, so the sync read of a small file happens a single time per sound."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/plugins/subscription/src/lib/billing-run/subscription-billing-run.service.spec.ts",
+    "line": 136,
+    "code": "3878891045c2",
+    "verdict": "fp",
+    "note": "The JSON round trip is in a spec helper that simulates a step runner on small fixtures; it is not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "graphql-n-plus-one-resolver",
+    "file": "packages/plugins/purchasing/src/lib/graphql/resolvers/purchase-order-line.resolver.ts",
+    "line": 119,
+    "code": "94330d99c696",
+    "verdict": "tp",
+    "note": "The purchaseOrder field resolver runs findOneDetailed per line when the relation is not attached, and no DataLoader is used in the plugin, so a list of lines of one order repeats the same query per line."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-route-missing-title",
+    "file": "apps/gauzy/src/app/pages/goal-settings/goal-settings-routing.module.ts",
+    "line": 23,
+    "code": "63feeee829c4",
+    "verdict": "tp",
+    "note": "The root '' route is the only entry in the table without a title while the other routes (kpi/time-frame/template) set one, so this page keeps the previous title."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "tools/perf/response-diff.mjs",
+    "line": 141,
+    "code": "1efd4975a835",
+    "verdict": "fp",
+    "note": "tools/perf/response-diff.mjs is a CLI that requests a fixed scenario list one by one and compares timings; sequential requests are intentional for comparable measurements."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/desktop-lib/src/lib/plugin-system/events/plugin.event.ts",
+    "line": 35,
+    "code": "7a34b437a8a6",
+    "verdict": "fp",
+    "note": "registerListeners() registers each channel once at plugin-system start-up (the constructor removes existing listeners first), not per request."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/plugins/integration-ai/src/lib/gauzy-ai.service.ts",
+    "line": 825,
+    "code": "67883d692d92",
+    "verdict": "fp",
+    "note": "The JSON.stringify feeds a console.log line per employee inside a sync job dominated by awaited network calls, so its cost is immaterial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "packages/plugins/registry/src/lib/application/plugin-tenant/commands/handlers/manage-plugin-tenant-users.handler.ts",
+    "line": 192,
+    "code": "622d3bdfc0cc",
+    "verdict": "fp",
+    "note": "The includes() runs only on the error path when some ids were missing, over the userIds of a single request."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "packages/core/src/lib/time-tracking/timer/timer.service.ts",
+    "line": 1330,
+    "code": "f848fb968ca2",
+    "verdict": "fp",
+    "note": "The update runs only for the few partially filled slots in the recount list (held slots that may gain or lose seconds), not for every slot of the run."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-ngfor-missing-trackby",
+    "file": "packages/plugins/docs-ui/src/lib/components/detail/docs-detail-panel.component.ts",
+    "line": 78,
+    "code": "35ac73700b0a",
+    "verdict": "fp",
+    "note": "The three *ngFor lists (breadcrumb location, categories, links) are small and replaced rarely, so recreating their DOM is not noticeable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-track-by-index",
+    "file": "apps/gauzy/src/app/pages/documents/documents.component.ts",
+    "line": 26,
+    "code": "161c49045d3c",
+    "verdict": "fp",
+    "note": "The row is bound with [formGroupName]=\"i\" over a FormArray, so index is the stable key for these name-bound controls and a short list of upload names."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/core/src/lib/invoice/invoice.service.ts",
+    "line": 944,
+    "code": "edbcf9c7eee2",
+    "verdict": "fp",
+    "note": "The 23 awaits are in-memory i18n lookups building a PDF label map for one invoice, so serialising them adds negligible latency."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "angular-template-method-call",
+    "file": "apps/gauzy/src/app/pages/teams/view-team/view-team.component.ts",
+    "line": 829,
+    "code": "b0f1305c722d",
+    "verdict": "fp",
+    "note": "onlineNow filters the members of one team (dozens at most) when the header text is rendered, which is trivial per change detection pass."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/src/lib/core/utils.ts",
+    "line": 485,
+    "code": "c24ef580af67",
+    "verdict": "fp",
+    "note": "flatten builds a list of relation paths from a small relations object, so the concat copies a few strings."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/desktop-lib/src/lib/offline/dao/queue.dao.ts",
+    "line": 58,
+    "code": "3a9bdf5efc13",
+    "verdict": "fp",
+    "note": "The query is a single-row (limit(1)) read from the local desktop SQLite audit queue and the caller uses the whole row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "service-query-in-loop",
+    "file": "packages/core/src/lib/time-tracking/timer/timer.service.ts",
+    "line": 1335,
+    "code": "163bc0ad27a5",
+    "verdict": "tp",
+    "note": "slotOfWindow does a findOne and write per missing minute window inside the loop; a long run with a gap yields hundreds of windows, each costing several sequential queries in one transaction."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-barrel-heavy-import",
+    "file": "packages/ui-core/shared/src/lib/expenses/recurring-expense-history/recurring-expense-history-dialog.component.ts",
+    "line": 6,
+    "code": "98ee9b510991",
+    "verdict": "fp",
+    "note": "moment is used throughout this Angular app, so this import adds no marginal bundle cost and cannot be replaced locally."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/plugins/integration-ever-works/src/lib/people/ever-works-people.service.ts",
+    "line": 192,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "The catch is documented at line 185 as intentional: the Ever ID pairing failure is logged and the tab is still answered, and the next read retries."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "packages/core/src/lib/email-reset/email-reset.service.ts",
+    "line": 232,
+    "code": "e571c8ba2914",
+    "verdict": "fp",
+    "note": "The reply is deliberately always OK (comment at line 231) so the endpoint cannot be used to learn whether an email exists, so the finally return is the intended behaviour."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/gauzy/src/app/pages/expense-recurring/recurring-expense-view/recurring-expense-view-page.component.ts",
+    "line": 134,
+    "code": "c006e0166975",
+    "verdict": "fp",
+    "note": "The thrown { status: 404 } is caught by the surrounding catch (line 138) and mapped by recordViewPageStateOf, so it is local control flow and a stack is not needed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/core/src/lib/core/file-storage/providers/cloudinary.provider.ts",
+    "line": 327,
+    "code": "92b327a671bd",
+    "verdict": "fp",
+    "note": "The source is an in-memory buffer stream and upload errors arrive through the upload_stream callback, which rejects the promise, so there is no unhandled stream error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/core/src/lib/export-import/import/import.service.ts",
+    "line": 1032,
+    "code": "b1efdf47f1c2",
+    "verdict": "fp",
+    "note": "Every path in the executor sits inside try/catch, which calls reject(error), so the rejection is forwarded and the promise cannot hang."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "apps/desktop-e2e/src/support/api-server.ts",
+    "line": 57,
+    "code": "e159ba59332c",
+    "verdict": "fp",
+    "note": "This is the e2e harness spawning the API; a spawn failure would be a test setup error and the stop() path already tolerates it, so a crash gives the same signal."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "packages/desktop-lib/src/lib/offline/desktop-offline-mode-handler.ts",
+    "line": 104,
+    "code": "61a070c257bb",
+    "verdict": "fp",
+    "note": "The timer is a singleton handler started once at start-up by desktop-ipc.ts:830 and meant to live as long as the app, so no clear is needed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/core/src/lib/public-form-defence/public-form-defence.counters.ts",
+    "line": 106,
+    "code": "01e2d30cd1d4",
+    "verdict": "fp",
+    "note": "window is checked against undefined at line 102 and the method returns early, so the access at line 106 is guarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "loop-index-past-length",
+    "file": "packages/core/src/lib/time-tracking/time-log/time-log.seed.ts",
+    "line": 65,
+    "code": "a3fc4b0782ee",
+    "verdict": "tp",
+    "note": "The loop uses index <= randomDays.length, so one extra pass reads undefined, adds 0 days and generates duplicate time logs for the timesheet start date in the seed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/desktop-lib/src/lib/desktop-ipc.ts",
+    "line": 273,
+    "code": "7270f9ab5baa",
+    "verdict": "tp",
+    "note": "The async ipcMain listener awaits checkAuthenticatedUser outside the try and rethrows a UIError from the catch, so a failure becomes an unhandled promise rejection in the Electron main process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/plugins/registry/src/lib/application/plugin-subscription/commands/handlers/create-plugin-subscription-plan.handler.ts",
+    "line": 41,
+    "code": "dc09f2444eb2",
+    "verdict": "tp",
+    "note": "createPlan is returned without await inside the try, so its rejections skip the catch that wraps errors into BadRequestException, unlike the other failures in this block."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "orm-unfiltered-write",
+    "file": "packages/desktop-lib/src/lib/offline/dao/user.dao.ts",
+    "line": 32,
+    "code": "956ed8dcd7c5",
+    "verdict": "fp",
+    "note": "The delete removes the single cached local user on logout (UserService.remove, user.service.ts:62, checks a current user first); clearing the table is the intent."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/desktop-ui-lib/src/lib/time-tracker/time-tracker.component.ts",
+    "line": 1299,
+    "code": "43f5321d8a46",
+    "verdict": "fp",
+    "note": "timerAuditLogInfo only forwards a message to ipcRenderer.send inside an async wrapper, so a rejection is practically impossible and the await would add nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/ui-core/shared/src/lib/dashboard/records-history/records-history.component.ts",
+    "line": 124,
+    "code": "5b5a34fad92e",
+    "verdict": "fp",
+    "note": "PROFIT is never passed to this component: records-history.constants.ts documents it as deliberately absent and the dialog is opened only with income and expense types."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/core/src/lib/tenant-api-key/tenant-api-key.service.ts",
+    "line": 186,
+    "code": "7d2bdccfaeae",
+    "verdict": "tp",
+    "note": "The catch logs only error.message and returns false, so a database outage looks like no API key and the stack is lost."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/desktop-e2e/src/support/gauzy-api.ts",
+    "line": 34,
+    "code": "9ea393ce07fc",
+    "verdict": "fp",
+    "note": "This is the e2e support client for a local test API; a hung fetch fails the test via the runner timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/desktop-lib/src/lib/plugin-system/data-access/strategies/cdn-download.strategy.ts",
+    "line": 80,
+    "code": "4eb5501387f7",
+    "verdict": "fp",
+    "note": "new URL() only throws a generic invalid-URL TypeError and the message names the problem, so no useful cause is lost."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/core/src/lib/goal/goal.seed.ts",
+    "line": 52,
+    "code": "5e2db5382efe",
+    "verdict": "fp",
+    "note": "goal.seed.ts runs once at seeding time over the seeded goals, a small set."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "packages/plugins/docs-ui/src/lib/services/upload-queue.service.ts",
+    "line": 242,
+    "code": "93d80e4d35a1",
+    "verdict": "fp",
+    "note": "The body comes from the project's own upload endpoint through a typed HttpClient and every later access uses optional chaining (result?.document)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "tools/egress-audit/patch-mock-clock.mjs",
+    "line": 71,
+    "code": "ec9f04c87d7a",
+    "verdict": "fp",
+    "note": "A build-time patch script reading package.json from the installed harness; a missing or malformed file should fail the script loudly."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/core/src/lib/organization-project/organization-project.service.ts",
+    "line": 242,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "The failure to subscribe creators and assignees is logged after the project is already saved, a best-effort notification step and not a data failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "packages/core/src/lib/email-reset/email-reset.service.ts",
+    "line": 180,
+    "code": "e571c8ba2914",
+    "verdict": "fp",
+    "note": "As at line 232, the always-OK reply is intentional (comment at line 179) so the endpoint does not reveal whether an account exists."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/gauzy/src/app/pages/goal-settings/goal-settings-record-page.ts",
+    "line": 154,
+    "code": "c006e0166975",
+    "verdict": "fp",
+    "note": "The thrown { status: 404 } is caught by the surrounding catch (line 158) and mapped to a page state, so it is local control flow."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/plugins/chat/src/lib/egress/egress-guard.ts",
+    "line": 223,
+    "code": "d64e29278046",
+    "verdict": "fp",
+    "note": "The decompressor has stream.on('error', fail) and the source has response.on('error', fail) (egress-guard.ts:268 and 265), so pipe errors are handled and the streams are destroyed on close."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/core/src/lib/export-import/import/import.service.ts",
+    "line": 455,
+    "code": "b1efdf47f1c2",
+    "verdict": "fp",
+    "note": "The executor is wrapped in try/catch with reject(error) (lines 456-510), so a failure rejects the promise instead of leaving it pending."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-decode-for-auth",
+    "file": "packages/core/src/lib/api-call-log/api-call-log-middleware.ts",
+    "line": 67,
+    "code": "dd1995a7b1e8",
+    "verdict": "fp",
+    "note": "jwt.decode here only fills userId for the API call log when the request context has none; it grants no access, so a forged claim only mislabels a log row."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "tools/ever-platform/outbound-calls.mjs",
+    "line": 48,
+    "code": "b17c41fa3ee6",
+    "verdict": "fp",
+    "note": "The escaping is in a repo tooling script that renders a markdown table from the repo's own audit data, where backslashes in cells do not occur."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "packages/plugins/integration-ai/src/lib/integration-ai.middleware.ts",
+    "line": 160,
+    "code": "64b9c10d3be5",
+    "verdict": "fp",
+    "note": "The logging field is a private constant false that nothing assigns (integration-ai.middleware.ts:39), so the apiKey is never written."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-injection",
+    "file": "packages/core/src/lib/accounting-template/accounting-template.service.ts",
+    "line": 51,
+    "code": "6d190b356302",
+    "verdict": "fp",
+    "note": "Handlebars compiles templates that tenant users author as the accounting-template feature; compile is sandboxed and input is data, not attacker code in a trusted context."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "zip-slip-extraction",
+    "file": "packages/desktop-lib/src/lib/plugin-system/data-access/strategies/local-download.strategy.ts",
+    "line": 217,
+    "code": "fd02ff5b4c6b",
+    "verdict": "fp",
+    "note": "The entry path comes from safeExtractPath (line 193), which rejects entries outside extractDir before this write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/plugins/integration-zapier/src/lib/zapier.controller.ts",
+    "line": 186,
+    "code": "6871866cb633",
+    "verdict": "tp",
+    "note": "The Zapier token is accepted as a ?token= query parameter, so it lands in access logs and history; a header would avoid that."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-from-input",
+    "file": "tools/egress-audit/static-hostnames.mjs",
+    "line": 95,
+    "code": "c64553652db0",
+    "verdict": "fp",
+    "note": "The pattern comes from the script's constant ALLOWED list and each literal part is escaped by quote() before the RegExp is built."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "tools/scripts/authorization-probe.mjs",
+    "line": 41,
+    "code": "39c6895c4262",
+    "verdict": "fp",
+    "note": "A throwaway password for the probe user created by a local authorization test script, not a credential for a real system."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/plugins/integration-zapier/src/lib/zapier.service.ts",
+    "line": 1195,
+    "code": "e6b36fd1f323",
+    "verdict": "tp",
+    "note": "The refresh token is compared with !== against the stored value, which leaks timing; timingSafeEqual would be right for a bearer secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.compose",
+    "line": 101,
+    "code": "2f2a9209fe5c",
+    "verdict": "fp",
+    "note": "A default password for the docker-compose development database container, a published placeholder rather than a secret for a live system."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "apps/mcp-auth/src/main.ts",
+    "line": 52,
+    "code": "5ebfa292dbb8",
+    "verdict": "fp",
+    "note": "Credentials with an origin wildcard are rejected by browsers (the cors package sends a literal *), so cookie-authenticated cross-site calls do not work."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-pull-request-target-checkout",
+    "file": ".github/workflows/docker-build-publish-demo.yml",
+    "line": 201,
+    "code": "5ae54a2dc802",
+    "verdict": "fp",
+    "note": "The workflow runs only after the repo's own Release Demo workflow completes on the released commit, so head_sha is not pull-request code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "packages/plugins/integration-ever-async/src/lib/ever-async-integration.service.ts",
+    "line": 388,
+    "code": "f728aeced931",
+    "verdict": "fp",
+    "note": "verifyConnection passes the URL through serverUrl() (line 198), which rejects unsafe outbound targets with getUnsafeOutboundUrlReason, and the request disallows redirects."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "typeorm-dynamic-query-text",
+    "file": "packages/core/src/lib/tasks/task.service.ts",
+    "line": 3496,
+    "code": "9cd7a468cfbb",
+    "verdict": "fp",
+    "note": "where(wheres) takes a FindOptionsWhere object that TypeORM parameterises, not SQL text."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": ".deploy/desktop-timer/Dockerfile.linux",
+    "line": 33,
+    "code": "55a907330732",
+    "verdict": "fp",
+    "note": "The final stage only carries built artifacts and runs no process, so the inherited user has no runtime exposure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jenkinsfile-credential-interpolation",
+    "file": "Jenkinsfile",
+    "line": 161,
+    "code": "42ecc9907651",
+    "verdict": "tp",
+    "note": "The credential token is interpolated by Groovy into a double-quoted sh step (\"\"\"), exposing the secret in the step arguments."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-build-publish-demo.yml",
+    "line": 290,
+    "code": "21e3576c80d2",
+    "verdict": "tp",
+    "note": "The action receives the DigitalOcean access token while pinned only to the mutable v2 tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "packages/plugins/integration-upwork/src/lib/upwork-authorization.controller.ts",
+    "line": 42,
+    "code": "89f3f7ea89ee",
+    "verdict": "fp",
+    "note": "The redirect target is the configured upwork.postInstallUrl; the query value is only appended as a query-string parameter."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/plugins/docs/src/lib/services/document-markdown.ts",
+    "line": 201,
+    "code": "b17c41fa3ee6",
+    "verdict": "tp",
+    "note": "The escape adds a backslash before | but not before an existing backslash, so cell text ending in a backslash breaks the table when exporting user documents."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "packages/plugins/integration-ai/src/lib/integration-ai.middleware.ts",
+    "line": 136,
+    "code": "7c939fa1038b",
+    "verdict": "fp",
+    "note": "The logging field is a private constant false that nothing assigns, so the key and secret are never logged."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "zip-slip-extraction",
+    "file": "packages/desktop-lib/src/lib/plugin-system/data-access/strategies/cdn-download.strategy.ts",
+    "line": 356,
+    "code": "918bfdf43575",
+    "verdict": "fp",
+    "note": "The entry path is validated earlier (the 'Suspicious or unsafe path' check, cdn-download.strategy.ts:318) before resolvedFullPath is built."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/plugins/integration-hubstaff/src/lib/hubstaff.controller.ts",
+    "line": 69,
+    "code": "a99bda0445c1",
+    "verdict": "tp",
+    "note": "The Hubstaff token is accepted through @Query('token'), so it is exposed in logs and history."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/plugins/integration-zapier/zapier/src/authentication.ts",
+    "line": 69,
+    "code": "8a44d1f9a5d9",
+    "verdict": "fp",
+    "note": "The values are placeholders ({{process.env.CLIENT_SECRET}}) resolved by Zapier at runtime, not a literal credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/plugins/integration-zapier/src/lib/zapier.service.ts",
+    "line": 1091,
+    "code": "49fe1cdb38e9",
+    "verdict": "tp",
+    "note": "The client secret is checked with !== against the configured value, which leaks timing; use timingSafeEqual."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.demo.compose",
+    "line": 656,
+    "code": "25614b2a43bc",
+    "verdict": "fp",
+    "note": "FORGOT_PASSWORD_URL is a public app URL, not a secret."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "packages/plugins/ever-connect-ui/src/lib/provision/provision-confirm.component.ts",
+    "line": 144,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The first-name input collects personal data and has no autocomplete token such as given-name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "apps/gauzy/src/app/pages/invoices/invoice-pdf/invoice-pdf.component.ts",
+    "line": 13,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The iframe has no title, so a screen reader cannot say what the invoice PDF is."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/server/src/silent-refresh.html",
+    "line": 1,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "silent-refresh.html is a hidden iframe helper that only posts a message and shows no content to users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui-core/shared/src/lib/smart-data-layout/pagination/pagination-v2/pagination-v2.component.html",
+    "line": 5,
+    "code": "534c35f717c9",
+    "verdict": "fp",
+    "note": "The li click handler duplicates the anchors inside it (href=\"#\" with aria-labels), which are focusable and bubble Enter to the li, so keyboard users can activate it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-aria-role-missing-checked",
+    "file": "packages/ui-core/shared/src/lib/favorite-toggle/favorite-toggle.component.html",
+    "line": 1,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "The control has role=\"switch\" but exposes aria-pressed rather than aria-checked, so assistive technology gets no checked state."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/plugins/docs-ui/src/lib/components/tree/docs-tree.component.html",
+    "line": 8,
+    "code": "a7e3e54aa713",
+    "verdict": "tp",
+    "note": "The anchor has a click handler but no href, so it is not focusable or operable by keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "packages/plugins/docs-ui/src/lib/editor/menus/text-bubble-menu.component.ts",
+    "line": 135,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "This icon-only button has just a tooltip and a decorative icon and no aria-label, so it has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/ui-core/shared/src/lib/report/project-column-view/project-column-view.component.html",
+    "line": 5,
+    "code": "8f94ea2d7de2",
+    "verdict": "tp",
+    "note": "The project image has no alt attribute, so a screen reader announces the file name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/ui-core/shared/src/lib/table-filters/input-filter.component.ts",
+    "line": 18,
+    "code": "c5c7733082dc",
+    "verdict": "tp",
+    "note": "The input is labelled only by placeholder and has no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "packages/ui-auth/src/lib/components/workspace-selection/workspace-selection.component.html",
+    "line": 4,
+    "code": "beb545212431",
+    "verdict": "tp",
+    "note": "The h6 follows an h4 and skips levels for what is a subtitle, leaving a gap in the heading outline."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "packages/ui-auth/src/lib/components/accept-client-invite/accept-client-invite-form/accept-client-invite-form.component.html",
+    "line": 82,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "The button has no type and sits in a form with no submit button, so pressing Enter in a field implicitly clicks the first button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "packages/plugins/inbox-ui/src/lib/settings/mailbox-create-dialog.component.ts",
+    "line": 299,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "This input holds the address of a mailbox to forward from, not the user's own email, so autofill with the email token would be wrong."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/server-api/src/silent-refresh.html",
+    "line": 1,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "silent-refresh.html is a hidden iframe helper that only posts a message and shows no content to users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/gauzy/src/app/pages/goals/goals.component.html",
+    "line": 80,
+    "code": "b02919189a6b",
+    "verdict": "fp",
+    "note": "The div's click only closes the details column for clicks outside it, a mouse convenience; every row inside is separately operable and the column has its own close control."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/ui-core/shared/src/lib/table-components/people-list/people-list.component.html",
+    "line": 23,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "The anchors have only a click handler and no href, so avatars that link to a person cannot be reached by keyboard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "apps/gauzy-e2e/tests/bdd/steps/human-resources.steps.ts",
+    "line": 3,
+    "code": "475b65ee1723",
+    "verdict": "tp",
+    "note": "loginPage is imported at line 3 and referenced nowhere else in the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "apps/agent/tsconfig.electron.json",
+    "line": 8,
+    "code": "41b1c959b3ff",
+    "verdict": "tp",
+    "note": "strict is switched off for the agent Electron build, so null and implicit-any errors are not checked."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/ui-core/i18n/src/lib/i18n.service.ts",
+    "line": 160,
+    "code": "96d20f7711fb",
+    "verdict": "tp",
+    "note": "Object as a parameter type accepts nearly any value; Record<string, unknown> would be correct for the interpolation params."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/core/src/lib/auth/auth.module.ts",
+    "line": 9,
+    "code": "bf37bd952093",
+    "verdict": "tp",
+    "note": "auth.module.ts imports EmployeeModule while employee.module.ts imports AuthModule through forwardRef (line 49), so the cycle exists and is only worked around."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/plugins/advanced-access/src/lib/advanced-access.settings.spec.ts",
+    "line": 66,
+    "code": "90867ca5a306",
+    "verdict": "fp",
+    "note": "Two copies of a spec helper sit in separate plugins (also integration-hub.settings.spec.ts:72); sharing it would couple independent plugins' tests."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/mcp-server/src/lib/tools/product-categories.ts",
+    "line": 1,
+    "code": "518a63deee75",
+    "verdict": "tp",
+    "note": "@ts-nocheck sits at the top of the file with no reason, silencing every type error, and the same pattern is repeated in 28 mcp-server files."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/plugin-ui/src/lib/plugin-i18n-namespace.ts",
+    "line": 14,
+    "code": "d20875314647",
+    "verdict": "fp",
+    "note": "The any is in an opaque translation payload that the function only nests under a key and never reads."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/gauzy/src/app/pages/goals/edit-keyresults/edit-keyresults.component.ts",
+    "line": 157,
+    "code": "60adf6288ec6",
+    "verdict": "tp",
+    "note": "The function awaits a .then() chain instead of assigning the awaited result, mixing two promise styles."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/core/src/lib/organization-project/organization-project.service.ts",
+    "line": 1,
+    "code": "2d8fdf567b18",
+    "verdict": "tp",
+    "note": "The file has 1047 lines of code against a limit of 600, mixing responsibilities in one service."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/plugins/docs/src/lib/live/document-live.service.ts",
+    "line": 211,
+    "code": "314d4df62af8",
+    "verdict": "tp",
+    "note": "DocumentLiveService has 52 methods and owns sessions, access checks, relaying and persistence."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "apps/server/src/preload/static-file-server.ts",
+    "line": 54,
+    "code": "0f32ad9c4ca3",
+    "verdict": "tp",
+    "note": "url.parse is deprecated; new URL(req.url, base).searchParams would do."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "apps/gauzy-e2e/tools/serve-web.js",
+    "line": 66,
+    "code": "540618cf1352",
+    "verdict": "fp",
+    "note": "A small callback handler in an e2e static file server where the err argument is already the SPA fallback path; promises would add nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "packages/plugins/purchasing/src/lib/vendor-product-term/vendor-product-term.service.ts",
+    "line": 38,
+    "code": "ace888d8f959",
+    "verdict": "tp",
+    "note": "NO_TOLERANCE is declared at line 38 and never read in the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "packages/ui-core/shared/src/lib/report/charts/line-chart/chart-utils.ts",
+    "line": 33,
+    "code": "bc49e74fccda",
+    "verdict": "tp",
+    "note": "var is used in a one-line static method where const is correct."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/plugins/docs/src/lib/knowledge/extraction/office-xml.util.ts",
+    "line": 114,
+    "code": "41e26568c6ee",
+    "verdict": "tp",
+    "note": "The parse loop reaches four nested levels (while, if, for, if), and the inner unwind could be a named helper."
+  }
+]

@@ -1,0 +1,7 @@
+import fs from 'node:fs';
+
+export async function load(file: string): Promise<string> {
+  // read the whole file once
+  const text   = fs.readFileSync(file,   'utf8'); // trailing note
+  return text.trim();
+}

@@ -1,0 +1,992 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/frontend/src/components/layout/chatbase.component.tsx",
+    "line": 87,
+    "code": "ed73bcaf66db",
+    "verdict": "fp",
+    "note": "Effect has [] deps (chatbase.component.tsx:156) in a component mounted once, and the load listener only fires one time, so there is no accumulation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "libraries/nestjs-libraries/src/database/prisma/integrations/integration.service.ts",
+    "line": 1058,
+    "code": "8fcbe281bd5b",
+    "verdict": "fp",
+    "note": "`previous` is the per-metric analytics list for one channel (a few labels), so the find() is over a tiny array."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/extension/src/background.ts",
+    "line": 113,
+    "code": "419b75c4876f",
+    "verdict": "fp",
+    "note": "Each iteration stringifies a different provider cookie set for a different stored entry; the loop is over a handful of extension entries and cannot be hoisted."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "libraries/nestjs-libraries/src/integrations/social/whop.provider.ts",
+    "line": 236,
+    "code": "935c775c237e",
+    "verdict": "fp",
+    "note": "Loop is over the media items of one post (a few attachments) and each iteration does a HEAD then a streamed PUT in order; the count is too small for sequencing to matter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/frontend/src/components/billing/first.billing.component.tsx",
+    "line": 158,
+    "code": "acd154fbb386",
+    "verdict": "tp",
+    "note": "JoinOver is declared inside the billing component and rendered as <JoinOver />, so React remounts its subtree on every render of the parent; it has no dependence on local state beyond t() and could be module level."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/frontend/src/components/automations/automations.tsx",
+    "line": 632,
+    "code": "3d4afe58dd09",
+    "verdict": "fp",
+    "note": "Authenticated in-app empty-state button; crawlers and open-in-new-tab are irrelevant here and router.push is fine."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "libraries/nestjs-libraries/src/integrations/social.abstract.ts",
+    "line": 412,
+    "code": "70739b71d415",
+    "verdict": "fp",
+    "note": "statSync of one local media file in a worker; a stat call takes microseconds and is not a meaningful event-loop stall."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/frontend/src/components/layout/chatbase.component.tsx",
+    "line": 87,
+    "code": "ed73bcaf66db",
+    "verdict": "fp",
+    "note": "Same single-mount effect as chatbase.component.tsx:87 with [] deps (line 156); the listener fires once and there is nothing to accumulate."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "libraries/nestjs-libraries/src/integrations/social.abstract.ts",
+    "line": 777,
+    "code": "d9e345c32f81",
+    "verdict": "fp",
+    "note": "`required` and `gotArray` are OAuth scope lists of a few entries, so includes() cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/frontend/src/components/layout/new-modal.tsx",
+    "line": 177,
+    "code": "8bb6ee26ce37",
+    "verdict": "fp",
+    "note": "Provider children are created inline in this same render and re-render with it anyway, so memoising {id} would save nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "libraries/nestjs-libraries/src/integrations/integration.manager.ts",
+    "line": 162,
+    "code": "990f4be54a2b",
+    "verdict": "fp",
+    "note": "Runs once over socialIntegrationList (about 30 providers) for a metadata lookup, so the spread copies are trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "apps/backend/src/api/routes/auth.controller.ts",
+    "line": 79,
+    "code": "00e0e5b61b05",
+    "verdict": "tp",
+    "note": "routeAuth reaches AuthService.comparePassword, which calls bcrypt compareSync (libraries/helpers/src/auth/auth.service.ts:40) on the login request path and blocks the event loop for a hash."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/frontend/src/components/layout/new-modal.tsx",
+    "line": 412,
+    "code": "0612e5b7b862",
+    "verdict": "fp",
+    "note": "DecisionEverywhere is mounted once at the app root (mantine.wrapper.tsx:11), so the subscription lives for the page lifetime and never accumulates."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "libraries/nestjs-libraries/src/integrations/social/x.provider.ts",
+    "line": 1029,
+    "code": "c06b82d6ddcc",
+    "verdict": "fp",
+    "note": "stringify is in a catch branch, runs only on a twitter-api-v2 error and the loop exits by throwing in the typical branches; nothing to hoist."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "libraries/nestjs-libraries/src/3rdparties/heygen/heygen.provider.ts",
+    "line": 97,
+    "code": "5bff6929e084",
+    "verdict": "tp",
+    "note": "The heygen avatar loop awaits one request per avatar group sequentially (groups are independent), so latency grows linearly with the group count on a user-facing listing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/frontend/src/components/settings/delete-account.link.tsx",
+    "line": 181,
+    "code": "6b46d59995e6",
+    "verdict": "fp",
+    "note": "Authenticated-app error-state button doing window.location navigation; link semantics for crawlers do not apply."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "libraries/nestjs-libraries/src/upload/local.storage.ts",
+    "line": 82,
+    "code": "c3452412dab0",
+    "verdict": "tp",
+    "note": "writeFileSync of the whole uploaded body in an async API handler blocks the event loop for large uploads such as videos."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "libraries/react-shared-libraries/src/helpers/use.is.visible.tsx",
+    "line": 23,
+    "code": "d8e7a966d074",
+    "verdict": "tp",
+    "note": "Cleanup removes blur/focus from document instead of window and passes `focus` rather than onFocus (use.is.visible.tsx:27-28), so the window listeners are never removed on unmount."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/frontend/src/components/launches/ai.video.tsx",
+    "line": 79,
+    "code": "ce55c6426fd2",
+    "verdict": "fp",
+    "note": "Constant {value: \"\"} on a form whose children are rendered inline in the same component, so they re-render regardless and memoisation gives nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "libraries/nestjs-libraries/src/chat/load.tools.service.ts",
+    "line": 42,
+    "code": "990f4be54a2b",
+    "verdict": "fp",
+    "note": "Reduces over the tools of one request (a few entries), so the quadratic spread is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "libraries/helpers/src/auth/auth.service.ts",
+    "line": 40,
+    "code": "ce362d5f131b",
+    "verdict": "tp",
+    "note": "compareSync (bcrypt, cost 10) in AuthService.comparePassword runs on the login path (routeAuth at auth.service.ts:96) and blocks the loop for about a hash per login."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "libraries/react-shared-libraries/src/helpers/use.is.visible.tsx",
+    "line": 23,
+    "code": "d8e7a966d074",
+    "verdict": "tp",
+    "note": "Same bug as use.is.visible.tsx:17: the cleanup targets document and the wrong function (line 28), so the window blur/focus listeners leak per mount."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "libraries/nestjs-libraries/src/integrations/social/instagram.provider.ts",
+    "line": 883,
+    "code": "b7729c7e4f4b",
+    "verdict": "fp",
+    "note": "stringify of a tiny object only when the trial reel flag is set, inside a loop over a few carousel media; negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "libraries/nestjs-libraries/src/integrations/social/skool.provider.ts",
+    "line": 212,
+    "code": "935c775c237e",
+    "verdict": "fp",
+    "note": "Sequential HEAD plus streamed upload per media item of a single post (a few items), not a large fan-out."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/frontend/src/components/plugs/plugs.tsx",
+    "line": 109,
+    "code": "3d4afe58dd09",
+    "verdict": "fp",
+    "note": "Authenticated empty-state button; crawlers and open-in-new-tab are irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "libraries/nestjs-libraries/src/integrations/social.abstract.ts",
+    "line": 347,
+    "code": "a9ee708e6b18",
+    "verdict": "fp",
+    "note": "Single readFileSync of one local media image in a worker, bounded by image size; not a meaningful stall."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "libraries/react-shared-libraries/src/helpers/use.is.visible.tsx",
+    "line": 22,
+    "code": "60538da88da9",
+    "verdict": "tp",
+    "note": "The cleanup returned at line 25-29 removes blur/focus from document with the wrong handler, so the window listeners added here are never removed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/frontend/src/components/launches/calendar.context.tsx",
+    "line": 413,
+    "code": "f47b8855be6e",
+    "verdict": "tp",
+    "note": "The value object is rebuilt each render with filterByChannels() and many fields for the calendar context used by many consumers (calendar.context.tsx:413), so all consumers re-render on any parent render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "libraries/nestjs-libraries/src/integrations/integration.manager.ts",
+    "line": 198,
+    "code": "990f4be54a2b",
+    "verdict": "fp",
+    "note": "Runs on request for about 30 providers building a metadata map; copying cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "libraries/nestjs-libraries/src/database/prisma/organizations/organization.service.ts",
+    "line": 25,
+    "code": "7e8a617baef3",
+    "verdict": "tp",
+    "note": "createOrgAndUser leads to AuthService.hashPassword which calls bcrypt hashSync (auth.service.ts:37), blocking the event loop on every signup."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "libraries/nestjs-libraries/src/integrations/social/telegram.provider.ts",
+    "line": 175,
+    "code": "6a93a04b694c",
+    "verdict": "tp",
+    "note": "The setTimeout async callback awaits deleteMessage with no catch; if the message is already deleted Telegram rejects and the unhandled rejection can crash the process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "libraries/nestjs-libraries/src/database/prisma/automations/automation.service.ts",
+    "line": 1252,
+    "code": "18237f1c109f",
+    "verdict": "tp",
+    "note": "Catch logs only err.message so the stack and cause of a failed deleteOldRuns are lost; the rule applies as stated."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "apps/backend/src/services/auth/permissions/subscription.exception.ts",
+    "line": 36,
+    "code": "3eebeab37e4b",
+    "verdict": "tp",
+    "note": "getErrorMessage has no case or default for Sections.AI or TEAM_MEMBERS (both used in CheckPolicies at copilot.controller.ts:71 and settings.controller.ts:32), so the filter responds with message undefined."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "apps/backend/src/api/routes/no.auth.integrations.controller.ts",
+    "line": 130,
+    "code": "88158742d4b9",
+    "verdict": "fp",
+    "note": "The executor wraps everything in try/catch and resolves the promise with an error object in every path (lines 131-160), so it cannot stay pending."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "libraries/nestjs-libraries/src/integrations/social/pinterest.provider.ts",
+    "line": 98,
+    "code": "f2b0dc479b37",
+    "verdict": "fp",
+    "note": "Bounded by the images of one Pinterest pin (a handful of media); not an unbounded collection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "retry-without-backoff",
+    "file": "libraries/nestjs-libraries/src/services/attribution/providers/leadjourney.provider.ts",
+    "line": 74,
+    "code": "ca366fa0b5a3",
+    "verdict": "fp",
+    "note": "Single retry (2 attempts) only after timeout or 5xx, documented as safe by the provider (leadjourney.provider.ts:69-71); the backoff concern does not apply to one retry after a 15s timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "libraries/nestjs-libraries/src/integrations/social/listmonk.provider.ts",
+    "line": 174,
+    "code": "172e729c22a0",
+    "verdict": "tp",
+    "note": "The listmonk response comes from a user-supplied server and an auth error returns JSON without data, so postTypes.data.map throws a TypeError instead of a clean error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts",
+    "line": 1538,
+    "code": "fd0bdeed1030",
+    "verdict": "tp",
+    "note": "Empty catch hides a startWorkflow failure after the state was already changed in line 1529, so the caller reports success with no log."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/frontend/src/components/developer/developer.component.tsx",
+    "line": 32,
+    "code": "bdff4e250c1f",
+    "verdict": "fp",
+    "note": "Parses text of the app own backend /user/oauth-app endpoint inside an SWR loader, and SWR captures loader exceptions into its error state."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "vite-env-missing-prefix",
+    "file": "apps/extension/vite.config.base.ts",
+    "line": 21,
+    "code": "3b9ce5e0e613",
+    "verdict": "fp",
+    "note": "Vite config file: falls through to process.env on the next operand, so the build gets the right value despite import.meta.env being undefined; harmless dead branch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "libraries/nestjs-libraries/src/integrations/social/linkedin.provider.ts",
+    "line": 142,
+    "code": "4ff0e6304d20",
+    "verdict": "tp",
+    "note": "Plain fetch to LinkedIn token refresh with no timeout; a hung upstream holds the refresh activity until the undici defaults elapse."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/frontend/src/components/launches/add.provider.component.tsx",
+    "line": 637,
+    "code": "7d5c4e662455",
+    "verdict": "tp",
+    "note": "openWeb3 is async and does fetch and json parsing with no catch, and it is called without await or .catch, so a failure is an unhandled rejection with no user feedback."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "libraries/nestjs-libraries/src/integrations/social/mastodon.provider.ts",
+    "line": 230,
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "Thrown object mimics the axios error shape (response.status/data) that this provider error handler reads; intentional protocol, not a missing stack for debugging."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/backend/src/api/routes/public.controller.ts",
+    "line": 114,
+    "code": "18237f1c109f",
+    "verdict": "tp",
+    "note": "Webhook error logging keeps only err.message, dropping the stack of a failed processWebhook."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "libraries/nestjs-libraries/src/integrations/social/reddit.provider.ts",
+    "line": 967,
+    "code": "4aacf44a8430",
+    "verdict": "fp",
+    "note": "Executor body is wrapped in try/catch that resolves [] on error (reddit.provider.ts:978-982), so the promise always settles."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "libraries/nestjs-libraries/src/integrations/social/instagram.provider.ts",
+    "line": 844,
+    "code": "f2243211961d",
+    "verdict": "fp",
+    "note": "Promise.all over the media of one Instagram post (at most 10 carousel items), so concurrency is naturally bounded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "libraries/nestjs-libraries/src/short-linking/providers/dub.ts",
+    "line": 81,
+    "code": "fd949dd7747a",
+    "verdict": "tp",
+    "note": "response.links is read from the Dub API without a check, so an error payload (bad key, rate limit) throws a TypeError."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/frontend/src/components/layout/set.timezone.tsx",
+    "line": 310,
+    "code": "fd0bdeed1030",
+    "verdict": "fp",
+    "note": "try/catch around localStorage access is intentional for private mode or blocked storage; the timezone is already applied in line 303."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "libraries/nestjs-libraries/src/integrations/social/tiktok.business.provider.ts",
+    "line": 1260,
+    "code": "3c11bc039ba4",
+    "verdict": "fp",
+    "note": "JSON.parse of a TikTok API body; a non-JSON gateway reply throws SyntaxError that propagates to the provider error path like any other failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "vite-env-missing-prefix",
+    "file": "apps/extension/vite.config.base.ts",
+    "line": 22,
+    "code": "dca2e1c5b257",
+    "verdict": "fp",
+    "note": "Vite config file: falls through to process.env on the next operand, so the build gets the right value despite import.meta.env being undefined; harmless dead branch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "libraries/nestjs-libraries/src/integrations/social/linkedin.page.provider.ts",
+    "line": 72,
+    "code": "4e1b399d712c",
+    "verdict": "tp",
+    "note": "Plain fetch with no timeout in the LinkedIn page refresh path; a hung upstream stalls the refresh."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/frontend/src/components/auth/providers/farcaster.provider.tsx",
+    "line": 150,
+    "code": "7a9dbbfc2c32",
+    "verdict": "fp",
+    "note": "poll runs a for-await loop and shows toasts itself; its fire-and-forget call sits inside a try, and the loop handles revoked, timeout and approval cases, so a stray rejection is limited."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "libraries/nestjs-libraries/src/database/prisma/automations/automation.service.ts",
+    "line": 1215,
+    "code": "18237f1c109f",
+    "verdict": "tp",
+    "note": "Catch logs only err.message after three failed updateRun attempts, losing the cause of the persistence failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "libraries/nestjs-libraries/src/database/prisma/integrations/integration.repository.ts",
+    "line": 671,
+    "code": "df6119b2e583",
+    "verdict": "fp",
+    "note": "decryptTokens is CPU-only decryption of rows fetched in the same query, so the Promise.all adds no I/O fan-out."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/backend/src/public-api/routes/v1/public.integrations.controller.ts",
+    "line": 162,
+    "code": "2f3be2bc1155",
+    "verdict": "fp",
+    "note": "The access is guarded: Array.isArray(rawBody?.posts) is checked on line 161 before rawBody.posts.map."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/backend/src/api/routes/public.controller.ts",
+    "line": 58,
+    "code": "a1c5f8083d7c",
+    "verdict": "tp",
+    "note": "Compares the AGENT_API_KEY secret with !== so it is not constant time on a public unauthenticated endpoint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build.yml",
+    "line": 30,
+    "code": "838fed2b31d7",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v2 is a third-party action on a mutable tag in a CI workflow."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "libraries/nestjs-libraries/src/chat/mcp.relay.service.ts",
+    "line": 132,
+    "code": "6c29545664a5",
+    "verdict": "fp",
+    "note": "The regex /\\/+$/ trims trailing slashes on an authenticated, body-size-bounded URL path, so a practical ReDoS needs an enormous slash run and the user is logged in."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "apps/frontend/src/app/(app)/api/uploads/[[...path]]/route.ts",
+    "line": 59,
+    "code": "91a66fa4dea1",
+    "verdict": "fp",
+    "note": "filePath is resolved and confined to UPLOAD_DIRECTORY by the startsWith check at route.ts:36-38 before any read."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "libraries/nestjs-libraries/src/database/prisma/autopost/autopost.service.ts",
+    "line": 143,
+    "code": "324fc5590084",
+    "verdict": "fp",
+    "note": "fetch uses getSsrfSafeDispatcher() which validates target addresses including redirect hops (autopost.service.ts:141-145)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "libraries/nestjs-libraries/src/database/prisma/autopost/autopost.service.ts",
+    "line": 143,
+    "code": "324fc5590084",
+    "verdict": "fp",
+    "note": "The request goes through getSsrfSafeDispatcher() and the comment at line 141 states each redirect hop is checked."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "compose-hardcoded-secret",
+    "file": "docker-compose.yaml",
+    "line": 11,
+    "code": "81b76e51729b",
+    "verdict": "tp",
+    "note": "docker-compose ships a literal, publicly known JWT_SECRET placeholder, so anyone who deploys without editing it has forgeable tokens."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "storage-object-public-acl",
+    "file": "libraries/nestjs-libraries/src/upload/cloudflare.storage.ts",
+    "line": 183,
+    "code": "64ec305da27d",
+    "verdict": "fp",
+    "note": "Object is meant to be public: social platforms fetch the uploaded media by URL, so public-read is the intended design."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "nest-validation-without-whitelist",
+    "file": "apps/backend/src/main.ts",
+    "line": 65,
+    "code": "2182113ca88e",
+    "verdict": "tp",
+    "note": "Global ValidationPipe uses transform without whitelist, so undeclared body properties reach controllers; Nest recommends whitelist for DTO hardening."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "libraries/nestjs-libraries/src/integrations/social/instagram.provider.ts",
+    "line": 546,
+    "code": "5bff6929e084",
+    "verdict": "fp",
+    "note": "Server-to-server HTTPS call to Meta Graph API, which documents access_token as a query parameter; no browser history or Referer exposure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish-extension.yml",
+    "line": 26,
+    "code": "4bfb2f28c8f0",
+    "verdict": "tp",
+    "note": "mnao305/chrome-extension-upload@v5.0.0 is a third-party action on a mutable tag in a workflow that holds Chrome Web Store credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "apps/frontend/src/app/(app)/api/uploads/[[...path]]/route.ts",
+    "line": 39,
+    "code": "0aefa8a336fe",
+    "verdict": "fp",
+    "note": "The path is resolved and confined to UPLOAD_DIRECTORY at route.ts:36-38, so traversal is blocked."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "apps/backend/src/api/routes/public.controller.ts",
+    "line": 287,
+    "code": "7e85ace6b609",
+    "verdict": "fp",
+    "note": "Redirects are handled manually with isSafePublicHttpsUrl re-checked each hop (public.controller.ts:282-295) and the URL must be a stored URL."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "libraries/nestjs-libraries/src/database/prisma/media/media.service.ts",
+    "line": 139,
+    "code": "1849d273d524",
+    "verdict": "fp",
+    "note": "getSsrfSafeDispatcher validates the connect address on every connection, including redirect hops, so redirects cannot reach internal hosts."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "compose-hardcoded-secret",
+    "file": "docker-compose.yaml",
+    "line": 226,
+    "code": "0f65833b4cea",
+    "verdict": "fp",
+    "note": "Local dev Temporal compose service on an internal network; the credential is a conventional development default and not a deployed secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "storage-object-public-acl",
+    "file": "libraries/nestjs-libraries/src/upload/cloudflare.storage.ts",
+    "line": 139,
+    "code": "64ec305da27d",
+    "verdict": "fp",
+    "note": "Intentionally public media bucket objects for platform fetches, same as cloudflare.storage.ts:183."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "nest-validation-without-whitelist",
+    "file": "libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts",
+    "line": 540,
+    "code": "e1e208285f70",
+    "verdict": "fp",
+    "note": "Internal pipe used to validate mapped settings objects against known DTOs; stripping unknown keys would be wrong and the input is not raw request data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "libraries/nestjs-libraries/src/integrations/social/instagram.provider.ts",
+    "line": 1932,
+    "code": "babdddc3a362",
+    "verdict": "fp",
+    "note": "Server-to-server HTTPS reply call to the Instagram Graph API using its documented access_token query parameter."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish-extension.yml",
+    "line": 12,
+    "code": "328da51145bf",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v4 is a third-party action on a mutable tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "libraries/nestjs-libraries/src/database/prisma/media/media.service.ts",
+    "line": 139,
+    "code": "1849d273d524",
+    "verdict": "fp",
+    "note": "Uses getSsrfSafeDispatcher() so the request host is validated at connect time (media.service.ts:139-142)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/backend/src/api/routes/webhooks.controller.ts",
+    "line": 60,
+    "code": "1c56ecb63def",
+    "verdict": "fp",
+    "note": "Uses getSsrfSafeDispatcher() which checks redirect destinations, and the DTO also requires a safe public URL (webhooks.dto.ts:32-40)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "nest-validation-without-whitelist",
+    "file": "libraries/nestjs-libraries/src/videos/video.interface.ts",
+    "line": 9,
+    "code": "e1e208285f70",
+    "verdict": "fp",
+    "note": "Internal pipe validating provider-specific DTOs built by the server, not request input, so whitelist would not apply."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "libraries/nestjs-libraries/src/integrations/social/threads.provider.ts",
+    "line": 893,
+    "code": "5bff6929e084",
+    "verdict": "fp",
+    "note": "Server-to-server HTTPS call to the Threads Graph API using the documented access_token query parameter."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-containers.yml",
+    "line": 45,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 is on a mutable tag in the container build workflow that pushes images with a token."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "apps/backend/src/api/routes/webhooks.controller.ts",
+    "line": 60,
+    "code": "1c56ecb63def",
+    "verdict": "fp",
+    "note": "Request URL is validated by OnlyURL (IsSafeWebhookUrl) and sent through getSsrfSafeDispatcher() (webhooks.controller.ts:60-65)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/frontend/src/components/new-launch/providers/instagram/instagram.audio.tsx",
+    "line": 347,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Range input only has a nearby text div, not a label or aria-label, so the slider has no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-invalid-aria",
+    "file": "apps/frontend/src/components/launches/launches.component.tsx",
+    "line": 469,
+    "code": "e253c5110e95",
+    "verdict": "tp",
+    "note": "role=\"Handle\" is not a valid ARIA role and is ignored by assistive tech."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "apps/frontend/src/components/media/media.component.tsx",
+    "line": 170,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "Anchor with onClick and no href is not keyboard focusable or a real link; it should be a button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/frontend/src/components/new-launch/providers/instagram/instagram.audio.tsx",
+    "line": 289,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Cover image has no alt attribute; it is next to the title text so alt=\"\" would be appropriate, but none is set."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/frontend/src/app/(app)/layout.tsx",
+    "line": 37,
+    "code": "0fe0bb445f51",
+    "verdict": "tp",
+    "note": "<html> in the app layout has no lang even though a language is computed on line 32."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/frontend/src/components/launches/select.customer.tsx",
+    "line": 130,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "div with onClick is not focusable or keyboard operable and has no role."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/frontend/src/components/new-launch/providers/tiktok/tiktok.music.tsx",
+    "line": 313,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Range input has only an adjacent text div, no label association or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/frontend/src/components/third-parties/providers/heygen.provider.tsx",
+    "line": 53,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Avatar preview img has no alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/frontend/src/app/(provider)/layout.tsx",
+    "line": 16,
+    "code": "0fe0bb445f51",
+    "verdict": "tp",
+    "note": "<html> in the provider layout has no lang attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/frontend/src/components/launches/menu/menu.tsx",
+    "line": 710,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "div with onClick for enabling a channel is not keyboard reachable and has no role."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/frontend/src/components/new-launch/providers/tiktok/tiktok.music.tsx",
+    "line": 328,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Range input has only an adjacent text div and no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "apps/frontend/src/components/media/media.component.tsx",
+    "line": 934,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Media thumbnail img has no alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/frontend/src/app/global-error.tsx",
+    "line": 18,
+    "code": "0fe0bb445f51",
+    "verdict": "tp",
+    "note": "<html> in the global-error page has no lang attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/frontend/src/components/auth/providers/farcaster.provider.tsx",
+    "line": 33,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Clickable div with no role, tabIndex or key handler for the Farcaster login button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/frontend/src/components/developer/developer.component.tsx",
+    "line": 457,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The <label> at line 454 is not tied to the textarea (no htmlFor or nesting) and the placeholder is the only name."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "apps/frontend/src/components/auth/register.tsx",
+    "line": 82,
+    "code": "2012f191b0dd",
+    "verdict": "tp",
+    "note": "getHelpfulReasonForRegistrationFailure has no references in the project (grep finds only its definition)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "libraries/nestjs-libraries/src/integrations/social/gmb.provider.ts",
+    "line": 348,
+    "code": "18237f1c109f",
+    "verdict": "tp",
+    "note": "console.error in a server provider bypasses the project logging; the failed account error is only visible on stderr."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "apps/extension/custom-vite-plugins.ts",
+    "line": 16,
+    "code": "33c922b88b95",
+    "verdict": "fp",
+    "note": "One-shot build-time plugin removing dev icons; the callback style and ignored errors are harmless here."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "apps/orchestrator/tsconfig.build.json",
+    "line": 16,
+    "code": "8170b5e040a2",
+    "verdict": "tp",
+    "note": "The orchestrator build config disables strictNullChecks and noImplicitAny, so null and implicit any pass the compiler."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "apps/frontend/src/components/new-launch/providers/lemmy/subreddit.tsx",
+    "line": 30,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore with no reason on the formState errors lookup."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "libraries/nestjs-libraries/src/integrations/social/facebook.provider.ts",
+    "line": 70,
+    "code": "0c3bc1b7948e",
+    "verdict": "tp",
+    "note": "FacebookProvider has 36 methods, over the 30 limit, mixing posting, analytics and auth."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/orchestrator/src/activities/post.activity.ts",
+    "line": 1,
+    "code": "d2dd69dc8117",
+    "verdict": "fp",
+    "note": "606 lines against a 600 limit, a thin margin; the file is one cohesive Temporal activity class with no mixed responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/frontend/src/components/layout/new-modal.tsx",
+    "line": 104,
+    "code": "8e999437d104",
+    "verdict": "tp",
+    "note": "Modal Component mixes many branches (askClose, fullScreen, last, decision flows) in one memo function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/frontend/src/components/auth/register.tsx",
+    "line": 129,
+    "code": "fae7c8ef4643",
+    "verdict": "tp",
+    "note": "The async onSubmit awaits fetchData(...).then(...).catch(...), mixing promise styles in an async function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "libraries/nestjs-libraries/src/integrations/social/farcaster.provider.ts",
+    "line": 221,
+    "code": "9ce99cb7cb1a",
+    "verdict": "fp",
+    "note": "comment() signature is fixed by the SocialProvider interface shared across providers, so the positional parameters cannot be changed locally."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/orchestrator/src/workflows/post-workflows/post.workflow.v1.0.6.ts",
+    "line": 274,
+    "code": "905378d7f25b",
+    "verdict": "fp",
+    "note": "Versioned workflow files (post.workflow.v1.0.x) are intentional copies to keep Temporal replay determinism for in-flight workflows."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/orchestrator/src/workflows/automation.workflow.ts",
+    "line": 69,
+    "code": "e746567d1886",
+    "verdict": "tp",
+    "note": "Four levels of nesting: while, while, catch and a nested try/catch with an empty handler in the workflow loop."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "libraries/nestjs-libraries/src/integrations/social/linkedin.page.provider.ts",
+    "line": 776,
+    "code": "fef8870d5d62",
+    "verdict": "fp",
+    "note": "any[] fields describe unused LinkedIn statistics response sections in an external API shape; no value flows from them."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "apps/frontend/src/components/launches/tags.component.tsx",
+    "line": 376,
+    "code": "68f367855d9b",
+    "verdict": "tp",
+    "note": "TagsComponentA is exported but has no imports anywhere in the repo."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "apps/frontend/src/components/settings/signatures.component.tsx",
+    "line": 181,
+    "code": "c4bd9c39284e",
+    "verdict": "tp",
+    "note": "autoAdd is read via form.watch but never used afterwards; the form registers the field separately at line 249."
+  }
+]

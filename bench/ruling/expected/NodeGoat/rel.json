@@ -1,0 +1,8 @@
+{
+  "repo": "NodeGoat",
+  "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": []
+}

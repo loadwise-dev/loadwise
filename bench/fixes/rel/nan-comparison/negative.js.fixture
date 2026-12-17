@@ -1,0 +1,6 @@
+export function reset(value) {
+  if (Number.isNaN(value)) {
+    value = 0;
+  }
+  return value;
+}

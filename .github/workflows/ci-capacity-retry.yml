@@ -1,0 +1,34 @@
+name: ci-capacity-retry
+
+# Re-runs a finished check run once GitHub could not allocate a hosted runner for some of its jobs (for example an
+# Apple Silicon image), so nobody has to retry by hand. Runs with a real failure are left alone, and attempts are bounded.
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    name: retry runner capacity failures
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      # The script comes from the default branch, never from the pull request whose run it inspects.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Re-run jobs cancelled for runner capacity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        # The script runs gh from this absolute path instead of searching PATH.
+        run: GH_PATH="$(command -v gh)" node .github/scripts/ci-capacity-retry.mjs

@@ -1,0 +1,304 @@
+{
+  "skips": [
+    {
+      "command": "loadwise editor doctor --editor codium",
+      "reason": "Installs or inspects editor integration outside the project"
+    },
+    {
+      "command": "loadwise editor doctor --editor nvim --json",
+      "reason": "Installs or inspects editor integration outside the project"
+    },
+    {
+      "command": "npx loadwise a11y --fix --only <id>",
+      "reason": "Applies a generated edit to a real file"
+    },
+    {
+      "command": "npx loadwise a11y -p tsconfig.json",
+      "reason": "Names a file (tsconfig.json) that the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise a11y picture.tsx",
+      "reason": "Names a file (picture.tsx) that the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise a11y src/index.html",
+      "reason": "Names a file (src/index.html) that the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise agent forget",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent forget --file src/orders.ts",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent forget --rule array-repeated-find",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent init",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --edit-hooks off",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --global",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --hook block",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --hook off",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --hook warn",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --mcp off",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --no-edit-hooks",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --no-mcp",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent init --tools codex,gemini",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent prompt --pr --report-fp",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent triage --include-review-first --json",
+      "reason": "Needs saved scan reports from an agent session"
+    },
+    {
+      "command": "npx loadwise agent verdicts list [--rule <rule-id>] [--json]",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent verdicts revoke --rule <rule-id>",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent verdicts revoke <finding-id>",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent verdicts stats [--json]",
+      "reason": "Reads or changes remembered verdicts stored outside the smoke fixture"
+    },
+    {
+      "command": "npx loadwise agent verify --outcomes ../outcomes.json ../before.json ../after.json",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent verify --outcomes outcomes.json before.json history.json after.json",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent verify --save --outcomes outcomes.json before.json history.json after.json",
+      "reason": "Writes agent, hook and MCP configuration into the project"
+    },
+    {
+      "command": "npx loadwise agent verify --save --outcomes outcomes.json triage.json",
+      "reason": "Needs saved reports and an outcomes file the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise check 'C:\\Work Projects\\shop api' --only perf --config 'team policy.json' --workspace api --staged",
+      "reason": "Needs a config file the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --baseline",
+      "reason": "Needs a baseline file the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --uncommitted",
+      "reason": "Needs a Git repository with uncommitted changes"
+    },
+    {
+      "command": "npx loadwise check --workspace @acme/api",
+      "reason": "Needs a workspace package layout the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --workspace @acme/db --workspace @acme/api",
+      "reason": "Needs a workspace package layout the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --workspace @acme/orders-api",
+      "reason": "Needs a workspace package layout the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --workspace @acme/web --only perf,rel,a11y",
+      "reason": "Needs a workspace package layout the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --workspace apps/orders-api",
+      "reason": "Needs a workspace package layout the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --workspace apps/web",
+      "reason": "Needs a workspace package layout the smoke fixture lacks"
+    },
+    {
+      "command": "npx loadwise check --write-baseline",
+      "reason": "Writes a baseline file into the project"
+    },
+    {
+      "command": "npx loadwise check ./apps/store --only perf --changed-since origin/main",
+      "reason": "Needs a Git repository with a base ref"
+    },
+    {
+      "command": "npx loadwise editor setup --no-extension",
+      "reason": "Installs or inspects editor integration outside the project"
+    },
+    {
+      "command": "npx loadwise explain <rule-id>",
+      "reason": "Has a placeholder argument"
+    },
+    {
+      "command": "npx loadwise fix",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix 'C:\\Work Projects\\shop api' --only perf --config 'team policy.json' --workspace api --staged --id FINDING_ID --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --apply",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --apply --only perf --id 34426942cc0d",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --id 23c9a6acec6b --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --id 8d4cb2ff0480 --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --id 92be11877515 --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --id <finding-id>",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --id <finding-id> --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --only perf",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --only rel --id 245ca194d514",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --only rel --id 245ca194d514 --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix --uncommitted",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix ./apps/store --only perf --changed-since origin/main --id FINDING_ID",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise fix ./apps/store --only perf --changed-since origin/main --id FINDING_ID --dry-run",
+      "reason": "Applies or previews edits to project files"
+    },
+    {
+      "command": "npx loadwise maint --staged .",
+      "reason": "Needs a Git repository with staged changes"
+    },
+    {
+      "command": "npx loadwise maint . --graph modules.json --config policy.json",
+      "reason": "Needs a module graph file"
+    },
+    {
+      "command": "npx loadwise perf --changed-since origin/main",
+      "reason": "Needs a Git repository with a base ref"
+    },
+    {
+      "command": "npx loadwise perf --schema snapshot.json",
+      "reason": "Needs a schema snapshot file"
+    },
+    {
+      "command": "npx loadwise perf --staged",
+      "reason": "Needs a Git repository with staged changes"
+    },
+    {
+      "command": "npx loadwise perf companion-demo.ts",
+      "reason": "Names a file (companion-demo.ts) that the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise perf db --env-file .env.staging --schema-snapshot snapshot.json",
+      "reason": "Needs a database connection, schema snapshot or query file"
+    },
+    {
+      "command": "npx loadwise perf db --queries queries.sql --analyze",
+      "reason": "Needs a database connection, schema snapshot or query file"
+    },
+    {
+      "command": "npx loadwise perf loadwise-demo.ts",
+      "reason": "Names a file (loadwise-demo.ts) that the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise perf loadwise-demo.ts --fix --only FINDING_ID",
+      "reason": "Applies a generated edit to a real file"
+    },
+    {
+      "command": "npx loadwise rel migrations",
+      "reason": "Needs a migrations folder and baseline file"
+    },
+    {
+      "command": "npx loadwise rel migrations --write-baseline",
+      "reason": "Needs a migrations folder and baseline file"
+    },
+    {
+      "command": "npx loadwise report-fp --rule <rule-id>",
+      "reason": "Opens a false-positive report for a placeholder rule"
+    },
+    {
+      "command": "npx loadwise sec --staged",
+      "reason": "Needs a Git repository with staged changes"
+    },
+    {
+      "command": "npx loadwise sec -p tsconfig.json --json",
+      "reason": "Names a file (tsconfig.json) that the smoke fixture does not contain"
+    },
+    {
+      "command": "npx loadwise sec deps --online",
+      "reason": "Needs a lockfile and network access"
+    },
+    {
+      "command": "npx loadwise sec dockerfile Dockerfile",
+      "reason": "Needs a Dockerfile"
+    },
+    {
+      "command": "npx loadwise sec polyglot src/",
+      "reason": "Needs a multi-language source tree"
+    }
+  ]
+}

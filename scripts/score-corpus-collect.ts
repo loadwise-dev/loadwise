@@ -8,7 +8,7 @@ import type { ScoreOptions } from './score-corpus-args.js';
 import { readEvidence, runtimeDigest, saveEvidence } from './score-corpus-evidence.js';
 import type { Provenance, Producer } from './score-corpus-evidence.js';
 import { resolveUnitFile } from './score-corpus-metrics.js';
-import type { ScanUnit } from './score-corpus-metrics.js';
+import type { Label, ScanUnit } from './score-corpus-metrics.js';
 import {
   partitionRepos,
   readFromDirectory,
@@ -19,12 +19,23 @@ import {
 } from './score-corpus-runner.js';
 import type { CorpusRepo, UnitOutput } from './score-corpus-runner.js';
 import type { UnitTiming } from './score-corpus-timings.js';
+import { selectLabelledScope } from './score-corpus-scope.js';
+import type { RepoScope } from './score-corpus-scope.js';
 
 const GIT_TIMEOUT_MS = 30 * 1000;
 
 export function gitHead(repoDir: string): string | null {
   const result = runGit(repoDir, ['rev-parse', 'HEAD'], { timeoutMs: GIT_TIMEOUT_MS });
   return result.ok ? result.stdout.trim() : null;
+}
+
+// Replays have no checkout of their own; line hashes are only trustworthy on the exact pinned commit.
+function replayCheckoutCandidates(corpusDir: string, name: string): string[] {
+  return [path.join(corpusDir, name), path.join(corpusDir, '..', 'loadwise-holdout-blind', name)];
+}
+
+function findPinnedCheckout(name: string, commit: string, candidates: readonly string[]): string | undefined {
+  return candidates.find((candidate) => fs.existsSync(candidate) && gitHead(candidate) === commit);
 }
 
 function cleanCheckout(repoDir: string): boolean {
@@ -49,17 +60,30 @@ interface CollectionRequest {
   source: Producer;
   pillars: readonly string[];
   heavyConcurrency?: number;
+  labelsByRepo?: Readonly<Record<string, readonly Label[]>>;
+  scopeExclusions?: ReadonlySet<string>;
 }
 
-export async function collectUnits({ options, repos, source, pillars, heavyConcurrency }: CollectionRequest): Promise<{
+export async function collectUnits({
+  options,
+  repos,
+  source,
+  pillars,
+  heavyConcurrency,
+  labelsByRepo = {},
+  scopeExclusions = new Set(),
+}: CollectionRequest): Promise<{
   units: ScanUnit[];
   skipped: string[];
   timings: UnitTiming[];
   schedule: string;
   allReposScheduled: boolean;
   failedChecks: boolean;
+  scopes?: Record<string, RepoScope>;
   evidence?: Provenance;
   engines: Record<string, string>;
+  /** Repos with line-hashed labels but no checkout at the pin, so their hash fallback could not be checked. */
+  unverifiableHashes: string[];
 }> {
   const requestedLoadwiseDir = path.resolve(options.loadwise ?? packageRoot);
   const loadwiseDir = fs.existsSync(requestedLoadwiseDir)
@@ -101,8 +125,29 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     if (!options.from) repositoryPaths.set(repo.name, fs.realpathSync(repoDir));
     eligible.push(repo);
   }
+  const sourceDirs = new Map<string, string>();
+  for (const { name, commit } of eligible) {
+    const sourceDir = findPinnedCheckout(name, commit, [repoPath(name), ...replayCheckoutCandidates(corpusDir, name)]);
+    if (sourceDir) sourceDirs.set(name, sourceDir);
+  }
+  const unverifiableHashes = eligible
+    .map(({ name }) => name)
+    .filter((name) => !sourceDirs.has(name) && (labelsByRepo[name] ?? []).some(({ code }) => code));
   const outputs: UnitOutput[] = [];
   const timings: UnitTiming[] = [];
+  let scopes: Record<string, RepoScope> | undefined = recorded?.scope ? { ...recorded.scope } : undefined;
+  if (options['labelled-scope'] && !options.from) {
+    scopes = Object.fromEntries(
+      eligible.map(({ name }) => [
+        name,
+        selectLabelledScope(
+          repoPath(name),
+          (labelsByRepo[name] ?? []).map(({ file }) => file),
+          scopeExclusions.has(name),
+        ),
+      ]),
+    );
+  }
 
   if (options.from) {
     const fromDir = path.resolve(options.from);
@@ -129,6 +174,7 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
         repoName: name,
         pillar,
         saveReportsDir,
+        scope: scopes?.[name],
       });
     const lightTasks = light.flatMap(({ name }) =>
       pillars.map((pillar) => async () => [await runPillar(name, pillar)]),
@@ -155,6 +201,7 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
               repoName: name,
               saveReportsDir,
               pillars,
+              scope: scopes?.[name],
             }),
       );
     const settled = await runTiered(makeCombinedTasks(light), makeCombinedTasks(heavy), concurrency, heavyConcurrency);
@@ -173,12 +220,22 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
       throw new Error('Loadwise changed during scanning. Rebuild and repeat the measurement.');
   }
 
+  // Reports saved without corpus-run.json still carry their scope.
+  for (const { name, scan } of outputs) {
+    if (options.from && scan?.scope) (scopes ??= {})[name] ??= scan.scope;
+  }
   for (const { name, pillar, scan } of outputs) {
     if (!scan || scan.incompleteReason) {
       skipped.push(`${name}.${pillar}: ${scan?.incompleteReason ?? 'no scan output'}`);
       continue;
     }
-    const unit: ScanUnit = { repo: name, pillar, findings: scan.findings };
+    const sourceDir = sourceDirs.get(name);
+    const unit: ScanUnit = {
+      repo: name,
+      pillar,
+      findings: scan.findings,
+      ...(sourceDir && { sourceDir, sourceCommit: pins[name] }),
+    };
     if (scan.engine || pillar === 'maint') engines[name + '.' + pillar] = scan.engine ?? 'maint';
     const paths = {
       repo: name,
@@ -210,7 +267,9 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     }
     units.push({ ...unit, resolveFile, unparsedFiles, standaloneOnly: scan.standaloneOnly });
   }
-  const evidence = options.from ? recorded : { ...source, pins, engines, timings, schedule, reports: {} };
+  const evidence = options.from
+    ? recorded
+    : { ...source, pins, engines, timings, schedule, reports: {}, ...(scopes && { scope: scopes }) };
   if (evidence && saveReportsDir)
     saveEvidence(
       saveReportsDir,
@@ -222,6 +281,8 @@ export async function collectUnits({ options, repos, source, pillars, heavyConcu
     skipped,
     evidence,
     engines,
+    scopes,
+    unverifiableHashes,
     timings:
       recorded?.timings.filter(
         (time) => pins[time.repo] && (time.pillar === 'combined' || pillars.includes(time.pillar)),

@@ -1,0 +1,58 @@
+{
+  "repo": "outline",
+  "commit": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "app/components/ContentEditable.tsx",
+      "lineHash": "876eb1f6eb30",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "app/components/Time.tsx",
+      "lineHash": "8c5a35da2356",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "shared/editor/components/Image.tsx",
+      "lineHash": "3a107b137bd0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-html-missing-lang",
+      "file": "server/test/fixtures/tables.html",
+      "lineHash": "0fe0bb445f51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-html-missing-lang",
+      "file": "server/test/fixtures/webpage.html",
+      "lineHash": "0fe0bb445f51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-viewport-zoom-disabled",
+      "file": "server/static/error.dev.html",
+      "lineHash": "93cc4884ab26",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-viewport-zoom-disabled",
+      "file": "server/static/error.prod.html",
+      "lineHash": "93cc4884ab26",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

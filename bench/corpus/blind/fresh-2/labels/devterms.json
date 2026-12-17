@@ -1,0 +1,242 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/components/ui/form.tsx",
+    "line": 36,
+    "verdict": "fp",
+    "note": "FormField's only consumers render inside the Controller it wraps, which re-renders with the provider anyway, so a fresh { name } object causes no extra work in this shadcn form wrapper."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/components/ui/form.tsx",
+    "line": 80,
+    "verdict": "fp",
+    "note": "FormItem's context consumers (label, control, message) are its own children and re-render with it; the new { id } object adds no extra renders."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "src/app/api/og/[slug]/route.tsx",
+    "line": 77,
+    "verdict": "fp",
+    "note": "This fetch loads a font bundled with the edge route via new URL('./assets/...', import.meta.url), not a remote upstream that can hang."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "src/components/definition-card/vote-actions.tsx",
+    "line": 112,
+    "verdict": "fp",
+    "note": "toggleUpvote is intentionally started without waiting so the opposing vote is cleared in parallel; it already handles the server action's error result, and a client-side rejection is only logged by the browser."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "src/components/definition-card/vote-actions.tsx",
+    "line": 40,
+    "verdict": "fp",
+    "note": "The value is read from this app's own localStorage key that only addUpvote/removeUpvote write with JSON.stringify (vote-actions.tsx:50), not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "src/app/api/[[...slugs]]/callback.ts",
+    "line": 39,
+    "verdict": "tp",
+    "note": "The OAuth callback fetches https://api.github.com/user with no signal, so a slow GitHub response keeps the login request and its function invocation open until the platform timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "src/components/definition-card/vote-actions.tsx",
+    "line": 91,
+    "verdict": "fp",
+    "note": "toggleDownvote is intentionally fired so the opposing vote is cleared in parallel; it handles the server action's error result itself and nothing after the call depends on it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "src/components/definition-card/vote-actions.tsx",
+    "line": 45,
+    "verdict": "fp",
+    "note": "The value is read from this app's own localStorage key that only addDownvote/removeDownvote write with JSON.stringify (vote-actions.tsx:55), not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "src/app/api/og/[slug]/route.tsx",
+    "line": 85,
+    "verdict": "fp",
+    "note": "This fetch loads the bundled logo via new URL(..., import.meta.url), a local asset, not a remote upstream."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "src/app/api/og/[slug]/route.tsx",
+    "line": 47,
+    "verdict": "fp",
+    "note": "The HMAC token only gates rendering OG images of already-approved public definitions (route.tsx:54), so recovering a token by network timing on a hex string gains an attacker nothing private."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "src/app/login/_actions.ts",
+    "line": 10,
+    "verdict": "fp",
+    "note": "login() only creates a GitHub OAuth state and redirects; it takes no password or code, so there is nothing to brute force here."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cookie-missing-security-flags",
+    "file": "src/app/api/[[...slugs]]/dev.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "dev routes are mounted only when NODE_ENV === 'development' (route.ts:31), so these Twitter OAuth cookies are never set in production."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "src/app/_components/header.tsx",
+    "line": 35,
+    "verdict": "fp",
+    "note": "signOut calls getCurrentSession and throws when no user is present (header.tsx:37) before invalidating the session."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cookie-missing-security-flags",
+    "file": "src/app/api/[[...slugs]]/dev.ts",
+    "line": 41,
+    "verdict": "fp",
+    "note": "dev routes are mounted only when NODE_ENV === 'development' (route.ts:31), so this cookie is set only on local http."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "src/components/definition-card/_actions.ts",
+    "line": 45,
+    "verdict": "fp",
+    "note": "Voting is anonymous by design (votes tracked in localStorage in vote-actions.tsx) and the action applies an IP rate limit; it only adjusts a public counter."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "src/components/aside/_actions.ts",
+    "line": 8,
+    "verdict": "fp",
+    "note": "showRandomDefinition only reads a random approved definition and redirects; it returns no private data and mutates nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/app/_components/search-bar.tsx",
+    "line": 109,
+    "verdict": "tp",
+    "note": "searchClient comes from instantMeiliSearch, whose search returns InstantSearch-shaped results, and the code forces it to meilisearch's SearchResponse via unknown instead of using the client's own result type."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "src/app/api/[[...slugs]]/route.ts",
+    "line": 17,
+    "verdict": "tp",
+    "note": "The Hono onError handler writes errors with console.error in server code; the project has no logger, so these lines are unstructured."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "src/lib/auth/helpers.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "src/lib/auth/index.ts:112 defines its own getCurrentSession and every caller imports from '@/lib/auth', so helpers.ts is a dead duplicate."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/app/(browse)/define/[term]/page.tsx",
+    "line": 1,
+    "verdict": "tp",
+    "note": "createHmac is imported on line 1 and never referenced elsewhere in the page."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/components/ui/command.tsx",
+    "line": 146,
+    "verdict": "fp",
+    "note": "Command is part of the shadcn/ui component kit file kept complete as generated; it is library-style scaffolding rather than app dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "src/app/api/[[...slugs]]/cron.ts",
+    "line": 171,
+    "verdict": "tp",
+    "note": "The Bluesky cron failure path logs with console.error in server code with no structured logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/app/(browse)/define/[term]/page.tsx",
+    "line": 5,
+    "verdict": "tp",
+    "note": "env is imported on line 5 and never referenced elsewhere in the page."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/components/ui/command.tsx",
+    "line": 154,
+    "verdict": "fp",
+    "note": "CommandSeparator belongs to the generated shadcn/ui command kit kept complete as generated, not app dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "src/app/api/[[...slugs]]/cron.ts",
+    "line": 108,
+    "verdict": "tp",
+    "note": "The Twitter cron failure path logs with console.error in server code with no structured logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/app/(dash)/definitions/(mod-only)/reports/columns.tsx",
+    "line": 4,
+    "verdict": "tp",
+    "note": "XIcon is imported from lucide-react on line 4 but never rendered in columns.tsx."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/components/ui/dropdown-menu.tsx",
+    "line": 198,
+    "verdict": "fp",
+    "note": "DropdownMenuShortcut belongs to the generated shadcn/ui dropdown-menu kit, which is kept complete as generated."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "src/app/api/[[...slugs]]/callback.ts",
+    "line": 129,
+    "verdict": "tp",
+    "note": "The GitHub OAuth callback error path logs with console.error in server code with no structured logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/app/(dash)/definitions/(mod-only)/reports/_actions.ts",
+    "line": 8,
+    "verdict": "tp",
+    "note": "definitions is imported from the schema on line 8 but the actions only use reports."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/components/ui/command.tsx",
+    "line": 147,
+    "verdict": "fp",
+    "note": "CommandDialog belongs to the generated shadcn/ui command kit kept complete as generated, not app dead code."
+  }
+]

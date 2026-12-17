@@ -4,6 +4,7 @@
     "ruleId": "large-class",
     "file": "packages/core/core/src/Strapi.ts",
     "line": 53,
+    "code": "d3a778f0f4b3",
     "verdict": "tp",
     "note": "Strapi class has 69 methods"
   },
@@ -12,6 +13,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core/src/services/auth/index.ts",
     "line": 80,
+    "code": "228a4ee3f1e4",
     "verdict": "fp",
     "note": "find over one to three route strategies"
   },
@@ -20,6 +22,7 @@
     "ruleId": "floating-promise",
     "file": "packages/core/core/src/middlewares/body.ts",
     "line": 92,
+    "code": "a90fb83e7013",
     "verdict": "missed",
     "note": "fse.remove is not awaited"
   },
@@ -28,6 +31,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "tests-next/shared/src/db/database.ts",
     "line": 131,
+    "code": "90fc9d2e29d2",
     "verdict": "fp",
     "note": "test helper that resets a sqlite file"
   },
@@ -36,6 +40,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "tests-next/shared/test-plugin/lib/sqlite-snapshot.js",
     "line": 35,
+    "code": "3449cae8fd92",
     "verdict": "fp",
     "note": "test plugin snapshot helper"
   },
@@ -44,6 +49,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "packages/core/core/src/services/document-service/utils/clean-component-join-table.ts",
     "line": 192,
+    "code": "ad77af7f9c6f",
     "verdict": "missed",
     "note": "query per entry inside a loop"
   },
@@ -52,6 +58,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/core/core/src/services/document-service/utils/populate.ts",
     "line": 70,
+    "code": "72ca8d7099a4",
     "verdict": "fp",
     "note": "key space is schema uid and fixed option shapes"
   },
@@ -60,6 +67,7 @@
     "ruleId": "typeorm-dynamic-query-text",
     "file": "packages/core/database/src/query/helpers/populate/apply.ts",
     "line": 114,
+    "code": "c66158ca92f2",
     "verdict": "fp",
     "note": "alias and column come from builder metadata"
   },
@@ -68,6 +76,7 @@
     "ruleId": "unused-import",
     "file": "tests/api/core/review-workflows/review-workflows-stage-permissions.test.api.ts",
     "line": 2,
+    "code": "658de81367c3",
     "verdict": "tp",
     "note": "Only the authenticated request helper is used; the co-imported createRequest binding is never read in this test."
   },
@@ -76,6 +85,7 @@
     "ruleId": "unused-local-variable",
     "file": "tests/api/core/strapi/components/repeatable-not-required-min-max.test.api.js",
     "line": 666,
+    "code": "62ad4beaf4b7",
     "verdict": "tp",
     "note": "The delete call still runs, but both subsequent references to deleteRes are commented-out assertions."
   },
@@ -84,6 +94,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "packages/plugins/documentation/server/src/public/login.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The documentation login page contains visible labels and instructions inside an HTML root with no language attribute."
   },
@@ -92,6 +103,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-manager/admin/src/hooks/useDocumentLayout.ts",
     "line": 405,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The edit layout map enumerates a single content type's declared attribute metadata."
   },
@@ -100,6 +112,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-manager/admin/src/hooks/useDocumentLayout.ts",
     "line": 513,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The list layout projects metadata once per field defined on one content type, independently of its row count."
   },
@@ -108,6 +121,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-manager/admin/src/pages/formatComponentConfigurationEditLayout.ts",
     "line": 66,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "Edit configuration formatting projects the metadata for a single component schema."
   },
@@ -116,6 +130,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-manager/admin/src/utils/validation.ts",
     "line": 113,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "Builds validation rules from declared attributes. Repeatable content becomes a Yup array schema without iterating the repeated values."
   },
@@ -124,6 +139,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-manager/server/src/controllers/utils/clone.ts",
     "line": 49,
+    "code": "148d9cf75089",
     "verdict": "fp",
     "note": "Finds prohibited clone fields by walking the model's relation and component declarations, not the records to clone."
   },
@@ -132,6 +148,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-manager/server/src/services/utils/populate.ts",
     "line": 92,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The population map is keyed by component types allowed in the dynamic zone schema. Adding component instances leaves these keys unchanged."
   },
@@ -140,6 +157,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-releases/admin/src/utils/fieldErrors.ts",
     "line": 32,
+    "code": "2dc31365df1c",
     "verdict": "fp",
     "note": "The copied labels are segments of a single field's breadcrumb path, independent of the number of form errors."
   },
@@ -148,6 +166,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-type-builder/admin/src/utils/formAPI.ts",
     "line": 148,
+    "code": "5eba542a405c",
     "verdict": "fp",
     "note": "Combines sections supplied by registered advanced-form factories for one editor configuration."
   },
@@ -156,6 +175,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/core/src/services/entity-validator/index.ts",
     "line": 585,
+    "code": "24a3530207ae",
     "verdict": "fp",
     "note": "The reducer merges defaults by enumerating model.attributes, whose names are fixed by the content type."
   },
@@ -164,6 +184,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/core/src/services/server/register-routes.ts",
     "line": 129,
+    "code": "9c4e28ad16ac",
     "verdict": "fp",
     "note": "The entries are configured route factories or literal definitions resolved during route registration."
   },
@@ -172,6 +193,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/core/src/utils/transform-content-types-to-models.ts",
     "line": 178,
+    "code": "9fd26aca464d",
     "verdict": "fp",
     "note": "Model transformation visits a content type's declared attributes in schema initialization."
   },
@@ -180,6 +202,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/data-transfer/src/strapi/providers/local-destination/strategies/restore/index.ts",
     "line": 151,
+    "code": "63eb2bd455ea",
     "verdict": "fp",
     "note": "useResults initializes counters for the selected content types and models once per restore, independent of rows deleted."
   },
@@ -188,6 +211,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/data-transfer/src/strapi/queries/link.ts",
     "line": 607,
+    "code": "a11d692f5ec7",
     "verdict": "fp",
     "note": "The selected keys are owner-side relations of one declared model. The loop never iterates related records."
   },
@@ -196,6 +220,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/utils/src/convert-query-params.ts",
     "line": 545,
+    "code": "bd9b9760a3c9",
     "verdict": "tp",
     "note": "convertPopulateObject enumerates caller-provided populate entries. Each true boolean option copies the accumulated selected keys before any model field lookup."
   },
@@ -204,6 +229,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/utils/src/convert-query-params.ts",
     "line": 609,
+    "code": "c9ffb7a4633a",
     "verdict": "tp",
     "note": "Each user-supplied on fragment adds its type to the map with a full object spread. The key set is derived from query data."
   },
@@ -212,6 +238,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/utils/src/route-serialization.ts",
     "line": 26,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "This serializes the configured route groups. The inner route arrays are handled separately and do not determine the number of top-level map copies."
   },
@@ -220,6 +247,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/utils/src/sanitize/visitors/expand-wildcard-populate.ts",
     "line": 11,
+    "code": "7a4c1e9db796",
     "verdict": "fp",
     "note": "Wildcard population enumerates the declared attributes of one schema to select relation and component names."
   },
@@ -228,6 +256,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/utils/typescript/src/generators/common/models/utils.ts",
     "line": 134,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "Generates TypeScript property declarations from schema definitions in developer tooling, outside request processing."
   },
@@ -236,6 +265,7 @@
     "ruleId": "node-callback-api",
     "file": "packages/providers/upload-local/src/index.ts",
     "line": 152,
+    "code": "baebcba17675",
     "verdict": "tp",
     "note": "The local upload provider calls fs.unlink with a callback in its replacement flow to resolve or reject a manually wrapped promise."
   },
@@ -244,6 +274,7 @@
     "ruleId": "unsafe-wide-type",
     "file": "packages/core/admin/shared/contracts/admin-token.ts",
     "line": 26,
+    "code": "2706d92032f7",
     "verdict": "tp",
     "note": "Create.Request.query uses {}, which accepts non-nullish scalars despite being a query object with no declared keys."
   },
@@ -252,6 +283,7 @@
     "ruleId": "jwt-verify-without-algorithms",
     "file": "packages/cli/cloud/src/services/token.ts",
     "line": 79,
+    "code": "10fb7821c4b6",
     "verdict": "tp",
     "note": "The CLI verifies the ID token through a JWKS callback without passing an algorithm allowlist. The separate expiry check does not restrict the algorithm."
   },
@@ -260,6 +292,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "packages/core/content-type-builder/admin/src/components/AIChat/lib/aiClient.ts",
     "line": 73,
+    "code": "209b7366395c",
     "verdict": "tp",
     "note": "The AI client stores the entire token response in sessionStorage, including the JWT. The expiry check limits reuse but leaves it readable by page scripts."
   },
@@ -268,6 +301,7 @@
     "ruleId": "explicit-any",
     "file": "packages/plugins/graphql/server/src/services/type-registry.ts",
     "line": 12,
+    "code": "92a43828c670",
     "verdict": "tp",
     "note": "The registry get signature returns any for a string key."
   },
@@ -276,6 +310,7 @@
     "ruleId": "explicit-any",
     "file": "packages/core/core/src/services/document-service/transform/relations/transform/default-locale.ts",
     "line": 23,
+    "code": "387a7d1604c2",
     "verdict": "tp",
     "note": "setDefaultLocaleToRelations accepts any for every data property."
   },
@@ -284,6 +319,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/core/upload/admin/src/legacy/components/MediaLibraryInput/Carousel/EmptyStateAsset.tsx",
     "line": 76,
+    "code": "bef5385c832f",
     "verdict": "tp",
     "note": "onClick is cast through unknown to a button mouse event handler."
   },
@@ -292,6 +328,7 @@
     "ruleId": "large-module",
     "file": "packages/core/content-releases/admin/src/pages/ReleaseDetailsPage.tsx",
     "line": 1,
+    "code": "ffbfd6288870",
     "verdict": "tp",
     "note": "The release details page exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -300,6 +337,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/core/content-type-builder/server/src/services/schema-builder/content-type-builder.ts",
     "line": 551,
+    "code": "10884ebd5d9a",
     "verdict": "tp",
     "note": "The relation handler checks relation cardinality and target attributes within the relation guard."
   },
@@ -308,6 +346,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/core/database/src/query/helpers/populate/process.ts",
     "line": 44,
+    "code": "a58d4b992710",
     "verdict": "tp",
     "note": "processPopulate contains eleven ifs, two loops and a conditional expression."
   },
@@ -316,6 +355,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/core/database/src/schema/builder.ts",
     "line": 388,
+    "code": "f3bcca2e390d",
     "verdict": "tp",
     "note": "The schema builder callback contains eleven loops and three ifs."
   },
@@ -324,6 +364,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/core/content-type-builder/admin/src/components/FormModal/contentType/createContentTypeSchema.ts",
     "line": 46,
+    "code": "7f03b33db026",
     "verdict": "tp",
     "note": "The snake case key validator has identical body syntax at all 3 reported sites after excluding comments."
   },
@@ -332,6 +373,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "scripts/open-api/public/index.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The public API reference page renders without a document language."
   },
@@ -340,6 +382,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/core/content-type-builder/server/src/utils/helpers.ts",
     "line": 14,
+    "code": "4ad8e41df211",
     "verdict": "tp",
     "note": "This exported recursive trim accepts any object. Every entry copies all previously trimmed keys at that depth, including arbitrarily wide dictionaries."
   },
@@ -348,6 +391,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/core/strapi/src/cli/commands/import/action.ts",
     "line": 158,
+    "code": "f4c8e5014ae6",
     "verdict": "fp",
     "note": "A failed display table logs an error after the transfer and should not change transfer status."
   },
@@ -356,6 +400,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/plugins/users-permissions/server/src/utils/oauth-connect/oauth1.js",
     "line": 82,
+    "code": "324fc5590084",
     "verdict": "tp",
     "note": "OAuth request awaits the response body without an abort deadline."
   },
@@ -364,6 +409,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "tests-next/shared/src/app/server.ts",
     "line": 224,
+    "code": "5f4b72f57326",
     "verdict": "fp",
     "note": "The fixed loop subscribes once to each newly spawned child's own stdout and stderr. The server also removes the child from its live set on exit."
   },
@@ -372,6 +418,7 @@
     "ruleId": "path-traversal",
     "file": "packages/plugins/documentation/server/src/services/documentation.ts",
     "line": 235,
+    "code": "25c0ecc86150",
     "verdict": "fp",
     "note": "The documentation controller verifies membership in the known version list before calling generateFullDoc. Its default version comes from configuration."
   },
@@ -380,6 +427,7 @@
     "ruleId": "path-traversal",
     "file": "packages/plugins/documentation/server/src/services/documentation.ts",
     "line": 236,
+    "code": "4d5a4b7976f2",
     "verdict": "fp",
     "note": "The documentation write uses the same version validated against the known versions by the controller before generation."
   }

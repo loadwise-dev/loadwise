@@ -84,6 +84,76 @@
       "name": "twenty",
       "url": "https://github.com/twentyhq/twenty.git",
       "commit": "bfd5b16535e7d826351c52e498c6549328ac2268"
+    },
+    {
+      "name": "ghostfolio",
+      "url": "https://github.com/ghostfolio/ghostfolio.git",
+      "commit": "4b2cc2d33c8ebf5573256fa8376f7d84087b31f2"
+    },
+    {
+      "name": "PeerTube",
+      "url": "https://github.com/Chocobozzz/PeerTube.git",
+      "commit": "5146719625490879b02f622f5615dd5441c08523"
+    },
+    {
+      "name": "ToolJet",
+      "url": "https://github.com/ToolJet/ToolJet.git",
+      "commit": "7cf42bad0028b062496b13ea0dffce56a3f53dac"
+    },
+    {
+      "name": "postiz-app",
+      "url": "https://github.com/gitroomhq/postiz-app.git",
+      "commit": "1a298a3f002df142afe0cf9cbc739c5e471dd88a"
+    },
+    {
+      "name": "dub",
+      "url": "https://github.com/dubinc/dub.git",
+      "commit": "d491d094ff6d0285916338ce9df27a21690df4e8"
+    },
+    {
+      "name": "umami",
+      "url": "https://github.com/umami-software/umami.git",
+      "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833"
+    },
+    {
+      "name": "trigger.dev",
+      "url": "https://github.com/triggerdotdev/trigger.dev.git",
+      "commit": "8a8e16329f9277a9acccbec23c2054eaa07417c2"
+    },
+    {
+      "name": "typebot.io",
+      "url": "https://github.com/baptisteArno/typebot.io.git",
+      "commit": "bcde49831aaa0043dfaa60039f8c03bde3e0cec7"
+    },
+    {
+      "name": "lobe-chat",
+      "url": "https://github.com/lobehub/lobe-chat.git",
+      "commit": "e01dcffdb95261a4131d54870e4fe0134e008133"
+    },
+    {
+      "name": "dittofeed",
+      "url": "https://github.com/dittofeed/dittofeed.git",
+      "commit": "91277939a9afcee797ab2562025f6b02d823b00c"
+    },
+    {
+      "name": "rallly",
+      "url": "https://github.com/lukevella/rallly.git",
+      "commit": "3eb3a9700163a27b1b2514723786a058df1b74cc"
+    },
+    {
+      "name": "actual",
+      "url": "https://github.com/actualbudget/actual.git",
+      "commit": "718f1081f916e22d0c074ce3a2bdd293342f28d9"
+    },
+    {
+      "name": "teable",
+      "url": "https://github.com/teableio/teable.git",
+      "commit": "2760a6c22840f86d27239a3fe90342dacc9f9f0d"
+    },
+    {
+      "name": "nocodb",
+      "url": "https://github.com/nocodb/nocodb.git",
+      "commit": "df0c0d048395fdf96ec7c9f436475623c201baa2"
     }
   ]
 }

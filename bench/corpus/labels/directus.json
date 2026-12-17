@@ -4,6 +4,7 @@
     "ruleId": "swallowed-error",
     "file": "api/src/middleware/respond.ts",
     "line": 57,
+    "code": "595a9787d0c8",
     "verdict": "fp",
     "note": "best-effort cache write, continuing is intended"
   },
@@ -12,6 +13,7 @@
     "ruleId": "array-repeated-find",
     "file": "api/src/database/get-ast-from-query/lib/parse-fields.ts",
     "line": 376,
+    "code": "40b3cd8b644a",
     "verdict": "tp",
     "note": "find over nestedCollectionNodes inside a children filter loop"
   },
@@ -20,6 +22,7 @@
     "ruleId": "array-repeated-find",
     "file": "app/src/composables/use-collab.ts",
     "line": 360,
+    "code": "57482d607ab3",
     "verdict": "fp",
     "note": "lookup over the few users in one collaboration room"
   },
@@ -28,6 +31,7 @@
     "ruleId": "array-repeated-find",
     "file": "app/src/utils/get-revision-fields.ts",
     "line": 13,
+    "code": "5a01a8461cc4",
     "verdict": "tp",
     "note": "fields.find per revision field in a filter"
   },
@@ -36,6 +40,7 @@
     "ruleId": "array-repeated-find",
     "file": "api/src/services/deployment-projects.ts",
     "line": 62,
+    "code": "3f072ba2a166",
     "verdict": "tp",
     "note": "providerProjects.find per selected project in a map"
   },
@@ -44,6 +49,7 @@
     "ruleId": "array-repeated-find",
     "file": "api/src/services/relations.ts",
     "line": 563,
+    "code": "e7373e98c722",
     "verdict": "tp",
     "note": "results.find per meta row inside a filter"
   },
@@ -52,6 +58,7 @@
     "ruleId": "array-repeated-find",
     "file": "api/src/utils/get-schema.ts",
     "line": 113,
+    "code": "abdce451a789",
     "verdict": "tp",
     "note": "collections.find per database collection in the schema build loop"
   },
@@ -60,6 +67,7 @@
     "ruleId": "array-repeated-find",
     "file": "api/src/services/import/import.ts",
     "line": 810,
+    "code": "c6d1b77f1266",
     "verdict": "fp",
     "note": "fkFields holds the few foreign-key columns of one collection"
   },
@@ -68,6 +76,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/release-notes-generator/src/utils/process-packages.ts",
     "line": 175,
+    "code": "dea27ead1366",
     "verdict": "fp",
     "note": "release tooling over workspace packages, not a request path"
   },
@@ -76,6 +85,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/composables/src/use-shortcut.ts",
     "line": 104,
+    "code": "41acb80de148",
     "verdict": "fp",
     "note": "keys is a short shortcut key list"
   },
@@ -84,6 +94,7 @@
     "ruleId": "filter-for-existence",
     "file": "api/src/database/migrations/20210805B-change-image-metadata-structure.ts",
     "line": 69,
+    "code": "f21cfb0f90b1",
     "verdict": "tp",
     "note": "filter().length > 0 used only as an existence check"
   },
@@ -92,6 +103,7 @@
     "ruleId": "floating-promise",
     "file": "api/src/controllers/server.ts",
     "line": 149,
+    "code": "779331d88a79",
     "verdict": "tp",
     "note": "fixed since the first campaign: now reported|setOwner is not awaited inside a try so a rejection escapes the catch"
   },
@@ -100,6 +112,7 @@
     "ruleId": "floating-promise",
     "file": "api/src/schedules/telemetry.ts",
     "line": 34,
+    "code": "ab09fe1fd0f8",
     "verdict": "fp",
     "note": "track with wait false is a deliberate fire-and-forget"
   },
@@ -108,6 +121,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "api/src/telemetry/lib/send-report.ts",
     "line": 31,
+    "code": "3ac9326c9b9b",
     "verdict": "tp",
     "note": "server fetch with no signal or timeout"
   },
@@ -116,6 +130,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "api/src/services/collections.ts",
     "line": 208,
+    "code": "d7e6c8a7c936",
     "verdict": "tp",
     "note": "concat on the accumulator in a for loop"
   },
@@ -124,6 +139,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/release-notes-generator/src/utils/process-packages.ts",
     "line": 32,
+    "code": "3bd2f2b08c41",
     "verdict": "fp",
     "note": "release tooling script, not a server request path"
   },
@@ -132,6 +148,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "tests/sandbox/src/steps/docker.ts",
     "line": 61,
+    "code": "9707233ecbaf",
     "verdict": "fp",
     "note": "test sandbox setup"
   },
@@ -140,6 +157,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "tests/sandbox/src/steps/docker.ts",
     "line": 38,
+    "code": "f175be946672",
     "verdict": "fp",
     "note": "test sandbox setup script"
   },
@@ -148,6 +166,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "api/src/services/utils.ts",
     "line": 76,
+    "code": "5e861588a82f",
     "verdict": "missed",
     "note": "one UPDATE per row inside a loop on the sort path"
   },
@@ -156,6 +175,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "api/src/ai/providers/anthropic-file-support.ts",
     "line": 49,
+    "code": "4d709d486e10",
     "verdict": "tp",
     "note": "return fetch() inside try without await bypasses the catch"
   },
@@ -164,6 +184,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "api/src/services/collections.ts",
     "line": 353,
+    "code": "a454f03f05cb",
     "verdict": "tp",
     "note": "object spread of the accumulator in reduce"
   },
@@ -172,6 +193,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "api/src/services/meta.ts",
     "line": 37,
+    "code": "9ff64927dcdb",
     "verdict": "tp",
     "note": "sanitizeMeta accepts arbitrary comma-separated names. Each unknown name still adds an enumerable key with value undefined, so spreading the accumulator copies a growing object. The unknown-key cases in services/meta.test.ts verify this behavior."
   },
@@ -180,6 +202,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "api/src/license/manager.ts",
     "line": 476,
+    "code": "ec6a2adad713",
     "verdict": "tp",
     "note": "three independent usage lookups awaited in sequence"
   },
@@ -188,6 +211,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.yml",
     "line": 114,
+    "code": "097d8a47cb9e",
     "verdict": "fp",
     "note": "throwaway password for a local test database container"
   },
@@ -196,6 +220,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.yml",
     "line": 116,
+    "code": "ee6affcbc6c8",
     "verdict": "fp",
     "note": "throwaway password for a local test database container"
   },
@@ -204,6 +229,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.yml",
     "line": 133,
+    "code": "1deeae261ac3",
     "verdict": "fp",
     "note": "throwaway object-store key for the local test matrix"
   },
@@ -212,6 +238,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker-compose.yml",
     "line": 134,
+    "code": "4f8944d5aa59",
     "verdict": "fp",
     "note": "throwaway object-store key for the local test matrix"
   },
@@ -220,6 +247,7 @@
     "ruleId": "knex-raw-dynamic-text",
     "file": "api/src/database/helpers/fn/types.ts",
     "line": 105,
+    "code": "053445a97a39",
     "verdict": "fp",
     "note": "SQL is compiled by knex and its bindings are passed along"
   },
@@ -228,6 +256,7 @@
     "ruleId": "knex-raw-dynamic-text",
     "file": "api/src/database/run-ast/lib/apply-query/filter/operator.ts",
     "line": 345,
+    "code": "4b39f84c7742",
     "verdict": "fp",
     "note": "only ? placeholders are interpolated, values are bound"
   },
@@ -236,6 +265,7 @@
     "ruleId": "knex-raw-dynamic-text",
     "file": "api/src/services/fields.ts",
     "line": 988,
+    "code": "3a11f56db984",
     "verdict": "fp",
     "note": "defaultValue is allowlist-checked before knex.raw"
   },
@@ -244,6 +274,7 @@
     "ruleId": "open-redirect",
     "file": "api/src/auth/drivers/oauth2.ts",
     "line": 405,
+    "code": "d85806306171",
     "verdict": "fp",
     "note": "fixed relative target, request data only lands in the query string"
   },
@@ -252,6 +283,7 @@
     "ruleId": "open-redirect",
     "file": "api/src/auth/drivers/saml.ts",
     "line": 218,
+    "code": "8e0c6735ea4a",
     "verdict": "fp",
     "note": "RelayState is validated by resolveLoginRedirect before redirecting"
   },
@@ -260,6 +292,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "api/src/services/mcp-oauth/utils/redirect.ts",
     "line": 144,
+    "code": "e3234e50bef5",
     "verdict": "fp",
     "note": "compares URL userinfo in redirect URI matching, not a secret check"
   },
@@ -268,6 +301,7 @@
     "ruleId": "secret-in-url-query",
     "file": "tests/sandbox/src/steps/schema.ts",
     "line": 39,
+    "code": "e372cc4990a7",
     "verdict": "fp",
     "note": "sandbox test tooling script"
   },
@@ -276,6 +310,7 @@
     "ruleId": "dependency-cycle",
     "file": "packages/errors/src/errors/addon-not-available.ts",
     "line": 1,
+    "code": "fe510e821ba1",
     "verdict": "tp",
     "note": "error file imports createError via ../index.js barrel"
   },
@@ -284,6 +319,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "api/src/deployment/drivers/netlify.ts",
     "line": 354,
+    "code": "7f9df68207d5",
     "verdict": "tp",
     "note": "websocket message parsed with no try/catch"
   },
@@ -292,6 +328,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "api/src/ai/providers/anthropic-file-support.ts",
     "line": 74,
+    "code": "2d5a710d466e",
     "verdict": "tp",
     "note": "fetch returned inside try; rejection bypasses logging catch"
   },
@@ -300,6 +337,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "packages/extensions-sdk/src/cli/commands/build.ts",
     "line": 477,
+    "code": "e25c8cb90a0d",
     "verdict": "tp",
     "note": "event.result.close awaited in rollup watcher handler, no catch"
   },
@@ -308,6 +346,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "api/src/license/manager.ts",
     "line": 595,
+    "code": "ec6a2adad713",
     "verdict": "tp",
     "note": "three independent getUsage awaits run serially"
   },
@@ -316,6 +355,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "api/src/controllers/assets.ts",
     "line": 56,
+    "code": "52d5d8a0f38f",
     "verdict": "fp",
     "note": "archive errors surfaced via complete() in try/catch"
   },
@@ -324,6 +364,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "api/src/controllers/assets.ts",
     "line": 125,
+    "code": "52d5d8a0f38f",
     "verdict": "fp",
     "note": "archive errors surfaced via complete() in try/catch"
   },
@@ -332,6 +373,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "api/src/controllers/extensions.ts",
     "line": 342,
+    "code": "9ba7c197cead",
     "verdict": "tp",
     "note": "source stream piped to res; only disconnect handled, not source error"
   },
@@ -340,6 +382,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "app/src/layouts/kanban/kanban.vue",
     "line": 235,
+    "code": "7106bcd76593",
     "verdict": "tp",
     "note": "The Kanban card displays a configured record image without alternative text."
   },
@@ -348,6 +391,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "app/src/interfaces/input-rich-text-html/drawers/image-drawer.vue",
     "line": 34,
+    "code": "6a96a0d56028",
     "verdict": "tp",
     "note": "The image preview does not use the editable alternative text already present in selection.alt."
   },
@@ -356,6 +400,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "api/src/controllers/assets.ts",
     "line": 439,
+    "code": "b8e0c3145dc3",
     "verdict": "fp",
     "note": "The asset request opens its own source stream and destroys it on client disconnect or stream error."
   },
@@ -364,6 +409,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "api/src/controllers/files.ts",
     "line": 62,
+    "code": "d64f2ec54917",
     "verdict": "fp",
     "note": "The multipart middleware creates a fresh Busboy parser for this request before adding its field listener."
   },
@@ -372,6 +418,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "api/src/services/assets.ts",
     "line": 143,
+    "code": "d87bb550dece",
     "verdict": "fp",
     "note": "Known false positive (issue 479). Each archive entry owns its own file stream, which removes itself from the pending set on close and is destroyed on abort. The stream comes from an opaque storage driver read(), which could return a shared emitter, so the finding is kept."
   },
@@ -380,6 +427,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "app/src/interfaces/input-block-editor/alignment.ts",
     "line": 91,
+    "code": "5c4e2535f0b3",
     "verdict": "fp",
     "note": "Each alignment button is newly created for this render before receiving a single click handler."
   },
@@ -388,6 +436,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "app/src/interfaces/input-block-editor/plugins.ts",
     "line": 208,
+    "code": "f977ccbcc7df",
     "verdict": "fp",
     "note": "Each tune gets a fresh DOM element created inside the loop before its click listener is attached."
   },
@@ -396,6 +445,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "packages/extensions-sdk/src/cli/commands/build.ts",
     "line": 477,
+    "code": "e25c8cb90a0d",
     "verdict": "fp",
     "note": "Watch mode creates one Rollup watcher per build config and subscribes to each watcher once for its intended lifetime."
   },
@@ -404,6 +454,7 @@
     "ruleId": "deprecated-node-api",
     "file": "api/src/websocket/controllers/base.ts",
     "line": 124,
+    "code": "42e918e193a3",
     "verdict": "tp",
     "note": "The WebSocket controller imports parse from Node’s url module and calls it to split the incoming request into pathname and query."
   },
@@ -412,6 +463,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "api/src/database/seeds/run.ts",
     "line": 75,
+    "code": "33f251d9f906",
     "verdict": "tp",
     "note": "A bare ts-ignore suppresses the dynamic column-builder call and has no nearby explanation of the type error."
   },
@@ -420,6 +472,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "sdk/tests/fields.test-d.ts",
     "line": 67,
+    "code": "bdb2817a7a07",
     "verdict": "fp",
     "note": "The immediately preceding comment explains that the first argument to json must be a JSON field. The following assertType call deliberately supplies a non-JSON field."
   },
@@ -428,6 +481,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "app/index.html",
     "line": 7,
+    "code": "93cc4884ab26",
     "verdict": "tp",
     "note": "The standalone admin entry document specifies maximum-scale=1.0, which limits zoom even though user-scalable is enabled."
   },
@@ -436,6 +490,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/src/interfaces/input-rich-text-html/extensions/media-node-view.vue",
     "line": 43,
+    "code": "1dec2c1887a0",
     "verdict": "tp",
     "note": "The rich-text editor displays this media preview iframe without a name. Its pointer-event and tab-order settings keep it in the accessibility tree."
   },
@@ -444,14 +499,16 @@
     "ruleId": "throw-non-error",
     "file": "packages/storage-driver-s3/src/index.ts",
     "line": 404,
-    "verdict": "tp",
-    "note": "After exhausted S3 part-count retries, chunk finalization rejects with a status and body object that carries no Error stack."
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "The {status_code, body} literal is the tus error shape. The caller in api/src/services/tus/data-store.ts:224 checks 'status_code' in err and rethrows it so the tus server sends that status and body. It is a deliberate error contract, not a lost stack. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "rel",
     "ruleId": "switch-not-exhaustive",
     "file": "api/src/database/errors/translate.ts",
     "line": 24,
+    "code": "11be923e1e33",
     "verdict": "tp",
     "note": "getDatabaseClient explicitly returns redshift for Client_Redshift. The translation switch sends an undefined error to its filter for that client."
   },
@@ -460,6 +517,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/auth/drivers/ldap.ts",
     "line": 483,
+    "code": "0ef18ebd1157",
     "verdict": "fp",
     "note": "The password login route validates supplied credentials and only then sets a cookie. It does not authorize the operation using an existing cookie."
   },
@@ -468,6 +526,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/auth/drivers/local.ts",
     "line": 106,
+    "code": "0ef18ebd1157",
     "verdict": "fp",
     "note": "The login handler authenticates supplied credentials before issuing a refresh or session cookie. The cookie is an output of this route."
   },
@@ -476,6 +535,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/auth/drivers/oauth2.ts",
     "line": 390,
+    "code": "0d68db5fdf64",
     "verdict": "fp",
     "note": "The highlighted cookie stores a signed OAuth verifier. This router’s callback POST redirects to the callback handler, which verifies the cookie before login."
   },
@@ -484,6 +544,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/auth/drivers/openid.ts",
     "line": 474,
+    "code": "da4c006aa501",
     "verdict": "fp",
     "note": "The highlighted cookie carries a signed, expiring OpenID flow verifier. The callback POST forwards parameters to the handler for the authenticated flow."
   },
@@ -492,38 +553,43 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/auth/drivers/saml.ts",
     "line": 156,
-    "verdict": "tp",
-    "note": "Anchored at the POST logout route (previously the cookie-write line 213). This cookie-session router has a POST logout that consumes the current session cookie. Shared cookie options default to Lax, with no explicit CSRF middleware on the route."
+    "code": "ff0d2d3e703b",
+    "verdict": "fp",
+    "note": "POST logout route; the shared session cookie defaults to SameSite=Lax (packages/env/src/constants/defaults.ts:68,73), so browsers do not send it on cross-site POSTs. SameSite=Lax policy, see reviews/disputed-security-misses.md."
   },
   {
     "pillar": "sec",
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/controllers/auth.ts",
     "line": 104,
-    "verdict": "tp",
-    "note": "Anchored at the POST refresh route (previously the cookie-write line 141). POST refresh accepts the current credential from an ambient cookie. Its cookie options are shared and default to Lax, with no explicit CSRF check on the route."
+    "code": "ff0d2d3e703b",
+    "verdict": "fp",
+    "note": "Anchored at the POST refresh route (previously the cookie-write line 141). POST refresh accepts the current credential from an ambient cookie, but REFRESH_TOKEN_COOKIE_SAME_SITE defaults to 'lax' (packages/env/src/constants/defaults.ts:68), so browsers do not send it on cross-site POSTs. SameSite=Lax policy, see reviews/disputed-security-misses.md."
   },
   {
     "pillar": "sec",
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/controllers/auth.ts",
     "line": 155,
-    "verdict": "tp",
-    "note": "POST /logout requires a refresh credential from the body or the configured session or refresh cookie before ending a session. These cookies default to SameSite=Lax, can be configured differently, and the route has no explicit CSRF check."
+    "code": "ff0d2d3e703b",
+    "verdict": "fp",
+    "note": "POST /logout requires a refresh credential from the body or the configured session or refresh cookie before ending a session. The cookies default to SameSite=Lax (packages/env/src/constants/defaults.ts:68,73), so browsers do not send them on cross-site POSTs. SameSite=Lax policy, see reviews/disputed-security-misses.md."
   },
   {
     "pillar": "sec",
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "api/src/controllers/shares.ts",
     "line": 54,
-    "verdict": "missed",
-    "note": "Known miss (issue 471). The router issues session cookies and also exposes authenticated state-changing share routes. Those routes never read a cookie and authorize through req.accountability, which an app-wide authenticate middleware in another file derives from the session cookie. Shared session cookie options default to Lax, with no explicit CSRF check on those routes."
+    "code": "0ef18ebd1157",
+    "verdict": "fp",
+    "note": "The router issues session cookies and exposes authenticated POST, PATCH and DELETE share routes that authorize through req.accountability, derived from the session cookie by an app-wide middleware in another file. The cookies default to SameSite=Lax (packages/env/src/constants/defaults.ts:68,73), so browsers do not send them on cross-site requests with those methods. SameSite=Lax policy, see reviews/disputed-security-misses.md."
   },
   {
     "pillar": "sec",
     "ruleId": "plaintext-password-storage",
     "file": "api/src/services/users.ts",
     "line": 484,
+    "code": "72f587082710",
     "verdict": "fp",
     "note": "updateOne goes through PayloadService, where the hash special on directus_users.password applies generateHash (argon2) on update."
   },
@@ -532,6 +598,7 @@
     "ruleId": "plaintext-password-storage",
     "file": "api/src/services/users.ts",
     "line": 695,
+    "code": "c81d0e50fab1",
     "verdict": "fp",
     "note": "updateOne goes through PayloadService, where the hash special on directus_users.password applies generateHash (argon2) on update."
   },
@@ -540,6 +607,7 @@
     "ruleId": "orm-unfiltered-write",
     "file": "api/src/database/helpers/schema/types.ts",
     "line": 124,
+    "code": "a9e080a795e1",
     "verdict": "fp",
     "note": "changeToTypeByCopy creates a temporary column, copies the original value for every existing row, then drops and renames columns. Filtering the update would discard values for omitted rows."
   },
@@ -548,6 +616,7 @@
     "ruleId": "explicit-any",
     "file": "packages/composables/src/use-custom-selection.ts",
     "line": 132,
+    "code": "68fdff46176e",
     "verdict": "tp",
     "note": "useCustomSelectionMultiple takes Ref<any[]> and reads each item.value at line 148 with no checked item shape."
   },
@@ -556,6 +625,7 @@
     "ruleId": "a11y-aria-role-missing-checked",
     "file": "app/src/components/v-checkbox.vue",
     "line": 113,
+    "code": "c9b29d9cc07e",
     "verdict": "tp",
     "note": "Both the div and button variants declare role=checkbox and set aria-pressed. Neither supplies the required aria-checked state."
   },
@@ -564,6 +634,7 @@
     "ruleId": "explicit-any",
     "file": "api/src/__utils__/items-utils.ts",
     "line": 22,
+    "code": "9cd21ff17b87",
     "verdict": "tp",
     "note": "sqlFieldList accepts unchecked schema entries."
   },
@@ -572,6 +643,7 @@
     "ruleId": "explicit-any",
     "file": "packages/types/src/items.ts",
     "line": 37,
+    "code": "a363edd6d299",
     "verdict": "tp",
     "note": "The string index signature adds any to the DefaultOverwrite union."
   },
@@ -580,6 +652,7 @@
     "ruleId": "double-type-assertion",
     "file": "app/src/interfaces/input-rich-text-html/extensions/raw-html.ts",
     "line": 82,
+    "code": "4ed6baa424d1",
     "verdict": "tp",
     "note": "The fallback text node is asserted through unknown to the required DOM type."
   },
@@ -588,6 +661,7 @@
     "ruleId": "large-module",
     "file": "api/src/database/migrations/20201029C-remove-system-fields.ts",
     "line": 1,
+    "code": "691424fd08cd",
     "verdict": "fp",
     "note": "The historical system-field migration is dominated by literal field metadata retained for rollback."
   },
@@ -596,6 +670,7 @@
     "ruleId": "deep-control-flow",
     "file": "api/src/database/index.ts",
     "line": 330,
+    "code": "d1c5ec61905b",
     "verdict": "tp",
     "note": "validateDatabaseCharset enters the column loop inside the table loop and two charset guards."
   },
@@ -604,6 +679,7 @@
     "ruleId": "high-branch-complexity",
     "file": "api/src/services/users.ts",
     "line": 284,
+    "code": "96a9a7adb2ae",
     "verdict": "tp",
     "note": "updateMany contains fifteen ifs and a catch."
   },
@@ -612,6 +688,7 @@
     "ruleId": "duplicate-implementation",
     "file": "app/src/components/use-datetime.test.ts",
     "line": 20,
+    "code": "c115e5797316",
     "verdict": "tp",
     "note": "getCurrentTestDate has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -620,6 +697,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/components/v-chip.vue",
     "line": 94,
+    "code": "edc37ec392ff",
     "verdict": "tp",
     "note": "A chip's close icon sits in a click-only span."
   },
@@ -628,6 +706,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/components/v-tab.vue",
     "line": 34,
+    "code": "97af2fdd4b5d",
     "verdict": "tp",
     "note": "Horizontal tabs use a div with a click handler and no keyboard semantics."
   },
@@ -636,6 +715,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/displays/formatted-json-value/formatted-json-value.vue",
     "line": 48,
+    "code": "d78cdebfa36d",
     "verdict": "tp",
     "note": "The display toggle is a span with only a click listener."
   },
@@ -644,6 +724,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/displays/related-values/related-values.vue",
     "line": 151,
+    "code": "bb9cbc460a92",
     "verdict": "tp",
     "note": "The display toggle is a span with only a click listener."
   },
@@ -652,6 +733,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/interfaces/_system/system-filter/Nodes.vue",
     "line": 377,
+    "code": "1b785c54e46d",
     "verdict": "tp",
     "note": "Changing filter logic requires clicking a span without any key handler."
   },
@@ -660,6 +742,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/interfaces/_system/system-filter/input-component.vue",
     "line": 201,
+    "code": "04c4f9146fd1",
     "verdict": "tp",
     "note": "Clicking a preview div toggles editing without a matching keyboard action."
   },
@@ -668,6 +751,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/modules/settings/routes/system-logs/components/logs-display.vue",
     "line": 220,
+    "code": "9a5cf243cfd7",
     "verdict": "tp",
     "note": "Selecting a log entry is attached to a div with no keyboard activation."
   },
@@ -676,6 +760,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/views/private/components/notifications-drawer.vue",
     "line": 371,
+    "code": "bfce5866023a",
     "verdict": "tp",
     "note": "The header div toggles a notification on click alone."
   },
@@ -684,6 +769,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/views/private/components/user-popover.vue",
     "line": 93,
+    "code": "75f09b74e3d3",
     "verdict": "tp",
     "note": "A click-only user-box div navigates to the user profile."
   },
@@ -692,6 +778,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "app/src/ai/components/ai-input.vue",
     "line": 57,
+    "code": "5d87574ae483",
     "verdict": "fp",
     "note": "The wrapper only moves focus to the nested textarea. It has no independent action to activate."
   },
@@ -700,6 +787,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "app/src/interfaces/input-block-editor/input-block-editor.vue",
     "line": 203,
+    "code": "72a6b3c0bb50",
     "verdict": "tp",
     "note": "The preview image binds its source but provides no alt attribute."
   },
@@ -708,6 +796,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "app/src/views/private/components/collab/CollabIndicatorField.vue",
     "line": 36,
+    "code": "5255555a8ba0",
     "verdict": "tp",
     "note": "The collaborator avatar binds its URL without an alt attribute."
   },
@@ -716,6 +805,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "app/src/views/private/components/collab/CollabIndicatorHeader.vue",
     "line": 72,
+    "code": "5255555a8ba0",
     "verdict": "tp",
     "note": "The collaborator avatar binds its URL without an alt attribute."
   },
@@ -724,6 +814,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "app/src/views/private/components/collab/CollabIndicatorHeader.vue",
     "line": 116,
+    "code": "5255555a8ba0",
     "verdict": "tp",
     "note": "The collaborator avatar binds its URL without an alt attribute."
   },
@@ -732,6 +823,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/ai/components/ai-context-menu.vue",
     "line": 354,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "The file chooser is display:none in the same Vue component's scoped styles and a separate trigger opens it."
   },
@@ -740,6 +832,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/components/v-slider.vue",
     "line": 84,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The range control exposes its bounds and value without a label or accessible name."
   },
@@ -748,6 +841,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/interfaces/_system/system-filter/input-component.vue",
     "line": 147,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The filter editor text field has only a dash placeholder and no label association."
   },
@@ -756,6 +850,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/interfaces/_system/system-filter/input-component.vue",
     "line": 170,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The filter editor text field has only a dash placeholder and no label association."
   },
@@ -764,6 +859,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/interfaces/_system/system-theme-overrides/system-theme-overrides-rule.vue",
     "line": 63,
+    "code": "05fc1546a308",
     "verdict": "tp",
     "note": "The override key is a sibling paragraph with no explicit reference from the value input."
   },
@@ -772,6 +868,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/interfaces/select-radio/select-radio.vue",
     "line": 95,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The custom radio option text field supplies only an Other placeholder."
   },
@@ -780,6 +877,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/modules/settings/routes/marketplace/routes/registry/components/inline-filter.vue",
     "line": 90,
+    "code": "140deaea8715",
     "verdict": "tp",
     "note": "The search icon and placeholder have no label association with the search field."
   },
@@ -788,6 +886,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/modules/settings/routes/system-logs/components/inline-filter.vue",
     "line": 80,
+    "code": "de22be7bd822",
     "verdict": "tp",
     "note": "The search icon and placeholder have no label association with the search field."
   },
@@ -796,6 +895,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/views/private/components/live-preview.vue",
     "line": 427,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The live preview dimension input has a class describing its purpose but no associated label."
   },
@@ -804,6 +904,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/views/private/components/live-preview.vue",
     "line": 434,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The live preview dimension input has a class describing its purpose but no associated label."
   },
@@ -812,6 +913,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "app/src/views/private/components/search-input.vue",
     "line": 156,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The search control has a placeholder and no associated label."
   },
@@ -820,6 +922,7 @@
     "ruleId": "a11y-placeholder-link-action",
     "file": "app/src/routes/login/components/sso-links.vue",
     "line": 180,
+    "code": "f4de94fb4618",
     "verdict": "tp",
     "note": "The login provider anchor has no href or keyboard action, so clicking is the only way to start this SSO flow."
   },
@@ -828,6 +931,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "api/src/database/migrations/20211007A-update-presets.ts",
     "line": 113,
+    "code": "05ead9e995e3",
     "verdict": "fp",
     "note": "Each preset update persists a distinct converted filter array in the migration."
   },
@@ -836,6 +940,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "app/src/stores/insights.ts",
     "line": 232,
+    "code": "059d56096a9d",
     "verdict": "fp",
     "note": "The panel key includes each subquery's distinct serialized parameters."
   },
@@ -844,6 +949,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/errors/src/format-zod-error.ts",
     "line": 13,
+    "code": "dba109a5dc12",
     "verdict": "fp",
     "note": "Only an individual path segment is escaped for bracket notation."
   },
@@ -852,14 +958,16 @@
     "ruleId": "unbounded-promise-all",
     "file": "app/src/interfaces/_system/system-mcp-prompts-collection-validation/system-mcp-prompts-collection-generate-dialog.vue",
     "line": 114,
-    "verdict": "tp",
-    "note": "Each relation starts a separate concurrent creation POST before the join."
+    "code": "ce5538077b5d",
+    "verdict": "fp",
+    "note": "relations is a fixed two-entry list (user_created, user_updated at lines 93-106), only narrowed by props.fields, so at most two POSTs run at once."
   },
   {
     "pillar": "rel",
     "ruleId": "unbounded-promise-all",
     "file": "api/src/database/migrations/20231009B-update-panel-options.ts",
     "line": 101,
+    "code": "2621d57ff52d",
     "verdict": "tp",
     "note": "The panel migration collects a database update per changed row and runs them all together."
   },
@@ -868,6 +976,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "app/src/interfaces/map/map.vue",
     "line": 222,
+    "code": "11984970b27c",
     "verdict": "fp",
     "note": "Each map owns its layer handlers and the Vue unmount cleanup calls map.remove on that instance."
   }

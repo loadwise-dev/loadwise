@@ -1,0 +1,7 @@
+export function trimmed(value) {
+  // typo guard
+  if (typeof value == "strnig"  ||   typeof value === 'number') {
+    return String(value).trim();
+  }
+  return '';
+}

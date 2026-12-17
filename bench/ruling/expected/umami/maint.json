@@ -1,0 +1,5042 @@
+{
+  "repo": "umami",
+  "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+  "checker": "maint",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "deep-control-flow",
+      "file": "scripts/seed/generators/events.ts",
+      "lineHash": "d1df19bab9ce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/app/api/send/route.ts",
+      "lineHash": "f4c8e5014ae6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/app/api/websites/[websiteId]/replays/[replayId]/route.ts",
+      "lineHash": "acb80a03c014",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/components/metrics/EventsChart.tsx",
+      "lineHash": "12325dea4d00",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/lib/request.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/queries/sql/heatmap/extractHeatmapEvents.ts",
+      "lineHash": "851ad811bffd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "48d4ca18199d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deprecated-node-api",
+      "file": "src/lib/format.ts",
+      "lineHash": "814ac0a1b716",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "packages/mcp/src/tools/session.ts",
+      "lineHash": "14fe1b1ef431",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "src/app/mcp/route.ts",
+      "lineHash": "83ed81e558c5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "src/lib/db.ts",
+      "lineHash": "1db7bfadb1ba",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "src/lib/two-factor/rate-limit.ts",
+      "lineHash": "08f61101f9ae",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "src/queries/prisma/website.ts",
+      "lineHash": "a4355d28c86b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "src/queries/sql/sessions/tryClaimAnonymousSession.ts",
+      "lineHash": "a3d080cc4f0f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "src/tracker/index.ts",
+      "lineHash": "2db87cdae25f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "src/app/(main)/boards/BoardProvider.tsx",
+      "lineHash": "0b49e2ccadc2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "4eac94adbe91",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "src/app/api/me/teams/route.ts",
+      "lineHash": "a37d83476fd9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "src/app/share/ShareProvider.tsx",
+      "lineHash": "18cad632dec1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(compat)/compat/api/reports/[reportId]/route.ts",
+      "lineHash": "f3b69432f41c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/SideNav.tsx",
+      "lineHash": "df8a178ca20f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "37defaba5ca8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "84b497d5683c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "da95a7dd37f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/teams/AdminTeamsTable.tsx",
+      "lineHash": "f9f19860a850",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UserAddForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UsersTable.tsx",
+      "lineHash": "37defaba5ca8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UsersTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UsersTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UsersTable.tsx",
+      "lineHash": "7f30a5a3810f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UsersTable.tsx",
+      "lineHash": "95c96c67c9d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/UsersTable.tsx",
+      "lineHash": "e603d17b1947",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/[userId]/UserEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/[userId]/UserTwoFactorSettings.tsx",
+      "lineHash": "2fa5945f1c61",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/users/[userId]/UserTwoFactorSettings.tsx",
+      "lineHash": "d0cdd024cc65",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/websites/AdminWebsitesTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/websites/AdminWebsitesTable.tsx",
+      "lineHash": "44b1e93da638",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/websites/AdminWebsitesTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/websites/AdminWebsitesTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/websites/AdminWebsitesTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/admin/websites/AdminWebsitesTable.tsx",
+      "lineHash": "cc05a5b885c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/BoardEventPropertyField.tsx",
+      "lineHash": "828cf68c79e9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/BoardEventPropertyField.tsx",
+      "lineHash": "e92ac43ca40c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/BoardsTable.tsx",
+      "lineHash": "192bbb2056ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/BoardsTable.tsx",
+      "lineHash": "192bbb2056ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/BoardsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/BoardsTable.tsx",
+      "lineHash": "b929d3f3914d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardComponentSelect.tsx",
+      "lineHash": "4ccfc460980a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardComponentSelect.tsx",
+      "lineHash": "55897928ec18",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardComponentSelect.tsx",
+      "lineHash": "5ce99f72cf33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardComponentSelect.tsx",
+      "lineHash": "5f195621416f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardComponentSelect.tsx",
+      "lineHash": "fc50febca2c6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardShareCreateForm.tsx",
+      "lineHash": "2591427e0b1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardShareDialog.tsx",
+      "lineHash": "9211a5652c85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/[boardId]/BoardSharesTable.tsx",
+      "lineHash": "930a731ce989",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/boardComponentRegistry.tsx",
+      "lineHash": "02be83ea70fc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/boardComponentRegistry.tsx",
+      "lineHash": "44accfd69059",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/boardComponentRegistry.tsx",
+      "lineHash": "6035fd02ffa6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/boardComponentRegistry.tsx",
+      "lineHash": "b36e36633189",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/boards/boardComponentRegistry.tsx",
+      "lineHash": "bb5a2c3e870b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinkEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinkEditForm.tsx",
+      "lineHash": "fa28591acee8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "192bbb2056ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "192bbb2056ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "2a72ae67326d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "2bc6d83c4d17",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/LinksTable.tsx",
+      "lineHash": "a8622f1455c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/[linkId]/LinkMetricsBar.tsx",
+      "lineHash": "e92d0a1a5682",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/links/[linkId]/LinkShareForm.tsx",
+      "lineHash": "9211a5652c85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelsTable.tsx",
+      "lineHash": "192bbb2056ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelsTable.tsx",
+      "lineHash": "a8622f1455c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/PixelsTable.tsx",
+      "lineHash": "a94675c848af",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/[pixelId]/PixelMetricsBar.tsx",
+      "lineHash": "e92d0a1a5682",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/pixels/[pixelId]/PixelShareForm.tsx",
+      "lineHash": "9211a5652c85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/settings/api-keys/ApiKeyAddForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/settings/preferences/TimezoneSetting.tsx",
+      "lineHash": "ea3a69d6b4ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/settings/preferences/TimezoneSetting.tsx",
+      "lineHash": "ebc88abb923a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/settings/security/PasswordEditForm.tsx",
+      "lineHash": "b6cd6d2ec9a3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/settings/security/PasswordEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamAddForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamJoinForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamMemberAddForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamsDataTable.tsx",
+      "lineHash": "1765914c0a0a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamsTable.tsx",
+      "lineHash": "54b4c02e39b2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamsTable.tsx",
+      "lineHash": "84b497d5683c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamsTable.tsx",
+      "lineHash": "94f0e20cbf19",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/TeamsTable.tsx",
+      "lineHash": "f9f19860a850",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamMemberEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamMembersTable.tsx",
+      "lineHash": "37defaba5ca8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamMembersTable.tsx",
+      "lineHash": "57621a49b69d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamMembersTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamMembersTable.tsx",
+      "lineHash": "836aed433680",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamSettings.tsx",
+      "lineHash": "c1e25a52e5d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamTwoFactorSettings.tsx",
+      "lineHash": "3df45abba0c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamWebsitesTable.tsx",
+      "lineHash": "37defaba5ca8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamWebsitesTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamWebsitesTable.tsx",
+      "lineHash": "b92d6c2113db",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/teams/[teamId]/TeamWebsitesTable.tsx",
+      "lineHash": "ef827a6d0e7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsiteAddForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsiteAddForm.tsx",
+      "lineHash": "d48036cb3210",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesDataTable.tsx",
+      "lineHash": "3685431f3307",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesTable.tsx",
+      "lineHash": "436e2494490b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/WebsitesTable.tsx",
+      "lineHash": "94f0e20cbf19",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/attribution/Attribution.tsx",
+      "lineHash": "4282def21df6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/attribution/AttributionPage.tsx",
+      "lineHash": "eb7010923a16",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/Funnel.tsx",
+      "lineHash": "d82ae91a860e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelBreakdown.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelBreakdown.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelBreakdown.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelChart.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/funnels/FunnelsPage.tsx",
+      "lineHash": "31efedcf7fbd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/goals/GoalBreakdown.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/goals/GoalBreakdown.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/goals/GoalBreakdown.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/goals/GoalEditForm.tsx",
+      "lineHash": "84f85c38fe14",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/goals/GoalsPage.tsx",
+      "lineHash": "1d4505bbd50d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+      "lineHash": "28ed3a797da3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+      "lineHash": "32317802341f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+      "lineHash": "36207ecd7c87",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+      "lineHash": "774329a0edc9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+      "lineHash": "a006e0253033",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "3741eefa8d82",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "4054a64b7e74",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "679ac13c30a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "7dc47e247b1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "9c401ba7a535",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "a939bf894b1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "f72111dded97",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/performance/Performance.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/retention/Retention.tsx",
+      "lineHash": "81213d27afae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/retention/Retention.tsx",
+      "lineHash": "da64bad4971d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/retention/Retention.tsx",
+      "lineHash": "da64bad4971d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/retention/Retention.tsx",
+      "lineHash": "da64bad4971d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/retention/Retention.tsx",
+      "lineHash": "da64bad4971d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/retention/Retention.tsx",
+      "lineHash": "f8af8499cacd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/revenue/RevenueChart.tsx",
+      "lineHash": "def322fd029e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/revenue/RevenueChart.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/revenue/RevenueMetricsTable.tsx",
+      "lineHash": "8237ae5f1bd9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/WebsiteChart.tsx",
+      "lineHash": "c2e6c3ff62df",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/WebsiteMenu.tsx",
+      "lineHash": "99b3b80b3051",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/cohorts/CohortEditForm.tsx",
+      "lineHash": "2ceca3fa05a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/cohorts/CohortEditForm.tsx",
+      "lineHash": "4026b58ef6dd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/cohorts/CohortEditForm.tsx",
+      "lineHash": "ef0ce0c4bb9e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/cohorts/CohortsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/cohorts/CohortsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/cohorts/CohortsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/compare/CompareTables.tsx",
+      "lineHash": "0f52a6c83ad5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "1e73640ea850",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "1e73640ea850",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "cae3dcbc3eda",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "cae3dcbc3eda",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/event-data/EventDataPivotTable.tsx",
+      "lineHash": "fd4dfca51861",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/events/EventsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/events/EventsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/events/EventsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/events/EventsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/events/EventsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/events/EventsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/google-ads/GoogleAdsChart.tsx",
+      "lineHash": "ce58a197b364",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/layout.tsx",
+      "lineHash": "ec6f34942246",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimeHeader.tsx",
+      "lineHash": "7bacbf17f6be",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimeHeader.tsx",
+      "lineHash": "c2b2b97c36f2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimeLog.tsx",
+      "lineHash": "d73142d1388b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimeLog.tsx",
+      "lineHash": "e7c175284e78",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimePaths.tsx",
+      "lineHash": "29c74c409f4f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/realtime/RealtimeReferrers.tsx",
+      "lineHash": "46f912f2ecfd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "692916806ab8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/SavedReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/SavedReplaysTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayback.tsx",
+      "lineHash": "2189b4f4762c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayer.tsx",
+      "lineHash": "443339bc6fcb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayer.tsx",
+      "lineHash": "5ff3a004c3a0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/replays/[replayId]/ReplayPlayer.tsx",
+      "lineHash": "a3cc3e75babc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/search-console/SearchConsoleChart.tsx",
+      "lineHash": "ce58a197b364",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/segments/SegmentEditForm.tsx",
+      "lineHash": "2ceca3fa05a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/segments/SegmentEditForm.tsx",
+      "lineHash": "4026b58ef6dd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/segments/SegmentEditForm.tsx",
+      "lineHash": "ef0ce0c4bb9e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/segments/SegmentsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/segments/SegmentsTable.tsx",
+      "lineHash": "6b5f5e981a6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/segments/SegmentsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/session-data/SessionDataPivotTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/session-data/SessionDataPivotTable.tsx",
+      "lineHash": "698daf24d19e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/session-data/SessionDataPivotTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/session-data/SessionDataPivotTable.tsx",
+      "lineHash": "cae3dcbc3eda",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/session-data/SessionDataPivotTable.tsx",
+      "lineHash": "fd4dfca51861",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionModal.tsx",
+      "lineHash": "bfc43b252c7e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionReplaysDataTable.tsx",
+      "lineHash": "dedbdad951a0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionReplaysTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionReplaysTable.tsx",
+      "lineHash": "692916806ab8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionReplaysTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "0b3323fc571d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "50d20ec8f680",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/sessions/SessionsTable.tsx",
+      "lineHash": "77faa33ff0ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx",
+      "lineHash": "2591427e0b1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx",
+      "lineHash": "64ddfb4df869",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx",
+      "lineHash": "6e630f5e592f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx",
+      "lineHash": "7fd81fe82327",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx",
+      "lineHash": "8c5181753e13",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/ShareEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/SharesTable.tsx",
+      "lineHash": "4de6d7b04143",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/(main)/websites/[websiteId]/settings/WebsiteEditForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/2fa/verify/route.ts",
+      "lineHash": "e8f3dbc9a409",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/boards/[boardId]/route.ts",
+      "lineHash": "7eed5aa5c8f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/links/[linkId]/route.ts",
+      "lineHash": "7eed5aa5c8f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/links/route.ts",
+      "lineHash": "b340bf65eea5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/pixels/[pixelId]/route.ts",
+      "lineHash": "7eed5aa5c8f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/pixels/route.ts",
+      "lineHash": "b340bf65eea5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/record/route.ts",
+      "lineHash": "2611d5fbf8d8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/send/request-schema.ts",
+      "lineHash": "5bd5b669cfa5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/share/[slug]/route.ts",
+      "lineHash": "2bce426ce1cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/share/id/[shareId]/route.ts",
+      "lineHash": "3f5445ed55e9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/share/id/[shareId]/route.ts",
+      "lineHash": "7eed5aa5c8f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/share/route.ts",
+      "lineHash": "7eed5aa5c8f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/users/[userId]/route.ts",
+      "lineHash": "8a23d9f4bdd9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/export/route.ts",
+      "lineHash": "b8f8c9321a5b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/replays/[replayId]/route.ts",
+      "lineHash": "261d693cf782",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/replays/[replayId]/route.ts",
+      "lineHash": "b1fe668a7db6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/route.ts",
+      "lineHash": "7eed5aa5c8f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/segments/[segmentId]/route.ts",
+      "lineHash": "f34e3de45480",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/segments/route.ts",
+      "lineHash": "e791d43212ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/[websiteId]/values/route.ts",
+      "lineHash": "916cb09aa009",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/api/websites/route.ts",
+      "lineHash": "b340bf65eea5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/login/LoginForm.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/login/LoginForm.tsx",
+      "lineHash": "db5525e59a28",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/login/two-factor/LoginTwoFactorPage.tsx",
+      "lineHash": "595a9787d0c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/app/login/two-factor/LoginTwoFactorPage.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/BarChart.tsx",
+      "lineHash": "0a29506a8064",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/BarChart.tsx",
+      "lineHash": "255dcbac27e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/BarChart.tsx",
+      "lineHash": "8f300bd80e50",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/BarChart.tsx",
+      "lineHash": "d47f2eb202d5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/BarChart.tsx",
+      "lineHash": "f8c34e935fd2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/Chart.tsx",
+      "lineHash": "260bf6c9edf5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/Chart.tsx",
+      "lineHash": "572d09485be4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/Chart.tsx",
+      "lineHash": "904f53cd92fe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/Chart.tsx",
+      "lineHash": "c9ebbfea526b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/Chart.tsx",
+      "lineHash": "c9ebbfea526b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/charts/DistributionBarChart.tsx",
+      "lineHash": "d47f2eb202d5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/DataGrid.tsx",
+      "lineHash": "2de0122ee04e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/DataGrid.tsx",
+      "lineHash": "5086c4230e9e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/DataGrid.tsx",
+      "lineHash": "c86cb3f8d680",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/FilterRecord.tsx",
+      "lineHash": "9e1675592601",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/FilterRecord.tsx",
+      "lineHash": "ebfd64a78579",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/FilterRecord.tsx",
+      "lineHash": "f31879da584b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/GridRow.tsx",
+      "lineHash": "75bbbbfe8aec",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/LinkButton.tsx",
+      "lineHash": "c0489b4904eb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/LoadingPanel.tsx",
+      "lineHash": "59b8988bcc29",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/LoadingPanel.tsx",
+      "lineHash": "b5d52fac5928",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/NavMenu.tsx",
+      "lineHash": "769d73147459",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/common/Panel.tsx",
+      "lineHash": "a635e4197c62",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useActiveUsersQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useAnalyticsQuery.ts",
+      "lineHash": "6c0b215c295c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useBoardsQuery.ts",
+      "lineHash": "ef401470cdeb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useDeleteQuery.ts",
+      "lineHash": "7cb2805a9812",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useEventDataPropertiesQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useLinksQuery.ts",
+      "lineHash": "f48feebd3518",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useLoginQuery.ts",
+      "lineHash": "e3786df429a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/usePixelsQuery.ts",
+      "lineHash": "e759b0eb751d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/usePropertyFieldsQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/usePropertyNumericSeriesQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/usePropertyValuesQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useSavedDefinitionsQuery.ts",
+      "lineHash": "08eb713a1548",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useSessionDataPropertiesQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useSessionDataValuesQuery.ts",
+      "lineHash": "ca0006e095d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useTeamMembersQuery.ts",
+      "lineHash": "e3acf6a050d8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useTeamWebsitesQuery.ts",
+      "lineHash": "e3acf6a050d8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useTeamsQuery.ts",
+      "lineHash": "65ac4dc75b2a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useTwoFactorVerifyMutation.ts",
+      "lineHash": "e61d4cf745b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useUpdateQuery.ts",
+      "lineHash": "1b81ead1fa48",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useUpdateQuery.ts",
+      "lineHash": "5486b0b3bbf0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useUpdateQuery.ts",
+      "lineHash": "635bfa886152",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useUserWebsitesQuery.ts",
+      "lineHash": "9242d1e6e047",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useUsersQuery.ts",
+      "lineHash": "aabfa03ae5ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useWebsiteEventsQuery.ts",
+      "lineHash": "6d53ae9cfec4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/queries/useWebsitesQuery.ts",
+      "lineHash": "9a4251e60e0b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "0dda0ffbd72c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "eddb45cd031f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useDocumentClick.ts",
+      "lineHash": "38e3442e1706",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useEscapeKey.ts",
+      "lineHash": "02d049657b3b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useEscapeKey.ts",
+      "lineHash": "37ebff52ce8e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useFilterParameters.ts",
+      "lineHash": "8f543d21d047",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useFilterParameters.ts",
+      "lineHash": "baef466f0168",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useFormat.ts",
+      "lineHash": "b73c3879140c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useGlobalState.ts",
+      "lineHash": "a412e5cef426",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useGlobalState.ts",
+      "lineHash": "c10a3d263e76",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useLocale.ts",
+      "lineHash": "04da109846e5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/usePagedQuery.ts",
+      "lineHash": "955e19bb628f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/hooks/useTimezone.ts",
+      "lineHash": "5a362a95be6f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/DateFilter.tsx",
+      "lineHash": "18c1f1592496",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/DateFilter.tsx",
+      "lineHash": "9bdf7ad6ba52",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/DateFilter.tsx",
+      "lineHash": "f359b56cb4fb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/DateFilter.tsx",
+      "lineHash": "f937c8662bb0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/DownloadButton.tsx",
+      "lineHash": "b5d52fac5928",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/DownloadButton.tsx",
+      "lineHash": "fec472981d3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/FieldFilters.tsx",
+      "lineHash": "3d926a72e16f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/FieldFilters.tsx",
+      "lineHash": "5a6f696ca0c4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/FilterEditForm.tsx",
+      "lineHash": "4df177fdb316",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/SavedDefinitionEditButton.tsx",
+      "lineHash": "99b3b80b3051",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/UserButton.tsx",
+      "lineHash": "913d65bb68e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/WebsiteDateFilter.tsx",
+      "lineHash": "ff094fa5e28f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/input/WebsiteFilterButton.tsx",
+      "lineHash": "8e455a530031",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/DatePickerForm.tsx",
+      "lineHash": "e4ba6983db71",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/EventsChart.tsx",
+      "lineHash": "13b1b4fa817d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/EventsChart.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/Legend.tsx",
+      "lineHash": "3b076feb8c80",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricCard.tsx",
+      "lineHash": "0878c00809f1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricLabel.tsx",
+      "lineHash": "314067ffeab8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsExpandedTable.tsx",
+      "lineHash": "0c18a0c0e7d3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsExpandedTable.tsx",
+      "lineHash": "dd195c0f9c46",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsExpandedTable.tsx",
+      "lineHash": "e687ede2e7c7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsTable.tsx",
+      "lineHash": "17e2d9f6460e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsTable.tsx",
+      "lineHash": "2ead7dc10f25",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsTable.tsx",
+      "lineHash": "553293ba8d17",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsTable.tsx",
+      "lineHash": "a3be840d3204",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/MetricsTable.tsx",
+      "lineHash": "e687ede2e7c7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/PageviewsChart.tsx",
+      "lineHash": "386fe4ae36d8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/PageviewsChart.tsx",
+      "lineHash": "386fe4ae36d8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/PageviewsChart.tsx",
+      "lineHash": "8b61ac7738b5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/PageviewsChart.tsx",
+      "lineHash": "8b61ac7738b5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/PageviewsChart.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/WorldMap.tsx",
+      "lineHash": "468ae0af10c1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/WorldMap.tsx",
+      "lineHash": "4c1009ee73d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/metrics/WorldMap.tsx",
+      "lineHash": "934a8adfe3bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/modals/TwoFactorDisableModal.tsx",
+      "lineHash": "c607db67e648",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/modals/TwoFactorSetupModal.tsx",
+      "lineHash": "595a9787d0c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/modals/TwoFactorSetupModal.tsx",
+      "lineHash": "79e1029a9fdd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/modals/TwoFactorSetupModal.tsx",
+      "lineHash": "95b7fcf7869d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/modals/TwoFactorSetupModal.tsx",
+      "lineHash": "aa11e74d0883",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/property-data/PropertyDateChart.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/property-data/PropertyFilters.tsx",
+      "lineHash": "9c88d463f659",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/property-data/PropertyFilters.tsx",
+      "lineHash": "9c88d463f659",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/property-data/PropertyNumericChart.tsx",
+      "lineHash": "f72e5f2696a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/share/SimpleShareCreateForm.tsx",
+      "lineHash": "2591427e0b1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/share/SimpleShareEditForm.tsx",
+      "lineHash": "2591427e0b1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/share/SimpleShareEditForm.tsx",
+      "lineHash": "7fd81fe82327",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/components/share/SimpleSharesTable.tsx",
+      "lineHash": "930a731ce989",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/analytics-query.ts",
+      "lineHash": "140f61d3ea9f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/auth.ts",
+      "lineHash": "b69665239d1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/auth.ts",
+      "lineHash": "c4135660b135",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/auth.ts",
+      "lineHash": "c4d8e2ec977e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/auth.ts",
+      "lineHash": "d268e79b56d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/charts.ts",
+      "lineHash": "9fb90c9b96e1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/charts.ts",
+      "lineHash": "d049d25ff1f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "27c9ed125f65",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "33587a3c2112",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "6dc6ba53526a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "86cf2b725151",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "9927f6c87e6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "9a1503270c97",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "ae4a5e209994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "ae4a5e209994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "ae4a5e209994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "d68892e84953",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "e077b0e34f96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "e07f5bbb66fa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "e67aa6aef221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "e67aa6aef221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "e67aa6aef221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "ec169160068a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "fe0f664be914",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/colors.ts",
+      "lineHash": "991739182896",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/crypto.ts",
+      "lineHash": "2f1ec2641a9f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/crypto.ts",
+      "lineHash": "9ef276235548",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/crypto.ts",
+      "lineHash": "c48d55f75367",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/data.ts",
+      "lineHash": "44cb50eebd3f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/data.ts",
+      "lineHash": "9aacb40d2239",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/data.ts",
+      "lineHash": "a2b5de98a824",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/data.ts",
+      "lineHash": "b18d40c7b898",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/data.ts",
+      "lineHash": "d5028294453e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/date.ts",
+      "lineHash": "8dcb4b0159ff",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/date.ts",
+      "lineHash": "dcd0c82f3ea6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/db.ts",
+      "lineHash": "65d28a0b934f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/detect.ts",
+      "lineHash": "933f1a511c25",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/fetch.ts",
+      "lineHash": "b5d52fac5928",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/filters.ts",
+      "lineHash": "36295a8415c1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/filters.ts",
+      "lineHash": "93a8b37fc631",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "262784955ca7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "35d2f405b40b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "516cadbbbc34",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "d7d9c9218f53",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/mcp/dispatch.ts",
+      "lineHash": "8b6fa69f6d07",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "04d29fdf06d8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "338c49f8783f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "4dca1e06044a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "709a9daf1c44",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "993bc10367e3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "af392ab95f3f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/params.ts",
+      "lineHash": "c2418f0708dd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "0afc344b32fb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "0d16d7c043fd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "0de0a400a388",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "12ec9ce307f2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "20954e6c9c6c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "2356f8732412",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "242cb79abfa0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "320d87573895",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "33587a3c2112",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "571f567e2323",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "7d1b622983f5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "86cf2b725151",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "9927f6c87e6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "a077370d0bec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "ae4a5e209994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "ae4a5e209994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "ae4a5e209994",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "cc0c32598dad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "d24667e1716f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "d68892e84953",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "e67aa6aef221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "e67aa6aef221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "e67aa6aef221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/react.ts",
+      "lineHash": "3e5bc4380552",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/react.ts",
+      "lineHash": "3e5bc4380552",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/react.ts",
+      "lineHash": "55752c6fd2cf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/react.ts",
+      "lineHash": "76829eb3e659",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/react.ts",
+      "lineHash": "aa767068134f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/redis.ts",
+      "lineHash": "9cbac0eae627",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/redis.ts",
+      "lineHash": "a273227ee1e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "296be235aef2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "2aab7caddf61",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "5c783e016849",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "6c1fa72ec8a5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "6db362698c89",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "8d9618d6054a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "c42e366c2c22",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "d3d29c0bed27",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "dc7027df3d28",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "e06721a02994",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "f46435d1f10b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/replay.ts",
+      "lineHash": "f7db85c9afad",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "1b1efb7628ce",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "34e8960a8a42",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "39be19e2fc56",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "4af254cab63a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "6135848d7f5e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "6e890aba72bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "7b176a0a78b8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/request.ts",
+      "lineHash": "cf66e3728cb9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "07e0a9cbd4a5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "25b3d28d13c0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "35576ed9cb75",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "74f47c2147ad",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "b22c972b01c7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "ca44e66ea8df",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/response.ts",
+      "lineHash": "fb2cff053cf5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/storage.ts",
+      "lineHash": "efaa39efe48a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/storage.ts",
+      "lineHash": "f47be1b7cd77",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/two-factor/rate-limit.ts",
+      "lineHash": "595a9787d0c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/two-factor/replay-prevention.ts",
+      "lineHash": "595a9787d0c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/types.ts",
+      "lineHash": "0276ef1f07f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/types.ts",
+      "lineHash": "ec01bc62f139",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/utils.ts",
+      "lineHash": "29eddad96c7f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/utils.ts",
+      "lineHash": "3428733b5c71",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/utils.ts",
+      "lineHash": "76090ae0d2e0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/utils.ts",
+      "lineHash": "8d6ab125712c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/utils.ts",
+      "lineHash": "c400b271e79b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/lib/utils.ts",
+      "lineHash": "d951ffb18926",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/board.ts",
+      "lineHash": "a5bc458390cb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/link.ts",
+      "lineHash": "11703e57b80d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/pixel.ts",
+      "lineHash": "064cf99b8481",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/report.ts",
+      "lineHash": "72c0ac7d9937",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/session.ts",
+      "lineHash": "e0e6e5494d0e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/sessionReplay.ts",
+      "lineHash": "d0a0133badc2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/team.ts",
+      "lineHash": "061cf6ec638c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/prisma/website.ts",
+      "lineHash": "5c87e1d9c91d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/errors/query.ts",
+      "lineHash": "8751871d3692",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/errors/query.ts",
+      "lineHash": "ac04f1f275c4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/errors/query.ts",
+      "lineHash": "f6b5616c3e93",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/errors/store.ts",
+      "lineHash": "67f826d23e4a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/events/getEventData.ts",
+      "lineHash": "a8ffdfe1af85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/events/getEventData.ts",
+      "lineHash": "a8ffdfe1af85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/events/saveEvent.ts",
+      "lineHash": "3a33a23308e8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "3d8536a85dac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "992f2565eacf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "992f2565eacf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "d8c3e1cf46cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "dcd016dbc751",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/getWeeklyTraffic.ts",
+      "lineHash": "0e6d242f503d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "35f97dfa14f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "3d8536a85dac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "d8c3e1cf46cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "d8c3e1cf46cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "dcd016dbc751",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/heatmap/extractHeatmapEvents.ts",
+      "lineHash": "3c63a77176bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/heatmap/getHeatmap.ts",
+      "lineHash": "cf738f00d257",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/heatmap/saveHeatmapEvents.ts",
+      "lineHash": "ebecf22debce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/journeys/getJourney.ts",
+      "lineHash": "47366fa758c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/journeys/getJourney.ts",
+      "lineHash": "8cb0147455f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/pageviews/getPageviewExpandedMetrics.ts",
+      "lineHash": "bf78a361afab",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/pageviews/getPageviewExpandedMetrics.ts",
+      "lineHash": "e65eebcedef4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/performance/getPerformanceStats.ts",
+      "lineHash": "c1016b05b15f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/replays/getReplayChunks.ts",
+      "lineHash": "892344f61413",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/replays/saveRecording.ts",
+      "lineHash": "5cdcdea00196",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/replays/saveRecording.ts",
+      "lineHash": "892344f61413",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/revenue/getRevenueMetrics.ts",
+      "lineHash": "f99050295de4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/sessions/tryClaimAnonymousSession.ts",
+      "lineHash": "922df7e0224e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/sessions/tryClaimAnonymousSession.ts",
+      "lineHash": "a3d080cc4f0f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/queries/sql/sessions/tryClaimAnonymousSession.ts",
+      "lineHash": "cd28acc4fd59",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/store/cache.ts",
+      "lineHash": "e80c3735dced",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/store/replays.ts",
+      "lineHash": "141d5c6577a6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "src/store/replays.ts",
+      "lineHash": "5f7a37629240",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/mcp/src/server.test.ts",
+      "lineHash": "0c0c938a2e96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "scripts/seed/generators/events.ts",
+      "lineHash": "1ce458c83002",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "scripts/test-api.ts",
+      "lineHash": "1b523582ec4d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/app/(main)/boards/[boardId]/BoardComponentSelect.tsx",
+      "lineHash": "4394f5c0cbc3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/heatmaps/Heatmap.tsx",
+      "lineHash": "64a06c2beca2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/app/api/record/route.ts",
+      "lineHash": "841f71a5042f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/app/api/send/route.ts",
+      "lineHash": "841f71a5042f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/lib/auth.ts",
+      "lineHash": "59345b360d87",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "e21c1269369d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/lib/date.ts",
+      "lineHash": "fe6c523c6fce",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "e21c1269369d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/openapi/source-analysis.ts",
+      "lineHash": "728b76373dbc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/openapi/source-analysis.ts",
+      "lineHash": "89b8d48d9383",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/queries/sql/heatmap/extractHeatmapEvents.ts",
+      "lineHash": "3c63a77176bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "5da50662312f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/heatmaps/Heatmap.tsx",
+      "lineHash": "7b5ff8cbb7ea",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "f23906dfdad4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/lib/constants.ts",
+      "lineHash": "09ad974d1eb3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "af9c803e4b99",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/openapi/operation-descriptions.ts",
+      "lineHash": "480b771a121c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/openapi/source-analysis.ts",
+      "lineHash": "7b16a4dc05f4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "src/queries/sql/heatmap/getHeatmap.ts",
+      "lineHash": "190a32f29ab0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/components/hooks/queries/usePropertyArraySeriesQuery.ts",
+      "lineHash": "80f32497be87",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/components/hooks/queries/usePropertyDateSeriesQuery.ts",
+      "lineHash": "2e35fd9f3a24",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/components/hooks/queries/usePropertyNumericSeriesQuery.ts",
+      "lineHash": "479ac364f9a5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/components/hooks/queries/usePropertyNumericStatsQuery.ts",
+      "lineHash": "96290007c297",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/components/hooks/queries/usePropertySeriesQuery.ts",
+      "lineHash": "bb12a1d10ffa",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/components/hooks/queries/usePropertyValuesQuery.ts",
+      "lineHash": "d5f51710450f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/queries/sql/events/getEventDataNumericSeries.ts",
+      "lineHash": "3d8536a85dac",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "src/queries/sql/events/getEventDataNumericSeries.ts",
+      "lineHash": "dcd016dbc751",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "stray-console",
+      "file": "src/lib/detect.ts",
+      "lineHash": "1fbd3697636b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "627b480ba02b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "76e66845cc58",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "b48eaf5987a5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "c25678412d9f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/components/hooks/useApi.ts",
+      "lineHash": "e23406a2708c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "97808b8b8f89",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/lib/fetch.ts",
+      "lineHash": "2d5a710d466e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/permissions/website.ts",
+      "lineHash": "5e2db5382efe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/prisma/team.ts",
+      "lineHash": "4e773ecc06e3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/prisma/team.ts",
+      "lineHash": "4e773ecc06e3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/prisma/user.ts",
+      "lineHash": "4e773ecc06e3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/prisma/user.ts",
+      "lineHash": "4e773ecc06e3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/prisma/website.ts",
+      "lineHash": "62203ebf5ad8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/prisma/website.ts",
+      "lineHash": "62203ebf5ad8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/attribution/getAttribution.ts",
+      "lineHash": "0d29e043a1c7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/attribution/getAttribution.ts",
+      "lineHash": "eaffe410ad2d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getEventData.ts",
+      "lineHash": "cad229db6d4f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getEventData.ts",
+      "lineHash": "cad229db6d4f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getEventDataNumericStats.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getEventDataStats.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getWebsiteEventStats.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getWebsiteEventStats.ts",
+      "lineHash": "e8f6ebc6a16d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getWebsiteEvents.ts",
+      "lineHash": "3f7f897c839c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/events/getWebsiteEvents.ts",
+      "lineHash": "97808b8b8f89",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/funnels/getFunnel.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/getChannelMetrics.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/getWebsiteStats.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/getWebsiteStats.ts",
+      "lineHash": "e8f6ebc6a16d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/getWeeklyTraffic.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/getWeeklyTraffic.ts",
+      "lineHash": "21bb180d0df4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/goals/getGoal.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/journeys/getJourney.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/journeys/getJourney.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/performance/getPerformanceStats.ts",
+      "lineHash": "594d935b37ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/performance/getPerformanceStats.ts",
+      "lineHash": "c1016b05b15f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/revenue/getRevenueStats.ts",
+      "lineHash": "02496335a946",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/revenue/getRevenueStats.ts",
+      "lineHash": "6f6daf432de5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/sessions/getLinkedDistinctIds.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/sessions/getLinkedDistinctIds.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/sessions/getSessionDataNumericStats.ts",
+      "lineHash": "fec8a6616a0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/sessions/getWebsiteSession.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/queries/sql/sessions/getWebsiteSession.ts",
+      "lineHash": "1a1c76aec446",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "src/store/version.ts",
+      "lineHash": "1caa7530483c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "tsconfig-strict-disabled",
+      "file": "tsconfig.json",
+      "lineHash": "8170b5e040a2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": ".eloqnt/config.ts",
+      "lineHash": "3745eb93a82b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "docker/proxy.ts",
+      "lineHash": "57017b0122ef",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/input/BounceFilter.tsx",
+      "lineHash": "7b5ff8cbb7ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/input/PanelButton.tsx",
+      "lineHash": "c533a4558208",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/input/RefreshButton.tsx",
+      "lineHash": "7bd4ca9f908b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/input/SegmentSaveButton.tsx",
+      "lineHash": "077f80160e8f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/input/SettingsButton.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/svg/Calendar.tsx",
+      "lineHash": "dd8e0eca9c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/svg/Clock.tsx",
+      "lineHash": "dd8e0eca9c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/svg/Globe.tsx",
+      "lineHash": "dd8e0eca9c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/svg/Link.tsx",
+      "lineHash": "dd8e0eca9c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/svg/Moon.tsx",
+      "lineHash": "dd8e0eca9c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/components/svg/Sun.tsx",
+      "lineHash": "dd8e0eca9c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/i18n/request.ts",
+      "lineHash": "b1203fe54dcf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "src/lib/react.ts",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/api-client/src/generated/types.ts",
+      "lineHash": "19b160585a6c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/api-client/src/generated/types.ts",
+      "lineHash": "46babd824da9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/api-client/src/http.ts",
+      "lineHash": "1a9d18e5a829",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/api-client/src/http.ts",
+      "lineHash": "752df6c49af2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/lib/dates.ts",
+      "lineHash": "1140b77b553a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/lib/dates.ts",
+      "lineHash": "89fc618fba24",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/lib/tool.ts",
+      "lineHash": "14889a1523e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/lib/tool.ts",
+      "lineHash": "c2dfe7329bb6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "001d2a7da13d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "01671347885f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "059a3a2042d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "0a37b1afcac9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "1576c5d34480",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "1f1ffd7c3253",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "24d88bc9ed0b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "2728d41b63a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "2f89abc890c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "4cdccf38b0bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "65fae12a1f1e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "663895a6b97c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "6a3f48d1c5af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "a5a6bd4bf80b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "a6a1f8425d96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "bbe1f8ecb54c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "bcb0a6048b31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "be3e2e31dc39",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "c43410acc253",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "c7999cc748da",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "cd27d2df73b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "e514abd9d7fa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/index.ts",
+      "lineHash": "e9bf499de6d5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/mcp/src/tools/metrics.ts",
+      "lineHash": "0a00f20afbda",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/components/charts/DistributionBarChart.tsx",
+      "lineHash": "c53a4167ce48",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/components/common/ComboBox.tsx",
+      "lineHash": "76441cb92520",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/analytics-schema.ts",
+      "lineHash": "6a9d74ed533a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/analytics-schema.ts",
+      "lineHash": "91d5dc064f63",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/analytics-schema.ts",
+      "lineHash": "cabac2dbe249",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/api-key.ts",
+      "lineHash": "5b9fc53cfb07",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/api-key.ts",
+      "lineHash": "8c551b39563c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/api-key.ts",
+      "lineHash": "931765067b7b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/auth.ts",
+      "lineHash": "ddb1983b96ce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/boards.ts",
+      "lineHash": "6c9a5b592c2e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/boards.ts",
+      "lineHash": "8a0b0fce3da8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/colors.ts",
+      "lineHash": "20d2c1d1f601",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/colors.ts",
+      "lineHash": "991739182896",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/constants.ts",
+      "lineHash": "09f33b0f81b0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/constants.ts",
+      "lineHash": "56768fa2ab58",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/data.ts",
+      "lineHash": "b18d40c7b898",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/data.ts",
+      "lineHash": "d5028294453e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/data.ts",
+      "lineHash": "fe92c75513ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/detect.ts",
+      "lineHash": "58af579b6c4f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/errors/schema.ts",
+      "lineHash": "60d14566d605",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/errors/schema.ts",
+      "lineHash": "d16a6c4f8ada",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/errors/schema.ts",
+      "lineHash": "f647c0b119c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/fetch.ts",
+      "lineHash": "03a7796f7280",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/ip.ts",
+      "lineHash": "bdd42aff7982",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "b492345464f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/lang.ts",
+      "lineHash": "7cea65c2bdd6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/load.ts",
+      "lineHash": "a213e6282fe5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/load.ts",
+      "lineHash": "ab53c5c56279",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/load.ts",
+      "lineHash": "be5f35483867",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/mcp/dispatch.ts",
+      "lineHash": "2d68f48f98e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/mcp/dispatch.ts",
+      "lineHash": "6fc8a7b865af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/params.ts",
+      "lineHash": "04d29fdf06d8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/params.ts",
+      "lineHash": "993bc10367e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/redis.ts",
+      "lineHash": "2b855f08403c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/redis.ts",
+      "lineHash": "6f8fb9b2554d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/replay.ts",
+      "lineHash": "d86cc4476903",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/replay.ts",
+      "lineHash": "dc7027df3d28",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/request.ts",
+      "lineHash": "254ba78d90ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/request.ts",
+      "lineHash": "39be19e2fc56",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/request.ts",
+      "lineHash": "7422a4ca1959",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/return-url.ts",
+      "lineHash": "7deea7930dfd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/return-url.ts",
+      "lineHash": "a139e07e2029",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "44035d71f5ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "4b115eb6b510",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "77c54cf659a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "8384cab3995c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "b35579cf102d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "bea4821cb135",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/lib/schema.ts",
+      "lineHash": "f1202787c1ce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/openapi/operation-ids.ts",
+      "lineHash": "ac4facee89dc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/events/getEventDataUsage.ts",
+      "lineHash": "a6daaaf7ae76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/events/getEventUsage.ts",
+      "lineHash": "8b3fddcbe5ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/getChannelExpandedMetrics.ts",
+      "lineHash": "5c1f06fb9f7b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/heatmap/extractHeatmapEvents.ts",
+      "lineHash": "3c63a77176bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/heatmap/extractHeatmapEvents.ts",
+      "lineHash": "5eddb6cb4619",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/pageviews/getPageviewMetrics.ts",
+      "lineHash": "db097ba93fa4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/revenue/getRevenueStats.ts",
+      "lineHash": "f12f1cbe260c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/revenue/importedRevenue.ts",
+      "lineHash": "2243a473d27e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "src/queries/sql/revenue/importedRevenue.ts",
+      "lineHash": "c069325ffacc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "src/app/(main)/websites/[websiteId]/WebsiteHeader.tsx",
+      "lineHash": "30ce84b43335",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "src/app/(main)/websites/[websiteId]/WebsiteHeader.tsx",
+      "lineHash": "30ce84b43335",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-import",
+      "file": "src/components/metrics/WorldMap.tsx",
+      "lineHash": "59307ac7299b",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

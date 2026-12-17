@@ -1,0 +1,1283 @@
+{
+  "repo": "outline",
+  "commit": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "array-repeated-find",
+      "file": "server/routes/api/authenticationProviders/authenticationProviders.ts",
+      "lineHash": "5595559c6b97",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/editor/menus/code.tsx",
+      "lineHash": "33ac6ae8cd20",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/hooks/useEmbeds.ts",
+      "lineHash": "671d3610e280",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/models/base/Model.ts",
+      "lineHash": "3e9efc9e36c9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/scenes/Document/components/Comments/LightboxComments.tsx",
+      "lineHash": "f75fcc7dc7fa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/scenes/Settings/Embeds.tsx",
+      "lineHash": "5bf647f83abf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/GroupsStore.ts",
+      "lineHash": "2cf1b82d7055",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/GroupsStore.ts",
+      "lineHash": "c6c3a272f010",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/GroupsStore.ts",
+      "lineHash": "c6c3a272f010",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/UsersStore.ts",
+      "lineHash": "1b755cbf24e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/UsersStore.ts",
+      "lineHash": "5ac29a24a0b0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/UsersStore.ts",
+      "lineHash": "5dc6a90ef3ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "app/stores/UsersStore.ts",
+      "lineHash": "5dc6a90ef3ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/commands/teamUpdater.ts",
+      "lineHash": "425bbfaad8d4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/models/base/Model.ts",
+      "lineHash": "310486b713fd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/models/base/Model.ts",
+      "lineHash": "72326768d556",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/models/base/Model.ts",
+      "lineHash": "aeaf6244eb6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/queues/tasks/CommentCreatedNotificationsTask.ts",
+      "lineHash": "df528abd5568",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "142ca45d5b81",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "142ca45d5b81",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "df528abd5568",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "df528abd5568",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/routes/api/collections/collections.test.ts",
+      "lineHash": "fd338e14c8b2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "shared/editor/plugins/TableFilterPlugin.ts",
+      "lineHash": "64876f6d6356",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "shared/editor/lib/prosemirror-recreate-transform/getFromPath.ts",
+      "lineHash": "10d9502ac7cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "app/actions/definitions/developer.tsx",
+      "lineHash": "d45509cc19e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "app/stores/AuthStore.ts",
+      "lineHash": "f835b0ee4edb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "app/stores/UiStore.ts",
+      "lineHash": "f835b0ee4edb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "app/components/DragAndDrop/DragAndDropProvider.tsx",
+      "lineHash": "14f54dd5eca5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "app/components/DragAndDrop/DragAndDropProvider.tsx",
+      "lineHash": "57c0597b6cee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "app/editor/extensions/DragHandle.ts",
+      "lineHash": "70a7f5f04adf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "app/hooks/useKeyboardStickyOffset.ts",
+      "lineHash": "c5060a10d21c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "b21b2c15ab3b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "app/scenes/Document/components/PresentationMode.tsx",
+      "lineHash": "7e1f5c3aaea0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "shared/editor/nodes/TableHeader.ts",
+      "lineHash": "fa973f0fba09",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "shared/editor/nodes/TableRow.ts",
+      "lineHash": "fa973f0fba09",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "shared/editor/nodes/TableView.ts",
+      "lineHash": "0ea34a91f7bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "filter-for-existence",
+      "file": "app/components/Sidebar/components/SharedWithMeLink.tsx",
+      "lineHash": "492353d1d3ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/migrations/baseline/schema.sql",
+      "lineHash": "01de1a643994",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/migrations/baseline/schema.sql",
+      "lineHash": "7d857a820ae9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/migrations/baseline/schema.sql",
+      "lineHash": "d856bc35b445",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/migrations/baseline/schema.sql",
+      "lineHash": "ef88f06e0386",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/migrations/baseline/schema.sql",
+      "lineHash": "f41686aaf09a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "shared/editor/lib/ChangesetHelper.ts",
+      "lineHash": "a47e331fb54e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "loop-copy-accumulator",
+      "file": "server/utils/getInstallationInfo.ts",
+      "lineHash": "053c59051360",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "15a1d9ea53a4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "1852149d4220",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "58a779200d51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "818662f3a59a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "98d6cf1a4924",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "a4517ac8b6ff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "d304b1cb41e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "e7810e020bab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "app/scenes/Document/components/MultiplayerEditor.tsx",
+      "lineHash": "f8c673c1c46b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-crypto-in-async",
+      "file": "server/utils/passport.ts",
+      "lineHash": "0c65000faa11",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "0d1b3f76b21f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "1024a0982902",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "1024a0982902",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "573cb439513e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "67351b2f9eb7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "6ca6f3e1b239",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "6ee740cfd561",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "build.js",
+      "lineHash": "bc8bd77822ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "c105c2ce822f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "cb30760c097d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "cb30760c097d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "cb30760c097d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "plugins/storage/server/api/files.test.ts",
+      "lineHash": "cb30760c097d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/utils/environment.test.ts",
+      "lineHash": "68bc544838ff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/utils/environment.test.ts",
+      "lineHash": "fb6d65534bff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-cartesian-include",
+      "file": "server/models/User.ts",
+      "lineHash": "b3f112b157a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-count-materialization",
+      "file": "server/queues/tasks/JSONAPIImportTask.test.ts",
+      "lineHash": "831fee97948f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-count-materialization",
+      "file": "server/queues/tasks/JSONAPIImportTask.test.ts",
+      "lineHash": "831fee97948f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "plugins/slack/server/api/hooks.ts",
+      "lineHash": "152bf9c27b43",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/commands/documentPermanentDeleter.ts",
+      "lineHash": "e04315b6a1ee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/commands/groupsSyncer.ts",
+      "lineHash": "0d502ddb1da6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/commands/groupsSyncer.ts",
+      "lineHash": "717276809fab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "73f2c7b3fae3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "de2110f834af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "de2110f834af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "a14c764b90f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CollectionCreatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentCreatedNotificationsTask.ts",
+      "lineHash": "34a733a9533c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentCreatedNotificationsTask.ts",
+      "lineHash": "c05c079a9bb5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentCreatedNotificationsTask.ts",
+      "lineHash": "d06df85bdb9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentCreatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "08f22208d4b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "c05c079a9bb5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "d06df85bdb9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentAccessRequestNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "7017f494c756",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "c05c079a9bb5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "d06df85bdb9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "e73fcef8db33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/GroupMentionedInCommentNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/JSONAPIImportTask.test.ts",
+      "lineHash": "c5a5c2a741ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "7017f494c756",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "c05c079a9bb5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "d06df85bdb9c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "e73fcef8db33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/queues/tasks/UploadAttachmentsForImportTask.ts",
+      "lineHash": "a58e7efffc24",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/routes/api/collections/collections.test.ts",
+      "lineHash": "6cc4af6e6004",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/routes/api/developer/developer.ts",
+      "lineHash": "5c78c4b01f8c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/routes/api/documents/documents.test.ts",
+      "lineHash": "829aa0cf12ab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "server/scripts/20210716000000-backfill-revisions.ts",
+      "lineHash": "ceb6974cc363",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "app/components/Lightbox.tsx",
+      "lineHash": "471bc52769bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "app/scenes/Shared/index.tsx",
+      "lineHash": "f47b8855be6e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/components/HoverPreview/HoverPreviewIssue.tsx",
+      "lineHash": "4cb84d49a9ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/components/HoverPreview/HoverPreviewProject.tsx",
+      "lineHash": "4cb84d49a9ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/components/KeyboardShortcut.tsx",
+      "lineHash": "21d7c4f31e83",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/components/PinnedDocuments.tsx",
+      "lineHash": "dca0f00dc908",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/components/Table.tsx",
+      "lineHash": "b314e121d14f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/components/Table.tsx",
+      "lineHash": "dd7d3897f0bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/editor/components/ToolbarMenu.tsx",
+      "lineHash": "69651cb0edc8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/editor/components/ToolbarMenu.tsx",
+      "lineHash": "953064be731e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/editor/components/ToolbarMenu.tsx",
+      "lineHash": "953064be731e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "app/editor/index.tsx",
+      "lineHash": "526748b05fe9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "plugins/webhooks/client/components/WebhookSubscriptionForm.tsx",
+      "lineHash": "53462918ec85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-index-as-key",
+      "file": "shared/editor/components/Image.tsx",
+      "lineHash": "172b7a8efef7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Collection/index.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "app/scenes/Home.tsx",
+      "lineHash": "fd058f795129",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "app/components/Analytics.tsx",
+      "lineHash": "5966fa065697",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "1538970e9862",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-missing-cleanup",
+      "file": "app/hooks/useInterval.ts",
+      "lineHash": "95dcf03f708e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "app/components/DefaultCollectionInputSelect.tsx",
+      "lineHash": "c9ffb7a4633a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "app/components/Menu/transformer.tsx",
+      "lineHash": "e5c2559e7856",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "app/stores/FileOperationsStore.ts",
+      "lineHash": "121031b4f101",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "app/stores/FileOperationsStore.ts",
+      "lineHash": "dca0e1ef64d2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "shared/editor/lib/ExtensionManager.ts",
+      "lineHash": "49780b147fd9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "shared/editor/lib/ExtensionManager.ts",
+      "lineHash": "815f4ac0e456",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "shared/editor/lib/ExtensionManager.ts",
+      "lineHash": "c400f13497d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "shared/editor/lib/filterExcessSeparators.ts",
+      "lineHash": "e5c2559e7856",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "shared/editor/nodes/Heading.ts",
+      "lineHash": "b3e46fe86d90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/queues/tasks/MarkdownAPIImportTask.test.ts",
+      "lineHash": "12d50839fde9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/routes/api/collections/collections.test.ts",
+      "lineHash": "fbf38ef06c35",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/routes/api/groupMemberships/groupMemberships.ts",
+      "lineHash": "e3c7d867d97a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/routes/api/relationships/relationships.test.ts",
+      "lineHash": "7293266a816f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "plugins/slack/server/api/hooks.ts",
+      "lineHash": "13bd4b4a2424",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/commands/documentDuplicator.ts",
+      "lineHash": "b042e4ef53f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/models/helpers/Filters.ts",
+      "lineHash": "e47065f50127",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/models/helpers/NotificationHelper.ts",
+      "lineHash": "183ae3e83636",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/models/helpers/NotificationHelper.ts",
+      "lineHash": "6fa21e6e656b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "1e40addf6103",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "3aebafd3992c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "2ebf3fbd4568",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "2ebf3fbd4568",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/processors/WebsocketsProcessor.ts",
+      "lineHash": "9420578eab5f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/CommentCreatedNotificationsTask.ts",
+      "lineHash": "6fa21e6e656b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "6fa21e6e656b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/CommentUpdatedNotificationsTask.ts",
+      "lineHash": "ef31bd85fa47",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "6fa21e6e656b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/DocumentPublishedNotificationsTask.ts",
+      "lineHash": "bbc84c810610",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/GroupMentionedInCommentNotificationsTask.ts",
+      "lineHash": "19027d848b40",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "6fa21e6e656b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/RevisionCreatedNotificationsTask.ts",
+      "lineHash": "bbc84c810610",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "service-query-in-loop",
+      "file": "server/queues/tasks/RevokeUserNotificationsTask.ts",
+      "lineHash": "49641fce0870",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "app/utils/autotrack.js",
+      "lineHash": "5c82f39ac1d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "shared/utils/date.ts",
+      "lineHash": "97a79f6c2013",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "shared/utils/date.ts",
+      "lineHash": "9c5703559c9e",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

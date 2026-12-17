@@ -4,6 +4,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/admin-x-framework/src/utils/analytics.ts",
     "line": 51,
+    "code": "b2e20d968fb2",
     "verdict": "fp",
     "note": "previous filter list is a handful of entries, lookup cost is negligible"
   },
@@ -12,6 +13,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/admin/src/members/use-member-filter-fields.ts",
     "line": 239,
+    "code": "7e770fb9f7c4",
     "verdict": "fp",
     "note": "selected filter values against the few offer options in an admin filter"
   },
@@ -20,6 +22,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/admin/src/members/use-member-filter-fields.ts",
     "line": 262,
+    "code": "1dd455d938c4",
     "verdict": "fp",
     "note": "selected filter values against the few offer options in an admin filter"
   },
@@ -28,6 +31,7 @@
     "ruleId": "array-repeated-find",
     "file": "tools/gx/services-verify.ts",
     "line": 201,
+    "code": "16662bd14d52",
     "verdict": "fp",
     "note": "developer tooling over a short specialist list"
   },
@@ -36,6 +40,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/activitypub/src/utils/image.ts",
     "line": 12,
+    "code": "324fc5590084",
     "verdict": "fp",
     "note": "browser fetch in a frontend app, the Node undici default does not apply"
   },
@@ -44,6 +49,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/announcement-bar/src/utils/api.ts",
     "line": 32,
+    "code": "4d709d486e10",
     "verdict": "fp",
     "note": "browser widget fetch"
   },
@@ -52,6 +58,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "apps/admin/src/automations/components/canvas/automation-canvas.tsx",
     "line": 453,
+    "code": "b4e4040f9ae9",
     "verdict": "tp",
     "note": "object spread of the accumulator for each change"
   },
@@ -60,6 +67,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "e2e/helpers/pages/admin/members/members-list-page.ts",
     "line": 390,
+    "code": "fc8006a3494b",
     "verdict": "fp",
     "note": "e2e test helper"
   },
@@ -68,6 +76,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "ghost/core/server/web/admin/controller.js",
     "line": 34,
+    "code": "b22561b6cb4d",
     "verdict": "missed",
     "note": "readFileSync and md5 of the admin template on every request"
   },
@@ -76,6 +85,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "tools/scripts/lib/ghost-dev-env.ts",
     "line": 176,
+    "code": "36e6866b125c",
     "verdict": "fp",
     "note": "developer tooling script"
   },
@@ -84,6 +94,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/admin-x-framework/src/test/acceptance.ts",
     "line": 48,
+    "code": "09f8ab99c5b4",
     "verdict": "fp",
     "note": "test helper over a few mocked requests"
   },
@@ -92,6 +103,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/shade/src/components/patterns/filters.tsx",
     "line": 1069,
+    "code": "45f475a885e1",
     "verdict": "tp",
     "note": "array spread of the accumulator per field group"
   },
@@ -100,6 +112,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "ghost/core/server/api/endpoints/utils/public-cache-keys.ts",
     "line": 39,
+    "code": "4810b6604033",
     "verdict": "fp",
     "note": "accumulates a few option keys"
   },
@@ -108,6 +121,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/admin-x-framework/src/utils/api/update-queries.ts",
     "line": 56,
+    "code": "a77a383aabc9",
     "verdict": "tp",
     "note": "object spread of the accumulator across every record of an API response"
   },
@@ -116,6 +130,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/admin/src/settings/advanced/history-modal.tsx",
     "line": 420,
+    "code": "0849efb4d368",
     "verdict": "fp",
     "note": "merges the seven date parts of one timestamp"
   },
@@ -124,6 +139,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/admin/src/settings/site/design-and-branding/theme-preview.tsx",
     "line": 63,
+    "code": "1aa7bacca5d6",
     "verdict": "fp",
     "note": "merges the few theme settings of one theme"
   },
@@ -132,6 +148,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "ghost/core/server/services/app-installations/load-manifest.ts",
     "line": 146,
+    "code": "2051d2544b37",
     "verdict": "tp",
     "note": "two independent thumbprints awaited in sequence"
   },
@@ -140,6 +157,7 @@
     "ruleId": "service-query-in-loop",
     "file": "ghost/core/server/services/link-tracking/link-click-repository.js",
     "line": 50,
+    "code": "0393b34fe482",
     "verdict": "missed",
     "note": "Member.findOne per model inside a loop"
   },
@@ -148,6 +166,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "apps/activitypub/src/views/inbox/components/reader.tsx",
     "line": 839,
+    "code": "e5396692f79f",
     "verdict": "fp",
     "note": "browser scroll position map, lives with one tab session"
   },
@@ -156,6 +175,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "e2e/helpers/services/apps/fixture-app.ts",
     "line": 201,
+    "code": "be91ca6b691b",
     "verdict": "fp",
     "note": "e2e fixture proxy"
   },
@@ -164,6 +184,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "docker/dev-gateway/Dockerfile",
     "line": 5,
+    "code": "b01b509c6ac6",
     "verdict": "tp",
     "note": "final caddy stage has no USER and caddy runs as root"
   },
@@ -172,6 +193,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "docker/fake-upgrades/Dockerfile",
     "line": 3,
+    "code": "91d31fbdf87d",
     "verdict": "fp",
     "note": "developer tooling image for upgrade tests"
   },
@@ -180,14 +202,16 @@
     "ruleId": "knex-raw-dynamic-text",
     "file": "ghost/core/server/services/email-service/newsletter-email-event-storage.js",
     "line": 359,
-    "verdict": "missed",
-    "note": "id and timestamp are interpolated into CASE clause SQL text"
+    "code": "c6373b3ccc8e",
+    "verdict": "fp",
+    "note": "Not reachable by attacker text. id is email_recipients.id read back from the database (email-event-processor.js:235-241) and timestamp is always moment.utc(...).format('YYYY-MM-DD HH:mm:ss') (lines 50, 85, 125), so neither can carry quotes. Matches the policy for the Directus allowlist-checked defaultValue site. Formerly labelled missed; see reviews/disputed-security-misses.md."
   },
   {
     "pillar": "sec",
     "ruleId": "open-redirect",
     "file": "ghost/core/server/services/members/middleware.js",
     "line": 544,
+    "code": "0e3c0d57a80c",
     "verdict": "fp",
     "note": "referrer is checked with isSiteUrl so the redirect stays on the site"
   },
@@ -196,6 +220,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/activitypub/src/views/inbox/components/reader.tsx",
     "line": 353,
+    "code": "559d7f1587be",
     "verdict": "fp",
     "note": "handler only sets iframe height; no sensitive effect"
   },
@@ -204,6 +229,7 @@
     "ruleId": "deep-control-flow",
     "file": ".lintstagedrc.cjs",
     "line": 54,
+    "code": "cf31f6b3d23c",
     "verdict": "tp",
     "note": "for>for>if>for>if nesting in expandPattern"
   },
@@ -212,6 +238,7 @@
     "ruleId": "large-module",
     "file": "apps/activitypub/src/api/activitypub.ts",
     "line": 1,
+    "code": "aedf05e5d3dd",
     "verdict": "tp",
     "note": "797-line API client module with one huge class"
   },
@@ -220,6 +247,7 @@
     "ruleId": "large-class",
     "file": "apps/activitypub/src/api/activitypub.ts",
     "line": 320,
+    "code": "1055aff4b49b",
     "verdict": "tp",
     "note": "ActivityPubAPI class with 55 methods"
   },
@@ -228,6 +256,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/activitypub/src/components/feed/feed-item.tsx",
     "line": 78,
+    "code": "c4b2562051ce",
     "verdict": "tp",
     "note": "renderFeedAttachment: many nested branches and nested switch/default"
   },
@@ -236,6 +265,7 @@
     "ruleId": "long-parameter-list",
     "file": "apps/admin/src/analytics/hooks/use-newsletter-period-stats.ts",
     "line": 48,
+    "code": "e8c97e4a2ea2",
     "verdict": "tp",
     "note": "six positional string params on fetchNewsletterPeriodStats"
   },
@@ -244,6 +274,7 @@
     "ruleId": "dependency-cycle",
     "file": "e2e/data-factory/factories/automated-email-factory.ts",
     "line": 1,
+    "code": "b05a27196e16",
     "verdict": "tp",
     "note": "factory imports its own barrel @/data-factory"
   },
@@ -252,6 +283,7 @@
     "ruleId": "dependency-cycle",
     "file": "e2e/helpers/pages/admin/admin-page.ts",
     "line": 1,
+    "code": "b141fcd12df7",
     "verdict": "tp",
     "note": "AdminPage imports BasePage via pages barrel"
   },
@@ -260,6 +292,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "apps/activitypub/src/lib/feature-flags.tsx",
     "line": 27,
+    "code": "cdd7d8d11bdc",
     "verdict": "tp",
     "note": "corrupt localStorage value crashes state initializer"
   },
@@ -268,6 +301,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "apps/activitypub/src/utils/image.ts",
     "line": 19,
+    "code": "699de5078025",
     "verdict": "tp",
     "note": "FileReader promise returned inside try; onerror bypasses catch"
   },
@@ -276,6 +310,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "apps/activitypub/src/views/preferences/components/bluesky-sharing.tsx",
     "line": 114,
+    "code": "ec51b05ef642",
     "verdict": "tp",
     "note": "mutateAsync awaited in setInterval async callback, no catch"
   },
@@ -284,6 +319,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "apps/admin-x-framework/test/unit/utils/api/fetch-api.test.tsx",
     "line": 49,
+    "code": "3ae7f6d9b00f",
     "verdict": "fp",
     "note": "test server code"
   },
@@ -292,6 +328,7 @@
     "ruleId": "frontend-barrel-heavy-import",
     "file": "apps/admin/src/analytics/hooks/use-growth-stats.ts",
     "line": 1,
+    "code": "98ee9b510991",
     "verdict": "tp",
     "note": "whole moment root imported in admin client bundle"
   },
@@ -300,6 +337,7 @@
     "ruleId": "frontend-barrel-heavy-import",
     "file": "apps/admin/src/analytics/views/stats/growth/components/new-subscribers-cadence.tsx",
     "line": 2,
+    "code": "98ee9b510991",
     "verdict": "tp",
     "note": "whole moment root imported in client bundle"
   },
@@ -308,6 +346,7 @@
     "ruleId": "frontend-barrel-heavy-import",
     "file": "apps/admin/src/analytics/views/stats/growth/components/paid-subscription-change-chart.tsx",
     "line": 2,
+    "code": "98ee9b510991",
     "verdict": "tp",
     "note": "whole moment root imported in client bundle"
   },
@@ -316,6 +355,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "apps/admin/src/comments/analytics/comments-analytics-rail.tsx",
     "line": 35,
+    "code": "7549f3e68741",
     "verdict": "fp",
     "note": "passive listener, sync rail positioning must follow scroll; throttling breaks it"
   },
@@ -324,6 +364,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "apps/admin/src/layout/app-sidebar/settings-sidebar.tsx",
     "line": 34,
+    "code": "5e06912661b6",
     "verdict": "fp",
     "note": "passive listener updating idempotent boolean state"
   },
@@ -332,6 +373,7 @@
     "ruleId": "react-fetch-in-effect-no-abort",
     "file": "apps/admin/src/hooks/use-private-site-login.ts",
     "line": 29,
+    "code": "3f00f5b53786",
     "verdict": "fp",
     "note": "fire-and-forget login POST, no state set from the response"
   },
@@ -340,6 +382,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "ghost/core/frontend/services/routing/controllers/entry/markdown.ts",
     "line": 45,
+    "code": "92079762a774",
     "verdict": "fp",
     "note": "small internally generated markdown response, not a large download"
   },
@@ -348,6 +391,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "ghost/core/server/services/members/import-export/import/importer.ts",
     "line": 454,
+    "code": "8be7c1e2bc39",
     "verdict": "tp",
     "note": "independent awaits in literal run serially"
   },
@@ -356,6 +400,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/activitypub/src/components/feed/feed-item.tsx",
     "line": 428,
+    "code": "b5ec12202ef5",
     "verdict": "tp",
     "note": "The first attachment displayed in the ActivityPub feed has no alternative text."
   },
@@ -364,6 +409,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/admin/src/settings/advanced/labs.tsx",
     "line": 62,
+    "code": "08b69f010fe6",
     "verdict": "tp",
     "note": "The decorative Labs bubbles img omits empty alt text and is not hidden from assistive technology."
   },
@@ -372,6 +418,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "apps/portal/src/app.jsx",
     "line": 1509,
+    "code": "398b3bbe71d3",
     "verdict": "tp",
     "note": "Recommendation click listeners on page-owned elements close over the mounted Portal instance and remain after its unmount, duplicating on a remount."
   },
@@ -380,6 +427,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "koenig/kg-default-nodes/src/nodes/gallery/gallery-parser.ts",
     "line": 58,
+    "code": "5d3fd90fea27",
     "verdict": "tp",
     "note": "Importing adjacent Medium gallery blocks repeatedly copies every prior image before adding the next block’s images."
   },
@@ -388,6 +436,7 @@
     "ruleId": "dependency-cycle",
     "file": "ghost/core/server/models/base/listeners.js",
     "line": 3,
+    "code": "50a0102e9e5d",
     "verdict": "tp",
     "note": "The listeners module requires the model index at line 3, and the index loads those listeners at line 84 before assigning its model exports."
   },
@@ -396,6 +445,7 @@
     "ruleId": "dependency-cycle",
     "file": "ghost/core/server/services/members/middleware.js",
     "line": 4,
+    "code": "c369c5f4316d",
     "verdict": "tp",
     "note": "Member middleware requires the service at line 4. The service exposes that middleware by requiring it at line 236, forming a direct CommonJS cycle."
   },
@@ -404,6 +454,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "koenig/koenig-lexical/tsconfig.json",
     "line": 8,
+    "code": "41b1c959b3ff",
     "verdict": "tp",
     "note": "The editor package config explicitly disables strict mode and includes shipped editor source in src as well as the demo."
   },
@@ -412,6 +463,7 @@
     "ruleId": "deprecated-node-api",
     "file": "ghost/core/frontend/services/data/entry-lookup.js",
     "line": 20,
+    "code": "a3b01cee16f3",
     "verdict": "tp",
     "note": "The frontend entry lookup requires Node’s url module and calls its legacy parse method before deriving the lookup path."
   },
@@ -420,6 +472,7 @@
     "ruleId": "deprecated-node-api",
     "file": "ghost/core/frontend/services/routing/controllers/entry/canonical-url.ts",
     "line": 11,
+    "code": "89d0dfb2a674",
     "verdict": "tp",
     "note": "The canonical URL controller imports parse from node:url and uses it to derive the pathname from an entry URL."
   },
@@ -428,6 +481,7 @@
     "ruleId": "deprecated-node-api",
     "file": "ghost/core/frontend/services/routing/controllers/rss.ts",
     "line": 51,
+    "code": "b09546be75b4",
     "verdict": "tp",
     "note": "The RSS controller imports node:url and calls the legacy parse method on the original request URL."
   },
@@ -436,6 +490,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/activitypub/src/components/modals/search.tsx",
     "line": 289,
+    "code": "095ea8b04ee1",
     "verdict": "tp",
     "note": "The account value passed to the actor card is asserted through unknown to ActorProperties without narrowing at that call."
   },
@@ -444,6 +499,7 @@
     "ruleId": "unused-import",
     "file": "apps/comments-ui/test/unit/components/content-box.test.jsx",
     "line": 2,
+    "code": "6033e7a3a30a",
     "verdict": "tp",
     "note": "React is referenced only by this import. The package selects react-jsx and the test does not refer to the binding explicitly."
   },
@@ -452,6 +508,7 @@
     "ruleId": "unused-local-variable",
     "file": "ghost/test/unit/server/services/automations/database-automations-repository.test.ts",
     "line": 44,
+    "code": "91e257e8bc5f",
     "verdict": "tp",
     "note": "The automation repository test declares addHours but no test calls or reads that helper."
   },
@@ -460,6 +517,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "apps/comments-ui/src/components/frame.tsx",
     "line": 28,
+    "code": "d398b8bc8154",
     "verdict": "fp",
     "note": "The comments widget passes this head fragment to its iframe component, which portals it into the embedded document head. The host document controls normal page zoom."
   },
@@ -468,6 +526,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "apps/portal/src/components/popup-modal.jsx",
     "line": 336,
+    "code": "309504fbcc6e",
     "verdict": "fp",
     "note": "The membership popup supplies the metadata to the modal iframe head. Its embedded viewport cannot set the outer page scale."
   },
@@ -476,6 +535,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "apps/signup-form/src/components/frame.tsx",
     "line": 114,
+    "code": "d398b8bc8154",
     "verdict": "fp",
     "note": "The signup widget passes this head fragment to its iframe. The host document controls page zoom."
   },
@@ -484,6 +544,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "apps/sodo-search/src/components/popup-modal.tsx",
     "line": 692,
+    "code": "03d6560211ba",
     "verdict": "fp",
     "note": "The search overlay supplies FrameHead to its popup iframe. The host document controls page zoom."
   },
@@ -492,6 +553,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "apps/admin/index.html",
     "line": 8,
+    "code": "7611bb356c5e",
     "verdict": "tp",
     "note": "The standalone administration app explicitly disables scaling and sets a maximum scale of 1."
   },
@@ -500,6 +562,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/core/server/lib/mail/templates/invite-user.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The account invitation email has English instructions and an activation link inside an HTML root without a language attribute."
   },
@@ -508,6 +571,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/core/server/views/maintenance.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The core server streams this user-facing maintenance document, whose root has no language attribute."
   },
@@ -516,6 +580,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/test/utils/fixtures/admin-build/index.html",
     "line": 1,
+    "code": "0fe0bb445f51",
     "verdict": "fp",
     "note": "This canned admin-build fixture is stored under test utilities and is not the application document served to users."
   },
@@ -524,6 +589,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "koenig/koenig-lexical/index.html",
     "line": 6,
+    "code": "236d55b10a7e",
     "verdict": "tp",
     "note": "The standalone editor demo entry sets maximum-scale=1 directly on the page."
   },
@@ -532,14 +598,16 @@
     "ruleId": "throw-non-error",
     "file": "apps/activitypub/src/api/activitypub.ts",
     "line": 938,
-    "verdict": "tp",
-    "note": "A failed ActivityPub upload rejects with a plain message and status object without a stack."
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "The {message, statusCode} literal matches the file's ApiError type and isApiError guard (lines 303-318). The upload caller in components/modals/new-note-modal.tsx:244 reads statusCode to pick the 413/415 toast. It is a deliberate error contract. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "rel",
     "ruleId": "throw-non-error",
     "file": "ghost/core/server/services/members/commenting/member-commenting-codec.ts",
     "line": 33,
+    "code": "3897fa119602",
     "verdict": "fp",
     "note": "Missing stored disabledReason uses a local sentinel caught unconditionally to return the documented enabled fallback."
   },
@@ -548,6 +616,7 @@
     "ruleId": "throw-non-error",
     "file": "ghost/core/server/services/members/commenting/member-commenting-codec.ts",
     "line": 38,
+    "code": "3897fa119602",
     "verdict": "fp",
     "note": "Invalid stored dates use a sentinel caught in the same parser and reduced to the documented enabled fallback."
   },
@@ -556,6 +625,7 @@
     "ruleId": "throw-non-error",
     "file": "koenig/kg-simplemde/src/js/simplemde.js",
     "line": 271,
+    "code": "3fc2d975cb37",
     "verdict": "tp",
     "note": "The SimpleMDE source helper rejects an invalid line shape by throwing concatenated text without a stack."
   },
@@ -564,6 +634,7 @@
     "ruleId": "react-list-missing-key",
     "file": "apps/activitypub/src/views/feed/note.tsx",
     "line": 246,
+    "code": "94ee6f37438d",
     "verdict": "tp",
     "note": "The thread parents map returns DeletedFeedItem without a key for each tombstone."
   },
@@ -572,6 +643,7 @@
     "ruleId": "react-list-missing-key",
     "file": "apps/activitypub/src/views/feed/note.tsx",
     "line": 248,
+    "code": "7596ae603ed1",
     "verdict": "tp",
     "note": "The live-note branch of the thread parents map returns FeedItem without a key despite having the note object ID."
   },
@@ -580,6 +652,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "tools/gx/dev-up.ts",
     "line": 68,
+    "code": "0c12b019c9f7",
     "verdict": "tp",
     "note": "The detached development child has an exit observer and health polling, but no error event handler for a failed launch."
   },
@@ -588,6 +661,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "tools/scripts/with-ghost-dev-env.ts",
     "line": 109,
+    "code": "fecc2c8a42fa",
     "verdict": "tp",
     "note": "The command wrapper forwards signals and mirrors child exit status, but never observes a failed launch error event."
   },
@@ -596,6 +670,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/portal/src/components/pages/AccountHomePage/components/paid-account-actions.jsx",
     "line": 38,
+    "code": "421ef9e5fec8",
     "verdict": "tp",
     "note": "Paid account actions define and mount PlanLabel during rendering, giving React a new label type when the parent rerenders."
   },
@@ -604,6 +679,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "koenig/koenig-lexical/src/components/ui/InputList.tsx",
     "line": 96,
+    "code": "405fa6474010",
     "verdict": "tp",
     "note": "InputList creates Suggestions during render and mounts it while focused. Input updates that keep suggestions visible still replace the suggestions subtree."
   },
@@ -612,6 +688,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "ghost/core/server/services/comments/comments-stats-service.js",
     "line": 21,
+    "code": "4810b6604033",
     "verdict": "tp",
     "note": "Spreads the growing count map once for each requested post ID, including posts without results."
   },
@@ -620,6 +697,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "apps/portal/src/utils/countries.ts",
     "line": 49,
+    "code": "74bbf5e760de",
     "verdict": "fp",
     "note": "The portal country catalogue is a browser cache keyed by page language. The source documents at most one language switch per page."
   },
@@ -628,6 +706,7 @@
     "ruleId": "frontend-render-blocking-script",
     "file": "ghost/core/frontend/src/admin-auth/index.html",
     "line": 4,
+    "code": "f6d048c397e8",
     "verdict": "fp",
     "note": "The admin authentication HTML consists of the script and no visible page content. There is no following user interface whose first paint it holds up."
   },
@@ -636,6 +715,7 @@
     "ruleId": "throw-non-error",
     "file": "koenig/kg-simplemde/debug/simplemde.js",
     "line": 14621,
+    "code": "b3a1746c295b",
     "verdict": "tp",
     "note": "The dictionary suggest method throws a string if the dictionary has not loaded. Callers get no Error instance or captured stack."
   },
@@ -644,6 +724,7 @@
     "ruleId": "database-error-in-response",
     "file": "ghost/core/server/services/members/members-api/controllers/member-controller.js",
     "line": 260,
+    "code": "29a72d3b34a9",
     "verdict": "tp",
     "note": "The subscription controller sends err.message as plain text for repository errors other than refused answers. getSubscription directly awaits member and subscription queries."
   },
@@ -652,6 +733,7 @@
     "ruleId": "a11y-button-missing-name",
     "file": "apps/shade/src/docs/showcase/motion-gallery.tsx",
     "line": 91,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The interactive AnimationGallery Storybook demo hides its only Play span with aria-hidden. Click to replay is an unassociated sibling and the button has no other name."
   },
@@ -660,6 +742,7 @@
     "ruleId": "a11y-button-missing-name",
     "file": "apps/shade/src/docs/showcase/motion-gallery.tsx",
     "line": 54,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The EasingScale Storybook control toggles the animation but its only child is a decorative hidden span. The Click to toggle hint outside the button is not associated."
   },
@@ -668,6 +751,7 @@
     "ruleId": "explicit-any",
     "file": "apps/comments-ui/src/app-context.ts",
     "line": 78,
+    "code": "9e7412b15088",
     "verdict": "tp",
     "note": "The any member of the union erases the member type constraint."
   },
@@ -676,6 +760,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/api-framework/src/serializers/handle.ts",
     "line": 52,
+    "code": "ea7e0def0eae",
     "verdict": "tp",
     "note": "sharedSerializers.all is cast through unknown to Serializer."
   },
@@ -684,6 +769,7 @@
     "ruleId": "large-module",
     "file": "apps/admin/src/editor/editor-screen.tsx",
     "line": 1,
+    "code": "2b71ebab3473",
     "verdict": "tp",
     "note": "EditorScreen exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -692,6 +778,7 @@
     "ruleId": "deep-control-flow",
     "file": "koenig/kg-simplemde/debug/simplemde.js",
     "line": 15306,
+    "code": "f2676a2b14c8",
     "verdict": "fp",
     "note": "toggleCodeBlock belongs to the bundled SimpleMDE 1.11.2 editor identified by the copyright header."
   },
@@ -700,6 +787,7 @@
     "ruleId": "deep-control-flow",
     "file": "koenig/koenig-lexical/src/plugins/KoenigBehaviourPlugin.tsx",
     "line": 919,
+    "code": "8da9d2507500",
     "verdict": "tp",
     "note": "The keyboard handler tests for a decorator inside modifier, selection and arrow checks."
   },
@@ -708,6 +796,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/admin/src/tags/detail/tag-detail.tsx",
     "line": 52,
+    "code": "26d6778502ed",
     "verdict": "tp",
     "note": "TagDetail has seven ifs and seven ternaries."
   },
@@ -716,6 +805,7 @@
     "ruleId": "duplicate-implementation",
     "file": "koenig/kg-simplemde/debug/simplemde.debug.js",
     "line": 7878,
+    "code": "a8e6e6a713e8",
     "verdict": "fp",
     "note": "rebaseHistArray occurs in two bundled builds of SimpleMDE 1.11.2, both identified by the upstream banner."
   },
@@ -724,6 +814,7 @@
     "ruleId": "a11y-button-missing-name",
     "file": "apps/shade/src/docs/showcase/motion-gallery.tsx",
     "line": 17,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The animation toggle renders only an aria-hidden span. Click to toggle is a sibling outside the button."
   },
@@ -732,6 +823,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": ".github/embed-renderer/404.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The renderer error page declares no language for its not-found message."
   },
@@ -740,6 +832,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/core/server/lib/mail/templates/invite-user-by-api-key.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The HTML root in this user-facing email template lacks a language attribute."
   },
@@ -748,6 +841,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/core/server/lib/mail/templates/notification.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The HTML root in this user-facing email template lacks a language attribute."
   },
@@ -756,6 +850,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/core/server/lib/mail/templates/reset-password.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The HTML root in this user-facing email template lacks a language attribute."
   },
@@ -764,6 +859,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "ghost/core/server/lib/mail/templates/welcome.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The HTML root in this user-facing email template lacks a language attribute."
   },
@@ -772,6 +868,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/activitypub/src/components/feed/feed-item.tsx",
     "line": 437,
+    "code": "ce75ee3edc38",
     "verdict": "tp",
     "note": "The feed attachment is displayed without alternative text."
   },
@@ -780,6 +877,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/activitypub/src/components/feed/feed-item.tsx",
     "line": 463,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The feed attachment is displayed without alternative text."
   },
@@ -788,6 +886,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/activitypub/src/components/global/ap-avatar.tsx",
     "line": 184,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The image has an error fallback but no alt for the displayed avatar."
   },
@@ -796,6 +895,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/activitypub/src/views/preferences/components/edit-profile.tsx",
     "line": 255,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The profile editor renders the selected image preview without alt text."
   },
@@ -804,6 +904,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/activitypub/src/views/preferences/components/edit-profile.tsx",
     "line": 290,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The profile editor renders the selected image preview without alt text."
   },
@@ -812,6 +913,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/admin/src/settings/advanced/integrations.tsx",
     "line": 332,
+    "code": "d0a69eb60505",
     "verdict": "tp",
     "note": "The settings illustration omits alt, including an explicit empty alt if decorative."
   },
@@ -820,6 +922,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/portal/src/components/pages/account-plan-page.jsx",
     "line": 251,
+    "code": "0aa155d3f8e4",
     "verdict": "tp",
     "note": "Cancellation reason is a separate label without a for attribute. The textarea label prop does not name a native textarea."
   },
@@ -828,6 +931,7 @@
     "ruleId": "swallowed-error",
     "file": "apps/admin/src/layout/app-sidebar/sidebar-body-swap.tsx",
     "line": 188,
+    "code": "8ff16d8b82ea",
     "verdict": "fp",
     "note": "The animation completion observer intentionally tolerates cancelled transitions."
   },
@@ -836,14 +940,16 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/portal/src/data-attributes.js",
     "line": 560,
-    "verdict": "tp",
-    "note": "Subscription update PUT has no abort deadline while awaiting the members service."
+    "code": "b35e1da82e27",
+    "verdict": "fp",
+    "note": "Browser fetch in the Portal script. A stalled request holds no server resources and the browser applies its own limits, as with the activitypub and announcement-bar fetches labelled fp. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "rel",
     "ruleId": "unbounded-promise-all",
     "file": "ghost/core/server/data/importer/handlers/markdown.js",
     "line": 102,
+    "code": "7bdf641f59a3",
     "verdict": "tp",
     "note": "Each import file starts an fs.readFile before waiting for the full collection."
   },
@@ -852,6 +958,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "apps/admin-x-framework/src/hooks/use-koenig-file-upload.ts",
     "line": 300,
+    "code": "d975200f422f",
     "verdict": "tp",
     "note": "All selected files start uploadFile before awaiting the group."
   },
@@ -860,6 +967,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/shade/src/providers/global-dirty-state-provider.tsx",
     "line": 24,
+    "code": "b8c2482cf131",
     "verdict": "tp",
     "note": "Dirty state and setter are wrapped in a fresh object even when the dirty flag is unchanged."
   },
@@ -868,6 +976,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/admin/src/settings/hooks/scroll-section-provider.tsx",
     "line": 372,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "Scroll section updates and current selection are packaged in an inline provider object."
   },
@@ -876,6 +985,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "koenig/koenig-lexical/src/components/KoenigCardWrapper.tsx",
     "line": 159,
+    "code": "48f9df83496f",
     "verdict": "tp",
     "note": "The editor card provider rebuilds its selection and caption state object on render."
   },
@@ -884,6 +994,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/shade/src/components/ui/toggle-group.tsx",
     "line": 33,
+    "code": "fdec19b78c7c",
     "verdict": "tp",
     "note": "Toggle group primitive settings are recreated as an inline context value."
   },
@@ -892,6 +1003,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/shade/src/components/patterns/filters.tsx",
     "line": 3087,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The filters provider allocates its flags and keyboard shortcut wrapper inline."
   },
@@ -900,6 +1012,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "ghost/core/shared/settings-cache/cache-manager.js",
     "line": 297,
+    "code": "b21bf3bbf195",
     "verdict": "fp",
     "note": "reset removes each dependent listener. _getCalculatedFieldHandler caches the callback by field so removal receives the same function."
   },
@@ -908,6 +1021,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "apps/admin-x-framework/src/hooks/use-featurebase.ts",
     "line": 174,
+    "code": "f05fb0844ca4",
     "verdict": "fp",
     "note": "The widget posts an open action and optional board selection to the current window with no confidential payload."
   },
@@ -916,6 +1030,7 @@
     "ruleId": "path-traversal",
     "file": "ghost/core/server/adapters/storage/LocalImagesStorage.ts",
     "line": 77,
+    "code": "387b7cb6bf00",
     "verdict": "fp",
     "note": "The storage adapter validates the resolved path against the image directory before the metadata lookup, returning early on failure."
   },
@@ -924,6 +1039,7 @@
     "ruleId": "database-error-in-response",
     "file": "ghost/core/server/services/members/members-api/controllers/member-controller.js",
     "line": 373,
+    "code": "29a72d3b34a9",
     "verdict": "tp",
     "note": "The offer handler sends the exception message directly. The member repository starts a transaction during the subscription update."
   },
@@ -932,6 +1048,7 @@
     "ruleId": "database-error-in-response",
     "file": "ghost/test/unit/server/web/api/middleware/update-user-last-seen.test.js",
     "line": 25,
+    "code": "447d8619b581",
     "verdict": "fp",
     "note": "This is a unit test response stub for the user last-seen middleware."
   },
@@ -940,6 +1057,7 @@
     "ruleId": "database-error-in-response",
     "file": "ghost/test/unit/server/web/api/middleware/check-version-match.test.ts",
     "line": 23,
+    "code": "915e40a73269",
     "verdict": "fp",
     "note": "This response comes from a check-version-match test harness."
   }

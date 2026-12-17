@@ -1,0 +1,965 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "apps/web/ui/modals/modal-provider.tsx",
+    "line": 109,
+    "code": "3cd0dec57dc3",
+    "verdict": "fp",
+    "note": "POST sync inside toast.promise is a one-shot mutation; aborting it on dependency change would cancel the sync, and the effect re-runs only when hashes or workspaceId change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "apps/web/lib/api/folders/delete-workspace-folders.ts",
+    "line": 11,
+    "code": "dc30a2d0a708",
+    "verdict": "fp",
+    "note": "model Folder already declares @@index(projectId) at apps/web/prisma/schema/folder.prisma:34, so the filter is indexed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/web/ui/modals/link-builder/ab-testing-modal.tsx",
+    "line": 614,
+    "code": "e1d868909176",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at lines 616-619 that removes both listeners; the flagged addEventListener has matching teardown."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/ui/modals/oauth-app-created-modal.tsx",
+    "line": 120,
+    "code": "3ae2e7adbbc4",
+    "verdict": "fp",
+    "note": "Button in an authenticated modal that closes and routes after creation; crawler discovery is irrelevant and the adjacent Close button follows the same pattern."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/ui/auth/register/context.tsx",
+    "line": 33,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "The provider owns the state in the value, so the value changes on every state update anyway; parent re-renders of this small register form are rare."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-order",
+    "file": "apps/web/lib/jobs/outbox.ts",
+    "line": 217,
+    "code": "2ffdf7fa850a",
+    "verdict": "fp",
+    "note": "Job is the QStash-outage retry backlog and is normally empty; the table is small by design (job.prisma comment) so sorting by createdAt is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/web/lib/api-logs/record-api-log.ts",
+    "line": 84,
+    "code": "0130b0da439f",
+    "verdict": "fp",
+    "note": "The JSON.stringify is in the final-failure error path after retries are exhausted, executed once, not per iteration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/web/app/(ee)/api/cron/import/csv/route.ts",
+    "line": 321,
+    "code": "cb8914b47adb",
+    "verdict": "fp",
+    "note": "Per-workspace domain list is small (plan-limited) and the full rows are used for slug comparison; one-off CSV import cron, not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/web/app/(ee)/api/cron/sync-redis-resources/sync-click-webhook-workspace-set.ts",
+    "line": 10,
+    "code": "3dcf695e4cd4",
+    "verdict": "fp",
+    "note": "The query already uses select projectId with distinct on a small webhook table filtered by plan and trigger, run by a periodic sync cron."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tokens/page.tsx",
+    "line": 75,
+    "code": "979798d16ad4",
+    "verdict": "tp",
+    "note": "TokenEmptyState is declared inside the page component (line 75) and rendered at 207 and 230, so each render creates a new component type and remounts the animated empty state."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/web/app/(ee)/api/stripe/webhook/utils/detect-and-handle-fraudulent-failed-charge.ts",
+    "line": 87,
+    "code": "77a615a634b1",
+    "verdict": "fp",
+    "note": "Loop is over a handful of workspaces owned by one fraudulent user in a rare Stripe fraud handler; each update targets a distinct composite key and ordering matters."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "apps/web/app/(ee)/api/cron/import/bitly/fetch-utils.ts",
+    "line": 212,
+    "code": "3397a0dee62b",
+    "verdict": "fp",
+    "note": "Bitly import fetches at most 10 pages of 100 (maxRequests at line 140), so the spread copies at most ~1000 items total."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/integrations/featured-integrations.tsx",
+    "line": 137,
+    "code": "6928a61fb3fc",
+    "verdict": "tp",
+    "note": "api.on('select') and 'reInit' are registered in an effect with no cleanup, and the effect re-runs when autoplay or onSelect change, stacking listeners on the embla api."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "apps/web/ui/modals/modal-provider.tsx",
+    "line": 151,
+    "code": "8c1bba060fe9",
+    "verdict": "fp",
+    "note": "Fire-and-forget PATCH to set defaultWorkspace after session load; it is a mutation, so aborting on cleanup would drop the update, and the refresh result is idempotent."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "apps/web/app/(ee)/api/stripe/webhook/charge-succeeded.ts",
+    "line": 90,
+    "code": "2e3e68ae2d56",
+    "verdict": "fp",
+    "note": "RegisteredDomain holds only premium domains purchased through Dub, a tiny table queried from a Stripe webhook with an in-list of a few slugs."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/web/ui/modals/link-builder/ab-testing/traffic-split-slider.tsx",
+    "line": 56,
+    "code": "e1d868909176",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at lines 58-61 removing both window listeners; matching teardown exists."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/links/page-client.tsx",
+    "line": 207,
+    "code": "0a79dfdb6406",
+    "verdict": "fp",
+    "note": "Empty-state button in an authenticated dashboard whose only action is routing; link discovery by crawlers does not apply."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/links/utm/page-client.tsx",
+    "line": 46,
+    "code": "bce8937d0e8a",
+    "verdict": "fp",
+    "note": "The provider component re-renders only when its own openMenuTemplateId state changes, so the new object coincides with a real value change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-order",
+    "file": "apps/web/app/(ee)/api/cron/domains/verify/route.ts",
+    "line": 45,
+    "code": "5c8c43dd0bfa",
+    "verdict": "fp",
+    "note": "Domain already has @@index(lastChecked(sort: Asc)) at apps/web/prisma/schema/domain.prisma:26, and the query takes only 30 rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/web/lib/cron/enqueue-batch-jobs.ts",
+    "line": 23,
+    "code": "7483c115f569",
+    "verdict": "fp",
+    "note": "JSON.stringify is in the terminal error path after retries are exhausted and runs once per failure, not per iteration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/web/app/(ee)/api/cron/sync-redis-resources/cleanup-redundant-link-webhook-entries.ts",
+    "line": 8,
+    "code": "e9b19fea4c8a",
+    "verdict": "fp",
+    "note": "Cron over webhooks for non-link scopes with trigger link.clicked; the set is small and the columns are only used for filtering and update."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/web/lib/integrations/google-ads/installed-workspaces.ts",
+    "line": 26,
+    "code": "71b4383c7ed7",
+    "verdict": "fp",
+    "note": "Query already selects projectId only with distinct on a plan-filtered installed-integration set run by a periodic sync cron; small result."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/web/app/(ee)/api/cron/usage/utils.ts",
+    "line": 145,
+    "code": "3fdf85d342db",
+    "verdict": "fp",
+    "note": "The loop is per workspace in a usage cron and the inner findMany already batches up to 100 top link ids with an in filter, so it is not per-item queries."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/ui/src/carousel/carousel.tsx",
+    "line": 161,
+    "code": "93533401d518",
+    "verdict": "tp",
+    "note": "carousel.tsx:161 registers reInit and select, but the cleanup at line 165 only offs select, so the reInit listener leaks on every effect re-run."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "apps/web/ui/workspaces/create-workspace-form.tsx",
+    "line": 50,
+    "code": "1d544d0c96b9",
+    "verdict": "fp",
+    "note": "One-off favicon existence check on mount for a signed-in user; a late response only sets a logo default, harmless after unmount."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "apps/web/app/api/webhooks/[webhookId]/route.ts",
+    "line": 143,
+    "code": "b48b1f4b56bc",
+    "verdict": "fp",
+    "note": "LinkWebhook declares @@index(webhookId) at apps/web/prisma/schema/webhook.prisma:50; the deleteMany is indexed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/web/ui/auth/register/resend-otp.tsx",
+    "line": 30,
+    "code": "4a960116706b",
+    "verdict": "fp",
+    "note": "The interval effect returns clearInterval at line 35; teardown exists."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "apps/web/ui/modals/oauth-app-created-modal.tsx",
+    "line": 113,
+    "code": "3ae2e7adbbc4",
+    "verdict": "fp",
+    "note": "Modal close/navigation button in an authenticated flow; crawler discovery and new-tab behavior are not meaningful here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/ui/modals/import-csv-modal/index.tsx",
+    "line": 179,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "Import modal provider re-renders whenever its form state changes, which also changes the value; no wasted consumer renders beyond the real change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/web/lib/openapi/mcp-document.ts",
+    "line": 81,
+    "code": "965495e35f4e",
+    "verdict": "fp",
+    "note": "Comparison of a short security array inside a loop over operations in a document build step, trivially cheap and not user-scale."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/app/api/links/metatags/utils.ts",
+    "line": 54,
+    "code": "5bda011d6d55",
+    "verdict": "fp",
+    "note": "reader.cancel().catch(() => {}) is best-effort cleanup after the head HTML has already been read and returned; a cancel failure has no effect on the result."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/stripe-app/src/utils/oauth.ts",
+    "line": 147,
+    "code": "4303ef34ef0e",
+    "verdict": "fp",
+    "note": "Logs message of a thrown API error where the message is the useful content; the function returns undefined to a caller that handles missing tokens, and a stack adds little for a rethrown message."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/app/(ee)/api/cron/trigger-backup/route.ts",
+    "line": 44,
+    "code": "63514e9c754f",
+    "verdict": "fp",
+    "note": "The body comes from the PlanetScale API response after an ok check, a trusted service inside a cron; failure surfaces as a 500 for the cron and is acceptable."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/web/lib/integrations/common/ui/configure-webhook.tsx",
+    "line": 90,
+    "code": "6cf615e6636b",
+    "verdict": "fp",
+    "note": "Only runs when the Dub API returned a non-ok status, whose contract is an error.message envelope; the handler is a toast in a settings form."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "apps/web/app/api/ai/support-chat/route.ts",
+    "line": 46,
+    "code": "9b1f89a1656a",
+    "verdict": "fp",
+    "note": "Authenticated route that rejects non-arrays and empty messages at line 51 and has a body size cap; remaining field shapes only affect the user's own chat."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/lib/sitemaps/import-tracked-sitemaps.ts",
+    "line": 48,
+    "code": "9e9590f8f456",
+    "verdict": "tp",
+    "note": "writer.write(bytes) is not awaited or caught; for corrupt gzip input the write promise rejects as unhandled even though reader.read() throws, which can raise an unhandledRejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "apps/web/app/(ee)/api/stripe/webhook/utils/send-cancellation-feedback.ts",
+    "line": 46,
+    "code": "81a85757b9c1",
+    "verdict": "tp",
+    "note": "A concurrent duplicate Stripe webhook can pass the findFirst at line 25 and both create sentEmail rows (SentEmail has only @@index(projectId), no unique), sending the feedback email twice."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/ui/modals/link-builder/utm-templates-combo.tsx",
+    "line": 87,
+    "code": "884a472a0a42",
+    "verdict": "tp",
+    "note": "includedParams.map renders Icon without a key, a real React key warning; items have a stable icon identity per UTM param."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/app/(ee)/api/cron/disposable-emails/route.ts",
+    "line": 15,
+    "code": "717efbb49033",
+    "verdict": "tp",
+    "note": "Server fetch to api.tremendous.com with no signal. If it hangs, the platform function limit kills the whole cron instead of letting allSettled record a rejection and sync the other list. Same as server route fetches labelled tp in typebot, documenso and cal.com. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/web/app/(ee)/api/cron/cleanup/link-retention/route.ts",
+    "line": 39,
+    "code": "26171bc384c3",
+    "verdict": "fp",
+    "note": "Cron over domains that have linkRetentionDays set, a small subset of domains; each deleteOldLinks is bounded by its own batching."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/utils/src/functions/urls.ts",
+    "line": 40,
+    "code": "d6460785a805",
+    "verdict": "fp",
+    "note": "Intentional fallback for getUrlFromString: invalid input falls through to return the original string at line 41."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/stripe-app/src/utils/oauth.ts",
+    "line": 65,
+    "code": "7bdaeb795319",
+    "verdict": "fp",
+    "note": "Same pattern as the sibling token request: message is logged and the function returns undefined, which the caller treats as no token."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/app/(ee)/api/shopify/integration/webhook/route.ts",
+    "line": 61,
+    "code": "89db5ad9a48e",
+    "verdict": "fp",
+    "note": "Raw body is HMAC-verified at lines 40-52 before the parse, so malformed JSON can only come from Shopify; a throw yields a 500 and a webhook retry."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/web/app/api/ai/support-chat/route.ts",
+    "line": 131,
+    "code": "c24bef972c99",
+    "verdict": "fp",
+    "note": "The typeof check on the same line runs first, so slackThreadTs.length is only read when it is a string; the flagged access is guarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/ui/modals/scim-modal.tsx",
+    "line": 94,
+    "code": "17e331897107",
+    "verdict": "tp",
+    "note": "fetch(...).then has no catch, so a network failure leaves setSubmitting(true) stuck and produces an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/ui/modals/import-rebrandly-modal.tsx",
+    "line": 169,
+    "code": "ba2d9406c3e6",
+    "verdict": "tp",
+    "note": "Rows in domains.map render a div with no key, a real React key warning that can mis-reuse Switch state when the list changes."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/app/api/misc/check-favicon/route.ts",
+    "line": 18,
+    "code": "4b3653379d20",
+    "verdict": "tp",
+    "note": "Server HEAD fetch to Google's favicon service with no signal. If it hangs, the catch fallback never runs and the request waits until the platform kills it. Same as server route fetches labelled tp elsewhere. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/web/lib/jobs/outbox.ts",
+    "line": 243,
+    "code": "a0bc02d5db69",
+    "verdict": "fp",
+    "note": "Jobs array is limited by take: MAX_JOBS_PER_BATCH at line 219, and pending holds one promise per transport, a handful."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/app/api/links/metatags/utils.ts",
+    "line": 49,
+    "code": "5bda011d6d55",
+    "verdict": "fp",
+    "note": "reader.cancel().catch(() => {}) is best-effort cleanup after the HTML head has been read; the failure has no effect on the returned text."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/app/api/webhooks/callback/route.ts",
+    "line": 26,
+    "code": "a96827f79c11",
+    "verdict": "fp",
+    "note": "Body is QStash-signature verified at line 23 before the parse, so the payload is from the trusted queue."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/web/app/api/workspaces/[idOrSlug]/import/bitly/route.ts",
+    "line": 55,
+    "code": "c81f10191102",
+    "verdict": "fp",
+    "note": "Bitly import validates the token against FORBIDDEN just above; other failures give a 500 in an import route, not a user-visible data hazard."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/lib/sitemaps/import-tracked-sitemaps.ts",
+    "line": 49,
+    "code": "d0e52d2384d2",
+    "verdict": "tp",
+    "note": "writer.close() promise is neither awaited nor caught; for corrupt gzip it rejects and surfaces as an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/links/utm/template-card.tsx",
+    "line": 106,
+    "code": "884a472a0a42",
+    "verdict": "tp",
+    "note": "Icon elements in includedParams.map have no key, a real React key warning."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/lib/api/domains/configure-vercel-nameservers.ts",
+    "line": 7,
+    "code": "ebc081084aae",
+    "verdict": "tp",
+    "note": "Server PATCH to the Vercel API with no signal, the same call shape as typebot handleVerifyCustomDomain.ts:78 and :110, which are tp. A platform function limit is not a handled deadline. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/web/app/(ee)/api/cron/workspaces/delete/delete-workspace-domains.ts",
+    "line": 50,
+    "code": "70226103c7c4",
+    "verdict": "fp",
+    "note": "Domains belong to one workspace being deleted and are bounded by plan limits; allSettled isolates failures per domain."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/lib/middleware/app.ts",
+    "line": 112,
+    "code": "d7e68453d4de",
+    "verdict": "fp",
+    "note": "The redirect path comes from the server appRedirect lookup and is resolved against req.url as a relative path, so the host stays on the app origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/web/app/(ee)/api/cron/import/bitly/fetch-utils.ts",
+    "line": 144,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "Fixed api-ssl.bitly.com host; only the group id is interpolated in the path, so there is no attacker-chosen host."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/web/lib/api/oauth/actions.ts",
+    "line": 7,
+    "code": "7c23ad546e06",
+    "verdict": "fp",
+    "note": "Server action returns only public OAuth client metadata and validates redirect_uri against the app allowlist (lines 41-47); the consent page needs it before authentication."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "apps/web/app/api/user/set-password/route.ts",
+    "line": 53,
+    "code": "22027f15fef2",
+    "verdict": "fp",
+    "note": "Only logged when NODE_ENV is development, to ease local testing of the reset link."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "apps/web/app/api/user/notification-preferences/route.ts",
+    "line": 23,
+    "code": "6812342b01aa",
+    "verdict": "fp",
+    "note": "The GET reads the unsubscribe token from the query string only to verify a signed token, and it is rate limited; this is the delivered email link design, so a lasting leak is low."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "packages/email/src/send-via-nodemailer.ts",
+    "line": 24,
+    "code": "7b7f8621b4e1",
+    "verdict": "tp",
+    "note": "rejectUnauthorized: false disables SMTP TLS verification, allowing MITM of SMTP credentials and mail; it is unconditional, not dev-only."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/web/app/(ee)/api/auth/saml/token/route.ts",
+    "line": 6,
+    "code": "a0f281e32098",
+    "verdict": "fp",
+    "note": "SAML token endpoint exchanges single-use authorization codes through Jackson, so unlimited guessing has no password to brute force."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/e2e.yaml",
+    "line": 19,
+    "code": "0014abc5015e",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v3 is a mutable third-party tag in a workflow with id-token: write; pin to a SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/web/lib/middleware/link.ts",
+    "line": 209,
+    "code": "10ca23fc1b02",
+    "verdict": "tp",
+    "note": "The stored link password is compared with !== against the pw query value or cookie on every request. Same pattern as immich shared-link.service.ts:42. The repo already has timingSafeCompare. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/lib/middleware/new-link.ts",
+    "line": 22,
+    "code": "d7e68453d4de",
+    "verdict": "fp",
+    "note": "The destination is a fixed internal path on req.url's own origin; defaultWorkspace and query values are not placed in the host."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/web/app/api/og/analytics/route.tsx",
+    "line": 91,
+    "code": "c59692cae629",
+    "verdict": "fp",
+    "note": "Fixed api.us-east.tinybird.co host; only query params carry request-derived values."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/web/lib/ai/generate-csv-mapping.ts",
+    "line": 8,
+    "code": "bbb366a348c1",
+    "verdict": "tp",
+    "note": "Exported server action calls Anthropic with caller-supplied rows and no session check, so any client can invoke it and consume paid model calls."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "apps/web/lib/jackson.ts",
+    "line": 27,
+    "code": "7b7f8621b4e1",
+    "verdict": "tp",
+    "note": "ssl.rejectUnauthorized false for the PlanetScale connection disables certificate validation for the Jackson database; PlanetScale presents valid certificates."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/prettier.yaml",
+    "line": 20,
+    "code": "0014abc5015e",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v3 is an unpinned third-party action in CI that runs with repo secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/web/app/api/callback/plain/workspace/route.ts",
+    "line": 23,
+    "code": "7db58bcdc531",
+    "verdict": "tp",
+    "note": "Shared Plain webhook secret is compared with !==; the repo already has timingSafeCompare for Shopify, so use it here too."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/lib/middleware/new-link.ts",
+    "line": 15,
+    "code": "d7e68453d4de",
+    "verdict": "fp",
+    "note": "The redirect target is a fixed path resolved against req.url's own origin, so no attacker-controlled host."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/web/app/(ee)/api/cron/import/bitly/route.ts",
+    "line": 42,
+    "code": "be9f295b7c49",
+    "verdict": "fp",
+    "note": "Fixed api.short.io host; only the numeric domain id and pagination token go in the query."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/web/lib/ai/generate-filters.ts",
+    "line": 40,
+    "code": "097e47dd52f7",
+    "verdict": "tp",
+    "note": "generateFilters is an exported server action that calls Anthropic with a caller prompt and no session check, so any client can run it for free."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/playwright.yaml",
+    "line": 171,
+    "code": "0014abc5015e",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v3 is an unpinned third-party action; pin to a commit SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/web/app/password/[linkId]/action.ts",
+    "line": 23,
+    "code": "310b061300ac",
+    "verdict": "tp",
+    "note": "password === realPassword compares the stored link password with request input. Same pattern as immich shared-link.service.ts:42. The repo already has timingSafeCompare. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/lib/middleware/app.ts",
+    "line": 39,
+    "code": "d7e68453d4de",
+    "verdict": "fp",
+    "note": "The redirect is to /login with the original path URL-encoded in the next param, resolved against req.url's own origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/web/app/(ee)/api/cron/import/short/utils.ts",
+    "line": 36,
+    "code": "4d7bef55422e",
+    "verdict": "fp",
+    "note": "Fixed api.short.io host; the user supplies an API key, not the target URL."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/web/app/password/[linkId]/action.ts",
+    "line": 8,
+    "code": "18f0f27ba218",
+    "verdict": "fp",
+    "note": "Public password-gate action for protected links by design; it checks the link and rate limits before setting the cookie."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/web/app/app.dub.co/(share)/share/[dashboardId]/action.ts",
+    "line": 18,
+    "code": "32374662a5f8",
+    "verdict": "tp",
+    "note": "dashboard.password !== password compares a stored access password with request input. This is the rule's documented target and the same pattern as immich shared-link.service.ts:42. The repo already has timingSafeCompare. Relabelled for consistency; see reviews/label-consistency-0.13.md."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/timestamp-tooltip.tsx",
+    "line": 163,
+    "code": "06f66cac9017",
+    "verdict": "tp",
+    "note": "<tr ... onClick={interactive ? async () => { await navigator.clipboard.writeText(row.value) ... -- click-to-copy rows have no role, tabIndex or key handler, so keyboard users cannot copy. Changed after a blind second review."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/ui/src/nav/content/graphics/analytics-graphic.tsx",
+    "line": 113,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "The flag img has no alt, so screen readers announce the file URL; alt=\"\" would fit since the country text follows."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "apps/web/ui/links/link-builder/options-list.tsx",
+    "line": 156,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The iframe preview inside the tooltip has no title, so assistive tech cannot name it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/app/app.dub.co/(dashboard)/[slug]/(ee)/settings/tracking/add-sitemap-modal.tsx",
+    "line": 62,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The sitemap URL input has only a placeholder and no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "apps/web/ui/oauth-apps/add-edit-app-form.tsx",
+    "line": 422,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "The remove-screenshot button has no type inside the form at add-edit-app-form.tsx:254, so clicking it submits the form."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/ui/links/link-builder/draft-controls.tsx",
+    "line": 196,
+    "code": "11e08ac1097f",
+    "verdict": "tp",
+    "note": "li role=button has an onClick but no tabIndex or key handler, so keyboard users cannot restore drafts."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "apps/web/app/cloaked/[url]/page.tsx",
+    "line": 46,
+    "code": "880341052b78",
+    "verdict": "tp",
+    "note": "The cloaked page iframe has no title, so the page has no accessible name for its only content."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/ui/support/ticket-upload.tsx",
+    "line": 173,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The textarea is labelled only by a nearby p element not associated with it, plus a placeholder."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "apps/web/ui/oauth-apps/add-edit-integration-form.tsx",
+    "line": 328,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "The remove-screenshot button has no type inside the form at add-edit-integration-form.tsx:151, so clicking it submits the form."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/utm-builder.tsx",
+    "line": 383,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The div onClick toggles the param view with no role, tabIndex or key handler, so keyboard users cannot toggle."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/ui/folders/edit-folder-sheet.tsx",
+    "line": 92,
+    "code": "44f21f45edc1",
+    "verdict": "tp",
+    "note": "The access-level select has no label, aria-label or id association in lines 92-110."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/table/table.tsx",
+    "line": 249,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The div click handler duplicates the inner Checkbox, which has aria-label and its own onClick and is keyboard operable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/ui/oauth-apps/add-edit-app-form.tsx",
+    "line": 457,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The label has htmlFor=\"developer\" but the input has no id, so no association exists and only the placeholder is left."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/web/ui/modals/link-builder/ab-testing-modal.tsx",
+    "line": 1,
+    "code": "23adbdbaf771",
+    "verdict": "tp",
+    "note": "The module is 606 lines and embeds TrafficSplitSlider and its drag logic, which duplicates ab-testing/traffic-split-slider.tsx."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "apps/web/lib/types.ts",
+    "line": 152,
+    "code": "c8fea25898d8",
+    "verdict": "tp",
+    "note": "ExtendedWorkspaceProps is exported but a repo-wide grep finds no use beyond its declaration."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/web/ui/modals/transfer-domain-modal.tsx",
+    "line": 60,
+    "code": "ebc081084aae",
+    "verdict": "tp",
+    "note": "The async function returns await fetch(...).then(...), mixing promise styles; a plain await with try/catch would match the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "apps/web/lib/api/errors.ts",
+    "line": 97,
+    "code": "f776be7bd73a",
+    "verdict": "tp",
+    "note": "handleApiError takes error: any and reads error.message directly, so non-Error throws are untyped; unknown plus narrowing fits."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "apps/web/ui/modals/link-builder/utm-templates-combo.tsx",
+    "line": 132,
+    "code": "e39a0e4dd818",
+    "verdict": "tp",
+    "note": "router is assigned from useRouter() in NoUTMTemplatesFound and never used."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "packages/ui/src/nav/content/graphics/dub-wireframe-graphic.tsx",
+    "line": 1,
+    "code": "5b33a2a3f5a4",
+    "verdict": "tp",
+    "note": "The file is not imported anywhere in the repo (grep for DubWireframeGraphic finds only its definition)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "packages/utils/src/functions/nformatter.ts",
+    "line": 32,
+    "code": "aaa793de7099",
+    "verdict": "tp",
+    "note": "var item shadows the callback parameter name and is hoisted needlessly; const is correct."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/web/app/api/links/bulk/route.ts",
+    "line": 35,
+    "code": "4cbfabf80fda",
+    "verdict": "tp",
+    "note": "The POST handler has 16 branch points across validation, plan checks and processing in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/app/(ee)/api/cron/usage/utils.ts",
+    "line": 262,
+    "code": "188bb62619ae",
+    "verdict": "tp",
+    "note": "workspace as unknown as WorkspaceProps bypasses typing on the alert payload instead of fixing the select shape."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/web/app/(ee)/api/track/open/route.ts",
+    "line": 55,
+    "code": "e4c1163f866f",
+    "verdict": "tp",
+    "note": "The cached-data check sits four levels deep inside try/if/if/if in the open-tracking handler."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web/ui/modals/link-builder/ab-testing-modal.tsx",
+    "line": 563,
+    "code": "e161fc3dca12",
+    "verdict": "tp",
+    "note": "TrafficSplitSlider here is identical to the component in ab-testing/traffic-split-slider.tsx, so fixes must be made twice."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "packages/cli/src/api/callback.ts",
+    "line": 24,
+    "code": "b71815a9f4c1",
+    "verdict": "tp",
+    "note": "url.parse is deprecated; new URL(req.url, base) is the replacement, even on the local callback server."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/ui/src/activity-ring.tsx",
+    "line": 66,
+    "code": "4df206b246d8",
+    "verdict": "fp",
+    "note": "Private SVG path helper with six numeric geometry arguments called from a few local sites; an options object adds noise."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "apps/web/lib/auth/options.ts",
+    "line": 422,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore on user.profile has no reason, hiding a typing gap in the SAML sign-in path."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "apps/web/tsconfig.json",
+    "line": 26,
+    "code": "41b1c959b3ff",
+    "verdict": "tp",
+    "note": "apps/web/tsconfig.json sets strict false (only strictNullChecks on), so noImplicitAny and other checks stay off for the whole web app."
+  }
+]

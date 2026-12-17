@@ -1,0 +1,317 @@
+{
+  "repo": "umami",
+  "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "src/app/api/2fa/setup/cancel/route.ts",
+      "lineHash": "841f71a5042f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "src/app/api/2fa/setup/initiate/route.ts",
+      "lineHash": "841f71a5042f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "src/app/api/admin/2fa/global/route.ts",
+      "lineHash": "841f71a5042f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "src/app/api/admin/teams/[teamId]/2fa/route.ts",
+      "lineHash": "4809ab5bee72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "src/app/api/admin/users/[userId]/2fa/route.ts",
+      "lineHash": "498b997fa4b6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "src/app/api/auth/login/route.ts",
+      "lineHash": "841f71a5042f",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "escape-replace-incomplete",
+      "file": "src/queries/sql/revenue/getRevenueMetrics.ts",
+      "lineHash": "c76ac00ef103",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-storage-secret-token",
+      "file": "src/app/login/LoginForm.tsx",
+      "lineHash": "c2a916bed199",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd-cloud.yml",
+      "lineHash": "42ca4bcc77da",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd-cloud.yml",
+      "lineHash": "af57fc844006",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "238e3f79eaa3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "238e3f79eaa3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "34af17e3556a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "34af17e3556a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "7d378925dd16",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/cd.yml",
+      "lineHash": "936c3341cabe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "24135ebf64b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "328da51145bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "782d170e555f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/gitleaks.yml",
+      "lineHash": "12f7c6f40494",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/stale-issues.yml",
+      "lineHash": "df67c6487d3d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "scripts/seed/distributions/temporal.ts",
+      "lineHash": "e1ff99e830c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "src/recorder/index.js",
+      "lineHash": "a2fe288e60b7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "15b98fe7f77b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "src/lib/jwt.ts",
+      "lineHash": "c9dacc640273",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-raw-unsafe-dynamic",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "a343eb98114e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-raw-unsafe-dynamic",
+      "file": "src/queries/prisma/website.ts",
+      "lineHash": "61e582ece670",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-raw-unsafe-dynamic",
+      "file": "src/queries/sql/sessions/tryClaimAnonymousSession.ts",
+      "lineHash": "61e582ece670",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "next.config.ts",
+      "lineHash": "883cd24fa1a6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/api-client/src/http.ts",
+      "lineHash": "fc987309827d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "packages/mcp/src/stdio.ts",
+      "lineHash": "1badbb7ab03e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/components/hooks/useFilters.ts",
+      "lineHash": "8f3327f10db2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/api-key.ts",
+      "lineHash": "b8a89d01537f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/api-url.ts",
+      "lineHash": "1badbb7ab03e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/constants.test.ts",
+      "lineHash": "1d237f1836ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/constants.test.ts",
+      "lineHash": "3f456b297d1d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/constants.test.ts",
+      "lineHash": "3f456b297d1d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/match-configured-path.ts",
+      "lineHash": "8c341675edd4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/params.ts",
+      "lineHash": "8f3327f10db2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/prisma.ts",
+      "lineHash": "8f3327f10db2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/request.ts",
+      "lineHash": "3894c398a10f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "src/lib/share.ts",
+      "lineHash": "8f3327f10db2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "weak-password-hash",
+      "file": "src/lib/crypto.ts",
+      "lineHash": "0f6c5925a22d",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

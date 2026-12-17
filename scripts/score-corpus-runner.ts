@@ -5,6 +5,8 @@ import path from 'node:path';
 import { MAX_OUTPUT_BYTES, spawnCaptured } from './bounded-spawn.js';
 import { PILLARS } from './scorecard.js';
 import { digest } from './score-corpus-evidence.js';
+import { workspaceArguments } from './score-corpus-scope.js';
+import type { RepoScope } from './score-corpus-scope.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import type { UnitTiming } from './score-corpus-timings.js';
 
@@ -23,6 +25,7 @@ export interface ParsedScan {
   standaloneOnly?: boolean;
   savedPaths?: ReportPaths;
   incompleteReason?: string;
+  scope?: RepoScope;
 }
 
 interface ReportPaths {
@@ -122,6 +125,7 @@ interface CorpusReport extends Record<string, unknown> {
   _coverage?: Record<string, { status?: unknown; exitCode?: unknown; reason?: unknown } | undefined>;
   _corpusIncompleteReason?: unknown;
   _corpusPaths?: Partial<ReportPaths>;
+  _corpusScope?: unknown;
 }
 
 function decodeCorpusReport(text: string): CorpusReport | null {
@@ -248,6 +252,7 @@ interface SaveReportOptions {
   pillars?: readonly string[];
   status?: number | null;
   paths?: ReportPaths;
+  scope?: RepoScope;
 }
 
 export function writeSavedReports(directory: string, repo: string, rawJson: string, options?: SaveReportOptions): void {
@@ -258,7 +263,7 @@ function writeReportObject(
   directory: string,
   repo: string,
   parsed: CorpusReport | null,
-  { onlyPillar, pillars = Object.keys(PILLARS), status = 0, paths }: SaveReportOptions = {},
+  { onlyPillar, pillars = Object.keys(PILLARS), status = 0, paths, scope }: SaveReportOptions = {},
 ): void {
   fs.mkdirSync(directory, { recursive: true });
   const selected = onlyPillar ? [onlyPillar] : pillars;
@@ -275,6 +280,7 @@ function writeReportObject(
     }
     const payload: Record<string, unknown> = { [key]: section ?? { findings: [] } };
     if (paths) payload._corpusPaths = paths;
+    if (scope) payload._corpusScope = scope;
     const coverage = parsed?._coverage?.[key];
     if (coverage) payload._coverage = { [key]: coverage };
     if (scan.incompleteReason) {
@@ -306,7 +312,26 @@ export function readFromDirectory(
   const scan = parseScan(body, pillar);
   if (file === failedAttempt && !scan?.incompleteReason)
     return { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved failure report' };
-  return scan ?? { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
+  if (!scan) return { findings: [], skippedFiles: 0, incompleteReason: 'invalid saved report' };
+  const scope = readSavedScope(body);
+  return scope ? { ...scan, scope } : scan;
+}
+
+function readSavedScope(body: string): RepoScope | undefined {
+  const saved = decodeCorpusReport(body)?._corpusScope;
+  if (!isRecord(saved)) return undefined;
+  if (
+    saved.mode === 'labelled' &&
+    Array.isArray(saved.workspaces) &&
+    saved.workspaces.every((entry) => typeof entry === 'string')
+  )
+    return {
+      mode: 'labelled',
+      workspaces: saved.workspaces,
+      ...(Array.isArray(saved.uncoveredFiles) && { uncoveredFiles: saved.uncoveredFiles.map(String) }),
+    };
+  if (saved.mode === 'full' && typeof saved.reason === 'string') return { mode: 'full', reason: saved.reason };
+  return undefined;
 }
 
 export interface RunLoadwiseOptions {
@@ -315,20 +340,33 @@ export interface RunLoadwiseOptions {
   repoName: string;
   saveReportsDir?: string;
   maxOutputBytes?: number;
+  scope?: RepoScope;
 }
 
-async function captureCorpusCheck(
-  loadwiseDir: string,
-  repoDir: string,
-  pillars: readonly string[],
-  label: string,
-  maxOutputBytes: number,
-) {
+interface CorpusCheckRequest {
+  loadwiseDir: string;
+  repoDir: string;
+  pillars: readonly string[];
+  label: string;
+  maxOutputBytes: number;
+  scope?: RepoScope;
+}
+
+async function captureCorpusCheck({ loadwiseDir, repoDir, pillars, label, maxOutputBytes, scope }: CorpusCheckRequest) {
   const cliPath = path.join(loadwiseDir, 'dist', 'bin', 'loadwise.js');
   try {
     const { stdout, status } = await spawnCaptured(
       process.execPath,
-      [cliPath, 'check', repoDir, '--only', pillars.join(','), '--json', '--include-contextual'],
+      [
+        cliPath,
+        'check',
+        repoDir,
+        '--only',
+        pillars.join(','),
+        '--json',
+        '--include-contextual',
+        ...workspaceArguments(scope),
+      ],
       loadwiseDir,
       label,
       maxOutputBytes,
@@ -350,16 +388,25 @@ export async function runLoadwiseCombinedAsync({
   saveReportsDir,
   maxOutputBytes = MAX_OUTPUT_BYTES,
   pillars = Object.keys(PILLARS),
+  scope,
 }: RunLoadwiseOptions & { pillars?: readonly string[] }): Promise<{ outputs: UnitOutput[]; timing: UnitTiming }> {
   const label = `loadwise check on ${repoDir}`;
   const started = performance.now();
-  const { report, status } = await captureCorpusCheck(loadwiseDir, repoDir, pillars, label, maxOutputBytes);
+  const { report, status } = await captureCorpusCheck({
+    loadwiseDir,
+    repoDir,
+    pillars,
+    label,
+    maxOutputBytes,
+    scope,
+  });
   const ms = Math.round(performance.now() - started);
   if (saveReportsDir)
     writeReportObject(saveReportsDir, repoName, report, {
       pillars,
       status,
       paths: { workingDir: path.resolve(loadwiseDir), repoDir: path.resolve(repoDir) },
+      scope,
     });
   const outputs = pillars.map((pillar) => ({
     name: repoName,
@@ -376,16 +423,25 @@ export async function runLoadwisePillarAsync({
   pillar,
   saveReportsDir,
   maxOutputBytes = MAX_OUTPUT_BYTES,
+  scope,
 }: RunLoadwiseOptions & { pillar: string }): Promise<{ output: UnitOutput; timing: UnitTiming }> {
   const label = `loadwise ${pillar} on ${repoDir}`;
   const started = performance.now();
-  const { report, status } = await captureCorpusCheck(loadwiseDir, repoDir, [pillar], label, maxOutputBytes);
+  const { report, status } = await captureCorpusCheck({
+    loadwiseDir,
+    repoDir,
+    pillars: [pillar],
+    label,
+    maxOutputBytes,
+    scope,
+  });
   const ms = Math.round(performance.now() - started);
   if (saveReportsDir)
     writeReportObject(saveReportsDir, repoName, report, {
       onlyPillar: pillar,
       status,
       paths: { workingDir: path.resolve(loadwiseDir), repoDir: path.resolve(repoDir) },
+      scope,
     });
   return {
     output: { name: repoName, pillar, scan: parsePillar(report, pillar, status, false) },

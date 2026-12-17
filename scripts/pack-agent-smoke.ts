@@ -3,7 +3,18 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const subcommands = ['init', 'instructions', 'prompt', 'pending', 'history', 'verify', 'mcp'] as const;
+const subcommands = [
+  'init',
+  'instructions',
+  'prompt',
+  'pending',
+  'history',
+  'verify',
+  'triage',
+  'forget',
+  'verdicts',
+  'mcp',
+] as const;
 
 export const agentCommands = subcommands.map((command) => `agent ${command}`);
 
@@ -72,5 +83,11 @@ export function checkAgentCommands(
   fs.writeFileSync(path.join(fixture, 'report.json'), JSON.stringify({ scannedFiles: 1, findings: [] }));
   const result = JSON.parse(agent('verify', '--checker', 'sec', '--outcomes', 'outcomes.json', 'report.json'));
   assert.equal(result.complete, true);
+  // Triage scans, and a directory with no sources makes every checker incomplete (exit 2).
+  fs.writeFileSync(path.join(fixture, 'index.js'), 'export const answer = 42;\n');
+  assert.ok(Array.isArray(JSON.parse(agent('triage', '--json')).findings));
+  agent('forget');
+  assert.ok(agent('verdicts', 'list', '--json'));
+  assert.ok(agent('verdicts', 'stats', '--json'));
   checkMcp(project, agent('mcp', project, '--print-config'));
 }

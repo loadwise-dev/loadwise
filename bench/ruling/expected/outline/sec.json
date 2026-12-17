@@ -1,0 +1,737 @@
+{
+  "repo": "outline",
+  "commit": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "committed-secret",
+      "file": ".env.test",
+      "lineHash": "3ddfa234c3e2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": ".env.test",
+      "lineHash": "556b5881de23",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": ".env.test",
+      "lineHash": "873493c1f608",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": ".env.test",
+      "lineHash": "d829fa7c4665",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "server/routes/auth/index.ts",
+      "lineHash": "4c298cdb7ff1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "server/utils/SessionsCookieHelper.ts",
+      "lineHash": "c84a4e328abb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "server/utils/authentication.ts",
+      "lineHash": "66ff42f90336",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-runs-as-root",
+      "file": "Dockerfile.base",
+      "lineHash": "1fac55a2ddf6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-xss-sink",
+      "file": "shared/editor/extensions/Mermaid.ts",
+      "lineHash": "0b1d7190f0b0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-xss-sink",
+      "file": "shared/editor/extensions/Mermaid.ts",
+      "lineHash": "7aec59a1b974",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/actions/install/action.yml",
+      "lineHash": "e6294e843f02",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/auto-close-prs.yml",
+      "lineHash": "b815aa9c8fea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/calibreapp-image-actions.yml",
+      "lineHash": "9671b2433ce2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "15682b6a7de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/ci.yml",
+      "lineHash": "cb9b50b920aa",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/close-translation-prs.yml",
+      "lineHash": "b815aa9c8fea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "26224c96f6cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "9671b2433ce2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "af8be9f421ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/codeql-analysis.yml",
+      "lineHash": "bd3c244a015d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "55209ea21d2b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "55209ea21d2b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "55209ea21d2b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "65fb684a0e16",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "65fb684a0e16",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "7a97bc09815f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "9671b2433ce2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/docker-build.yml",
+      "lineHash": "9a6de929d5fa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/stale.yml",
+      "lineHash": "5837f7b66e53",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/update-node.yml",
+      "lineHash": "9671b2433ce2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "insecure-random-for-secret",
+      "file": "server/queues/tasks/JSONAPIImportTask.test.ts",
+      "lineHash": "7e91a9c14431",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "plugins/azure/server/auth/azure.ts",
+      "lineHash": "512f6addc450",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "plugins/azure/server/azure.ts",
+      "lineHash": "f11921acc2a6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "plugins/oidc/server/auth/oidcRouter.ts",
+      "lineHash": "a031ddb63ca6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "server/utils/jwt.ts",
+      "lineHash": "53de73fc9a4b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-decode-for-auth",
+      "file": "server/utils/oauth.ts",
+      "lineHash": "ea9c52078d59",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/models/User.ts",
+      "lineHash": "b3fc5f74a0a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/models/User.ts",
+      "lineHash": "b3fc5f74a0a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/models/User.ts",
+      "lineHash": "b3fc5f74a0a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/utils/jwt.test.ts",
+      "lineHash": "0798032143c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/utils/jwt.test.ts",
+      "lineHash": "56529f6d2e24",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/utils/jwt.test.ts",
+      "lineHash": "56529f6d2e24",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-sign-without-expiry",
+      "file": "server/utils/oauth.test.ts",
+      "lineHash": "56529f6d2e24",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "plugins/storage/server/api/files.ts",
+      "lineHash": "3aa1145aedff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "plugins/storage/server/api/files.ts",
+      "lineHash": "3aa1145aedff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "server/storage/files/LocalStorage.test.ts",
+      "lineHash": "1c2440bc296b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "server/utils/jwt.ts",
+      "lineHash": "5d3d867bc440",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "server/utils/jwt.ts",
+      "lineHash": "5d3d867bc440",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-verify-without-algorithms",
+      "file": "server/utils/jwt.ts",
+      "lineHash": "5d3d867bc440",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-weak-secret-literal",
+      "file": "server/utils/jwt.test.ts",
+      "lineHash": "0798032143c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-weak-secret-literal",
+      "file": "server/utils/jwt.test.ts",
+      "lineHash": "5a08885b5e3d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "jwt-weak-secret-literal",
+      "file": "server/utils/oauth.test.ts",
+      "lineHash": "8024bd91799f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "open-redirect",
+      "file": "server/middlewares/apexRedirect.ts",
+      "lineHash": "f2d1bceb09b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "open-redirect",
+      "file": "server/routes/shares.ts",
+      "lineHash": "5ee4da969030",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "open-redirect",
+      "file": "server/utils/passport.ts",
+      "lineHash": "f1ee51ff1a41",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "postmessage-missing-origin-check",
+      "file": "shared/editor/lib/DiagramsNetClient.ts",
+      "lineHash": "f70e510ef4e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prototype-pollution",
+      "file": "shared/utils/sessions.ts",
+      "lineHash": "bea328c6222a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "app/components/Editor.tsx",
+      "lineHash": "2993d30d1d5a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/CommentCreatedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/CommentMentionedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/CommentResolvedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/DocumentMentionedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/DocumentPublishedOrUpdatedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/GroupCommentMentionedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/GroupDocumentMentionedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/ShareDocumentUpdatedEmail.tsx",
+      "lineHash": "8b97ae4ceb72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-dangerously-set-inner-html",
+      "file": "server/emails/templates/components/EmailLayout.tsx",
+      "lineHash": "90e3d5dd727c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "app/components/Tabs/Tab.tsx",
+      "lineHash": "9d948c65eb6c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "app/scenes/Login/urls.ts",
+      "lineHash": "55da59732112",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "server/routes/workspace.ts",
+      "lineHash": "be5cc2317418",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "shared/i18n/translations.test.ts",
+      "lineHash": "8b904462503f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "plugins/iframely/server/iframely.ts",
+      "lineHash": "5c9c87dc1600",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/api/notifications/notifications.test.ts",
+      "lineHash": "24b257e34cd6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/api/notifications/notifications.test.ts",
+      "lineHash": "3eb16ba5b035",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "07d6986f6066",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "108841bd2bf0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "3eb16ba5b035",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "3eb16ba5b035",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "3eb16ba5b035",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "3eb16ba5b035",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "590ce699664a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "secret-in-url-query",
+      "file": "server/routes/auth/index.test.ts",
+      "lineHash": "998814c2ea52",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/models/Document.ts",
+      "lineHash": "7e15bb5c01e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/models/helpers/Filters.ts",
+      "lineHash": "53d04f0cb7d2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "162c9b6aff5c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "413524624c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "413524624c7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "767be7481d84",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "7e15bb5c01e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "7e15bb5c01e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "7e15bb5c01e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "7e15bb5c01e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-dynamic-query-text",
+      "file": "server/queues/tasks/UpdateDocumentsPopularityScoreTask.ts",
+      "lineHash": "7f6f3f9fb4c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "tls-verification-disabled",
+      "file": "server/config/database.js",
+      "lineHash": "7b7f8621b4e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "tls-verification-disabled",
+      "file": "server/emails/mailer.tsx",
+      "lineHash": "7b7f8621b4e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "tls-verification-disabled",
+      "file": "server/storage/database.ts",
+      "lineHash": "7b7f8621b4e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "tls-verification-disabled",
+      "file": "server/storage/redis.ts",
+      "lineHash": "7b7f8621b4e1",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { writeFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import type { CorpusRepo } from './score-corpus-runner.js';
+import type { RepoScope } from './score-corpus-scope.js';
 import type { UnitTiming } from './score-corpus-timings.js';
 import type { StoredScores } from './score-corpus-metrics.js';
 
@@ -25,6 +26,8 @@ export interface Provenance extends Producer {
   schedule: string;
   timings: UnitTiming[];
   reports: Record<string, string>;
+  // Present only for a --labelled-scope run: what each repository scanned.
+  scope?: Record<string, RepoScope>;
 }
 
 export function digest(text: string): string {

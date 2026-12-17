@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "apps/web/app/api/v3/surveys/serializers.ts",
     "line": 175,
+    "code": "94d9b4a1ee88",
     "verdict": "tp",
     "note": "nested conditionals four levels deep"
   },
@@ -12,6 +13,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/web/app/api/v3/lib/loggable-error.ts",
     "line": 48,
+    "code": "60db0bf7e300",
     "verdict": "tp",
     "note": "loggableError is duplicated in another module"
   },
@@ -20,6 +22,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/web/lib/env.ts",
     "line": 32,
+    "code": "95728b78965d",
     "verdict": "tp",
     "note": "isSecureCredentialUrl repeated in another module"
   },
@@ -28,6 +31,7 @@
     "ruleId": "large-class",
     "file": "apps/web/modules/survey/import/qsf/read-qsf.ts",
     "line": 279,
+    "code": "fd7e3f5fb4cf",
     "verdict": "tp",
     "note": "QsfReader has 34 methods"
   },
@@ -36,6 +40,7 @@
     "ruleId": "unreferenced-file",
     "file": "apps/deployment-check/checks/global-setup.ts",
     "line": 1,
+    "code": "44a219356f30",
     "verdict": "fp",
     "note": "Playwright global setup loaded from the test config"
   },
@@ -44,6 +49,7 @@
     "ruleId": "unreferenced-file",
     "file": "apps/web/integration/setup.ts",
     "line": 1,
+    "code": "97ed52c23cc6",
     "verdict": "fp",
     "note": "Vitest setup file referenced from the integration config"
   },
@@ -52,6 +58,7 @@
     "ruleId": "unused-export",
     "file": "apps/web/lib/feedback-source/utils.ts",
     "line": 60,
+    "code": "b0d33067d1f0",
     "verdict": "tp",
     "note": "helper is only referenced in its own file"
   },
@@ -60,6 +67,7 @@
     "ruleId": "unused-export",
     "file": "apps/web/lib/i18n/i18n.mock.ts",
     "line": 331,
+    "code": "a9c8a264f417",
     "verdict": "tp",
     "note": "mock export nobody imports"
   },
@@ -68,6 +76,7 @@
     "ruleId": "unused-export",
     "file": "apps/web/lib/i18n/i18n.mock.ts",
     "line": 339,
+    "code": "c6107669b28b",
     "verdict": "tp",
     "note": "mock export nobody imports"
   },
@@ -76,6 +85,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/web/modules/survey/list/lib/v3-surveys-client.ts",
     "line": 197,
+    "code": "04e19d028e3c",
     "verdict": "fp",
     "note": "browser API client, not a Node socket"
   },
@@ -84,6 +94,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/web/playwright/utils/helper.ts",
     "line": 377,
+    "code": "5a7a59e63b38",
     "verdict": "fp",
     "note": "Playwright e2e helper"
   },
@@ -92,6 +103,7 @@
     "ruleId": "prisma-query-in-loop",
     "file": "apps/web/modules/auth/invite/lib/team.ts",
     "line": 20,
+    "code": "aefd1068e6bf",
     "verdict": "missed",
     "note": "findUnique per team inside a loop"
   },
@@ -100,6 +112,7 @@
     "ruleId": "error-stack-in-response",
     "file": "apps/web/app/lib/api/response.ts",
     "line": 52,
+    "code": "ee892971a435",
     "verdict": "fp",
     "note": "message parameter of a response helper is not an Express error object"
   },
@@ -108,6 +121,7 @@
     "ruleId": "jwt-decode-for-auth",
     "file": "apps/web/lib/jwt.ts",
     "line": 118,
+    "code": "fbde4c6cfcb7",
     "verdict": "fp",
     "note": "decodes the token the function just signed to read exp"
   },
@@ -116,6 +130,7 @@
     "ruleId": "open-redirect",
     "file": "apps/web/proxy.ts",
     "line": 29,
+    "code": "a2416e7e32e1",
     "verdict": "fp",
     "note": "callback URL is validated against allowed origins first"
   },
@@ -124,6 +139,7 @@
     "ruleId": "prisma-raw-unsafe-dynamic",
     "file": "apps/web/modules/ee/contacts/segments/lib/filter/prisma-query.ts",
     "line": 184,
+    "code": "7e15bb5c01e7",
     "verdict": "fp",
     "note": "operator comes from a literal map and values are parameterised"
   },
@@ -132,6 +148,7 @@
     "ruleId": "weak-password-hash",
     "file": "apps/web/modules/auth/lib/better-auth-hibp.ts",
     "line": 52,
+    "code": "a2658465dc99",
     "verdict": "fp",
     "note": "SHA-1 is required by the HIBP k-anonymity API and never stored"
   },
@@ -140,14 +157,16 @@
     "ruleId": "unused-export",
     "file": "apps/web/lib/i18n/i18n.mock.ts",
     "line": 255,
-    "verdict": "fp",
-    "note": "test fixture in .mock.ts file"
+    "code": "91fe8b1c424d",
+    "verdict": "tp",
+    "note": "mockSurvey is imported nowhere; only mockWelcomeCard from this file is used. Matches lines 331 and 339 in the same file. Formerly labelled fp."
   },
   {
     "pillar": "sec",
     "ruleId": "secret-in-url-query",
     "file": "apps/web/lib/googleSheet/service.ts",
     "line": 208,
+    "code": "7846a0074f17",
     "verdict": "tp",
     "note": "access_token passed in URL query string to tokeninfo endpoint"
   },
@@ -156,6 +175,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "apps/web/modules/ee/contacts/lib/contact-survey-link.ts",
     "line": 65,
+    "code": "e993d92a3ae1",
     "verdict": "tp",
     "note": "jwt.sign called without expiresIn when expirationDays is omitted"
   },
@@ -164,6 +184,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/database/src/pg-connection-config.ts",
     "line": 11,
+    "code": "c31a19c19d5b",
     "verdict": "fp",
     "note": "explicit translation of Prisma sslaccept=accept_invalid_certs option"
   },
@@ -172,6 +193,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "apps/deployment-check/Dockerfile",
     "line": 37,
+    "code": "381c96d9b028",
     "verdict": "tp",
     "note": "final stage has no USER instruction and runs as root"
   },
@@ -180,6 +202,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker/docker-compose.yml",
     "line": 447,
+    "code": "f774715ab97f",
     "verdict": "fp",
     "note": "explicitly documented inert unused placeholder value"
   },
@@ -188,6 +211,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker/docker-compose.yml",
     "line": 449,
+    "code": "b4e007d2f504",
     "verdict": "fp",
     "note": "explicitly documented inert unused placeholder value"
   },
@@ -196,6 +220,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker/docker-compose.yml",
     "line": 476,
+    "code": "4c687c0dea4e",
     "verdict": "fp",
     "note": "explicitly documented inert unused placeholder value"
   },
@@ -204,6 +229,7 @@
     "ruleId": "compose-hardcoded-secret",
     "file": "docker/docker-compose.yml",
     "line": 478,
+    "code": "b8619e747d18",
     "verdict": "fp",
     "note": "explicitly documented inert unused placeholder value"
   },
@@ -212,6 +238,7 @@
     "ruleId": "prisma-count-for-existence",
     "file": "apps/web/lib/authzed/backfill-source.ts",
     "line": 353,
+    "code": "52d4cb1fc3cd",
     "verdict": "tp",
     "note": "uses count() > 0 instead of findFirst with select id"
   },
@@ -220,6 +247,7 @@
     "ruleId": "index-missing-order",
     "file": "apps/web/lib/instance.ts",
     "line": 24,
+    "code": "ced8b4b70ceb",
     "verdict": "tp",
     "note": "orders Organization by createdAt, id without a supporting index"
   },
@@ -228,6 +256,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "apps/web/lib/telemetry/usage-update.ts",
     "line": 299,
+    "code": "474cdafefd10",
     "verdict": "tp",
     "note": "Prisma distinct on integration.type deduplicates in memory"
   },
@@ -236,6 +265,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "apps/web/lib/telemetry/usage-update.ts",
     "line": 300,
+    "code": "2f5cf6cc2fba",
     "verdict": "tp",
     "note": "Prisma distinct on account.provider deduplicates in memory"
   },
@@ -244,6 +274,7 @@
     "ruleId": "list-query-overfetch",
     "file": "apps/web/modules/api/v2/organizations/[organizationId]/users/lib/users.ts",
     "line": 32,
+    "code": "0f0884c9d417",
     "verdict": "tp",
     "note": "findMany with nested include fetches all user and team columns"
   },
@@ -252,6 +283,7 @@
     "ruleId": "index-unusable-expression",
     "file": "apps/web/modules/auth/lib/better-auth-two-factor-backfill.ts",
     "line": 44,
+    "code": "5ef482cf18a7",
     "verdict": "tp",
     "note": "case-insensitive email filter prevents plain btree index lookup"
   },
@@ -260,6 +292,7 @@
     "ruleId": "sequential-http-in-loop",
     "file": "apps/web/playwright/utils/hub.ts",
     "line": 57,
+    "code": "aa63aef56c52",
     "verdict": "fp",
     "note": "intentional bounded-concurrency worker pool of 24 workers"
   },
@@ -268,6 +301,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "apps/web/modules/ee/contacts/lib/contact-attributes.ts",
     "line": 143,
+    "code": "9bb6f2a15666",
     "verdict": "tp",
     "note": "Prisma distinct on value deduplicates in memory"
   },
@@ -276,6 +310,7 @@
     "ruleId": "stray-console",
     "file": "packages/vite-plugins/copy-compiled-assets/index.ts",
     "line": 61,
+    "code": "7a176584f321",
     "verdict": "fp",
     "note": "This is a Vite plugin diagnostic for a missing distribution directory during asset packaging. It is not a production server log."
   },
@@ -284,6 +319,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "packages/database/migration/20250326111101_move_api_keys_to_api_keys_new/migration.ts",
     "line": 20,
+    "code": "bdb2817a7a07",
     "verdict": "tp",
     "note": "A bare ts-expect-error suppresses the migration result length access without documenting why that type is inaccurate."
   },
@@ -292,6 +328,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/web/app/(app)/account/settings/notifications/page.tsx",
     "line": 28,
+    "code": "6f073e374878",
     "verdict": "tp",
     "note": "Notification settings are cast through unknown to a nested boolean dictionary before a dynamic survey lookup."
   },
@@ -300,6 +337,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "apps/web/scripts/docker/verify-tls.mjs",
     "line": 227,
+    "code": "8ebfd8490f18",
     "verdict": "fp",
     "note": "The standalone TLS verification CLI prints a terse final failure and sets exit code 1 rather than continuing."
   },
@@ -308,6 +346,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/database/migration/20260119123112_migrate_legacy_validation_to_rules/migration.ts",
     "line": 61,
+    "code": "b4b78eb90014",
     "verdict": "fp",
     "note": "The clone runs in a one-off database migration, where it protects the original survey blocks before an in-place migration. This is outside the request path."
   },
@@ -316,6 +355,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/database/migration/20260204174943_migrate_storage_urls_to_relative/migration.ts",
     "line": 90,
+    "code": "d05dae836048",
     "verdict": "fp",
     "note": "Welcome-card URL conversion runs during a one-off data migration. The redundant JSON round trip is outside the request path that this rule describes."
   },
@@ -324,6 +364,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/database/migration/20260204174943_migrate_storage_urls_to_relative/migration.ts",
     "line": 207,
+    "code": "c54c6c2e13ec",
     "verdict": "fp",
     "note": "The project styling clone belongs to the project-table branch of the one-off storage URL migration, outside request handling."
   },
@@ -332,6 +373,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/database/migration/20260204174943_migrate_storage_urls_to_relative/migration.ts",
     "line": 262,
+    "code": "afc3176112b9",
     "verdict": "fp",
     "note": "Cloning organization whitelabel settings is part of the one-time migration before the row update, outside request handling."
   },
@@ -340,6 +382,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/database/migration/20260204174943_migrate_storage_urls_to_relative/migration.ts",
     "line": 315,
+    "code": "d80dd5abb1f9",
     "verdict": "fp",
     "note": "The response clone runs while batching historic rows in a one-off data migration, outside request handling."
   },
@@ -348,14 +391,16 @@
     "ruleId": "frontend-navigation-without-link",
     "file": "apps/web/app/error.tsx",
     "line": 58,
-    "verdict": "tp",
-    "note": "The error boundary's dashboard button assigns window.location.href directly, leaving no link destination for standard browser actions."
+    "code": "c26938367702",
+    "verdict": "fp",
+    "note": "Error-boundary 'Go to dashboard' button sets window.location.href to '/', the signed-in app home. Crawlers never reach it, the same as postiz delete-account.link.tsx:181. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "sec",
     "ruleId": "insecure-cipher",
     "file": "apps/web/scripts/docker/verify-runtime.mjs",
     "line": 77,
+    "code": "dc530ff153dc",
     "verdict": "fp",
     "note": "verify-runtime.mjs encrypts and immediately decrypts a fixed smoke-test message to assert the runtime supports AES-GCM. The fixed test vectors never protect application data."
   },
@@ -364,6 +409,7 @@
     "ruleId": "a11y-heading-level-skipped",
     "file": "apps/web/modules/ee/two-factor-auth/components/scan-qr-code.tsx",
     "line": 26,
+    "code": "06244a1db2d9",
     "verdict": "tp",
     "note": "The two-factor setup screen renders an h1 immediately followed by an h3 for the QR instructions in the same unconditional container."
   },
@@ -372,6 +418,7 @@
     "ruleId": "explicit-any",
     "file": "packages/survey-ui/src/lib/story-helpers.tsx",
     "line": 417,
+    "code": "59cfb90a39de",
     "verdict": "tp",
     "note": "createStatefulRender accepts an untyped Component."
   },
@@ -380,6 +427,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/web/modules/survey/editor/components/survey-menu-bar.tsx",
     "line": 536,
+    "code": "c61370fbb9cf",
     "verdict": "tp",
     "note": "The draft update object is cast through unknown to TSurveyDraft."
   },
@@ -388,6 +436,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/web/modules/survey/multi-language-surveys/lib/published-translation-lock.ts",
     "line": 48,
+    "code": "0b2a6f674e5c",
     "verdict": "tp",
     "note": "The translation element passes through unknown to a record before dynamic list access."
   },
@@ -396,6 +445,7 @@
     "ruleId": "large-module",
     "file": "packages/database/src/scripts/seed-contract-fixtures.ts",
     "line": 1,
+    "code": "3e409f60925a",
     "verdict": "tp",
     "note": "Survey and response fixture seeding exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -404,6 +454,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/database/migration/20250103060634_add_placeholder_to_contact_and_address_question/migration.ts",
     "line": 93,
+    "code": "934cc4a06d22",
     "verdict": "tp",
     "note": "run checks question details under both survey and question loops and a question type guard."
   },
@@ -412,6 +463,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/types/surveys/types.ts",
     "line": 2456,
+    "code": "8cb1b6f1369b",
     "verdict": "tp",
     "note": "validateSingleCondition contains ninety-two ifs and a ternary."
   },
@@ -420,6 +472,7 @@
     "ruleId": "duplicate-implementation",
     "file": "charts/formbricks/cube/cube.js",
     "line": 218,
+    "code": "c208f371635d",
     "verdict": "tp",
     "note": "normalizeCaseInsensitiveFilter has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -428,6 +481,7 @@
     "ruleId": "a11y-heading-level-skipped",
     "file": "apps/web/modules/ee/two-factor-auth/components/display-backup-codes.tsx",
     "line": 36,
+    "code": "31d93b8432dd",
     "verdict": "tp",
     "note": "The description immediately follows the authentication step h1 as an h3, skipping h2."
   },
@@ -436,6 +490,7 @@
     "ruleId": "a11y-heading-level-skipped",
     "file": "apps/web/modules/ee/two-factor-auth/components/enter-code.tsx",
     "line": 57,
+    "code": "06244a1db2d9",
     "verdict": "tp",
     "note": "The description immediately follows the authentication step h1 as an h3, skipping h2."
   },
@@ -444,6 +499,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/web/modules/ui/components/search-bar/index.tsx",
     "line": 25,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The search bar provides a search icon and placeholder with no associated label."
   },
@@ -452,6 +508,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/database/migration/20251014110903_move_html_to_subheader_for_cta_consent_and_welcome_card/migration.ts",
     "line": 134,
+    "code": "2e695a6d55b9",
     "verdict": "fp",
     "note": "Migration SQL tuples encode distinct questions per survey."
   },
@@ -460,6 +517,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/database/migration/20260204174943_migrate_storage_urls_to_relative/migration.ts",
     "line": 266,
+    "code": "dec8335d61c7",
     "verdict": "fp",
     "note": "The SQL update binds each organization's own transformed whitelabel object."
   },
@@ -468,6 +526,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/web/app/(app)/workspaces/[workspaceId]/settings/workspace/integrations/google-sheets/lib/google.ts",
     "line": 4,
+    "code": "a857d6f6c9ed",
     "verdict": "tp",
     "note": "Google Sheet lookup fetches the workspace API without an abort deadline."
   },
@@ -476,6 +535,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/web/modules/auth/lib/brevo.ts",
     "line": 107,
+    "code": "ec5c27b46885",
     "verdict": "tp",
     "note": "Brevo contact deletion has no deadline on the upstream API call."
   },
@@ -484,6 +544,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/database/migration/20250103060634_add_placeholder_to_contact_and_address_question/migration.ts",
     "line": 197,
+    "code": "cca4017e5a67",
     "verdict": "tp",
     "note": "The migration collects raw SQL updates across changed surveys into one unbounded join."
   },
@@ -492,6 +553,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "apps/web/modules/ee/analysis/charts/lib/measure-format.ts",
     "line": 57,
+    "code": "3fe372616bc1",
     "verdict": "fp",
     "note": "The chart renderer and matrix chart use the active i18n language and a fixed set of measure formats. Chart data values do not enter the cache key."
   }

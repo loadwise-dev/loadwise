@@ -1,0 +1,162 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "examples/query.mjs",
+    "line": 159,
+    "verdict": "fp",
+    "note": "examples/query.mjs is a runnable demo of the QUERY method and Content-Location, not a long-lived production module; the unbounded Map is illustrative."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "examples/server-sent-events.mjs",
+    "line": 9,
+    "verdict": "fp",
+    "note": "EventStream.push swallows writer failures itself (event-stream.ts:170 and :189 catch and mark the writer closed), so the interval callback cannot reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/utils/session.ts",
+    "line": 199,
+    "verdict": "fp",
+    "note": "An unseal failure means a tampered, expired or foreign cookie; mapping it to undefined deliberately starts a fresh session in the following .then."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/utils/response.ts",
+    "line": 261,
+    "verdict": "fp",
+    "note": "The comment above explains the intent: a cancelled body has no awaiter, so a failing iterator.return() must not surface as an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/rules/cache.ts",
+    "line": 169,
+    "verdict": "fp",
+    "note": "The first try mutates request headers in place and the catch deliberately falls through to the next block, which rebuilds a Request with copied headers when the originals are immutable."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "test/event.test.ts",
+    "line": 49,
+    "verdict": "tp",
+    "note": "The bare @ts-ignore hides why event.req.body is not typed as async-iterable; a reason or @ts-expect-error would show whether it is still needed."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/rules/compiler/codegen.ts",
+    "line": 113,
+    "verdict": "tp",
+    "note": "The pair loop with an if and a get-or-create if reaches four nested levels; the inner list creation could be flattened with a helper or ??=."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/utils/internal/standard-schema.ts",
+    "line": 61,
+    "verdict": "fp",
+    "note": "standard-schema.ts is a verbatim copy of the Standard Schema spec types (source link on line 1); InferInput is part of the vendored spec kept intact."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/h3.ts",
+    "line": 167,
+    "verdict": "fp",
+    "note": "Inside class H3 the runtime this is the implementation of the separately declared H3 type in types/h3.ts:168; the cast only bridges that declaration and the class."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "test/dispose.test.ts",
+    "line": 7,
+    "verdict": "tp",
+    "note": "The identical waitFor helper exists in test/dispose.test.ts and test/sse.test.ts; test/_setup.ts is the shared home they could both import."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "src/h3.ts",
+    "line": 37,
+    "verdict": "tp",
+    "note": "h3.ts imports toEventHandler from handler.ts while handler.ts:18 imports the runtime value NoHandler from h3.ts, a real value-level cycle."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/utils/internal/object.ts",
+    "line": 9,
+    "verdict": "fp",
+    "note": "hasProp takes any so that `prop in obj` compiles for arbitrary input; the try/catch handles non-objects and only a boolean leaves the function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/rules/match.ts",
+    "line": 58,
+    "verdict": "tp",
+    "note": "createRulesRouter parses keys, builds entries, groups by pattern, adds HEAD copies, and pre-merges or ranks in one function, giving complexity 22."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "test/proxy.test.ts",
+    "line": 601,
+    "verdict": "tp",
+    "note": "The bare @ts-ignore on the duplex: 'half' fetch option gives no reason, so readers cannot tell it is a missing RequestInit typing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/rules/internal/premerge.ts",
+    "line": 165,
+    "verdict": "tp",
+    "note": "The method/route/entry loops inside the per-path loop reach four nested for levels in premergeRuleLayers."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/utils/event-stream.ts",
+    "line": 290,
+    "verdict": "tp",
+    "note": "isEventStream is not exported from src/index.ts and nothing in src or test calls it, so it is dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/h3.ts",
+    "line": 75,
+    "verdict": "tp",
+    "note": "H3Core is public (index.ts:17) and can be instantiated directly, yet this forces it to H3Type through unknown, so event.app claims router methods an H3Core lacks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "test/handler.test.ts",
+    "line": 637,
+    "verdict": "tp",
+    "note": "The same forked valibot summarize helper is copied into test/handler.test.ts and test/validate.test.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "src/index.ts",
+    "line": 227,
+    "verdict": "tp",
+    "note": "utils/auth.ts imports getEventContext and HTTPError from the ../index.ts barrel, which re-exports auth.ts (index.ts:227), creating a cycle a direct import would avoid."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/types/h3.ts",
+    "line": 13,
+    "verdict": "fp",
+    "note": "RouterContext is inlined from rou3 for type portability (comment on line 11); root: any mirrors rou3's own declaration rather than an h3 shape."
+  }
+]

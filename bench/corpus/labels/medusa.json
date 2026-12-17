@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/admin/dashboard/src/components/common/sortable-tree/keyboard-coordinates.ts",
     "line": 61,
+    "code": "8e5c7aec70f6",
     "verdict": "tp",
     "note": "switch case with nested ifs four levels deep"
   },
@@ -12,6 +13,7 @@
     "ruleId": "dependency-cycle",
     "file": "packages/modules/pricing/integration-tests/__fixtures__/price-rule/data.ts",
     "line": 3,
+    "code": "6a6c1ed50ed6",
     "verdict": "tp",
     "note": "data.ts re-exports from ./data, which resolves to itself"
   },
@@ -20,6 +22,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/admin/dashboard/src/components/common/customer-info/customer-info.tsx",
     "line": 188,
+    "code": "95ecd00f2480",
     "verdict": "tp",
     "note": "getOrderCustomer repeated in a sibling helper"
   },
@@ -28,6 +31,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/admin/dashboard/src/components/layout/settings-layout/settings-layout.tsx",
     "line": 79,
+    "code": "7f285211d3ef",
     "verdict": "fp",
     "note": "declarative menu array built from permission flags, not control flow logic"
   },
@@ -36,6 +40,7 @@
     "ruleId": "large-class",
     "file": "packages/core/orchestration/src/transaction/transaction-orchestrator.ts",
     "line": 74,
+    "code": "ddc9e1cdd20a",
     "verdict": "tp",
     "note": "TransactionOrchestrator has 49 methods"
   },
@@ -44,6 +49,7 @@
     "ruleId": "long-parameter-list",
     "file": "packages/admin/dashboard/scripts/i18n/sync-translations.js",
     "line": 104,
+    "code": "cacf2d1c21b4",
     "verdict": "tp",
     "note": "six positional parameters"
   },
@@ -52,6 +58,7 @@
     "ruleId": "swallowed-error",
     "file": "integration-tests/helpers/wait-for-index.ts",
     "line": 68,
+    "code": "00d0bbbf8ff5",
     "verdict": "fp",
     "note": "logs inside a polling retry loop that retries until timeout"
   },
@@ -60,6 +67,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/core/framework/src/http/audit.ts",
     "line": 471,
+    "code": "00d0bbbf8ff5",
     "verdict": "fp",
     "note": "audit recording is best effort and must not fail the request"
   },
@@ -68,6 +76,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/core/utils/src/modules-sdk/loaders/load-models.ts",
     "line": 14,
+    "code": "f61b4e5c8215",
     "verdict": "fp",
     "note": "default-fallback idiom for a missing directory"
   },
@@ -76,6 +85,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core-flows/src/cart/steps/upsert-tax-lines-for-items.ts",
     "line": 155,
+    "code": "325f37a7ff9c",
     "verdict": "tp",
     "note": "existingTaxLines.find per tax line in a map"
   },
@@ -84,6 +94,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core-flows/src/cart/steps/upsert-tax-lines-for-items.ts",
     "line": 171,
+    "code": "76b51d7276ff",
     "verdict": "tp",
     "note": "existingTaxLines.find per shipping tax line in a map"
   },
@@ -92,6 +103,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/modules/product/src/utils/compute-option-link-changes.ts",
     "line": 34,
+    "code": "90ebcac526c0",
     "verdict": "tp",
     "note": "originalProducts.find per product in a map"
   },
@@ -100,6 +112,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core-flows/src/fulfillment/steps/set-shipping-options-prices.ts",
     "line": 191,
+    "code": "33ec45b4aef0",
     "verdict": "tp",
     "note": "data.find per current shipping option price in a map"
   },
@@ -108,6 +121,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core-flows/src/order/steps/cancel-orders.ts",
     "line": 41,
+    "code": "990c8d1f79c7",
     "verdict": "tp",
     "note": "orders.find per canceled order in a bulk cancel"
   },
@@ -116,6 +130,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core-flows/src/order/steps/complete-orders.ts",
     "line": 37,
+    "code": "990c8d1f79c7",
     "verdict": "tp",
     "note": "orders.find per completed order in a bulk complete"
   },
@@ -124,6 +139,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/core/core-flows/src/product/helpers/normalize-for-export.ts",
     "line": 155,
+    "code": "56765469082a",
     "verdict": "fp",
     "note": "looks up one variant option among the few options of a single product"
   },
@@ -132,6 +148,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/modules/cart/src/services/cart-module.ts",
     "line": 343,
+    "code": "8fd3da61c642",
     "verdict": "tp",
     "note": "fullCarts.find per input id to restore order across a bulk list"
   },
@@ -140,6 +157,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/modules/pricing/src/services/pricing-module.ts",
     "line": 603,
+    "code": "6ebbfad5884f",
     "verdict": "tp",
     "note": "dbPriceSets.find per input price set to restore order"
   },
@@ -148,6 +166,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/modules/tax/src/services/tax-module-service.ts",
     "line": 614,
+    "code": "69e297dbf04b",
     "verdict": "tp",
     "note": "parentRegions.find per region to verify in a loop"
   },
@@ -156,6 +175,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/core/framework/src/http/utils/field-filtering/field-validator.ts",
     "line": 48,
+    "code": "9699a6ed94e8",
     "verdict": "fp",
     "note": "short restricted-field lists"
   },
@@ -164,6 +184,7 @@
     "ruleId": "floating-promise",
     "file": "packages/admin/dashboard/src/routes/orders/order-detail/components/order-activity-section/order-note-form.tsx",
     "line": 38,
+    "code": "083a8020ec25",
     "verdict": "tp",
     "note": "mutateAsync promise is not awaited or handled"
   },
@@ -172,6 +193,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/core/js-sdk/src/admin/product.ts",
     "line": 125,
+    "code": "4ef38b0f077f",
     "verdict": "fp",
     "note": "client SDK upload helper"
   },
@@ -180,6 +202,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/modules/providers/auth-github/src/services/github.ts",
     "line": 112,
+    "code": "2ecd27bb3d11",
     "verdict": "tp",
     "note": "token exchange fetch with no timeout"
   },
@@ -188,6 +211,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "packages/core/query/src/joiner/compile.ts",
     "line": 364,
+    "code": "e2c29ea44371",
     "verdict": "fp",
     "note": "concat over a short join path"
   },
@@ -196,6 +220,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/cli/create-medusa-app/src/utils/nextjs-utils.ts",
     "line": 42,
+    "code": "6d0bddb79571",
     "verdict": "fp",
     "note": "interactive CLI scaffolder"
   },
@@ -204,6 +229,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/cli/create-medusa-app/src/utils/nextjs-utils.ts",
     "line": 55,
+    "code": "4b7c21a02814",
     "verdict": "fp",
     "note": "interactive CLI scaffolder"
   },
@@ -212,6 +238,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/cli/create-medusa-app/src/utils/package-manager.ts",
     "line": 262,
+    "code": "b1b247a81589",
     "verdict": "fp",
     "note": "interactive CLI scaffolder"
   },
@@ -220,6 +247,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/cli/medusa-cli/src/codemods/replace-zod-imports.ts",
     "line": 136,
+    "code": "e6455d7ab251",
     "verdict": "fp",
     "note": "codemod CLI"
   },
@@ -228,6 +256,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/medusa-telemetry/src/util/outbox-store.js",
     "line": 72,
+    "code": "6b53f826c6df",
     "verdict": "tp",
     "note": "existsSync in the async telemetry flush of a running server"
   },
@@ -236,6 +265,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/cli/create-medusa-app/src/utils/execute.ts",
     "line": 32,
+    "code": "747049a140d7",
     "verdict": "fp",
     "note": "interactive CLI scaffolder"
   },
@@ -244,6 +274,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/medusa/src/commands/plugin/add.ts",
     "line": 237,
+    "code": "c6fe4f2db40f",
     "verdict": "fp",
     "note": "CLI command, not a server request path"
   },
@@ -252,6 +283,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/admin/dashboard/src/components/common/sortable-tree/sortable-tree.tsx",
     "line": 118,
+    "code": "78ec685f60eb",
     "verdict": "fp",
     "note": "reduces over the visible tree nodes of an admin widget"
   },
@@ -260,6 +292,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/admin/dashboard/src/components/common/sortable-tree/utils.ts",
     "line": 89,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "flattens the visible tree nodes of an admin widget"
   },
@@ -268,6 +301,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/admin/dashboard/src/lib/form-helpers.ts",
     "line": 28,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "maps the few values of one form"
   },
@@ -276,6 +310,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/admin/dashboard/src/lib/form-helpers.ts",
     "line": 69,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "maps the few values of one form"
   },
@@ -284,6 +319,7 @@
     "ruleId": "service-query-in-loop",
     "file": "packages/modules/order/src/services/order-module-service.ts",
     "line": 1268,
+    "code": "91d7ddc4aae3",
     "verdict": "missed",
     "note": "list per update inside a for loop"
   },
@@ -292,6 +328,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "packages/modules/product/src/repositories/product-category.ts",
     "line": 310,
+    "code": "23062bb1551c",
     "verdict": "tp",
     "note": "MikroORM manager.findOne runs once per id inside a Promise.all map. The call is a direct ORM query, which orm-query-in-loop covers; service-query-in-loop only follows project service callees."
   },
@@ -300,6 +337,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "packages/admin/admin-bundler/src/commands/develop.ts",
     "line": 67,
+    "code": "f899229c744d",
     "verdict": "fp",
     "note": "dev server reads its own HTML template"
   },
@@ -308,6 +346,7 @@
     "ruleId": "committed-secret",
     "file": "www/apps/book/app/learn/configurations/medusa-config/asymmetric-encryption/page.mdx",
     "line": 180,
+    "code": "cc82a6f7e6a6",
     "verdict": "fp",
     "note": "truncated example key inside documentation"
   },
@@ -316,6 +355,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": ".oss-scanner/Dockerfile",
     "line": 5,
+    "code": "6262207f0406",
     "verdict": "fp",
     "note": "CI scanner image, not a runtime image"
   },
@@ -324,6 +364,7 @@
     "ruleId": "dockerfile-secret-in-build",
     "file": ".oss-scanner/Dockerfile",
     "line": 12,
+    "code": "7ef3ec681b5b",
     "verdict": "fp",
     "note": "throwaway test database credentials in a CI scanner image"
   },
@@ -332,6 +373,7 @@
     "ruleId": "path-traversal",
     "file": "packages/admin/admin-bundler/src/commands/develop.ts",
     "line": 67,
+    "code": "f899229c744d",
     "verdict": "fp",
     "note": "dev server reads its own HTML template, not a request-chosen file"
   },
@@ -340,6 +382,7 @@
     "ruleId": "secret-in-log",
     "file": "packages/medusa/src/commands/user.ts",
     "line": 70,
+    "code": "1a08c2f5fe20",
     "verdict": "fp",
     "note": "CLI prints the invite token to the operator who asked for it"
   },
@@ -348,6 +391,7 @@
     "ruleId": "secret-in-log",
     "file": "packages/medusa/src/commands/user.ts",
     "line": 71,
+    "code": "661ed7c348ea",
     "verdict": "fp",
     "note": "CLI prints the invite token to the operator who asked for it"
   },
@@ -356,6 +400,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/medusa-test-utils/src/medusa-test-runner-utils/config.ts",
     "line": 37,
+    "code": "6cae45da3503",
     "verdict": "fp",
     "note": "test runner database config"
   },
@@ -364,6 +409,7 @@
     "ruleId": "filter-for-existence",
     "file": "packages/admin/dashboard/src/routes/tax-regions/common/components/tax-region-card/tax-region-card.tsx",
     "line": 80,
+    "code": "0fc006625582",
     "verdict": "tp",
     "note": "filter().length on tax_rates; some() fits"
   },
@@ -372,6 +418,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/core/utils/src/dal/mikro-orm/mikro-orm-repository.ts",
     "line": 671,
+    "code": "fbee317ce755",
     "verdict": "tp",
     "note": "JSON clone per entry in upsert hot path"
   },
@@ -380,6 +427,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/modules/link-modules/src/initialize/index.ts",
     "line": 52,
+    "code": "e97e9d775d5f",
     "verdict": "fp",
     "note": "one-time link module startup, not hot"
   },
@@ -388,6 +436,7 @@
     "ruleId": "secret-in-url-query",
     "file": "packages/core/js-sdk/src/admin/invite.ts",
     "line": 61,
+    "code": "5b08119b671b",
     "verdict": "tp",
     "note": "invite token sent in query string of POST"
   },
@@ -396,6 +445,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/core/utils/src/modules-sdk/load-module-database-config.ts",
     "line": 28,
+    "code": "7b7f8621b4e1",
     "verdict": "tp",
     "note": "rejectUnauthorized false default for every non-local DB host"
   },
@@ -404,6 +454,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "packages/admin/admin-bundler/src/commands/plugin.ts",
     "line": 17,
+    "code": "0c2c17832552",
     "verdict": "fp",
     "note": "build tooling reading own package.json"
   },
@@ -412,6 +463,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "packages/admin/admin-vite-plugin/src/plugin.ts",
     "line": 171,
+    "code": "da011810b8bb",
     "verdict": "tp",
     "note": "handleFileChange awaited in watcher callback with no catch"
   },
@@ -420,6 +472,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "packages/admin/dashboard/src/routes/products/product-image-variants-edit/product-image-variants-edit.tsx",
     "line": 52,
+    "code": "e08995257906",
     "verdict": "tp",
     "note": "The product image being assigned to variants has no alternative text in the drawer."
   },
@@ -428,6 +481,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "packages/admin/dashboard/tsconfig.json",
     "line": 23,
+    "code": "bef8c9f29daf",
     "verdict": "tp",
     "note": "The admin dashboard config enables strict mode generally but explicitly disables noImplicitAny for its src tree."
   },
@@ -436,6 +490,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "packages/core/js-sdk/tsconfig.esm.json",
     "line": 21,
+    "code": "41b1c959b3ff",
     "verdict": "tp",
     "note": "The SDK ESM config includes the package source and disables strict mode while enabling only strictNullChecks separately."
   },
@@ -444,6 +499,7 @@
     "ruleId": "deprecated-node-api",
     "file": "packages/cli/medusa-cli/src/commands/new.ts",
     "line": 416,
+    "code": "1c78047bfcbc",
     "verdict": "tp",
     "note": "The CLI command imports Node’s url module and uses its deprecated parse method on rootPath."
   },
@@ -452,6 +508,7 @@
     "ruleId": "deprecated-node-api",
     "file": "packages/medusa/src/commands/start.ts",
     "line": 253,
+    "code": "93fedeb4f56c",
     "verdict": "tp",
     "note": "The start command imports parse from Node’s url module and calls it to get the request pathname."
   },
@@ -460,6 +517,7 @@
     "ruleId": "stray-console",
     "file": "packages/core/framework/src/http/middlewares/authenticate-middleware.ts",
     "line": 228,
+    "code": "5d5b7d716430",
     "verdict": "tp",
     "note": "The HTTP authentication middleware logs the exception directly to console before returning null from the API key path."
   },
@@ -468,6 +526,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "integration-tests/http/__tests__/claims/claims.spec.ts",
     "line": 1351,
+    "code": "33f251d9f906",
     "verdict": "tp",
     "note": "A bare ts-ignore silences the createOrders call in the claims integration test without describing any expected type mismatch."
   },
@@ -476,6 +535,7 @@
     "ruleId": "unused-import",
     "file": "packages/cli/create-medusa-app/src/utils/create-db.ts",
     "line": 11,
+    "code": "133954be557e",
     "verdict": "tp",
     "note": "The CLI helper imports getCurrentOs but never calls it or uses it as a type."
   },
@@ -484,6 +544,7 @@
     "ruleId": "unused-import",
     "file": "packages/design-system/ui/src/blocks/data-table/components/data-table-column-visibility-menu.tsx",
     "line": 8,
+    "code": "06a9b848e1e7",
     "verdict": "tp",
     "note": "The column visibility component imports clx but no expressions or types refer to that utility."
   },
@@ -492,6 +553,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "packages/medusa/src/subscribers/configurable-notifications.ts",
     "line": 76,
+    "code": "9feb50a69a15",
     "verdict": "tp",
     "note": "The notification subscriber deliberately continues after a delivery failure and logs the event and message but no stack."
   },
@@ -500,6 +562,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "packages/modules/index/src/utils/create-partitions.ts",
     "line": 99,
+    "code": "ba2d05edde87",
     "verdict": "tp",
     "note": "Index creation proceeds to the next command after logging only the caught error message."
   },
@@ -508,6 +571,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/admin/dashboard/src/components/data-grid/hooks/use-data-grid-form-handlers.tsx",
     "line": 137,
+    "code": "14cdb768d6dd",
     "verdict": "tp",
     "note": "The data-grid JSON coercion replaces the parser error and drops its diagnostic details."
   },
@@ -516,6 +580,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/admin/dashboard/src/routes/login/components/cloud-auth-login.tsx",
     "line": 192,
+    "code": "f2542c7ff874",
     "verdict": "tp",
     "note": "The callback hides the original exception, including the explicit verification-required case, behind a replacement error with no cause."
   },
@@ -524,6 +589,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/core/modules-sdk/src/loaders/module-provider-loader.ts",
     "line": 59,
+    "code": "b3bd4d625165",
     "verdict": "tp",
     "note": "Module loading masks all import failures with an install suggestion, losing the actual load exception."
   },
@@ -532,6 +598,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "packages/cli/create-medusa-app/src/utils/nextjs-utils.ts",
     "line": 82,
+    "code": "14ded81a8cc7",
     "verdict": "tp",
     "note": "The Next.js starter starts exec without a callback or error observer. Optional stdout and stderr piping cannot handle a failed launch."
   },
@@ -540,6 +607,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "packages/cli/create-medusa-app/src/utils/start-medusa.ts",
     "line": 16,
+    "code": "14ded81a8cc7",
     "verdict": "tp",
     "note": "The Medusa development starter pipes output and returns without attaching an exec callback or error observer."
   },
@@ -548,6 +616,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "packages/medusa-telemetry/src/util/create-flush.js",
     "line": 17,
+    "code": "ec6bd03f22d2",
     "verdict": "tp",
     "note": "This optional telemetry helper forks and unreferences the child without observing launch errors, so those errors can reach the parent."
   },
@@ -556,6 +625,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "packages/admin/dashboard/src/routes/orders/order-detail/components/order-activity-section/order-timeline.tsx",
     "line": 1133,
+    "code": "73975f5cad4e",
     "verdict": "tp",
     "note": "The order activity timeline defines ItemChangeDetails in the enclosing component and mounts it for added and removed items, so rerenders replace those child component types."
   },
@@ -564,6 +634,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/modules/providers/locking-redis/src/services/redis-lock.ts",
     "line": 450,
+    "code": "ba8d5d8c7e9c",
     "verdict": "fp",
     "note": "The only await is a plain delay that cannot reject, and the executor always ends by calling reject."
   },
@@ -572,6 +643,7 @@
     "ruleId": "explicit-any",
     "file": "packages/core/types/src/order/common.ts",
     "line": 3042,
+    "code": "aa485248f99c",
     "verdict": "tp",
     "note": "Each shipping_methods element is untyped."
   },
@@ -580,6 +652,7 @@
     "ruleId": "explicit-any",
     "file": "packages/modules/order/src/services/actions/register-fulfillment.ts",
     "line": 4,
+    "code": "ef7c02abd991",
     "verdict": "tp",
     "note": "registerFulfillment explicitly disables checking for its this receiver."
   },
@@ -588,6 +661,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/core/workflows-sdk/src/medusa-workflow.ts",
     "line": 30,
+    "code": "ef57e61b7d4f",
     "verdict": "tp",
     "note": "The workflow registry entry is asserted through unknown to ExportedWorkflow."
   },
@@ -596,6 +670,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/modules/cart/src/services/cart-module.ts",
     "line": 438,
+    "code": "02466a8702c7",
     "verdict": "tp",
     "note": "The shipping method data and returned promise use intermediate unknown casts."
   },
@@ -604,6 +679,7 @@
     "ruleId": "large-module",
     "file": "packages/modules/auth/src/services/auth-module.ts",
     "line": 1,
+    "code": "23adbdbaf771",
     "verdict": "tp",
     "note": "AuthModuleService exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -612,6 +688,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/core/core-flows/src/draft-order/steps/update-draft-order-promotions.ts",
     "line": 89,
+    "code": "1519e4ee7cce",
     "verdict": "tp",
     "note": "The promo code handler checks a link within the action branch, promo loop and input guard."
   },
@@ -620,6 +697,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/core/query/src/query/module-data-fetcher.ts",
     "line": 170,
+    "code": "3cc141ff1e32",
     "verdict": "tp",
     "note": "executeFetchRequest has fourteen ifs, a loop and three ternaries."
   },
@@ -628,6 +706,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/modules/providers/search-postgres/src/utils/filters.ts",
     "line": 182,
+    "code": "1a19acc92320",
     "verdict": "tp",
     "note": "fieldPredicate uses four ifs, eight ternaries, a loop and a switch."
   },
@@ -636,6 +715,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/admin/dashboard/src/components/data-grid/models/data-grid-matrix.ts",
     "line": 157,
+    "code": "2b71cb79ff68",
     "verdict": "tp",
     "note": "toggleColumn has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -644,6 +724,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/admin/dashboard/src/dashboard-app/routes/utils.ts",
     "line": 45,
+    "code": "3b8e6d65141d",
     "verdict": "tp",
     "note": "lazy has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -652,6 +733,7 @@
     "ruleId": "a11y-button-missing-name",
     "file": "packages/admin/dashboard/src/routes/products/product-media/components/product-media-gallery/product-media-gallery.tsx",
     "line": 280,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The thumbnail button contains just an image with empty alt text and no alternate accessible name."
   },
@@ -660,6 +742,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/modules/workflow-engine-inmemory/src/utils/workflow-orchestrator-storage.ts",
     "line": 133,
+    "code": "b320b0d5d981",
     "verdict": "tp",
     "note": "Expired execution cleanup can fail on every timer cycle with no signal."
   },
@@ -668,6 +751,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/admin/admin-vite-plugin/src/routes/generate-routes.ts",
     "line": 299,
+    "code": "e746567d1886",
     "verdict": "tp",
     "note": "Export analysis errors are logged and route generation continues without reporting a failed check to the caller."
   },
@@ -676,6 +760,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/core/core-flows/src/cart/workflows/get-variants-and-items-with-prices.ts",
     "line": 112,
+    "code": "9c1bac9a0d1e",
     "verdict": "fp",
     "note": "The fallback inventory key hashes the current cart item only when it lacks an id."
   },
@@ -684,6 +769,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/admin/dashboard/src/routes/orders/order-create-claim/components/claim-create-form/claim-outbound-section.tsx",
     "line": 221,
+    "code": "f3290b260e32",
     "verdict": "tp",
     "note": "Outbound shipping methods are mapped to concurrent delete calls with no per-request limit."
   },
@@ -692,6 +778,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/admin/dashboard/src/components/common/form/form.tsx",
     "line": 92,
+    "code": "0a00433d484d",
     "verdict": "tp",
     "note": "A stable form item id still gets a fresh context object each render."
   },
@@ -700,6 +787,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/admin/dashboard/src/routes/products/product-media/components/product-media-view/product-media-view.tsx",
     "line": 37,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "Product media navigation callbacks are created inside a fresh provider object."
   },
@@ -708,6 +796,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/design-system/ui/src/blocks/data-table/context/data-table-context-provider.tsx",
     "line": 20,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The table provider creates a new value from the instance and its options."
   },
@@ -716,6 +805,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/core/core-flows/src/product/steps/normalize-products-to-chunks.ts",
     "line": 214,
+    "code": "7c8cf38ff498",
     "verdict": "fp",
     "note": "The executor catches its awaited operations and returns reject on failure. Stream errors also forward to reject."
   }

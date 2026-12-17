@@ -6,6 +6,9 @@ import { STANDALONE_RELIABILITY_RULE } from './score-corpus-runner.js';
 import type { ScoredFinding } from './score-corpus-runner.js';
 import type { TimingBaseline } from './score-corpus-timings.js';
 import type { Provenance } from './score-corpus-evidence.js';
+import { isDefaultHidingReason } from '../lib/shared/review-first-rules.js';
+import { codeAtLine, createLineReader } from './score-corpus-label-code.js';
+import { occurrenceKeys } from './score-corpus-identity.js';
 
 const PRECISION_FLOOR = 0.8;
 const MINIMUM_LABELS_FOR_FLOOR = 10;
@@ -20,6 +23,10 @@ interface Label {
   line: number;
   verdict: string;
   note: string;
+  /** Hash of the labelled line's text; lets the label follow its line when the line number shifts. */
+  code?: string;
+  /** false on a tp or missed label: the finding is true but not worth acting on. Scored as a TP. */
+  useful?: boolean;
 }
 
 /** One scanned repo and pillar. */
@@ -30,6 +37,10 @@ interface ScanUnit {
   resolveFile?: (file: string) => string | undefined;
   unparsedFiles?: ReadonlySet<string>;
   standaloneOnly?: boolean;
+  /** Checkout of the repo, used to hash finding lines for the label `code` fallback. */
+  sourceDir?: string;
+  /** The pinned commit to read those lines from, so local edits in the checkout cannot change a score. */
+  sourceCommit?: string;
 }
 
 interface RuleStats {
@@ -50,6 +61,12 @@ interface LabelResult {
   repo: string;
   label: Label;
   present: boolean;
+  /** True when the label matched a finding by line content because its line number had moved. */
+  viaHash?: boolean;
+  /** The line of the finding a hash match claimed. */
+  findingLine?: number;
+  /** True when competing labels of opposite verdicts made the match undecidable; counted as neither hit nor miss. */
+  ambiguous?: boolean;
 }
 
 interface ScoreResult {
@@ -144,50 +161,174 @@ function ratio(numerator: number, denominator: number): number | null {
   return denominator === 0 ? null : Number((numerator / denominator).toFixed(4));
 }
 
+/** A scored default-level finding; `claimed` is set once a label accounts for it. */
+interface ScoredSite {
+  ruleId: string;
+  file: string;
+  line: number;
+  stats: RuleStats;
+  claimed: boolean;
+}
+
+interface LabelMatch {
+  /** The line of the claimed finding, set when it differs from the label's line. */
+  findingLine?: number;
+  ambiguous?: true;
+}
+
+const isFpVerdict = (label: Label) => label.verdict === 'fp';
+
+// Pairs the competing labels and findings of one group one-to-one, nearest first. Ties break on the finding line
+// and then the label's file order, which only decides between labels of the same verdict class. When findings run
+// short and the nearest remaining pairs include both an FP label and a TP or missed label, the choice would decide
+// the score, so those labels are left unresolved and their findings stay unlabelled for review.
+function matchGroup(labels: readonly Label[], sites: readonly ScoredSite[], matches: Map<Label, LabelMatch>): void {
+  let openLabels = labels.map((label, order) => ({ label, order }));
+  let openSites = sites.filter((site) => !site.claimed);
+  while (openLabels.length && openSites.length) {
+    const pairs = openLabels
+      .flatMap((entry) =>
+        openSites.map((site) => ({ ...entry, site, distance: Math.abs(site.line - entry.label.line) })),
+      )
+      .sort(
+        (first, second) =>
+          first.distance - second.distance || first.site.line - second.site.line || first.order - second.order,
+      );
+    const nearest = pairs.filter(({ distance }) => distance === pairs[0].distance);
+    const short = openSites.length < openLabels.length;
+    const tiedLabels = new Set(nearest.map(({ label }) => label));
+    const mixedVerdicts = new Set([...tiedLabels].map(isFpVerdict)).size > 1;
+    if (short && mixedVerdicts) {
+      for (const label of tiedLabels) matches.set(label, { ambiguous: true });
+      const tiedSites = new Set(nearest.map(({ site }) => site));
+      openLabels = openLabels.filter(({ label }) => !tiedLabels.has(label));
+      openSites = openSites.filter((site) => !tiedSites.has(site));
+      continue;
+    }
+    const [{ label, site }] = nearest;
+    site.claimed = true;
+    matches.set(label, site.line === label.line ? {} : { findingLine: site.line });
+    openLabels = openLabels.filter((entry) => entry.label !== label);
+    openSites = openSites.filter((entry) => entry !== site);
+  }
+}
+
+function groupBy<Item>(items: readonly Item[], keyOf: (item: Item) => string | undefined): Map<string, Item[]> {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (key === undefined) continue;
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
+// Exact lines first: each finding satisfies at most one label, so two labels on one line need two findings there.
+// A label left without a finding may then match the same rule in the same file at a line whose text hashes to the
+// label's `code`, read from the pinned commit when one is given.
+function matchLabels(labels: readonly Label[], sites: readonly ScoredSite[], unit: ScanUnit): Map<Label, LabelMatch> {
+  const matches = new Map<Label, LabelMatch>();
+  const sitesAt = groupBy(sites, locationKey);
+  for (const [key, group] of groupBy(labels, locationKey)) matchGroup(group, sitesAt.get(key) ?? [], matches);
+  if (!unit.sourceDir) return matches;
+  const readLines = createLineReader(unit.sourceDir, unit.sourceCommit);
+  const shiftKey = (ruleId: string, file: string, code: string | undefined) =>
+    code === undefined ? undefined : `${ruleId}\0${file}\0${code}`;
+  // A label whose own line still holds its code has not moved: the finding there is gone, and an
+  // identical line elsewhere in the file is a different site, not the label's new position.
+  const unmatched = labels.filter(
+    (label) => label.code && !matches.has(label) && codeAtLine(readLines(label.file), label.line) !== label.code,
+  );
+  const openSites = sites.filter(
+    (site) => !site.claimed && unmatched.some(({ ruleId, file }) => ruleId === site.ruleId && file === site.file),
+  );
+  const sitesByHash = groupBy(openSites, (site) =>
+    shiftKey(site.ruleId, site.file, codeAtLine(readLines(site.file), site.line)),
+  );
+  for (const [key, group] of groupBy(unmatched, (label) => shiftKey(label.ruleId, label.file, label.code)))
+    matchGroup(group, sitesByHash.get(key) ?? [], matches);
+  return matches;
+}
+
+interface ScoreOptions {
+  /** Score findings hidden only by the default visibility policy as if they were shown. */
+  includePolicyHidden?: boolean;
+}
+
+/** The unique identity of each label of a repo; see score-corpus-identity.ts. */
+function labelIdentities(repo: string, labels: readonly Label[]): Map<Label, string> {
+  const keys = occurrenceKeys(labels, (label) => labelKey(repo, label));
+  return new Map(labels.map((label, index) => [label, keys[index]]));
+}
+
+function countLabel(stats: RuleStats, label: Label, present: boolean): void {
+  if (label.verdict === 'fp') {
+    if (present) stats.fp++;
+  } else if (present) {
+    stats.tp++;
+  } else {
+    stats.missed++;
+  }
+}
+
 // A unit is one scanned repo and pillar: { repo, pillar, findings: [{ ruleId, file, line,
 // contextualReason }] }. A "missed" label that is now reported counts as a TP; a "tp" label that
-// vanished counts against recall.
-function scoreUnits(units: readonly ScanUnit[], labelsByRepo: Record<string, Label[]>): ScoreResult {
+// vanished counts against recall. A label left ambiguous counts in neither.
+function scoreUnits(
+  units: readonly ScanUnit[],
+  labelsByRepo: Record<string, Label[]>,
+  { includePolicyHidden = false }: ScoreOptions = {},
+): ScoreResult {
   const rules: StatsByRule = {};
   const labelResults: LabelResult[] = [];
   const statsFor = (pillar: string, ruleId: string) => (rules[ruleKey(pillar, ruleId)] ??= emptyRuleStats());
+  const identitiesByRepo = new Map<string, Map<Label, string>>();
 
   for (const unit of units) {
     const ruleCovered = (ruleId: string) =>
       coversRule(unit.pillar, ruleId, Boolean(unit.unparsedFiles), unit.standaloneOnly);
-    const labels = (labelsByRepo[unit.repo] ?? []).filter(
+    const repoLabels = labelsByRepo[unit.repo] ?? [];
+    let identities = identitiesByRepo.get(unit.repo);
+    if (!identities) identitiesByRepo.set(unit.repo, (identities = labelIdentities(unit.repo, repoLabels)));
+    const labels = repoLabels.filter(
       (label) => label.pillar === unit.pillar && !unit.unparsedFiles?.has(label.file) && ruleCovered(label.ruleId),
     );
-    const labelledKeys = new Set(labels.map(locationKey));
-    const defaultKeys = new Set<string>();
+    const scoredFindings: ScoredSite[] = [];
 
     for (const finding of unit.findings) {
       if (!ruleCovered(finding.ruleId)) continue;
       const resolved = unit.resolveFile?.(finding.file);
       if (resolved && unit.unparsedFiles?.has(resolved)) continue;
       const stats = statsFor(unit.pillar, finding.ruleId);
-      if (finding.contextualReason) {
+      const shown =
+        !finding.contextualReason || (includePolicyHidden && isDefaultHidingReason(finding.contextualReason));
+      if (!shown) {
         stats.contextual++;
         continue;
       }
       stats.findings++;
       const file = resolved ?? (unit.resolveFile ? finding.file : normalizeFile(finding.file, unit.repo));
-      const key = locationKey({ ...finding, file });
-      defaultKeys.add(key);
-      if (!labelledKeys.has(key)) stats.unlabelled++;
+      scoredFindings.push({ ruleId: finding.ruleId, file, line: finding.line, stats, claimed: false });
     }
 
+    const matches = matchLabels(labels, scoredFindings, unit);
+    for (const site of scoredFindings) if (!site.claimed) site.stats.unlabelled++;
+
     for (const label of labels) {
-      const present = defaultKeys.has(locationKey(label));
-      const stats = statsFor(unit.pillar, label.ruleId);
-      if (label.verdict === 'fp') {
-        if (present) stats.fp++;
-      } else if (present) {
-        stats.tp++;
-      } else {
-        stats.missed++;
-      }
-      labelResults.push({ key: labelKey(unit.repo, label), repo: unit.repo, label, present });
+      const match = matches.get(label);
+      const ambiguous = Boolean(match?.ambiguous);
+      const present = Boolean(match) && !ambiguous;
+      if (!ambiguous) countLabel(statsFor(unit.pillar, label.ruleId), label, present);
+      labelResults.push({
+        key: identities.get(label) ?? labelKey(unit.repo, label),
+        repo: unit.repo,
+        label,
+        present,
+        ...(match?.findingLine !== undefined && { viaHash: true, findingLine: match.findingLine }),
+        ...(ambiguous && { ambiguous }),
+      });
     }
   }
 
@@ -357,5 +498,6 @@ export {
   overallPrecision,
   findBelowMinPrecision,
   precisionGate,
+  labelIdentities,
 };
-export type { Label, ScanUnit, StatsByRule, StoredScores };
+export type { Label, LabelResult, ScanUnit, ScoreResult, StatsByRule, StoredScores };

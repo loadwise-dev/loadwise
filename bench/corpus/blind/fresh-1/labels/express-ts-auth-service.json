@@ -1,0 +1,66 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "src/controller/auth.controller.ts",
+    "line": 315,
+    "verdict": "fp",
+    "note": "RefreshToken.userId carries the FOREIGN KEY RefreshToken_userId_fkey (prisma/migrations/20230317200854_resest_token/migration.sql:23) on MySQL, and InnoDB creates an index for every foreign key column, so the deleteMany is indexed."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "src/routes/v1/auth.route.ts",
+    "line": 10,
+    "verdict": "fp",
+    "note": "app.ts:35-37 mounts authLimiter (express-rate-limit, 20 failed attempts per 15 min, middleware/authLimiter.ts:3-7) on /api/v1/auth before authRouter, which covers /login in production."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/middleware/xssMiddleware.ts",
+    "line": 10,
+    "verdict": "fp",
+    "note": "sanitize returns Sanitized<T>, a readonly copy with the same keys and string values (utils/sanitize.util.ts:13-40); the cast only drops readonly so it fits req.params, and the runtime shape cannot differ."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "src/controller/auth.controller.ts",
+    "line": 27,
+    "verdict": "tp",
+    "note": "Bare @ts-expect-error on the jsonwebtoken destructure, with only an eslint ban-ts-comment disable, gives no reason for the suppressed error."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/middleware/xssMiddleware.ts",
+    "line": 9,
+    "verdict": "fp",
+    "note": "Same readonly-only cast for req.query: sanitize keeps the object's keys and values (sanitize.util.ts:31-38), so the double assertion cannot hide a different runtime shape."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "src/utils/generateTokens.util.ts",
+    "line": 5,
+    "verdict": "tp",
+    "note": "@ts-expect-error on const { sign } = jwt has no explanation, so a reader cannot tell whether the jsonwebtoken typing issue still exists."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "__test__/middleware/isAuth.test.ts",
+    "line": 8,
+    "verdict": "tp",
+    "note": "The test copies the same unexplained @ts-expect-error on the jwt destructure; the suppression gives no reason here either."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "src/config/prisma.ts",
+    "line": 12,
+    "verdict": "tp",
+    "note": "@ts-ignore on the globalThis.prisma assignment has no reason even though prisma is declared on global at prisma.ts:4-7, so the suppression may now hide nothing or something unexpected."
+  }
+]

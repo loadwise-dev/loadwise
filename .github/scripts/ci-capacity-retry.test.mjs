@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { decideRetry, isCapacityCancellation } from './ci-capacity-retry.mjs';
+
+const capacityMessage = 'The job was not acquired by Runner of type hosted even after multiple attempts';
+const job = (id, name, conclusion, steps = []) => ({ id, name, conclusion, steps });
+const ranStep = { name: 'Run npm ci', status: 'completed', conclusion: 'cancelled' };
+const doneStep = { name: 'Set up job', status: 'completed', conclusion: 'success' };
+
+test('only the runner allocation message marks a capacity cancellation, not a newer push', () => {
+  assert.equal(isCapacityCancellation(job(1, 'macos', 'cancelled'), [capacityMessage]), true);
+  assert.equal(
+    isCapacityCancellation(job(1, 'macos', 'cancelled'), [
+      'Canceling since a higher priority waiting request for check-refs/pull/1/merge exists',
+    ]),
+    false,
+  );
+  assert.equal(isCapacityCancellation(job(1, 'macos', 'cancelled')), false);
+});
+
+test('a job that started running is not a capacity cancellation', () => {
+  assert.equal(isCapacityCancellation(job(1, 'macos', 'cancelled', [doneStep, ranStep]), [capacityMessage]), false);
+  assert.equal(isCapacityCancellation(job(1, 'macos', 'failure'), [capacityMessage]), false);
+});
+
+test('retries a failed run whose only causes are capacity cancellations', () => {
+  const jobs = [
+    job(1, 'build', 'success', [doneStep]),
+    job(2, 'VSIX', 'cancelled'),
+    job(3, 'CI passed', 'failure', [doneStep]),
+  ];
+  const decision = decideRetry({
+    runConclusion: 'failure',
+    runAttempt: 1,
+    jobs,
+    annotationsByJobId: { 2: [capacityMessage] },
+  });
+  assert.equal(decision.retry, true);
+  assert.match(decision.reason, /VSIX/);
+});
+
+test('never hides a real failure', () => {
+  const jobs = [
+    job(1, 'tests', 'failure', [doneStep]),
+    job(2, 'VSIX', 'cancelled'),
+    job(3, 'CI passed', 'failure', [doneStep]),
+  ];
+  assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 1, jobs }).retry, false);
+});
+
+test('stops at the attempt limit and ignores runs that were cancelled or passed', () => {
+  const jobs = [job(2, 'VSIX', 'cancelled')];
+  assert.equal(decideRetry({ runConclusion: 'failure', runAttempt: 3, jobs }).retry, false);
+  assert.equal(decideRetry({ runConclusion: 'cancelled', runAttempt: 1, jobs }).retry, false);
+  assert.equal(decideRetry({ runConclusion: 'success', runAttempt: 1, jobs: [] }).retry, false);
+});

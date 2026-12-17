@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en">
+  <head><title>Page</title></head>
+  <body>
+    <!-- search box -->
+    <input TABINDEX = " +4 " aria-label="Search" />
+  </body>
+</html>

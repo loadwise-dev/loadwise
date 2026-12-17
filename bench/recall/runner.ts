@@ -124,8 +124,9 @@ async function scanProject(
 ): Promise<Finding[]> {
   if (polyglotFiles && pillar !== 'perf' && pillar !== 'rel' && pillar !== 'sec')
     throw new Error(`Unsupported polyglot recall checker: ${pillar}.`);
+  // Recall measures detection, so findings the default visibility policy hides still count, as in project mode.
   const args = polyglotFiles
-    ? [pillar, 'polyglot', ...polyglotFiles, '--json']
+    ? [pillar, 'polyglot', ...polyglotFiles, '--json', '--include-contextual']
     : ['check', projectDir, '--only', pillar, '--json', '--include-contextual'];
   const result = await runCli(args, projectDir);
   const incomplete = `Incomplete scan for ${path.basename(projectDir)} (${pillar})`;

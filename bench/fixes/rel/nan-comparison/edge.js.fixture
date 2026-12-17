@@ -1,0 +1,5 @@
+export function reset(value) {
+  // NaN never equals itself
+  if (  NaN !== value  ) { value = 0; } // trailing note
+  return   value;
+}

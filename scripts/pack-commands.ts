@@ -17,6 +17,8 @@ const covered = new Set([
   'fix',
   'explain',
   'report-fp',
+  'baseline',
+  'baseline prune',
   'lsp',
   'editor',
   'agent',
@@ -68,6 +70,14 @@ function checkFix(project: string, run: Run): void {
   assert.match(fs.readFileSync(source, 'utf8'), /new Map/);
 }
 
+function checkBaselinePrune(cleanProject: string, run: Run): void {
+  const baseline = path.join(cleanProject, 'loadwise-baseline.json');
+  run(['check', '--write-baseline', baseline], 0, cleanProject);
+  assert(fs.existsSync(baseline), 'check --write-baseline wrote no baseline');
+  run(['baseline', 'prune', '--dry-run', '--baseline', baseline], 0, cleanProject);
+  run(['baseline', 'prune', '--baseline', baseline], 0, cleanProject);
+}
+
 export async function checkInstalledCommands(
   project: string,
   run: Run,
@@ -92,6 +102,7 @@ export async function checkInstalledCommands(
   assert.match(run(['explain', '--list']), /array-repeated-find/);
   assert.match(run(['report-fp', '--rule', rule]), /github\.com\/loadwise-dev\/loadwise\/issues\/new/);
   for (const shell of shells) assert.match(run(['completion', shell]), /loadwise/i);
+  checkBaselinePrune(clean, run);
   checkFix(project, run);
   checkCheckerCommands(project, run);
   await checkEditorCommands(project, run);

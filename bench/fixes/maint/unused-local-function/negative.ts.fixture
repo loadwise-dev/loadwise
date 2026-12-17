@@ -1,0 +1,6 @@
+export function compute(value: number): number {
+  function helper(input: number): number {
+    return input + 1;
+  }
+  return helper(value) * 2;
+}

@@ -1,0 +1,578 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/excalidraw/components/dropdownMenu/DropdownMenuContent.tsx",
+    "line": 98,
+    "code": "401434adbbb5",
+    "verdict": "fp",
+    "note": "Provider value is a single-callback object on a small dropdown menu; children are rebuilt by the parent render anyway, so the extra consumer re-render is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "file": "packages/excalidraw/wysiwyg/textWysiwyg.tsx",
+    "line": 1519,
+    "code": "4ea075542328",
+    "verdict": "fp",
+    "note": "The resize listener is only the fallback when ResizeObserver is unavailable (textWysiwyg.tsx:1513); the handler is a style reposition, not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/element/src/dragElements.ts",
+    "line": 65,
+    "code": "ffce91063138",
+    "verdict": "fp",
+    "note": "find() over the current selection runs only for elbow arrows with both bindings during drag; selections are small so the quadratic cost is not realistic."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "next-missing-route-metadata",
+    "file": "examples/with-nextjs/src/app/page.tsx",
+    "line": 15,
+    "code": "de48a5f1ed03",
+    "verdict": "fp",
+    "note": "Example app page for embedding Excalidraw (examples/with-nextjs); layout.tsx has no metadata but it is a demo whose only content is a client-only canvas, not an SEO-facing route."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/element/src/resizeElements.ts",
+    "line": 1173,
+    "code": "c9ffb7a4633a",
+    "verdict": "fp",
+    "note": "Reduce spread runs over selected elements that have bound text during a resize; counts are tens at most, so the quadratic copy is not measurable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "excalidraw-app/data/tabSync.ts",
+    "line": 33,
+    "code": "16f0f861e261",
+    "verdict": "fp",
+    "note": "Loop iterates over the fixed 3-key LOCAL_STATE_VERSIONS object and stringifies the constant -1; nothing to hoist or stream."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "packages/excalidraw/data/library.ts",
+    "line": 733,
+    "code": "4c5d4bfa5ba9",
+    "verdict": "fp",
+    "note": "Fetch is inside a user-triggered import promise (library.ts:725), not a useEffect, and is a one-shot blob download with errors forwarded to reject."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/element/src/dragElements.ts",
+    "line": 62,
+    "code": "5671eace5ca5",
+    "verdict": "fp",
+    "note": "find() over the current selection runs only for elbow arrows with both bindings during drag; selections are small so the quadratic cost is not realistic."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/element/src/image.ts",
+    "line": 57,
+    "code": "70d0d01008fa",
+    "verdict": "fp",
+    "note": "promises.concat inside reduce over the scene's image file ids (dozens); the accumulator holds promises only and runs once per image load."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "examples/with-script-in-browser/components/ExampleApp.tsx",
+    "line": 148,
+    "code": "64132b119457",
+    "verdict": "fp",
+    "note": "Example app effect fetching one static local image (/images/rocket.jpeg) once when the API is ready; no dependency churn and the result only adds a file to the scene."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/element/src/resizeElements.ts",
+    "line": 1350,
+    "code": "c9ffb7a4633a",
+    "verdict": "fp",
+    "note": "Reduce spread runs over selected elements that have bound text during a resize; counts are tens at most, so the quadratic copy is not measurable."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/excalidraw/components/App.tsx",
+    "line": 10521,
+    "code": "afb3d0c8f20d",
+    "verdict": "fp",
+    "note": "Intentional fallback: if resizing fails the original file is kept and the size check at App.tsx:10528 still applies; the error is logged."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/excalidraw/actions/actionExport.tsx",
+    "line": 205,
+    "code": "3c7546da44d1",
+    "verdict": "fp",
+    "note": "Executor body is fully wrapped in try/catch (actionExport.tsx:206-232) and always reaches resolve(), so the promise cannot stay pending."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "excalidraw-app/collab/Collab.tsx",
+    "line": 885,
+    "code": "4d7bd2514fe1",
+    "verdict": "fp",
+    "note": "decryptPayload catches its own errors (Collab.tsx:510-519) so the decrypt queue is not poisoned; remaining risk is handleMessage on peer data, which in the browser only logs an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "packages/history/src/delta.ts",
+    "line": 1643,
+    "code": "9b7c0b7a0c92",
+    "verdict": "tp",
+    "note": "The finally return overrides the throw e in the catch at delta.ts:1639-1641, so the intended rethrow in test/dev mode is silently discarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "excalidraw-app/data/LocalData.ts",
+    "line": 274,
+    "code": "4dad4b7719c0",
+    "verdict": "fp",
+    "note": "Only reads the legacy library migration key; the caller wraps migrationAdapter.load() in a .catch that falls back to the current store (library.ts:890-895)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "vite-env-missing-prefix",
+    "file": "packages/excalidraw/fonts/ExcalidrawFontFace.ts",
+    "line": 55,
+    "code": "9e290776d47b",
+    "verdict": "fp",
+    "note": "PKG_NAME/PKG_VERSION are injected at package build time (the comment says so) and the check is deliberately falsy in the app build; the undefined value is the intended fallback."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "excalidraw-app/App.tsx",
+    "line": 583,
+    "code": "dd77b279e840",
+    "verdict": "fp",
+    "note": "initializeScene is an async function that handles its own failures and the .then body only updates the scene; no meaningful rejection path is lost."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/excalidraw/data/library.ts",
+    "line": 883,
+    "code": "18237f1c109f",
+    "verdict": "fp",
+    "note": "Both log messages carry a descriptive prefix and error.message for a best-effort legacy-library cleanup/migration with a fallback; stack loss is minor."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "excalidraw-app/data/index.ts",
+    "line": 249,
+    "code": "751b42c2eedb",
+    "verdict": "tp",
+    "note": "legacy_decodeFromBackend is async (data/index.ts:184), and returning it without await lets its rejection skip the outer catch that shows the importBackendFailed alert."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/excalidraw/data/index.ts",
+    "line": 174,
+    "code": "13f4f0dc9730",
+    "verdict": "fp",
+    "note": "The thrown error is a user-facing translated message for a clipboard permission failure; the underlying cause adds little and the failure is surfaced."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+    "line": 1112,
+    "code": "e57628b0bc06",
+    "verdict": "fp",
+    "note": "Emscripten-generated woff2 binding code (a vendored build artifact) where the string throw is the generator's output."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "excalidraw-app/CustomStats.tsx",
+    "line": 69,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Click on the version stat copies to the clipboard; failure of this optional convenience is harmless and the user simply sees no toast."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/excalidraw/components/App.tsx",
+    "line": 10541,
+    "code": "b661940bffb2",
+    "verdict": "fp",
+    "note": "Executor body is wrapped in try/catch that calls reject(...) (App.tsx:10586-10589), so async errors are forwarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "excalidraw-app/collab/Collab.tsx",
+    "line": 930,
+    "code": "148c372fc07c",
+    "verdict": "fp",
+    "note": "first-in-room handler is a browser socket callback; initializeRoom handles its own errors and an unhandled rejection would only log in the browser, not crash."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "packages/history/src/delta.ts",
+    "line": 1821,
+    "code": "387edd2f9028",
+    "verdict": "tp",
+    "note": "The finally return overrides the throw e in the catch at delta.ts:1817-1819, so the intended rethrow in test/dev mode is silently discarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "vite-env-missing-prefix",
+    "file": "packages/excalidraw/fonts/ExcalidrawFontFace.ts",
+    "line": 55,
+    "code": "9e290776d47b",
+    "verdict": "fp",
+    "note": "PKG_NAME/PKG_VERSION are injected at package build time (the comment says so); the undefined value in the app build is the intended fallback."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/excalidraw/actions/actionClipboard.tsx",
+    "line": 100,
+    "code": "cd122786b118",
+    "verdict": "tp",
+    "note": "pasteFromClipboard is async (App.clipboard.ts:326) so the surrounding try/catch cannot catch its rejection; the asyncPasteFailedOnParse error message is never shown."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/excalidraw/data/library.ts",
+    "line": 876,
+    "code": "18237f1c109f",
+    "verdict": "fp",
+    "note": "Both log messages carry a descriptive prefix and error.message for a best-effort legacy-library cleanup/migration with a fallback; stack loss is minor."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/excalidraw/subset/subset-main.ts",
+    "line": 48,
+    "code": "b91b1d97c39e",
+    "verdict": "fp",
+    "note": "toBase64 only wraps a FileReader-style encode of an already-produced buffer; a rejection would not be fixed by the worker-disable fallback in the catch, so the bypass is immaterial."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/excalidraw/actions/actionClipboard.tsx",
+    "line": 284,
+    "code": "13f4f0dc9730",
+    "verdict": "fp",
+    "note": "The thrown error is a user-facing translated message for a clipboard failure; the underlying cause adds little."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+    "line": 933,
+    "code": "a6c7a0bf18b1",
+    "verdict": "fp",
+    "note": "Emscripten-generated woff2 binding code (a vendored build artifact); the string throw is immediately swallowed by .catch(() => getBinary())."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "excalidraw-app/collab/Portal.tsx",
+    "line": 110,
+    "code": "0e131007dbf0",
+    "verdict": "fp",
+    "note": "Deliberate: a failed broadcast must not block the join, so the error is dropped and join runs via .then(join)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "packages/excalidraw/data/library.ts",
+    "line": 269,
+    "code": "784f6686a0e2",
+    "verdict": "fp",
+    "note": "Executor body is wrapped in try/catch that resolves in the catch branch (library.ts:277-279), so the promise cannot stay pending."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "excalidraw-app/collab/Collab.tsx",
+    "line": 906,
+    "code": "16a17a5584a6",
+    "verdict": "fp",
+    "note": "decryptPayload/decryptFrame catch internally; the handler only forwards decoded peer messages and a rejection would be a console error in a browser."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "packages/history/src/delta.ts",
+    "line": 571,
+    "code": "387edd2f9028",
+    "verdict": "tp",
+    "note": "The finally return overrides the throw e in the catch at delta.ts:567-569, so the intended rethrow in test/dev mode is silently discarded."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "packages/excalidraw/components/CursorHint.tsx",
+    "line": 77,
+    "code": "a45ab43d6ae1",
+    "verdict": "fp",
+    "note": "Math.random() is used as a re-trigger nonce for a UI atom (cursor hint), not for any token or secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 26,
+    "code": "d17c4f145058",
+    "verdict": "tp",
+    "note": "Final stage is nginx:stable-alpine-slim with no USER; the master process runs as root, so the image could use an unprivileged nginx variant or set USER."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": ".codesandbox/Dockerfile",
+    "line": 1,
+    "code": "3403d76e29da",
+    "verdict": "fp",
+    "note": ".codesandbox/Dockerfile is a throwaway dev sandbox image, not a deployed runtime."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "packages/excalidraw/components/ColorPicker/ShadeList.tsx",
+    "line": 113,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "Empty <button> with no text, aria-label or title (ShadeList.tsx:113-117) is exposed to assistive tech as an unnamed button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/excalidraw/components/Stats/DragInput.tsx",
+    "line": 393,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The <input> has no aria-label or id; the visible label is a sibling div with no association (DragInput.tsx:384-391), so screen readers announce an unnamed field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "excalidraw-app/index.html",
+    "line": 6,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "user-scalable=no and maximum-scale=1 in the viewport meta block pinch zoom on mobile."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/excalidraw/components/ColorPicker/ColorInput.tsx",
+    "line": 123,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The eye dropper trigger is a div with onClick only, no role, tabIndex or key handler (ColorInput.tsx:123-140), so keyboard users cannot activate it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/excalidraw/components/hyperlink/Hyperlink.tsx",
+    "line": 321,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The input has a localized placeholder (labels.link.hint) that browsers use as the accessible name, and it is an autofocused single field in a popup."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/excalidraw/components/Stats/index.tsx",
+    "line": 198,
+    "code": "4024a34d3a6c",
+    "verdict": "tp",
+    "note": "Close control is a plain div with onClick and no role, tabIndex or key handler, so the stats panel cannot be closed from the keyboard via it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/excalidraw/components/QuickSearch.tsx",
+    "line": 19,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The input has a localized placeholder that provides its accessible name, in a search box next to a search icon."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/excalidraw/components/CommandPalette/CommandPalette.tsx",
+    "line": 1087,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "Command items are chosen by arrow/Enter handling at the palette level, so the div onClick is a pointer convenience, not the only keyboard path."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/excalidraw/components/TTDDialog/TTDDialogInput.tsx",
+    "line": 117,
+    "code": "0aa155d3f8e4",
+    "verdict": "fp",
+    "note": "The textarea has a localized placeholder that provides its accessible name in a dialog with a single input."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/excalidraw/components/CheckboxItem.tsx",
+    "line": 15,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The wrapper div click is a convenience; the inner button with role=checkbox and aria-checked (CheckboxItem.tsx:25-31) is the keyboard-accessible control."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/excalidraw/wysiwyg/textWysiwyg.tsx",
+    "line": 445,
+    "code": "76e0bb102d15",
+    "verdict": "tp",
+    "note": "The else branch with a nested if reaches 5 levels inside a long handler; a guard clause or helper would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/common/src/utils.ts",
+    "line": 169,
+    "code": "9ec2559c23d7",
+    "verdict": "fp",
+    "note": "any is the callback return type for a rAF scheduler whose return is ignored; harmless and low value to change."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/excalidraw/renderer/renderEllipseArc.ts",
+    "line": 196,
+    "code": "86009e78bf53",
+    "verdict": "fp",
+    "note": "Six positional params on an internal canvas render helper with few call sites and distinct types; the order is hard to mix up."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/excalidraw/components/Stats/Dimension.tsx",
+    "line": 287,
+    "code": "5e32ec89fcb4",
+    "verdict": "tp",
+    "note": "handleDragFinished is duplicated between Dimension.tsx:287 and MultiDimension.tsx:436, so fixes must be made twice."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/excalidraw/tests/cursorHint.test.tsx",
+    "line": 1,
+    "code": "699b0069d522",
+    "verdict": "tp",
+    "note": "The React import is unused in this test file (no React. references), so it is dead."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "scripts/build-version.js",
+    "line": 56,
+    "code": "453c719acc40",
+    "verdict": "fp",
+    "note": "Small build script (scripts/build-version.js) that logs errors in callbacks; converting to promises adds nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "excalidraw-app/app-jotai.ts",
+    "line": 28,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore has no reason or later cleanup note; the intended cast (jotai initial function value) is unexplained."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/element/src/shape.ts",
+    "line": 1091,
+    "code": "bbaa93b31a4d",
+    "verdict": "tp",
+    "note": "Double cast through unknown to RoughPoint[] bypasses the type check; a point-type mismatch is hidden."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/excalidraw/components/LayerUI.tsx",
+    "line": 1,
+    "code": "70b5b4cfd95f",
+    "verdict": "tp",
+    "note": "LayerUI.tsx is 949 LOC mixing several UI sections and well beyond the 600-line limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/element/src/binding.ts",
+    "line": 3477,
+    "code": "c6c03479d53f",
+    "verdict": "tp",
+    "note": "getBindingSideMidPoint branches on shape type and then on side per shape (diamond and others) with nested corner-count fallbacks, giving complexity 16."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "excalidraw-app/data/LocalData.ts",
+    "line": 55,
+    "code": "3275d9e83969",
+    "verdict": "fp",
+    "note": "One await on an idb entries() promise followed by a short loop; the .then chain reads clearly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/excalidraw/components/App.tsx",
+    "line": 489,
+    "code": "b8a559fda3e5",
+    "verdict": "tp",
+    "note": "App class has 175 methods and accessors, and mixes many responsibilities (pointer, clipboard, library, etc.)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/excalidraw/clients.ts",
+    "line": 249,
+    "code": "9258ff1b8560",
+    "verdict": "fp",
+    "note": "Four nesting levels inside a canvas drawing routine with simple conditionals; below the point of real confusion."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/element/src/visualdebug.ts",
+    "line": 223,
+    "code": "38fa4b17e456",
+    "verdict": "fp",
+    "note": "Debug-only drawing helper (visualdebug.ts) not shipped to users; any is acceptable there."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/excalidraw/subset/woff2/woff2-bindings.ts",
+    "line": 2250,
+    "code": "6c42dffb5bc1",
+    "verdict": "fp",
+    "note": "Emscripten-generated woff2 binding code (a vendored build artifact), not hand-maintained."
+  }
+]

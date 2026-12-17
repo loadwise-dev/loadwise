@@ -1,0 +1,4 @@
+export async function load(url: string, body: string) {
+  const response = await fetch(url, { method: 'POST', body });
+  return response.json();
+}

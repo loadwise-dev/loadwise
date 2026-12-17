@@ -1,0 +1,482 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/routes/user/forget-password/email.ts",
+    "line": 40,
+    "verdict": "fp",
+    "note": "Reads a small EJS template (src/views/forget-password.ejs) once per forgot-password request, a rare flow whose cost is dominated by the SMTP send awaited right after; the blocking read is negligible at this traffic."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "client/src/app/result/page.tsx",
+    "line": 28,
+    "verdict": "fp",
+    "note": "SubTitle is a stateless leaf that renders a list of query-string messages; remounting it loses no state, and the result page re-renders only when the token effect fires."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/routes/user/update/email/email-link.ts",
+    "line": 59,
+    "verdict": "fp",
+    "note": "Reads the small update-email.ejs template once per email-change request, a rare authenticated flow followed by an awaited SMTP send that dominates latency."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "client/src/components/common/Header/Sign/index.tsx",
+    "line": 28,
+    "verdict": "tp",
+    "note": "Components renders the stateful login/logon/forget-password forms from componentsList (index.tsx:9-23); any change to the whole-store selector useUserSignModel((s) => s) re-renders Sign and remounts the form, dropping typed input."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "client/src/app/(route)/static/antd/[name]/route.tsx",
+    "line": 15,
+    "verdict": "tp",
+    "note": "This route serves the generated antd CSS (linked via /static/antd/ from styles/genAntdCss.tsx:27) on page loads with no caching layer, so every stylesheet request does a blocking read of a CSS bundle on the Next server."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/routes/user/logon/email-link.ts",
+    "line": 77,
+    "verdict": "fp",
+    "note": "Reads the small logn-up.ejs template once per sign-up email request, which is already throttled by the Redis link check above (email-link.ts:60-73) and dominated by the SMTP send."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "redis-command-in-loop",
+    "file": "server/src/socket/oss.ts",
+    "line": 437,
+    "verdict": "tp",
+    "note": "keys('imagelist-*') returns one set per folder and kind, and the loop awaits a separate EXPIRE round trip per key; a pipeline or setting EX when the sets are written would collapse these."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "next-missing-route-metadata",
+    "file": "client/src/app/article/editor/[id]/page.tsx",
+    "line": 12,
+    "verdict": "fp",
+    "note": "The page renders <Head title=...> (page.tsx:57-58), and Head emits a <title> element (components/next/Head.tsx:15), which React 19 hoists; it is also a signed-in editor page."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/common/utils/static/qiniu/upload.ts",
+    "line": 52,
+    "verdict": "tp",
+    "note": "Reads the whole processed image back from disk with readFileSync inside the async upload helper that request handlers await, blocking the event loop for the full image size on every upload."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "server/src/common/tasks/friendly-link-response-time.ts",
+    "line": 19,
+    "verdict": "fp",
+    "note": "An hourly background task (setInterval 3_600_000 at line 42-44) pings the blog's handful of friendly links with a 9 s timeout; no request waits on it and serial pings keep the response-time measurements uncontended."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "client/src/components/page/problem/ProblemDetail.tsx",
+    "line": 62,
+    "verdict": "fp",
+    "note": "The consumers (ToolBar, Answer, Comments) are rendered as plain children inside this same component, so they re-render with the parent anyway; a memoised value would not save renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "server/src/common/modules/cache/advertisement/index.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "The loop walks the three advertisement positions (ListKey index/creator/article, line 47) and serialises each distinct value once to store it; nothing is serialised repeatedly."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "client/src/app/admin/oss/page.tsx",
+    "line": 55,
+    "verdict": "tp",
+    "note": "Handlers for info/list/delete-schedule/message/disconnect are registered inside the 'connect' callback, and socket.io fires 'connect' again on every reconnect, so each reconnect stacks duplicate handlers (duplicate log lines and toasts)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "whole-payload-in-memory",
+    "file": "client/src/app/(route)/static/antd/[name]/route.tsx",
+    "line": 15,
+    "verdict": "fp",
+    "note": "The CSS files come from the app's own .next/css build output (antd stylesheets of tens of KB); the size is bounded by the build, not by request data."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "redis-command-in-loop",
+    "file": "server/src/socket/oss.ts",
+    "line": 412,
+    "verdict": "fp",
+    "note": "folderList is a fixed nine-entry static list (common/utils/static/folderList.ts:1-11), so the loop issues at most 18 EXISTS calls in an admin-triggered scan."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "next-missing-route-metadata",
+    "file": "client/src/app/tag/article/[id]/page.tsx",
+    "line": 17,
+    "verdict": "fp",
+    "note": "The page renders <Head title={`文章-${data.tag_data.name}`} /> (page.tsx:26), and Head emits a <title> element (components/next/Head.tsx:15) that React 19 hoists into the document head."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/common/utils/static/qiniu/upload.ts",
+    "line": 54,
+    "verdict": "fp",
+    "note": "unlinkSync of a single local temp file is a quick metadata syscall that does not scale with data size; the blocking cost here is the readFileSync on line 52."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "client/src/components/common/CollectionModal/List.tsx",
+    "line": 74,
+    "verdict": "fp",
+    "note": "The key embeds JSON.stringify of a small id array once per favourites folder in the current user's collection modal; folder counts per user are small and the string is needed to remount the checkbox."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "next-server-env-in-client",
+    "file": "client/src/components/page/index/Footer.tsx",
+    "line": 148,
+    "verdict": "fp",
+    "note": "EMAIL is defined in client/env/.env and passed through next.config.js `env: env` (line 69), which inlines it into client bundles at build time."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "server/src/common/utils/static/ali/exist.ts",
+    "line": 6,
+    "verdict": "fp",
+    "note": "The executor's only awaited chain catches every failure: each head() maps errors to false and the outer .catch calls reject (exist.ts:15-38), so no rejection escapes the async executor."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "client/src/components/common/Editor/MarkDownEditor/ThemeSelect.tsx",
+    "line": 17,
+    "verdict": "fp",
+    "note": "The theme list only feeds an optional highlight-theme picker; on failure state stays at its [] default and the editor keeps working, which is an intentional fallback for decorative data."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "server/src/common/modules/github/getGithubName.ts",
+    "line": 5,
+    "verdict": "tp",
+    "note": "The OAuth token exchange uses bare axios with no timeout and the server sets no axios default timeout (no timeout config in server/src), so a hung GitHub call holds the login request open indefinitely."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "server/src/socket/oss.ts",
+    "line": 356,
+    "verdict": "tp",
+    "note": "The async connection handler awaits several redis.get calls with no try/catch, and io.on ignores the returned promise; a Redis failure becomes an unhandled rejection, which terminates Node with no unhandledRejection handler in server/src."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "server/scripts/start.ts",
+    "line": 24,
+    "verdict": "fp",
+    "note": "This is an operator CLI script (server/scripts/start.ts) that wraps execSync; the execSync error message already carries the command failure text and the script ends right after."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "server/src/common/tasks/friendly-link-response-time.ts",
+    "line": 40,
+    "verdict": "tp",
+    "note": "friendlyLinkResponsTime awaits DB.FriendlyLink.findAll and redis calls with no catch (lines 8-36), and the call is not awaited or caught, so a DB or Redis failure at startup becomes an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "server/src/routes/high-light/language-list.ts",
+    "line": 22,
+    "verdict": "fp",
+    "note": "The JSON is prism/components.json read from the project's own bundled prism zip at startup, a fixed trusted file whose languages entries all have a title."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-array-predicate",
+    "file": "server/src/common/modules/notice/index.ts",
+    "line": 34,
+    "verdict": "fp",
+    "note": "The first filter is a no-op on promises but harmless: every _switch handler is async and the real filtering happens on the resolved rows at line 37."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "server/src/routes/theme/remove.ts",
+    "line": 14,
+    "verdict": "fp",
+    "note": "The route is admin-only (auth() admits only auth 1, middleware/auth/index.ts:18) and a NaN or negative id simply matches no Article or Theme rows, so nothing bad passes through."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "server/src/index.ts",
+    "line": 71,
+    "verdict": "fp",
+    "note": "Promise.all runs once at startup over the project's own route files from getAllRouter, a fixed set bounded by the source tree."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "server/src/common/tasks/visualization/history.ts",
+    "line": 100,
+    "verdict": "fp",
+    "note": "The 10-minute visualization refresh is started once at boot by the task runner and is meant to run for the process lifetime; there is no owner to clean up."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "server/src/routes/user/login/email-password.ts",
+    "line": 25,
+    "verdict": "tp",
+    "note": "POST /login/email checks email and password against the DB with no rate limiting anywhere in the server (no limiter in app.ts or package.json), allowing unlimited password guessing."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "client/src/app/(route)/static/antd/[name]/route.tsx",
+    "line": 15,
+    "verdict": "fp",
+    "note": "name is a single route segment that must end in .css, so at most other .css files could be read; these are public stylesheets, not sensitive data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "server/src/routes/friendly-link/delete.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "The pattern is polynomial on whitespace-only input, but ctx.query.message reaches it only on an admin-only route (auth() at delete.ts:21) and is capped by the URL length limit."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "server/src/routes/user/forget-password/email-update.ts",
+    "line": 31,
+    "verdict": "fp",
+    "note": "The User model's password setter hashes every assignment with sha256 (db/models/user.ts:90-92), and Model.update runs setters through build(), so no plaintext is stored."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "sequelize-dynamic-query-text",
+    "file": "server/src/db/utils/stringArrayReplace.ts",
+    "line": 36,
+    "verdict": "fp",
+    "note": "option.oldValue is the tag id that interger([], ['id']) validates as a number before the admin-only handler runs (routes/tag/delete-tag.ts:10), and the other parts are literals from the caller."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "server/src/common/modules/user/destroy.ts",
+    "line": 46,
+    "verdict": "fp",
+    "note": "The random value only scrambles the password of a destroyed account (state 0, email replaced), and the model setter hashes it; it is never handed out as a token or secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "server/src/routes/user/destroy/recovery.ts",
+    "line": 12,
+    "verdict": "fp",
+    "note": "The recovery value passes through the User model setter that sha256-hashes passwords (db/models/user.ts:90-92) and the route is admin-only (auth(1))."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "sequelize-dynamic-query-text",
+    "file": "server/src/db/utils/stringArrayReplace.ts",
+    "line": 46,
+    "verdict": "fp",
+    "note": "Same helper; the only caller passes a tag id validated as a number by interger() on an admin-only route (routes/tag/delete-tag.ts:10,56-65)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "server/src/routes/user/update/password.ts",
+    "line": 29,
+    "verdict": "fp",
+    "note": "The User model setter hashes the new password with sha256 before storage (db/models/user.ts:90-92), consistent with the sha256 comparison on line 23."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "sequelize-dynamic-query-text",
+    "file": "server/src/db/utils/stringArrayReplace.ts",
+    "line": 65,
+    "verdict": "fp",
+    "note": "Same helper; oldValue is the integer-validated tag id and newValue is the literal empty string from the single caller (routes/tag/delete-tag.ts:56-65)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "client/src/components/page/article/Comments/Editor.tsx",
+    "line": 197,
+    "verdict": "tp",
+    "note": "A plain div with onClick removes the attached picture; it has no role, tabIndex or key handler, so keyboard users cannot remove the image."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "client/src/components/next/Head.tsx",
+    "line": 16,
+    "verdict": "tp",
+    "note": "user-scalable=no in the viewport meta disables pinch zoom in browsers that honour it, and this Head component is rendered on every page."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "client/src/components/common/Header/User/UserData/index.tsx",
+    "line": 48,
+    "verdict": "tp",
+    "note": "The 'ask a question' shortcut is a div with only onClick and no role or tabIndex, so it cannot be reached by keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "client/src/components/page/friendly-link/FriendlyLink.tsx",
+    "line": 151,
+    "verdict": "tp",
+    "note": "The 'apply for a friendly link' tile is a div with onClick and no role, tabIndex or keyboard handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "client/src/components/page/article/Comments/Comment/Item.tsx",
+    "line": 125,
+    "verdict": "tp",
+    "note": "The reply toggle is a span with onClick and no role, tabIndex or key handling, so keyboard users cannot open the reply editor."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "server/src/index.ts",
+    "line": 66,
+    "verdict": "fp",
+    "note": "server/src/app.ts:21 replaces console.log with a wrapper that prefixes a timestamp and source position, so it is the project's logger, and this line reports a failed route import at startup."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "server/src/common/modules/article/get/external-link.ts",
+    "line": 27,
+    "verdict": "tp",
+    "note": "url.parse is deprecated and is used here to decide whether an article link belongs to the own host for rel handling; new URL would parse hostnames correctly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "client/types/model/favorites-collection-list.ts",
+    "line": 42,
+    "verdict": "tp",
+    "note": "update_time is a timestamp string like create_time on the line above; typing it any drops checking for no reason."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "client/src/components/admin/common/Header/items.tsx",
+    "line": 128,
+    "verdict": "tp",
+    "note": "items is declared without a type and then forced to MenuItem[] through unknown; annotating the array as MenuItem[] would make the cast unnecessary."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "server/src/db/models/article.ts",
+    "line": 69,
+    "verdict": "tp",
+    "note": "The description and cover_file_name setters (article.ts:69-79 and 97-106) are copy-pasted bodies differing only in the field name, a clear candidate for one shared setter factory."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "server/src/routes/collection/delete-favorites.ts",
+    "line": 17,
+    "verdict": "tp",
+    "note": "t from sequelize.transaction() is never used, committed or rolled back, so the variable is dead and the transaction it opens is left dangling."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "server/src/common/transaction/comment/create-comment.ts",
+    "line": 13,
+    "verdict": "tp",
+    "note": "Six positional parameters, four of them numbers (comment_id, reply, user_id, belong_id), are easy to pass in the wrong order."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "arguments-object",
+    "file": "server/src/app.ts",
+    "line": 55,
+    "verdict": "tp",
+    "note": "The console.log override forwards via arguments as any; a rest parameter would give the call a type and avoid the array-like object."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "server/src/common/tasks/recommend/cache-recommend-data.ts",
+    "line": 7,
+    "verdict": "tp",
+    "note": "sleep is imported but never referenced anywhere else in cache-recommend-data.ts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "server/src/routes/theme/list.ts",
+    "line": 10,
+    "verdict": "tp",
+    "note": "The async handler awaits a findAll().then().catch() chain instead of awaiting the result and using try/catch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "server/src/index.ts",
+    "line": 73,
+    "verdict": "fp",
+    "note": "This is the one-line startup banner printed when server.listen succeeds, and console.log is the project's timestamping logger patched in app.ts:21."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "server/src/common/modules/article/get/external-link.ts",
+    "line": 8,
+    "verdict": "tp",
+    "note": "url.parse is deprecated; setURL uses it to decide whether links are internal, and its hostname parsing differs from WHATWG URL on crafted hrefs."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "client/src/store/user/user-data/store.ts",
+    "line": 19,
+    "verdict": "tp",
+    "note": "setData's return type is any although the store only sets state; void would describe it and keep callers type-checked."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "client/src/components/admin/common/Header/items.tsx",
+    "line": 126,
+    "verdict": "tp",
+    "note": "items is cast through unknown to MenuItem[] instead of being declared as MenuItem[], hiding shape errors in the menu definition."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "client/src/components/common/Header/index.tsx",
+    "line": 23,
+    "verdict": "tp",
+    "note": "The scrollSwitch hide/show handler is copied verbatim in components/page/article/Aside/Catalogue/Catalogue.tsx:28-38, so the threshold logic is duplicated."
+  }
+]

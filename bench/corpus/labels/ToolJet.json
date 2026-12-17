@@ -1,0 +1,992 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-barrel-heavy-import",
+    "file": "frontend/src/HomePage/HomePage.jsx",
+    "line": 19,
+    "code": "1756e3278ce7",
+    "verdict": "tp",
+    "note": "Root lodash import with named plus default `_` in a webpack frontend (HomePage.jsx:19) pulls the whole CJS lodash into the bundle; per-function imports would fix it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "frontend/src/components/ui/sidebar.jsx",
+    "line": 79,
+    "code": "711c60d3fc4f",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup that calls removeEventListener under the same isShortcutEnabled condition (sidebar.jsx:80-82), so the listener is removed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/modules/plugins/util.service.ts",
+    "line": 200,
+    "code": "7b39ec608626",
+    "verdict": "fp",
+    "note": "existsSync/readdirSync on a tiny local openapi-specs dir run once per marketplace plugin install request; microsecond cost, not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "frontend/src/AppBuilder/_contexts/ModuleContext.jsx",
+    "line": 7,
+    "code": "cff94dee911f",
+    "verdict": "tp",
+    "note": "ModuleProvider builds a new `{moduleId,...}` object each render, so every ModuleContext consumer re-renders whenever the provider's parent renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "frontend/src/AppBuilder/EmbedApp.jsx",
+    "line": 45,
+    "code": "95141a261bd3",
+    "verdict": "fp",
+    "note": "Effect runs once per appId and redirects on success (EmbedApp.jsx:70-75); no stale-state race exists that an AbortController would prevent."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "server/src/modules/tooljet-db/services/tooljet-db-bulk-upload.service.ts",
+    "line": 368,
+    "code": "32b9cd96f520",
+    "verdict": "fp",
+    "note": "providedColumns and serialPrimaryKeys are table column lists (a handful of entries) evaluated once per key group, not per row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "server/src/modules/data-sources/util.service.ts",
+    "line": 684,
+    "code": "c59241cd212e",
+    "verdict": "fp",
+    "note": "One-off clone of a small data source options object during app import; the 'hot path' claim does not hold."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "server/src/modules/users/repositories/repository.ts",
+    "line": 173,
+    "code": "08ff21c18de5",
+    "verdict": "tp",
+    "note": "updateOne is async and uses bcrypt.hashSync(…,10), blocking the event loop about 50-100 ms on every password change/reset."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "server/migrations/data/1758569631987-UpdateTooltipForKanbanComponent.ts",
+    "line": 45,
+    "code": "03b1978e9bb4",
+    "verdict": "fp",
+    "note": "Migration serialises per-row distinct values (properties differ per component) in batches of 100; nothing to hoist."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "server/src/modules/data-sources/module.ts",
+    "line": 50,
+    "code": "c3a23120e108",
+    "verdict": "fp",
+    "note": "Sequential Nest dynamic-module registration at boot with cacheModule (module.ts:46); one-time startup cost and registration order may matter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "service-query-in-loop",
+    "file": "server/src/modules/apps/services/app-import-export.service.ts",
+    "line": 2882,
+    "code": "65477a73c077",
+    "verdict": "fp",
+    "note": "createPagePermissionsForGroups returns early unless the page carries permission groups (app-import-export.service.ts:3865-3866); imports are one-off with tens of pages."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "server/src/modules/tooljet-db/services/tooljet-db-util.service.ts",
+    "line": 544,
+    "code": "f01d2c6ecd14",
+    "verdict": "fp",
+    "note": "internalTableDatabaseColumn is a table's column list (tens of entries) searched once per primary key column (1-3)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "frontend/src/modules/dataSources/components/GlobalDataSources/index.jsx",
+    "line": 193,
+    "code": "06b18b65f0ec",
+    "verdict": "fp",
+    "note": "reduce spreads over about 3-5 datasource groups with a few dozen items total; quadratic cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "server/src/modules/tooljet-db/services/tooljet-db-util.service.ts",
+    "line": 193,
+    "code": "67cf799dc139",
+    "verdict": "fp",
+    "note": "Rows are bounded by TOOLJET_DB_BULK_UPLOAD_MAX_ROWS and Postgres's 65k parameter limit (tooljet-db-bulk-upload.service.ts:28), so the concat copies stay small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "frontend/src/HomePage/FolderMenu.jsx",
+    "line": 42,
+    "code": "da85242528c4",
+    "verdict": "fp",
+    "note": "Field is a stateless presentational div inside a popover; remounting it each render loses no state or focus."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "frontend/src/_ui/Modal/AppsSelect.jsx",
+    "line": 65,
+    "code": "f530c183fed1",
+    "verdict": "fp",
+    "note": "Authenticated SPA settings button inside a react-select menu; crawler discovery is irrelevant and the target is a known route."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-cartesian-include",
+    "file": "server/test/modules/app/e2e/app.spec.ts",
+    "line": 104,
+    "code": "5a8b84e8b25e",
+    "verdict": "fp",
+    "note": "Test file doing a single findOneOrFail on a freshly created user with no rows; no cartesian blow-up at test sizes."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packs/antd/src/components/Map.tsx",
+    "line": 701,
+    "code": "8f5f68f124ac",
+    "verdict": "fp",
+    "note": "Markers are removed with layer.removeLayer or clearLayers (Map.tsx:735) so their listeners die with them; no accumulation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-layout-thrashing",
+    "file": "packs/mui/src/lib/fitText.ts",
+    "line": 75,
+    "code": "b3c78dbd7043",
+    "verdict": "fp",
+    "note": "Reading scrollHeight after each class swap is the point of the fit algorithm (fitText.ts:72-79); the layouts list is a few entries and it runs only when the size key changes."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "server/src/otel/org-name-cache.ts",
+    "line": 31,
+    "code": "300a144a5ee5",
+    "verdict": "fp",
+    "note": "envNameCache is keyed by app environment id, a small bounded set (a few per workspace) with immutable names."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "server/src/modules/versions/services/create.service.ts",
+    "line": 800,
+    "code": "20d3fb0be728",
+    "verdict": "fp",
+    "note": "Source bundles are one per language per app version (a handful), copied once in a version-create transaction."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "server/test/modules/migrations/e2e/appbuilder-widget-stability-drop-5.spec.ts",
+    "line": 48,
+    "code": "5360a6e266b1",
+    "verdict": "fp",
+    "note": "Only one UNIQUE constraint on `name` exists in this test fixture DDL; there is no duplicate index."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-barrel-heavy-import",
+    "file": "frontend/src/AppBuilder/Widgets/DropDown.jsx",
+    "line": 1,
+    "code": "71ea1012a54e",
+    "verdict": "tp",
+    "note": "`import _ from 'lodash'` in a widget (DropDown.jsx:1) imports the full library into the client bundle."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "frontend/src/_hooks/use-popover.jsx",
+    "line": 30,
+    "code": "d661eed18ebc",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup calling document.removeEventListener with the same capture option (use-popover.jsx:31-32)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "server/src/modules/templates/service.ts",
+    "line": 257,
+    "code": "edad5cf77031",
+    "verdict": "fp",
+    "note": "Sync read of one small template CSV during an admin template import (service.ts:255-257); rare and tiny."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "frontend/src/App/App.jsx",
+    "line": 306,
+    "code": "00b34e09ef63",
+    "verdict": "tp",
+    "note": "App is a root class component whose render creates a new `{sidebarNav, updateSidebarNAV}` provider value each time, re-rendering all BreadCrumbContext consumers."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "server/src/modules/apps/services/app-import-export.service.ts",
+    "line": 3712,
+    "code": "60fd3cbc9e58",
+    "verdict": "fp",
+    "note": "One-off clone of datasource options per default option row during import; not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "server/migrations/data/1758569631987-UpdateTooltipForKanbanComponent.ts",
+    "line": 45,
+    "code": "03b1978e9bb4",
+    "verdict": "fp",
+    "note": "Duplicate of the migration finding: per-row distinct payloads in a batched one-time migration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "server/src/modules/query-library/module.ts",
+    "line": 60,
+    "code": "82a25bab4f9d",
+    "verdict": "fp",
+    "note": "Sequential Nest dynamic-module registration at boot, cached via cacheModule; one-time cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "service-query-in-loop",
+    "file": "server/src/modules/versions/services/create.service.ts",
+    "line": 305,
+    "code": "9d6f86a19fbf",
+    "verdict": "fp",
+    "note": "Runs inside a one-off version-create transaction over an app's few data sources and 3 environments; the extra queries are small and order-dependent."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "server/migrations/data/1692974311591-TableRowCellStyle.ts",
+    "line": 19,
+    "code": "1c7e135e3da7",
+    "verdict": "fp",
+    "note": "Historical data migration over stored app definitions that always have pages/components; it already ran on existing data."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "server/src/dto/validators/tooljet-database.validator.ts",
+    "line": 57,
+    "code": "019e540cb28c",
+    "verdict": "fp",
+    "note": "Reads a schema file bundled with the server after an existsSync check (tooljet-database.validator.ts:56); not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "server/src/modules/plugins/util.service.ts",
+    "line": 139,
+    "code": "c3409da29c92",
+    "verdict": "tp",
+    "note": "Four fetch() calls to the marketplace host with no AbortSignal timeout (util.service.ts:136-139); a hung host holds the plugin request for minutes."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "plugins/packages/gcs/lib/operations.ts",
+    "line": 36,
+    "code": "c001d2c6d6bb",
+    "verdict": "tp",
+    "note": "passthroughStream.pipe(file.createWriteStream()) has no error handler and uploadFile returns success immediately (gcs operations.ts:36-41), so upload failures are unhandled and unreported."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "frontend/src/App/App.jsx",
+    "line": 165,
+    "code": "f1e4864eaa12",
+    "verdict": "fp",
+    "note": "authorizeWorkspace handles its own failures with .catch handlers (authorizeWorkspace.js:128, 329, 397); a floating call here cannot produce an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "frontend/src/AppBuilder/_stores/slices/branchSlice.js",
+    "line": 222,
+    "code": "699de5078025",
+    "verdict": "fp",
+    "note": "The returned promise's rejection is intended to reach the caller (comment: re-thrown to the modal, branchSlice.js:274); inner callbacks already set branchError before rejecting."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "frontend/src/_helpers/http-client.js",
+    "line": 116,
+    "code": "9eabe34244d4",
+    "verdict": "fp",
+    "note": "Intentional: the helper always returns the assembled payload even on failure, with an explicit eslint-disable (http-client.js:115-116)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "plugins/packages/smtp/lib/index.ts",
+    "line": 95,
+    "code": "603bc927142b",
+    "verdict": "fp",
+    "note": "Deliberately generic 'Invalid credentials' message for a connection test; dropping the cause avoids exposing SMTP internals."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "server/src/modules/apps/services/page.util.service.ts",
+    "line": 75,
+    "code": "4d6f1e29b72b",
+    "verdict": "fp",
+    "note": "Updates one row per page of a single version inside a transaction; page counts are tens at most."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "server/src/modules/tooljet-db/services/tooljet-db-util.service.ts",
+    "line": 682,
+    "code": "f07cf346b8f3",
+    "verdict": "tp",
+    "note": "`throw` of a template string in the CSV upsert (tooljet-db-util.service.ts:682) loses the stack and bypasses instanceof Error handling."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "browser-not-closed",
+    "file": ".agents/skills/recorder/scripts/cards.cjs",
+    "line": 9,
+    "code": "db7aa1bab89d",
+    "verdict": "fp",
+    "note": "Dev recorder script; an error ends the node process and Playwright's browser child exits with it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "server/src/modules/data-queries/service.ts",
+    "line": 286,
+    "code": "f7a1817e8b61",
+    "verdict": "fp",
+    "note": "Intentional fire-and-forget history update with a logged failure (service.ts:286-288); it must not fail the query update."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "server/src/modules/custom-domains/cache.service.ts",
+    "line": 46,
+    "code": "18c4e032f676",
+    "verdict": "fp",
+    "note": "Logs the message then falls back to a direct DB lookup (cache.service.ts:48-50); the failure is handled, the stack is low value."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "frontend/src/modules/dataSources/components/GlobalDataSources/index.jsx",
+    "line": 352,
+    "code": "d3270f852a92",
+    "verdict": "tp",
+    "note": "map callback returns a bare `<>` fragment (GlobalDataSources/index.jsx:352) with no key, causing React key warnings and poor reconciliation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "server/src/migration-helpers/migrate-before-boot.ts",
+    "line": 64,
+    "code": "e3b4177de491",
+    "verdict": "fp",
+    "note": "spawn uses shell:true so a spawn failure is only a missing shell; non-zero exits are handled via the exit handler."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "server/src/otel/tracing.ts",
+    "line": 631,
+    "code": "45cce58a01ad",
+    "verdict": "tp",
+    "note": "The uncaughtException handler swallows every non-transport error with `process.exit(1)` commented out (tracing.ts:631-640), leaving the process running in unknown state."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "server/migrations/data/1688977149516-ListviewDefaultMode.ts",
+    "line": 15,
+    "code": "2f5b5e742ea3",
+    "verdict": "fp",
+    "note": "Historical data migration over stored app definitions that always have pages/components; it already ran."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "cli/src/lib/app/session.ts",
+    "line": 179,
+    "code": "b2c30dc30b89",
+    "verdict": "fp",
+    "note": "Parses a response from the ToolJet API this CLI is calling; a malformed body is not a realistic case."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "marketplace/plugins/couchbase/lib/query_operations.ts",
+    "line": 92,
+    "code": "9ee7cfe99bf9",
+    "verdict": "tp",
+    "note": "Couchbase plugin fetch() to a user-configured data API URL has no timeout, so a hung server stalls the query."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "plugins/packages/oracledb/lib/index.ts",
+    "line": 192,
+    "code": "522447a05ef7",
+    "verdict": "fp",
+    "note": "Reads a local zip it just wrote; unzipper's .promise() rejects on extract errors (oracledb index.ts:192-195)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "server/scripts/create-database.ts",
+    "line": 42,
+    "code": "476f826c7161",
+    "verdict": "tp",
+    "note": "createSampleDb is not awaited before populateSampleData (create-database.ts:42-43), so population can race the database creation and failures are unhandled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "frontend/src/AppBuilder/_stores/slices/branchSlice.js",
+    "line": 409,
+    "code": "699de5078025",
+    "verdict": "fp",
+    "note": "Same intentional pattern as switchBranch: rejection propagates to the caller and the callbacks set branchError."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "marketplace/plugins/googlecalendar/lib/index.ts",
+    "line": 269,
+    "code": "d10070ab78d1",
+    "verdict": "fp",
+    "note": "Deliberately generic user message for a failed OAuth connect; cause omission is intentional."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "frontend/assets/libs/pyodide-0.23.2/pyodide.asm.js",
+    "line": 9,
+    "code": "61f4989482eb",
+    "verdict": "fp",
+    "note": "Vendored minified pyodide.asm.js build artifact, not project code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "server/scripts/create-database.ts",
+    "line": 52,
+    "code": "2121e172c1a9",
+    "verdict": "tp",
+    "note": "Script throws a string (create-database.ts:52); loses stack and breaks instanceof checks."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "frontend/src/modules/onboarding/services/onboarding.service.ce.js",
+    "line": 79,
+    "code": "fdb0355b1d7b",
+    "verdict": "tp",
+    "note": "Invite token sent as a query parameter on a GET (onboarding.service.ce.js:79-82), exposing it to logs and history."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/pre-release/ee/ee-preview.Dockerfile",
+    "line": 304,
+    "code": "da2e7862fe70",
+    "verdict": "fp",
+    "note": "All-in-one preview image deliberately runs postgres and supervisord as root (ee-preview.Dockerfile:304-307); not a production image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-pull-request-target-checkout",
+    "file": ".github/workflows/cypress-tooljet-database.yml",
+    "line": 124,
+    "code": "2c5822563348",
+    "verdict": "fp",
+    "note": "Gated to same-repo PRs and a maintainer-applied label (workflow lines 17-21), and checks out a branch name in the base repo."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-release.yml",
+    "line": 336,
+    "code": "69345e58b349",
+    "verdict": "tp",
+    "note": "docker/build-push-action pinned to a mutable tag in a release workflow that has DOCKER_PASSWORD in scope."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-npm-install",
+    "file": "docker/LTS/ee/ee-preview.Dockerfile",
+    "line": 178,
+    "code": "17a68fcc249c",
+    "verdict": "tp",
+    "note": "`npm --prefix server install` ignores the lockfile the stage just copied; `npm ci` would be reproducible."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "server/src/modules/onboarding/controller.ts",
+    "line": 49,
+    "code": "324eab116d36",
+    "verdict": "tp",
+    "note": "POST /signup (onboarding/controller.ts:49) has no throttle; no ThrottlerModule is applied to onboarding, allowing mass account creation and email sending."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "server/src/modules/plugins/service.ts",
+    "line": 148,
+    "code": "f4dfc444ad9f",
+    "verdict": "tp",
+    "note": "InternalServerErrorException(error) passes the raw driver error object, which Nest serialises into the response body."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "server/src/modules/profile/service.ts",
+    "line": 77,
+    "code": "ad88769c0235",
+    "verdict": "fp",
+    "note": "updateUserPassword passes through repository.updateOne, which bcrypt-hashes updatableParams.password (users/repositories/repository.ts:172-173)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "docker/pre-release/ee/ee-preview.Dockerfile",
+    "line": 361,
+    "code": "e83ffe1848b3",
+    "verdict": "fp",
+    "note": "Throwaway localhost-only postgres defaults inside an all-in-one preview image (ee-preview.Dockerfile:361-373)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "web-server-legacy-tls",
+    "file": "frontend/config/nginx.conf.template",
+    "line": 21,
+    "code": "3aed23822a71",
+    "verdict": "tp",
+    "note": "ssl_protocols enables TLSv1 and TLSv1.1 (nginx.conf.template:21), both deprecated."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-unpinned-base-image",
+    "file": "docker/postgrest.render.Dockerfile",
+    "line": 7,
+    "code": "47e00eaac9bb",
+    "verdict": "tp",
+    "note": "Render postgrest image uses FROM alpine:latest (postgrest.render.Dockerfile:7), unpinned and non-reproducible."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "docs/versioned_docs/version-3.0.0-LTS/data-sources/bigquery.md",
+    "line": 32,
+    "code": "a9c8acc66a9d",
+    "verdict": "tp",
+    "note": "Docs embed a PEM private key block for a real-looking service account (long-sonar-324407); even if revoked it is a committed secret and scanners will flag it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-script-injection",
+    "file": ".github/workflows/render-preview-deploy-v2.yml",
+    "line": 612,
+    "code": "c2cc208071ed",
+    "verdict": "fp",
+    "note": "Workflow is limited to non-fork PRs and label-triggered runs, so the injectable branch name comes from collaborators only."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "marketplace/plugins/supabase/lib/index.ts",
+    "line": 348,
+    "code": "f7d64bde9bd2",
+    "verdict": "fp",
+    "note": "Intentional libpq 'require' semantics: verification is disabled only when no CA is supplied (supabase index.ts:344-348), documented in the comment above."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-decode-for-auth",
+    "file": "server/src/modules/mcp-oauth/account.guard.ts",
+    "line": 25,
+    "code": "436133a179f4",
+    "verdict": "fp",
+    "note": "decode runs only after super.canActivate verified the same cookie via SessionAuthGuard (account.guard.ts:22-24)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "server/src/modules/plugins/util.service.ts",
+    "line": 139,
+    "code": "c3409da29c92",
+    "verdict": "fp",
+    "note": "Host comes from server config TOOLJET_MARKETPLACE_URL and id is regex-validated (util.service.ts:122-129), not request-derived."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "frontend/src/_services/authentication.service.js",
+    "line": 264,
+    "code": "fdb0355b1d7b",
+    "verdict": "tp",
+    "note": "Invite token sent in a GET query string (authentication.service.js:264-267), exposing it to logs and history."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/LTS/cloud/cloud-preview.Dockerfile",
+    "line": 203,
+    "code": "da2e7862fe70",
+    "verdict": "fp",
+    "note": "Cloud preview image runs postgres and supervisor as root in a single container by design."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-pull-request-target-checkout",
+    "file": ".github/workflows/cypress-appbuilder.yml",
+    "line": 139,
+    "code": "559847398dc0",
+    "verdict": "fp",
+    "note": "Label-gated workflow (cypress-appbuilder.yml:24) that checks out a branch name from the base repo, not fork code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/render-preview-deploy-v2.yml",
+    "line": 53,
+    "code": "34af17e3556a",
+    "verdict": "tp",
+    "note": "docker/login-action@v3 on a mutable tag in a job that holds Docker Hub credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-npm-install",
+    "file": "docker/pre-release/ee/ee-production.Dockerfile",
+    "line": 120,
+    "code": "631eaf696a2f",
+    "verdict": "tp",
+    "note": "`npm --prefix plugins install` after copying package-lock.json; npm ci would honour the lockfile."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "server/src/modules/onboarding/controller.ts",
+    "line": 81,
+    "code": "2ce6718928b9",
+    "verdict": "fp",
+    "note": "setup-account-from-token requires an unguessable invitation token, so brute force is infeasible."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "server/src/modules/plugins/util.service.ts",
+    "line": 113,
+    "code": "f4dfc444ad9f",
+    "verdict": "tp",
+    "note": "InternalServerErrorException(error) forwards the raw driver error into the response."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "server/src/modules/auth/service.ts",
+    "line": 294,
+    "code": "ad88769c0235",
+    "verdict": "fp",
+    "note": "Password goes through userRepository.updateOne, which bcrypt-hashes it (repository.ts:172-173)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "docker/pre-release/ee/ee-preview.Dockerfile",
+    "line": 361,
+    "code": "e83ffe1848b3",
+    "verdict": "fp",
+    "note": "Throwaway localhost-only postgres defaults inside an all-in-one preview image."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-positive-tabindex",
+    "file": "frontend/src/TooljetDatabase/Menu/CellEditMenu/index.jsx",
+    "line": 331,
+    "code": "79da57a58bf6",
+    "verdict": "tp",
+    "note": "tabIndex=\"2\" on a clickable span (CellEditMenu/index.jsx:331) forces a positive tab order and the span is not a real control."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "frontend/src/OnBoardingForm/OnBoardingInput.jsx",
+    "line": 16,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Onboarding <input> has only a placeholder and no label or aria-label (OnBoardingInput.jsx:16-30)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-invalid-aria",
+    "file": "frontend/src/AppBuilder/Widgets/Tags/Tags.jsx",
+    "line": 281,
+    "code": "3e4114293a82",
+    "verdict": "tp",
+    "note": "role=\"text\" is not a valid WAI-ARIA role (Tags.jsx:281); the aria-label already names the element."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "frontend/src/AppBuilder/Widgets/KanbanBoard/Card.jsx",
+    "line": 91,
+    "code": "941c4fbcf87a",
+    "verdict": "tp",
+    "note": "Trash icon <img> has no alt (Card.jsx:91); needs alt=\"\" or a label on the clickable parent."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "frontend/src/_components/Pagination.jsx",
+    "line": 78,
+    "code": "0fdeaef814cb",
+    "verdict": "tp",
+    "note": "Pagination link <a> has only an onClick and no href (Pagination.jsx:78), so it is not keyboard operable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packs/antd/src/components/Conversation.tsx",
+    "line": 607,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Clickable div with an onClick (Conversation.tsx:607) and no role, tabIndex or key handler, unlike the sibling choices."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "server/src/assets/email-templates/comment-mention.html",
+    "line": 2,
+    "code": "b32312966bb7",
+    "verdict": "fp",
+    "note": "Email template HTML (XHTML email); lang on transactional email markup has negligible effect."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-positive-tabindex",
+    "file": "frontend/src/TooljetDatabase/Menu/CellEditMenu/index.jsx",
+    "line": 321,
+    "code": "3cc34967f50c",
+    "verdict": "tp",
+    "note": "tabIndex=\"1\" on a clickable span (CellEditMenu/index.jsx:321) forces a positive tab order."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "frontend/src/AppBuilder/Widgets/DropdownV2/CustomMenuList.jsx",
+    "line": 86,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Dropdown search <input> has only a placeholder and no aria-label (CustomMenuList.jsx:86-100)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "frontend/src/modules/dataSources/components/GlobalDataSources/index.jsx",
+    "line": 345,
+    "code": "fb3472adaf22",
+    "verdict": "tp",
+    "note": "No-results illustration <img> has no alt; it needs alt=\"\" as decorative."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "frontend/src/AppBuilder/Widgets/Timer.jsx",
+    "line": 194,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "Reset <a> has an onClick and no href (Timer.jsx:194-198), so it is neither focusable nor announced as a button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "frontend/src/_ui/WorkspaceBranchDropdown/SwitchBranchModal.jsx",
+    "line": 300,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Delete-branch action is a clickable div (SwitchBranchModal.jsx:300) with no role, tabIndex or key handling."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "frontend/assets/libs/pyodide-0.23.2/test.html",
+    "line": 3,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "Vendored pyodide test harness page, not project UI."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "frontend/src/AppBuilder/Widgets/NewTable/_components/Header/_components/SearchBar.jsx",
+    "line": 29,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Table search <input> relies on placeholder=\"Search\" with no aria-label (SearchBar.jsx:29-40)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "frontend/src/AppBuilder/Widgets/DraftEditor.jsx",
+    "line": 68,
+    "code": "5b0b6e21f914",
+    "verdict": "tp",
+    "note": "Toolbar <img> icon has no alt (DraftEditor.jsx:68), leaving the toolbar button unnamed."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "server/src/modules/apps/interfaces/IService.ts",
+    "line": 22,
+    "code": "8e140efdf1bd",
+    "verdict": "tp",
+    "note": "Service interface returns Promise<any> for update (IService.ts:22) and getAllApps; callers get no type checking."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "frontend/src/_ui/Icon/solidIcons/Layers.jsx",
+    "line": 1,
+    "code": "6033e7a3a30a",
+    "verdict": "fp",
+    "note": "Frontend uses @babel/preset-react in classic mode (babel.config.js:22), so the React import is required for JSX."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "frontend/src/AppBuilder/QueryManager/Components/QueryManagerBody.jsx",
+    "line": 1,
+    "code": "5a70cf6a275d",
+    "verdict": "tp",
+    "note": "File is 703 lines (QueryManagerBody.jsx) mixing several query-manager responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "server/src/modules/tooljet-db/services/tooljet-db-table-operations.service.ts",
+    "line": 187,
+    "code": "be09d70cc203",
+    "verdict": "tp",
+    "note": "TooljetDbTableOperationsService has dozens of methods in one injectable class, mixing table, column, FK and index operations."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "marketplace/tsconfig.json",
+    "line": 7,
+    "code": "41b1c959b3ff",
+    "verdict": "tp",
+    "note": "marketplace/tsconfig.json sets strict:false, so all plugin code compiles without null and implicit-any checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "frontend/src/AppBuilder/AppCanvas/Grid/Grid.jsx",
+    "line": 1193,
+    "code": "ecedacc8831f",
+    "verdict": "tp",
+    "note": "The onDrag handler in Grid.jsx:1193 is a very long inline callback with many branches; hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "frontend/src/AppBuilder/Widgets/DraftEditor.jsx",
+    "line": 121,
+    "code": "e91e807df851",
+    "verdict": "tp",
+    "note": "Module-level `var INLINE_STYLES` (DraftEditor.jsx:121) should be const."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "plugins/packages/grpcv2/lib/operations.ts",
+    "line": 670,
+    "code": "38654fde18dc",
+    "verdict": "tp",
+    "note": "Nested isRecord checks reach four levels in the proto load error handling (grpcv2 operations.ts:667-675)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "frontend/src/TooljetDatabase/Forms/ColumnForm.jsx",
+    "line": 232,
+    "code": "41e1dcf68be8",
+    "verdict": "tp",
+    "note": "isMatchingForeignKeyColumn is declared at ColumnForm.jsx:232 and never referenced elsewhere in the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "server/src/modules/mcp-oauth/store.ts",
+    "line": 52,
+    "code": "19e2717d2de4",
+    "verdict": "tp",
+    "note": "put() takes six positional parameters (store.ts:52-59), several of the same string type, easy to misorder."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "server/src/modules/app/migration-runs/service.ts",
+    "line": 496,
+    "code": "ef2ea4fe0c19",
+    "verdict": "fp",
+    "note": "Tagged [migrations] startup progress messages (service.ts:496-500) in a boot-time job; console output is the intended channel."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "plugins/packages/graphql/lib/index.ts",
+    "line": 105,
+    "code": "d63775e6b643",
+    "verdict": "tp",
+    "note": "Deprecated url.parse on response.request.requestUrl (graphql index.ts:105); use new URL."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packs/antd/src/lib/ui2/inputs/phone.ts",
+    "line": 61,
+    "code": "c2d7cbaa84c2",
+    "verdict": "tp",
+    "note": "phoneCountry is duplicated verbatim in packs/shadcn/src/lib/ui2/inputs/phone.ts:61; it is a copy that can drift."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "server/templates/template-converter.js",
+    "line": 4,
+    "code": "6cd6822f20eb",
+    "verdict": "fp",
+    "note": "One-off local conversion script template-converter.js, not application code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "plugins/packages/woocommerce/lib/operation.ts",
+    "line": 327,
+    "code": "a86ceb20667c",
+    "verdict": "tp",
+    "note": "Async function awaits a `.then()` chain (woocommerce operation.ts:327-331), mixing promise styles."
+  }
+]

@@ -1,0 +1,524 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/javascript/entrypoints/superadmin.js",
+    "line": 375,
+    "code": "1ce32948477c",
+    "verdict": "fp",
+    "note": "Runs once at page init in the superadmin entrypoint; the filter scope is static server-rendered DOM that is discarded on navigation, so listeners cannot accumulate."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "app/javascript/dashboard/routes/dashboard/settings/templates/templateUtils.js",
+    "line": 38,
+    "code": "4ecc3a5900c9",
+    "verdict": "fp",
+    "note": "Key is built once per template record and each record needs its own distinct key; there is nothing to hoist out of the groupTemplates loop."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "app/javascript/dashboard/components-next/HelpCenter/Pages/PortalSettingsPage/PortalFooterSettings.vue",
+    "line": 53,
+    "code": "cc229524eed4",
+    "verdict": "fp",
+    "note": "Rows are bound with v-model to the column objects (line 58), so index keys cannot desync input state; items have no stable id and are only appended or removed by button."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/javascript/entrypoints/superadmin.js",
+    "line": 258,
+    "code": "0c7b0f9bda5b",
+    "verdict": "fp",
+    "note": "One-time init handler on static server-rendered form controls (superadmin.js:251-258), not a repeated context."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "app/javascript/dashboard/routes/dashboard/settings/templates/templateUtils.js",
+    "line": 48,
+    "code": "6e58fb893986",
+    "verdict": "fp",
+    "note": "searchableContent is a per-template value computed from different data each iteration; it cannot be serialized once outside the loop."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "app/javascript/dashboard/components-next/captain/pageComponents/customTool/HeadersConfig.vue",
+    "line": 68,
+    "code": "c7404262a4af",
+    "verdict": "fp",
+    "note": "Header rows are v-model bound (line 70-74) and rows are added or removed only through buttons, so positional keys do not misattach state."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/javascript/entrypoints/superadmin.js",
+    "line": 383,
+    "code": "aacd3103f3f1",
+    "verdict": "fp",
+    "note": "One-time init on static elements (superadmin.js:383-388); no repeated registration happens."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "app/javascript/dashboard/components-next/HelpCenter/Pages/PortalSettingsPage/PortalFooterSettings.vue",
+    "line": 84,
+    "code": "d7e3e1020107",
+    "verdict": "fp",
+    "note": "Link rows are v-model bound to link.label/url, so patching in place keeps the right values; no stable id exists on these rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/javascript/entrypoints/superadmin.js",
+    "line": 371,
+    "code": "88fc82b6b27d",
+    "verdict": "fp",
+    "note": "Single init-time registration in the superadmin entrypoint on static DOM; no per-request or repeated context."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "app/javascript/portal/api/article.js",
+    "line": 10,
+    "code": "b587a0a50074",
+    "verdict": "fp",
+    "note": "Browser-side axios call for a portal search; a pending request holds no server resource and the user can retype, so a missing timeout is harmless here."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "app/javascript/dashboard/components/widgets/WootWriter/utils/audioConversionUtils.js",
+    "line": 134,
+    "code": "17f8d780dcbe",
+    "verdict": "tp",
+    "note": "The catch discards the caught error (the line 134 throw has no cause), so the real encoder failure is lost for debugging; passing { cause: error } is a trivial fix."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "app/javascript/dashboard/routes/dashboard/settings/data/exportDraft.js",
+    "line": 19,
+    "code": "8065bfec4e68",
+    "verdict": "fp",
+    "note": "The value is read from sessionStorage that this same module wrote at exportDraft.js:8-11 in the same tab, so it is not external input, and a parse failure already ends in an error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "app/javascript/dashboard/store/modules/reports.js",
+    "line": 262,
+    "code": "b81c3e711b83",
+    "verdict": "fp",
+    "note": "Terminal catch of a fire-and-forget CSV download action; nothing after it depends on success and callers cannot act on the failure beyond the console log."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "app/javascript/dashboard/helper/automationHelper.js",
+    "line": 260,
+    "code": "e9fe915ebab7",
+    "verdict": "fp",
+    "note": "payload is the app's own automation form state, deep-cloned at line 259 and always built with a conditions array by the automation form, not external parsed data."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "app/javascript/dashboard/api/channel/voice/twilioVoiceClient.js",
+    "line": 40,
+    "code": "f6e92402768e",
+    "verdict": "fp",
+    "note": "Browser Twilio Device callback; an unhandled rejection only logs to the console and does not crash a browser tab, and a failed token refresh has no sensible recovery here."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "app/javascript/dashboard/api/changelog.js",
+    "line": 12,
+    "code": "f9e9d3764e87",
+    "verdict": "fp",
+    "note": "Client-side request to a fixed first-party URL (shared/constants/links.js:11) from the browser; a hung request is harmless and only delays the changelog widget."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "app/javascript/dashboard/store/modules/reports.js",
+    "line": 216,
+    "code": "b81c3e711b83",
+    "verdict": "fp",
+    "note": "Terminal catch of a fire-and-forget CSV download action; nothing after it depends on success and callers cannot act on the failure beyond the console log."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "app/javascript/dashboard/composables/useLiveRefresh.js",
+    "line": 7,
+    "code": "736597a8b4ef",
+    "verdict": "tp",
+    "note": "If callback rejects at line 8, startRefetching is never called again, so live polling silently stops on a transient network error, and the rejection is unhandled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "app/javascript/dashboard/store/modules/reports.js",
+    "line": 203,
+    "code": "b81c3e711b83",
+    "verdict": "fp",
+    "note": "Terminal catch of a fire-and-forget CSV download action; nothing after it depends on success and callers cannot act on the failure beyond the console log."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "app/javascript/dashboard/store/modules/reports.js",
+    "line": 242,
+    "code": "b81c3e711b83",
+    "verdict": "fp",
+    "note": "Terminal catch of a fire-and-forget CSV download action; nothing after it depends on success and callers cannot act on the failure beyond the console log."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/dockerfiles/rails.Dockerfile",
+    "line": 1,
+    "code": "e7aee3fb7224",
+    "verdict": "fp",
+    "note": "Development-only compose Dockerfile built FROM chatwoot:development with a root pnpm home; not a production image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/run_mfa_spec.yml",
+    "line": 52,
+    "code": "926e35f59142",
+    "verdict": "tp",
+    "note": "ruby/setup-ruby is a third-party action pinned to a mutable tag in a workflow that runs project code; pinning to a SHA is the standard supply-chain hardening."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "app/javascript/dashboard/routes/dashboard/settings/data/exportDraft.js",
+    "line": 7,
+    "code": "bdb68f151137",
+    "verdict": "fp",
+    "note": "Math.random is only the fallback when crypto.randomUUID is missing, and the token is just a sessionStorage key for a 30-minute draft (exportDraft.js:2), not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/dockerfiles/vite.Dockerfile",
+    "line": 1,
+    "code": "e7aee3fb7224",
+    "verdict": "fp",
+    "note": "Development-only compose Dockerfile built FROM chatwoot:development; not a production image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/frontend-fe.yml",
+    "line": 28,
+    "code": "328da51145bf",
+    "verdict": "tp",
+    "note": "pnpm/action-setup is a third-party action on a mutable tag in a workflow that checks out the PR head ref (lines 21-22), so a retag would run in CI."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/Dockerfile",
+    "line": 109,
+    "code": "06f08498e5e9",
+    "verdict": "tp",
+    "note": "The final production stage has no USER anywhere in docker/Dockerfile, so the Rails image runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/size-limit.yml",
+    "line": 26,
+    "code": "926e35f59142",
+    "verdict": "tp",
+    "note": "ruby/setup-ruby is a third-party action on a mutable tag, same exposure as other workflows."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish_ee_docker.yml",
+    "line": 67,
+    "code": "34af17e3556a",
+    "verdict": "tp",
+    "note": "docker/login-action@v3 receives DOCKERHUB_TOKEN (line 70) and is not pinned, so a compromised tag could exfiltrate the registry credential."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/javascript/dashboard/routes/dashboard/settings/integrations/Integration.vue",
+    "line": 80,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "The integration logo img has no alt attribute, so screen readers announce the file name; at minimum alt=\"\" or the integration name is needed."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/javascript/widget/components/template/IntegrationCard.vue",
+    "line": 69,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The Dyte meeting iframe has no title, so screen readers cannot name the embedded call."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "app/javascript/dashboard/routes/dashboard/settings/agents/AddAgent.vue",
+    "line": 141,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "This is the admin form for adding another agent's email, so autocomplete=email would wrongly autofill the administrator's own address; no matching token applies."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "swagger/index.html",
+    "line": 2,
+    "code": "0fe0bb445f51",
+    "verdict": "tp",
+    "note": "swagger/index.html has a bare <html> with no lang attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/javascript/dashboard/components-next/Conversation/ConversationCard/ConversationCard.vue",
+    "line": 96,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The root div has role=button and a click handler but no tabindex or key handler in the template, so keyboard users cannot reach or activate the card."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-name",
+    "file": "app/javascript/dashboard/components-next/copilot/CopilotInput.vue",
+    "line": 106,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "The submit button contains only an <i> icon (line 111-113) with no text or aria-label, unlike the stop button which has one at line 99."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/javascript/dashboard/routes/dashboard/helpcenter/components/ArticleSearch/Header.vue",
+    "line": 62,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The search input has only a placeholder and no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "app/javascript/dashboard/components/ui/Tabs/TabsItem.vue",
+    "line": 49,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "The <a> has no href and only @click=onTabClick, so it is not focusable or keyboard-activatable as a tab control."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/javascript/dashboard/components/ui/PreviewCard.vue",
+    "line": 54,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "The preview img has no alt attribute, so screen readers announce the source URL."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/javascript/shared/components/IframeLoader.vue",
+    "line": 59,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The iframe at IframeLoader.vue:59 has no title for the embedded portal content."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "app/javascript/widget/components/template/EmailInput.vue",
+    "line": 82,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The visitor email input in the widget is the user's own email and has no autocomplete=email, so autofill is not offered."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "app/javascript/dashboard/components-next/CardLayout.vue",
+    "line": 24,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The card body div has a click handler (emit click) with no role, tabindex or key handler, so it is mouse-only."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "app/javascript/dashboard/components-next/Calls/CallRecordingPlayer.vue",
+    "line": 125,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The range seek input has no label or aria-label, so screen readers announce an unnamed slider."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "app/javascript/dashboard/components-next/template-preview/CardTemplate.vue",
+    "line": 16,
+    "code": "0376517da685",
+    "verdict": "tp",
+    "note": "The card image shows message.image_url with no alt attribute, so screen readers announce nothing useful."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "app/javascript/dashboard/components/widgets/DashboardApp/Frame.vue",
+    "line": 141,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The dashboard app iframe has no title, so screen readers cannot tell users which embedded app it is."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "app/javascript/dashboard/routes/index.js",
+    "line": 35,
+    "code": "78947c957225",
+    "verdict": "tp",
+    "note": "validateAuthenticateRoutePermission is a ~140-line async guard with many nested redirects and onboarding/Shopify branches, genuinely hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "app/javascript/shared/constants/countries.js",
+    "line": 1,
+    "code": "2e0a31048438",
+    "verdict": "fp",
+    "note": "countries.js is a flat data table of country objects, not mixed logic; length is data volume and splitting it adds nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "app/javascript/dashboard/api/reports.js",
+    "line": 73,
+    "code": "f80e320f7bcb",
+    "verdict": "tp",
+    "note": "getSummary takes six positional parameters, two of them optional-in-the-middle (the file even disables default-param-last), so call sites are easy to misorder."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "app/javascript/entrypoints/v3app.js",
+    "line": 1,
+    "code": "08a610de0d30",
+    "verdict": "fp",
+    "note": "v3app is a Vite entry referenced by name from app/controllers/dashboard_controller.rb:119, so it is not unreferenced."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "app/javascript/sdk/DOMHelpers.js",
+    "line": 2,
+    "code": "5da70febc302",
+    "verdict": "tp",
+    "note": "DOMHelpers imports IFrameHelper (line 2) and IFrameHelper imports from DOMHelpers (line 7), a real two-module cycle that only works because use is deferred."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "app/javascript/shared/helpers/markdownIt/link.js",
+    "line": 9,
+    "code": "8e62942fc67c",
+    "verdict": "tp",
+    "note": "markdown-it link rule declares all locals with var (lines 5-12), so they are function-scoped for no reason; let or const is a trivial improvement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "app/javascript/dashboard/components-next/message/constants.js",
+    "line": 20,
+    "code": "8965fd5683ee",
+    "verdict": "fp",
+    "note": "SENDER_TYPES is imported by Message.vue:20 and used at lines 185 and 215-216."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "app/javascript/dashboard/routes/index.js",
+    "line": 23,
+    "code": "585e82e715c0",
+    "verdict": "tp",
+    "note": "shopifyBillingRedirect is duplicated verbatim in v3/helpers/AuthHelper.js:54-58 while routes/index.js already imports other helpers from that file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "app/javascript/dashboard/helper/actionCable.js",
+    "line": 30,
+    "code": "0b254f612955",
+    "verdict": "fp",
+    "note": "ActionCableConnector is one cohesive dispatcher mapping cable events to store updates (events map at line 30+), so method count reflects the number of events rather than mixed responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "app/javascript/dashboard/components/widgets/WootWriter/utils/webmOpusToOgg.js",
+    "line": 184,
+    "code": "5a0183c8b86b",
+    "verdict": "tp",
+    "note": "The walk loop nests while, else, switch and case-block ifs to four levels in the EBML parser, though it is mostly inherent to the parser structure."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "app/javascript/shared/helpers/KeyboardHelpers.js",
+    "line": 63,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "A bare // @ts-ignore with no reason; the JSDoc cast on the line above shows the type error is understood but not explained."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "app/javascript/dashboard/helper/slaHelper.js",
+    "line": 72,
+    "code": "4aaf8bef14a0",
+    "verdict": "tp",
+    "note": "evaluateSLAStatus has many sequential branches over events, completion and FRT/NRT/RT cases in one function; complexity is real and extraction is feasible."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "app/javascript/dashboard/components-next/emoji-icon-picker/icons.js",
+    "line": 1,
+    "code": "1dbd5c678a92",
+    "verdict": "fp",
+    "note": "icons.js is a curated static data list of icon definitions, not logic, and its length is the data."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "app/javascript/shared/constants/campaign.js",
+    "line": 1,
+    "code": "d297ce17211f",
+    "verdict": "fp",
+    "note": "CAMPAIGN_TYPES is imported through the shared alias in WhatsAppCampaignFormPage.vue:7 and store/modules/campaigns.js:6."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "app/javascript/dashboard/store/modules/helpCenterPortals/actions.js",
+    "line": 3,
+    "code": "39ba0d2c94a9",
+    "verdict": "tp",
+    "note": "helpCenterPortals mutations.js imports defaultPortalFlags from index.js, which imports mutations back; a real cycle that is avoidable by moving the constant to its own module."
+  }
+]

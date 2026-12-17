@@ -1,0 +1,298 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/better-auth/src/oauth2/link-account.ts",
+    "line": 463,
+    "verdict": "fp",
+    "note": "setTokenUtil (oauth2/utils.ts:26) returns the token as-is unless encryptOAuthTokens is on, and then does one small symmetric encrypt; overlapping two in-process encrypts saves nothing measurable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/better-auth/src/db/get-migration.ts",
+    "line": 1178,
+    "verdict": "fp",
+    "note": "db.schema.createIndex(...).on(table) is the Kysely index builder's table selector, not an event listener; nothing is subscribed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/better-auth/src/oauth2/link-account.ts",
+    "line": 169,
+    "verdict": "fp",
+    "note": "Both awaits are setTokenUtil calls that return the token or do a short local symmetric encrypt (oauth2/utils.ts:26); there is no I/O to overlap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/better-auth/src/db/get-migration.ts",
+    "line": 1164,
+    "verdict": "fp",
+    "note": "Kysely createIndex builder .on(table.table) names the index table; it registers no event listener."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/better-auth/src/oauth2/link-account.ts",
+    "line": 380,
+    "verdict": "fp",
+    "note": "Same setTokenUtil pair as the other link-account sites: local token encryption at most, no network or DB wait to parallelise."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/better-auth/src/db/get-migration.ts",
+    "line": 1046,
+    "verdict": "fp",
+    "note": "indexBuilder .on(table.table) is Kysely's createIndex table clause, not an EventEmitter listener."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/telemetry/src/node.ts",
+    "line": 362,
+    "verdict": "fp",
+    "note": "Telemetry is off by default (node.ts:337-346) and this payload is built once per process at init; the detectors read a few local package.json files, so serial awaits cost milliseconds once."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/stripe/src/index.ts",
+    "line": 250,
+    "verdict": "tp",
+    "note": "The catch logs only e.message when syncing seats to Stripe fails and continues, so the Stripe error stack and type are lost for a billing sync failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/better-auth/src/plugins/one-tap/client.ts",
+    "line": 214,
+    "verdict": "fp",
+    "note": "preventSilentAccess() is a fire-and-forget browser call after sign-out that resolves to undefined; nothing depends on its completion and a rejection only produces a console warning in the browser."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/better-auth/src/oauth2/state.ts",
+    "line": 76,
+    "verdict": "tp",
+    "note": "generateGenericState is async (state.ts:88) and does DB/cookie work; without return await its rejection skips this catch, so the logged 'Unable to create verification' APIError mapping never runs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/stripe/src/index.ts",
+    "line": 127,
+    "verdict": "tp",
+    "note": "Organization-to-Stripe sync failure logs only e.message and carries on, discarding the stack of the Stripe or adapter error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/sso/src/saml-state.ts",
+    "line": 46,
+    "verdict": "tp",
+    "note": "generateGenericState is async (better-auth/src/state.ts:88), so a rejection bypasses this catch and the relay-state APIError wrapping and log are dead code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/stripe/src/hooks.ts",
+    "line": 183,
+    "verdict": "tp",
+    "note": "Webhook handler catch logs only e.message and swallows the error, so failed Stripe webhook processing leaves no stack trace."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/oauth-provider/src/introspect.ts",
+    "line": 717,
+    "verdict": "tp",
+    "note": "resolveIntrospectionSub is async and may call getClient (introspect.ts:634); returning it without await skips both the inner and the outer catch that map errors to inactive/INTERNAL_SERVER_ERROR (introspect.ts:758-773)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/oauth-provider/src/introspect.ts",
+    "line": 740,
+    "verdict": "tp",
+    "note": "Same as the access-token branch: the un-awaited resolveIntrospectionSub rejection escapes the outer catch at introspect.ts:758 that logs and maps errors."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "packages/better-auth/src/plugins/oauth-popup/client.ts",
+    "line": 75,
+    "verdict": "tp",
+    "note": "popup_token is a bearer session token read into the Authorization header (client.ts:97-101) and persisted in localStorage when embedded, so any XSS on the host page can exfiltrate a long-lived session credential; memory/sessionStorage would narrow it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-none-algorithm",
+    "file": "packages/core/src/oauth2/verify.ts",
+    "line": 641,
+    "verdict": "fp",
+    "note": "UnsecuredJWT is used only to run jose claim validation over an introspection response that the authorization server already validated (verify.ts:629-630); no incoming token is accepted unsigned."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/cli/src/generators/prisma.ts",
+    "line": 539,
+    "verdict": "tp",
+    "note": "JSON.stringify output already contains backslash escapes, and replacing only quotes turns \\\" into \\\\\" so string values with quotes or backslashes break the generated Prisma default; line 532 escapes backslashes first for the object case."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/better-auth/src/utils/constants.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "DEFAULT_SECRET is a sentinel: validateSecret throws when it is used in production (context/create-context.ts:66-74), so it is not a real credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-none-algorithm",
+    "file": "packages/core/src/oauth2/verify.ts",
+    "line": 645,
+    "verdict": "fp",
+    "note": "Second half of the same UnsecuredJWT claim-check over an already-introspected payload (verify.ts:641); no signature is being skipped on untrusted input."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "e2e/integration/sveltekit/src/routes/+page.svelte",
+    "line": 18,
+    "verdict": "fp",
+    "note": "e2e integration fixture page used only by Playwright tests (onMount marks hydration for tests at line 9); it is not a user-facing form."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "demo/electron/src/renderer/index.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "The Electron demo renderer page has <html> without lang, so screen readers in the shipped demo window guess the language."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/drizzle-adapter/src/relations-v2/index.ts",
+    "line": 341,
+    "verdict": "tp",
+    "note": "Nested helper reaches if > if > for > if; the two outer ifs could be early returns, matching the rule's guard-clause definition."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/core/src/oauth2/verify.ts",
+    "line": 242,
+    "verdict": "tp",
+    "note": "fetchJwks awaits a .then(async res => ...) chain instead of awaiting the fetch and checking res.error inline, mixing promise styles inside an async function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "e2e/adapter/test/drizzle-adapter/push-drizzle-schema.ts",
+    "line": 56,
+    "verdict": "fp",
+    "note": "e2e test helper that intentionally prints the drizzle-kit command before running it with inherited stdio; it is not server code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "demo/nextjs/lib/scim-demo-catalog.ts",
+    "line": 86,
+    "verdict": "tp",
+    "note": "SCIM_DEMO_ROLE_MAPPINGS has no importer anywhere in the repo (grep finds only its declaration), so it is a dead export in the demo."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/better-auth/src/plugins/organization/types.ts",
+    "line": 438,
+    "verdict": "tp",
+    "note": "Index signature [key: string]: any in the hook return type; this is an output position where unknown would accept the same values without disabling checks downstream."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/oauth-provider/src/token.ts",
+    "line": 670,
+    "verdict": "tp",
+    "note": "createRefreshToken takes 13 positional parameters, several optional and of similar types (referenceId, authorizationCodeId), which invites mis-ordered calls."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/better-auth/src/api/index.ts",
+    "line": 270,
+    "verdict": "fp",
+    "note": "api as unknown as OverrideMerge<...> bridges toAuthEndpoints' generic return to the merged endpoint map type, a type-level limitation; the runtime object has exactly the endpoints spread at lines 262-267."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "demo/nextjs/lib/email/resend.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "Nothing in demo/nextjs imports lib/email/resend.ts (the only 'resend' hit elsewhere is UI text in user-card.tsx:113), so the module is dead."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "demo/nextjs/components/ui/form.tsx",
+    "line": 42,
+    "verdict": "fp",
+    "note": "The duplicate is docs/components/ui/form.tsx, a separate app with its own copy of the shadcn form component; sharing code between the demo and docs apps is not expected."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/better-auth/src/index.ts",
+    "line": 14,
+    "verdict": "tp",
+    "note": "@ts-expect-error on the types re-export (and again on line 27) gives no reason, so nobody can tell which error it suppresses."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/better-auth/src/client/plugins/index.ts",
+    "line": 13,
+    "verdict": "tp",
+    "note": "custom-session/client.ts:2 imports InferServerPlugin as a value from the client/plugins barrel, which re-exports custom-session/client at line 13; importing from infer-plugin.ts directly would break the cycle."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/scim/src/managed-connections.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "managed-connections.ts has 1240 lines of code, about double the limit, in one SCIM module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/scim/src/user-patch.ts",
+    "line": 911,
+    "verdict": "tp",
+    "note": "applyGenericSCIMUserAttributePatch branches on enterprise root, op type and path shape in one function with complexity 17."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/prisma-adapter/src/prisma-adapter.ts",
+    "line": 563,
+    "verdict": "tp",
+    "note": "findMany join remapping nests if > for > for > if inside the adapter method; extracting the key remap would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/core/src/context/transaction.ts",
+    "line": 61,
+    "verdict": "tp",
+    "note": "getCurrentAdapter is declared async but returns a .then/.catch chain instead of awaiting ensureAsyncStorage in try/catch."
+  }
+]

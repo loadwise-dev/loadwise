@@ -4,6 +4,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/cli/src/evaluation.ee/evaluation-collections.controller.ee.ts",
     "line": 47,
+    "code": "64fbb8ca2ae2",
     "verdict": "fp",
     "note": "feature-flag failure leaves a sentinel that is handled right after"
   },
@@ -12,6 +13,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/cli/src/modules/instance-ai/instance-ai-settings.service.ts",
     "line": 131,
+    "code": "b320b0d5d981",
     "verdict": "fp",
     "note": "empty catch followed by an unconditional throw"
   },
@@ -20,6 +22,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/cli/src/utils/compression.util.ts",
     "line": 210,
+    "code": "f178faff4025",
     "verdict": "fp",
     "note": "constant list of about 25 extensions"
   },
@@ -28,6 +31,7 @@
     "ruleId": "floating-promise",
     "file": "packages/@n8n/db/src/migrations/common/1630330987096-UpdateWorkflowCredentials.ts",
     "line": 27,
+    "code": "6141bb6add96",
     "verdict": "missed",
     "note": "forEach(async) inside a batch callback drops the update promises"
   },
@@ -36,6 +40,7 @@
     "ruleId": "cors-credentials-any-origin",
     "file": "packages/cli/src/middlewares/cors.ts",
     "line": 6,
+    "code": "cf020fa50f0a",
     "verdict": "tp",
     "note": "registered whenever NODE_ENV is unset or blank (inDevelopment = !NODE_ENV || NODE_ENV === development)"
   },
@@ -44,6 +49,7 @@
     "ruleId": "hardcoded-secret",
     "file": "packages/cli/src/modules/agents/integrations/platforms/teams/teams-arm-template.service.ts",
     "line": 195,
+    "code": "531df45975c3",
     "verdict": "fp",
     "note": "HMAC key is a label used to derive a resource-name suffix"
   },
@@ -52,6 +58,7 @@
     "ruleId": "filter-for-existence",
     "file": "packages/@n8n/typeorm/src/driver/postgres/PostgresDriver.ts",
     "line": 499,
+    "code": "9611eeb121fd",
     "verdict": "tp",
     "note": "filter().length>0 per entity; some() fits"
   },
@@ -60,6 +67,7 @@
     "ruleId": "filter-for-existence",
     "file": "packages/@n8n/typeorm/src/driver/postgres/PostgresDriver.ts",
     "line": 504,
+    "code": "a96fbbc32721",
     "verdict": "tp",
     "note": "filter().length>0; some() fits"
   },
@@ -68,6 +76,7 @@
     "ruleId": "filter-for-existence",
     "file": "packages/@n8n/typeorm/src/driver/postgres/PostgresDriver.ts",
     "line": 507,
+    "code": "0268a87de08e",
     "verdict": "tp",
     "note": "filter().length>0; some() fits"
   },
@@ -76,6 +85,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/@n8n/backend-network/src/proxy/no-proxy-patch.ts",
     "line": 98,
+    "code": "a0ff8ccb7e28",
     "verdict": "fp",
     "note": "tiny NO_PROXY host list, one-time patch"
   },
@@ -84,6 +94,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/cli/src/credentials/credentials.service.ts",
     "line": 2134,
+    "code": "f5d88943df38",
     "verdict": "tp",
     "note": "transferee id array scanned per shared credential"
   },
@@ -92,6 +103,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/cli/src/workflows/workflow.service.ts",
     "line": 2206,
+    "code": "77e0a71bddf0",
     "verdict": "tp",
     "note": "transferee id array scanned per shared workflow"
   },
@@ -100,6 +112,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/@n8n/instance-ai/evaluations/binaryChecks/checks/create-llm-check.ts",
     "line": 51,
+    "code": "d0586556c649",
     "verdict": "fp",
     "note": "eval tooling cache keyed by few check names"
   },
@@ -108,6 +121,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/@n8n/instance-ai/evaluations/latency/run.ts",
     "line": 28,
+    "code": "38c18fb46f3f",
     "verdict": "fp",
     "note": "eval CLI script, single git call"
   },
@@ -116,6 +130,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/@n8n/scan-community-package/src/scanner.ts",
     "line": 231,
+    "code": "2df097f82eeb",
     "verdict": "fp",
     "note": "CLI scanner tool, not a server path"
   },
@@ -124,6 +139,7 @@
     "ruleId": "numeric-sort-for-extreme",
     "file": "packages/frontend/editor-ui/src/features/agents/composables/useAgentToolRefAdapter.ts",
     "line": 23,
+    "code": "6ba63c731a54",
     "verdict": "fp",
     "note": "tiny node version list"
   },
@@ -132,6 +148,7 @@
     "ruleId": "numeric-sort-for-extreme",
     "file": "packages/frontend/editor-ui/src/features/agents/composables/useMcpServerAdapter.ts",
     "line": 14,
+    "code": "6ba63c731a54",
     "verdict": "fp",
     "note": "tiny node version list"
   },
@@ -140,6 +157,7 @@
     "ruleId": "dom-layout-thrashing",
     "file": "packages/frontend/editor-ui/src/features/ai/instanceAi/workflowErrorNudge/workflowErrorNudgePosition.ts",
     "line": 12,
+    "code": "917785533250",
     "verdict": "tp",
     "note": "reads offsetHeight after style write per toast"
   },
@@ -148,6 +166,7 @@
     "ruleId": "dom-layout-thrashing",
     "file": "packages/frontend/editor-ui/src/features/ndv/parameters/utils/buttonParameter.utils.ts",
     "line": 325,
+    "code": "25f81ee4523c",
     "verdict": "fp",
     "note": "binary search must measure after each write; log n"
   },
@@ -156,6 +175,7 @@
     "ruleId": "sequential-http-in-loop",
     "file": "packages/quality/environments/containers/services/tracing.ts",
     "line": 199,
+    "code": "0398bb14a239",
     "verdict": "fp",
     "note": "test-infra Jaeger polling, few services"
   },
@@ -164,6 +184,7 @@
     "ruleId": "sequential-http-in-loop",
     "file": "packages/quality/testing/playwright/utils/benchmark/instance-ai-driver.ts",
     "line": 266,
+    "code": "cc0a87ed3ddf",
     "verdict": "fp",
     "note": "benchmark driver cleanup tooling"
   },
@@ -172,6 +193,7 @@
     "ruleId": "regex-catastrophic-backtracking",
     "file": "packages/cli/src/modules/dynamic-credentials.ee/services/dynamic-credential-web.service.ts",
     "line": 24,
+    "code": "c8dbc3f00ea1",
     "verdict": "fp",
     "note": "anchored ^Bearers+(.+)$ matches linearly; header cannot hold newline"
   },
@@ -180,6 +202,7 @@
     "ruleId": "regex-catastrophic-backtracking",
     "file": "packages/cli/src/modules/scim/scim-auth.middleware.ts",
     "line": 46,
+    "code": "ac9e5dc3040f",
     "verdict": "fp",
     "note": "anchored Bearer[ \t]+(.+)$ on header, linear in practice"
   },
@@ -188,6 +211,7 @@
     "ruleId": "secret-in-url-query",
     "file": "packages/cli/src/modules/dynamic-credentials.ee/dynamic-credentials.controller.ts",
     "line": 244,
+    "code": "e06ebb2dce2b",
     "verdict": "fp",
     "note": "browser GET redirect link; token must be in URL"
   },
@@ -196,6 +220,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/@n8n/backend-network/src/http/axios/legacy.ts",
     "line": 43,
+    "code": "2706aebad890",
     "verdict": "fp",
     "note": "honors explicit user opt-in to ignore SSL issues"
   },
@@ -204,6 +229,7 @@
     "ruleId": "hardcoded-secret",
     "file": "packages/@n8n/agents/vitest.integration.setup.ts",
     "line": 180,
+    "code": "c5d56492dd36",
     "verdict": "fp",
     "note": "fake replay-mode key in test setup"
   },
@@ -212,6 +238,7 @@
     "ruleId": "hardcoded-secret",
     "file": "packages/@n8n/agents/vitest.integration.setup.ts",
     "line": 181,
+    "code": "1133f6178b83",
     "verdict": "fp",
     "note": "fake replay-mode key in test setup"
   },
@@ -220,6 +247,7 @@
     "ruleId": "hardcoded-secret",
     "file": "packages/@n8n/instance-ai/evaluations/clients/n8n-client.ts",
     "line": 313,
+    "code": "d71c8688619e",
     "verdict": "fp",
     "note": "default creds for E2E eval tooling, env overridable"
   },
@@ -228,6 +256,7 @@
     "ruleId": "weak-password-hash",
     "file": "packages/@n8n/backend-network/src/http/axios/utils.ts",
     "line": 231,
+    "code": "77b04a3584ce",
     "verdict": "fp",
     "note": "md5 required by HTTP digest auth protocol"
   },
@@ -236,6 +265,7 @@
     "ruleId": "weak-password-hash",
     "file": "packages/core/src/encryption/aes-256-cbc.ts",
     "line": 30,
+    "code": "f7ce8891242c",
     "verdict": "fp",
     "note": "md5 EVP_BytesToKey legacy key derivation, not password storage"
   },
@@ -244,6 +274,7 @@
     "ruleId": "weak-password-hash",
     "file": "packages/core/src/encryption/aes-256-cbc.ts",
     "line": 31,
+    "code": "d9b5f668b442",
     "verdict": "fp",
     "note": "md5 EVP_BytesToKey legacy key derivation, not password storage"
   },
@@ -252,6 +283,7 @@
     "ruleId": "template-autoescape-disabled",
     "file": "packages/@n8n/node-cli/src/commands/release.ts",
     "line": 157,
+    "code": "a63ae413fb7a",
     "verdict": "fp",
     "note": "CLI scaffolds YAML from trusted template, not HTML"
   },
@@ -260,6 +292,7 @@
     "ruleId": "template-autoescape-disabled",
     "file": "packages/@n8n/node-cli/src/template/core.ts",
     "line": 76,
+    "code": "08982f37782f",
     "verdict": "fp",
     "note": "CLI scaffolds project files from trusted templates, not HTML"
   },
@@ -268,6 +301,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "packages/cli/src/modules/mcp/tools/execute-workflow.tool.ts",
     "line": 304,
+    "code": "de52fcb311cc",
     "verdict": "fp",
     "note": "correlation message id, not a secret"
   },
@@ -276,6 +310,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "packages/cli/src/modules/mcp/tools/test-workflow.tool.ts",
     "line": 238,
+    "code": "ed8753c69541",
     "verdict": "fp",
     "note": "correlation message id, not a secret"
   },
@@ -284,6 +319,7 @@
     "ruleId": "secret-in-log",
     "file": "packages/quality/environments/containers/n8n-start-stack.ts",
     "line": 379,
+    "code": "dfe8509ee877",
     "verdict": "fp",
     "note": "dev test-stack CLI printing throwaway test credentials"
   },
@@ -292,6 +328,7 @@
     "ruleId": "secret-in-log",
     "file": "packages/quality/environments/containers/n8n-start-stack.ts",
     "line": 383,
+    "code": "2133762f1707",
     "verdict": "fp",
     "note": "dev test-stack CLI printing throwaway test credentials"
   },
@@ -300,6 +337,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "packages/@n8n/instance-ai/src/workspace/pack-workspace-sdk.ts",
     "line": 230,
+    "code": "e4e1f6f07d71",
     "verdict": "fp",
     "note": "trusted local package.json in SDK packing script"
   },
@@ -308,6 +346,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "packages/@n8n/typeorm/src/query-builder/SelectQueryBuilder.ts",
     "line": 1767,
+    "code": "512658429208",
     "verdict": "tp",
     "note": "queryRunner.stream returns a promise; rejection skips rollback catch"
   },
@@ -316,6 +355,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "packages/@n8n/backend-services/src/events/relays/event-relay.ts",
     "line": 17,
+    "code": "592eb89ed2ee",
     "verdict": "tp",
     "note": "async handler wrapper on event emitter drops handler rejections"
   },
@@ -324,6 +364,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "packages/quality/testing/playwright/scripts/sizing-matrix-aggregate.ts",
     "line": 220,
+    "code": "ed240c30f161",
     "verdict": "fp",
     "note": "CI tooling script downloading small report files"
   },
@@ -332,6 +373,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "packages/@n8n/db/src/repositories/project.repository.ts",
     "line": 462,
+    "code": "9bda169fe27e",
     "verdict": "tp",
     "note": "two independent counts awaited serially"
   },
@@ -340,6 +382,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "packages/@n8n/backend-network/src/http/__tests__/binary-buffer.test.ts",
     "line": 22,
+    "code": "c344f7d943fc",
     "verdict": "fp",
     "note": "test code"
   },
@@ -348,6 +391,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "packages/@n8n/backend-network/src/http/__tests__/binary-buffer.test.ts",
     "line": 30,
+    "code": "fe877f236a57",
     "verdict": "fp",
     "note": "test code"
   },
@@ -356,6 +400,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/@n8n/db/src/migrations/common/1750252139167-AddRolesTables.ts",
     "line": 56,
+    "code": "0ee92d1164f6",
     "verdict": "fp",
     "note": "flagged line sits inside a commented-out block"
   },
@@ -364,6 +409,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/@n8n/db/src/migrations/common/1776150756000-CreateFavoritesTable.ts",
     "line": 5,
+    "code": "b71c8849fcf0",
     "verdict": "tp",
     "note": "userid index is prefix of unique (userid, resourceid, resourcetype)"
   },
@@ -372,6 +418,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "packages/frontend/editor-ui/src/features/ndv/runData/components/BinaryDataDisplayEmbed.vue",
     "line": 70,
+    "code": "59ad7dcf4228",
     "verdict": "tp",
     "note": "The binary output image preview has no alternative text."
   },
@@ -380,6 +427,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/nodes-base/nodes/Adalo/Adalo.node.ts",
     "line": 196,
+    "code": "2c838217d192",
     "verdict": "tp",
     "note": "Auto-map checks every incoming JSON key against a comma-separated list supplied by the node parameter. The lookup list is fixed during the filter and can be indexed once."
   },
@@ -388,6 +436,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/nodes-base/nodes/Baserow/Baserow.node.ts",
     "line": 249,
+    "code": "a353585886d5",
     "verdict": "tp",
     "note": "Batch create checks every input key against a variable-length ignore list parsed once for the current item. The list remains unchanged throughout the inner loop."
   },
@@ -396,6 +445,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/nodes-base/nodes/Pipedrive/v1/GenericFunctions.ts",
     "line": 294,
+    "code": "2d4551aea501",
     "verdict": "tp",
     "note": "Multi-option mapping scans the selected-ID list for every available option. Both lists can vary, and the selected IDs are unchanged during the filter."
   },
@@ -404,6 +454,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "packages/@n8n/db/tsconfig.json",
     "line": 9,
+    "code": "41b1c959b3ff",
     "verdict": "tp",
     "note": "The database package config inherits shared compiler settings and explicitly overrides strict mode to false."
   },
@@ -412,6 +463,7 @@
     "ruleId": "deprecated-node-api",
     "file": "packages/cli/src/chat/chat-server.ts",
     "line": 26,
+    "code": "2ec16721d413",
     "verdict": "tp",
     "note": "The chat HTTP server imports Node url.parse as parseUrl and uses it on its incoming request URL."
   },
@@ -420,6 +472,7 @@
     "ruleId": "deprecated-node-api",
     "file": "packages/cli/src/push/index.ts",
     "line": 74,
+    "code": "477ba42f8941",
     "verdict": "tp",
     "note": "The push router imports Node url.parse as parseUrl and tests the resulting request pathname."
   },
@@ -428,6 +481,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "packages/nodes-base/nodes/Freshdesk/Freshdesk.node.ts",
     "line": 1148,
+    "code": "300006fd67c0",
     "verdict": "fp",
     "note": "The reported text is an inert inner comment in a wholly commented-out obsolete block. It does not suppress any active statement."
   },
@@ -436,6 +490,7 @@
     "ruleId": "unused-import",
     "file": "packages/@n8n/scan-community-package/src/scanner.test.ts",
     "line": 5,
+    "code": "ddcf8adcf54d",
     "verdict": "tp",
     "note": "The scanner test imports Vitest’s beforeEach hook without registering it anywhere in the file."
   },
@@ -444,6 +499,7 @@
     "ruleId": "unused-local-variable",
     "file": "packages/workflow/test/native-evaluation-parity.test.ts",
     "line": 434,
+    "code": "7c0b202919bb",
     "verdict": "tp",
     "note": "The parity test declares isLegacy but never calls it, passes it as a callback, or reads the binding."
   },
@@ -452,6 +508,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "packages/frontend/@n8n/design-system/src/components/N8nHtmlPreview/HtmlPreview.vue",
     "line": 34,
+    "code": "25ee78deeffd",
     "verdict": "tp",
     "note": "The design-system HTML preview exposes the srcdoc iframe without providing a title or accessible name."
   },
@@ -460,6 +517,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "packages/frontend/editor-ui/src/app/components/WorkflowPreview.vue",
     "line": 311,
+    "code": "1dec2c1887a0",
     "verdict": "tp",
     "note": "The workflow preview displays a separate frame with no title or accessible name once the loading indicator clears."
   },
@@ -468,6 +526,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "packages/nodes-base/nodes/SpreadsheetFile/test/spreadsheet.html",
     "line": 1,
+    "code": "80019e6e2d5e",
     "verdict": "fp",
     "note": "SpreadsheetFile.test.ts reads this HTML file as binary table-conversion input rather than rendering it as a user-facing page."
   },
@@ -476,6 +535,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "packages/cli/src/active-executions.ts",
     "line": 290,
+    "code": "0b39abd506dd",
     "verdict": "tp",
     "note": "Stream shutdown logs the execution ID and error message but drops the caught stack before continuing."
   },
@@ -484,6 +544,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/cli/src/modules/dynamic-credentials.ee/services/credential-resolver-workflow.service.ts",
     "line": 77,
+    "code": "849807e14b42",
     "verdict": "tp",
     "note": "Resolver configuration replaces decryption and parsing errors with one replacement that omits the caught cause."
   },
@@ -492,6 +553,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/cli/src/services/import.service.ts",
     "line": 1066,
+    "code": "b3bd4d625165",
     "verdict": "tp",
     "note": "The import error describes the migrations file as absent for every read failure and drops the filesystem cause."
   },
@@ -500,6 +562,7 @@
     "ruleId": "throw-non-error",
     "file": "packages/cli/src/commands/execute.ts",
     "line": 137,
+    "code": "984f5d4807db",
     "verdict": "fp",
     "note": "The CLI deliberately reuses an existing execution error stack, and its catch logs that preserved stack."
   },
@@ -508,6 +571,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "packages/node-dev/src/Build.ts",
     "line": 81,
+    "code": "daaa81b04f28",
     "verdict": "tp",
     "note": "The build waits only for exit from the Node child. Spawn errors are asynchronous and bypass the surrounding try/catch."
   },
@@ -516,6 +580,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "scripts/dev-metrics/setup.mjs",
     "line": 305,
+    "code": "48c276c1fed3",
     "verdict": "tp",
     "note": "The event launcher intends best-effort behavior but only catches synchronous exceptions around spawn and unref."
   },
@@ -524,6 +589,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "scripts/lint-parity/snapshot.mjs",
     "line": 57,
+    "code": "ff3417a15434",
     "verdict": "tp",
     "note": "The eslint snapshot helper collects output and waits for close. It does not handle the spawn error event for an unavailable pnpm command."
   },
@@ -532,6 +598,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/nodes-base/nodes/UProc/ToolDescription.ts",
     "line": 109,
+    "code": "d18c86fc3fd8",
     "verdict": "fp",
     "note": "The UProc parameter round trip builds a static tool description at module initialization. The finished parameters are exported for reuse."
   },
@@ -540,6 +607,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/@n8n/workflow-sdk/src/generate-types/generate-types.ts",
     "line": 1224,
+    "code": "04b581e4a0d2",
     "verdict": "tp",
     "note": "This helper emits a quoted TypeScript property name and escapes quotes only. An original backslash is still interpreted as TypeScript string-literal syntax."
   },
@@ -548,6 +616,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/@n8n/workflow-sdk/src/generate-types/generate-types.ts",
     "line": 2253,
+    "code": "4f84cd3047c9",
     "verdict": "tp",
     "note": "Type declaration generation formats a property in a quoted TypeScript literal and only escapes its delimiter. It does not preserve literal backslashes in property names."
   },
@@ -556,6 +625,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/@n8n/workflow-sdk/src/generate-types/generate-zod-schemas.ts",
     "line": 314,
+    "code": "04b581e4a0d2",
     "verdict": "tp",
     "note": "The schema code generator writes property names as TypeScript string literals. Quote replacement alone can lose or reinterpret an original backslash."
   },
@@ -564,6 +634,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/frontend/editor-ui/src/app/utils/mappingUtils.ts",
     "line": 30,
+    "code": "0506e17cc73d",
     "verdict": "tp",
     "note": "The editor inserts escaped names into quoted mapping expressions. Delimiter-only replacement can change field or node names containing a backslash."
   },
@@ -572,6 +643,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/nodes-base/nodes/MessageAnAgent/shared.ts",
     "line": 526,
+    "code": "ed3a4c21cff8",
     "verdict": "tp",
     "note": "The node name is substituted into a quoted expression used for session lookup. The quote substitution does not preserve literal backslashes in the name."
   },
@@ -580,6 +652,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/nodes-base/nodes/Postgres/v2/helpers/utils.ts",
     "line": 934,
+    "code": "29343f9d183c",
     "verdict": "tp",
     "note": "The adapter constructs a PostgreSQL array text representation from arbitrary string values. It escapes element quotes and leaves backslashes to be interpreted by the array parser."
   },
@@ -588,6 +661,7 @@
     "ruleId": "express-cookie-auth-missing-csrf",
     "file": "packages/workflow/src/n8n-browser-oauth2-flow.ts",
     "line": 163,
+    "code": "7669ee564ac7",
     "verdict": "fp",
     "note": "This helper processes an OAuth callback and sets a short-lived, path-scoped flow cookie. The apparent DELETE is URLSearchParams.delete, not an HTTP route."
   },
@@ -596,6 +670,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/nodes-base/nodes/Egoi/GenericFunctions.ts",
     "line": 62,
+    "code": "0ecf6c46d346",
     "verdict": "tp",
     "note": "The E-goi node passes its per-item list ID into a module cache of field payloads. Entries persist across workflow runs without size checks, deletion or expiry."
   },
@@ -604,6 +679,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/nodes-base/nodes/Postgres/PostgresTrigger.node.ts",
     "line": 351,
+    "code": "baea6debc29a",
     "verdict": "fp",
     "note": "The executor body has no await of its own; it only registers a setTimeout and a notification listener, so the ignored async promise cannot reject."
   },
@@ -612,6 +688,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/cli/src/commands/execute-batch.ts",
     "line": 431,
+    "code": "0aef9a820ed7",
     "verdict": "tp",
     "note": "After the workers finish, setOutput calls fs.appendFileSync on GITHUB_OUTPUT. If that throws, the outer promise never resolves and the command hangs instead of failing."
   },
@@ -620,6 +697,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/cli/src/commands/execute-batch.ts",
     "line": 434,
+    "code": "72059a98e47e",
     "verdict": "tp",
     "note": "The .then callback throws UnexpectedError for an unknown status, and startThread can reject. Either way the worker promise never resolves and Promise.allSettled waits forever."
   },
@@ -628,6 +706,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/nodes-base/nodes/MQTT/MqttTrigger.node.ts",
     "line": 133,
+    "code": "e2797ac496b0",
     "verdict": "tp",
     "note": "If client.subscribeAsync rejects (broker refuses the subscription or the connection drops), the manual trigger promise never settles and the test run hangs."
   },
@@ -636,14 +715,16 @@
     "ruleId": "async-promise-executor",
     "file": "packages/@n8n/typeorm/src/driver/sqlite/SqliteQueryRunner.ts",
     "line": 67,
-    "verdict": "fp",
-    "note": "Every error in the try block goes to fail in the catch. The await in finally cannot leave callers pending because the sqlite callback still calls ok or fail."
+    "code": "992b69048e13",
+    "verdict": "tp",
+    "note": "Callers still settle through ok or fail, but the finally block awaits broadcasterResult.wait(), which runs Promise.all over subscriber promises (subscriber/BroadcasterResult.ts:18). A rejecting subscriber makes the async executor reject with no handler, an unhandled rejection. Formerly labelled fp."
   },
   {
     "pillar": "rel",
     "ruleId": "async-promise-executor",
     "file": "packages/cli/src/services/user.service.ts",
     "line": 236,
+    "code": "869caaff8fde",
     "verdict": "fp",
     "note": "PostHogClient.getFeatureFlagsAndPayloads catches PostHog failures and returns defaults, and the promise is raced with a 1.5s timeout that resolves."
   },
@@ -652,6 +733,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/nodes-base/nodes/Airtop/GenericFunctions.ts",
     "line": 510,
+    "code": "9b84954a9d38",
     "verdict": "tp",
     "note": "A failed events request becomes an unhandled rejection, and the caller waits the full 30s for a misleading timeout error. The timeout handler then calls removeAllListeners on the undefined stream."
   },
@@ -660,6 +742,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/@n8n/typeorm/src/persistence/SubjectExecutor.ts",
     "line": 502,
+    "code": "4bb50033984e",
     "verdict": "fp",
     "note": "The only await sits inside a try whose catch calls fail, so every rejection reaches the outer promise."
   },
@@ -668,6 +751,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/nodes-base/nodes/Redis/RedisTrigger.node.ts",
     "line": 103,
+    "code": "e2797ac496b0",
     "verdict": "tp",
     "note": "If client.pSubscribe rejects, the manual trigger promise never settles and the manual execution hangs."
   },
@@ -676,6 +760,7 @@
     "ruleId": "vm-sandbox-escape",
     "file": "packages/nodes-base/nodes/FunctionItem/FunctionItem.node.ts",
     "line": 170,
+    "code": "23677c27ce9b",
     "verdict": "tp",
     "note": "This deprecated but still executable node runs workflow-authored functionCode in a vm2 NodeVM inside the n8n process."
   },
@@ -684,6 +769,7 @@
     "ruleId": "vm-sandbox-escape",
     "file": "packages/nodes-base/nodes/Code/JavaScriptSandbox.ts",
     "line": 45,
+    "code": "35fcaaf167d6",
     "verdict": "tp",
     "note": "The LangChain Code node uses this NodeVM to run workflow-authored jsCode in vm2 inside the n8n process."
   },
@@ -692,6 +778,7 @@
     "ruleId": "vm-sandbox-escape",
     "file": "packages/nodes-base/nodes/Function/Function.node.ts",
     "line": 163,
+    "code": "197f39e8d1c8",
     "verdict": "tp",
     "note": "This deprecated but still executable node runs workflow-authored functionCode in a vm2 NodeVM inside the n8n process."
   },
@@ -700,6 +787,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/ai-utilities/src/utils/helpers.ts",
     "line": 17,
+    "code": "b4cf6332a259",
     "verdict": "fp",
     "note": "The reducer reads the named metadata filters configured on one workflow node. Input item count does not widen that filter map."
   },
@@ -708,6 +796,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/backend-common/src/utils/path-util.ts",
     "line": 46,
+    "code": "a00041ca0b8e",
     "verdict": "fp",
     "note": "The reducer processes segments of one filesystem path. A directory with more files does not increase the number of copies."
   },
@@ -716,6 +805,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/nodes-langchain/nodes/llms/LMChatOpenAi/common.ts",
     "line": 23,
+    "code": "db9b65670de6",
     "verdict": "fp",
     "note": "OpenAI request preparation passes prompt and text format option objects with preselected keys to this helper."
   },
@@ -724,6 +814,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v2/actions/text/helpers/responses.ts",
     "line": 24,
+    "code": "db9b65670de6",
     "verdict": "fp",
     "note": "The helper filters properties on individual OpenAI option objects such as prompt and reasoning, independent of message count."
   },
@@ -732,6 +823,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
     "line": 1187,
+    "code": "65e42817704f",
     "verdict": "tp",
     "note": "Each qualified table generates a separate loadTableRecords promise. Flattening those result sets spreads all previous table records."
   },
@@ -740,6 +832,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/driver/sqlite-abstract/AbstractSqliteQueryRunner.ts",
     "line": 1190,
+    "code": "65e42817704f",
     "verdict": "tp",
     "note": "Qualified tables each produce an index lookup. The result flattening recopies accumulated index rows for each lookup."
   },
@@ -748,6 +841,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
     "line": 693,
+    "code": "542fab5cc8ea",
     "verdict": "fp",
     "note": "Entity metadata initialization concatenates relation declarations of embedded classes for one entity, independent of table rows."
   },
@@ -756,6 +850,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
     "line": 723,
+    "code": "7b2c9ed2327b",
     "verdict": "fp",
     "note": "This joins embedded column declarations for one entity during metadata construction. Extra records do not change the number of embedded classes."
   },
@@ -764,6 +859,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
     "line": 727,
+    "code": "c038b4c43735",
     "verdict": "fp",
     "note": "The list comes from one entity's embedded class declarations while registering its lifecycle listeners."
   },
@@ -772,6 +868,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
     "line": 764,
+    "code": "976e8b7b72d8",
     "verdict": "fp",
     "note": "This composes declared index metadata for embedded fields of a single entity at schema build time."
   },
@@ -780,6 +877,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata-builder/EntityMetadataBuilder.ts",
     "line": 768,
+    "code": "39e753588ef8",
     "verdict": "fp",
     "note": "Uniqueness declarations are merged per declared embedded field while building entity metadata."
   },
@@ -788,6 +886,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 290,
+    "code": "db9d96ae9314",
     "verdict": "fp",
     "note": "The recursion walks declared child embeddings to assemble column definitions for one embedded class."
   },
@@ -796,6 +895,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 297,
+    "code": "70c2c9ab605f",
     "verdict": "fp",
     "note": "The relation tree is determined by declared child embeddings during metadata initialization."
   },
@@ -804,6 +904,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 304,
+    "code": "ed58e8b91456",
     "verdict": "fp",
     "note": "Registered lifecycle listeners are collected across the embedded class definition, independent of records processed."
   },
@@ -812,6 +913,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 311,
+    "code": "31f06e6d4697",
     "verdict": "fp",
     "note": "Child embeddings determine how many times the index metadata is concatenated while building this schema."
   },
@@ -820,6 +922,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 318,
+    "code": "88f6613563e7",
     "verdict": "fp",
     "note": "Only the class's declared child embeddings contribute unique constraint metadata."
   },
@@ -828,6 +931,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 325,
+    "code": "7b0535168f0d",
     "verdict": "fp",
     "note": "Relation-ID metadata is concatenated once per declared child embedding during schema setup."
   },
@@ -836,6 +940,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EmbeddedMetadata.ts",
     "line": 332,
+    "code": "0fa40ac4612d",
     "verdict": "fp",
     "note": "The child list used for relation-count metadata comes from the embedded class definition."
   },
@@ -844,6 +949,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/EntityMetadata.ts",
     "line": 987,
+    "code": "7b2c9ed2327b",
     "verdict": "fp",
     "note": "Registering one column refreshes the entity's columns from its declared embedded classes."
   },
@@ -852,6 +958,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/IndexMetadata.ts",
     "line": 221,
+    "code": "966bd9625623",
     "verdict": "fp",
     "note": "Flattens join columns for the property paths of one declared composite index. Row count cannot widen that index."
   },
@@ -860,6 +967,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/metadata/UniqueMetadata.ts",
     "line": 143,
+    "code": "966bd9625623",
     "verdict": "fp",
     "note": "The reducer expands fields of one declared uniqueness constraint into column metadata."
   },
@@ -868,6 +976,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/schema-builder/RdbmsSchemaBuilder.ts",
     "line": 624,
+    "code": "2223eaddfe51",
     "verdict": "tp",
     "note": "Concatenates the entire accumulated list per dropped view's dependency chain before deduplication. Both the number of affected views and their dependencies can grow."
   },
@@ -876,6 +985,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/@n8n/typeorm/src/util/DirectoryExportedClassesLoader.ts",
     "line": 31,
+    "code": "66bde22618ac",
     "verdict": "fp",
     "note": "The outer list consists of application-configured directory globs. Per-file matches are returned in batches, not reduced one by one."
   },
@@ -884,6 +994,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/frontend/editor-ui/src/experiments/personalizedTemplates/stores/personalizedTemplates.store.ts",
     "line": 36,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The selected nodes are filtered from the fixed PREDEFINED_TEMPLATES_BY_NODE keys, with three template IDs per key."
   },
@@ -892,6 +1003,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/frontend/editor-ui/src/features/shared/editors/plugins/codemirror/completions/datatype.completions.ts",
     "line": 334,
+    "code": "19864cff94b9",
     "verdict": "fp",
     "note": "The copied dictionary contains registered expression extensions for one type, independent of editor document size."
   },
@@ -900,6 +1012,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/Cisco/Webex/GenericFunctions.ts",
     "line": 133,
+    "code": "567eddae67a9",
     "verdict": "fp",
     "note": "Each Webex attachment contributes a separate options object. The reducer handles its declared attachment fields, not the attachment list."
   },
@@ -908,6 +1021,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/CompareDatasets/GenericFunctions.ts",
     "line": 205,
+    "code": "1f972cecad2a",
     "verdict": "tp",
     "note": "CompareDatasets gathers matching rows from the second input, copying all earlier matches each time another row matches."
   },
@@ -916,6 +1030,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/FacebookLeadAds/FacebookLeadAdsTrigger.node.ts",
     "line": 283,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "Builds a single lead's response object from its form field definitions. Receiving more leads does not increase the form width."
   },
@@ -924,6 +1039,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/ItemLists/V1/ItemListsV1.node.ts",
     "line": 1055,
+    "code": "4a4deb2df2ab",
     "verdict": "tp",
     "note": "ItemLists V1 copies the collected output for every nonempty projected input item."
   },
@@ -932,6 +1048,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/ItemLists/V2/ItemListsV2.node.ts",
     "line": 1098,
+    "code": "4a4deb2df2ab",
     "verdict": "tp",
     "note": "ItemLists V2 concats each retained projected row to the previous result array as workflow input grows."
   },
@@ -940,6 +1057,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/ItemLists/V3/actions/itemList/concatenateItems.operation.ts",
     "line": 378,
+    "code": "4a4deb2df2ab",
     "verdict": "tp",
     "note": "Concatenating workflow items copies all previous projected items on each retained row."
   },
@@ -948,6 +1066,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/Merge/v2/utils.ts",
     "line": 65,
+    "code": "1f972cecad2a",
     "verdict": "tp",
     "note": "Merge V2 searches the other dataset and concatenates a new object to every preceding match. Duplicate match keys can produce many matches."
   },
@@ -956,6 +1075,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/Merge/v3/helpers/utils.ts",
     "line": 68,
+    "code": "1f972cecad2a",
     "verdict": "tp",
     "note": "Merge V3 copies the growing matches array as it collects qualifying entries of the second dataset."
   },
@@ -964,6 +1084,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/Microsoft/Entra/descriptions/GroupDescription.ts",
     "line": 1178,
+    "code": "45d15cd671e0",
     "verdict": "fp",
     "note": "separateProperties permits only allowExternalSenders and autoSubscribeNewMembers, so at most two keys reach this reducer."
   },
@@ -972,6 +1093,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/Microsoft/Entra/descriptions/UserDescription.ts",
     "line": 2127,
+    "code": "45d15cd671e0",
     "verdict": "fp",
     "note": "The Entra user projection filters keys through a literal allowlist of eight profile properties before reducing."
   },
@@ -980,6 +1102,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/MySql/v1/MySqlV1.node.ts",
     "line": 410,
+    "code": "f40d81b0d90c",
     "verdict": "tp",
     "note": "Flattening MySQL insert parameters copies all previous bound values per inserted row."
   },
@@ -988,6 +1111,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts",
     "line": 147,
+    "code": "0d60ebc94cde",
     "verdict": "tp",
     "note": "Appends column keys for every input item by copying the previous keys before deduplication. Repeated column names still enlarge the array."
   },
@@ -996,6 +1120,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts",
     "line": 171,
+    "code": "0d60ebc94cde",
     "verdict": "tp",
     "note": "Builds a growing array of insert column names from each insert item and only deduplicates after concatenating."
   },
@@ -1004,6 +1129,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/MySql/v2/actions/database/insert.operation.ts",
     "line": 186,
+    "code": "9775f84e3efa",
     "verdict": "tp",
     "note": "Each inserted row's values are concatenated onto all earlier bound parameters in this multi-row insert."
   },
@@ -1012,6 +1138,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/Transform/Aggregate/Aggregate.node.ts",
     "line": 412,
+    "code": "4a4deb2df2ab",
     "verdict": "tp",
     "note": "The Aggregate node copies prior results each time a projected workflow item survives its filter."
   },
@@ -1020,6 +1147,7 @@
     "ruleId": "frontend-render-blocking-script",
     "file": "packages/frontend/editor-ui/index.html",
     "line": 10,
+    "code": "4a107d769117",
     "verdict": "tp",
     "note": "The classic external base-path.js blocks parser progress before the editor shell. Its early configuration role constrains changes to execution order."
   },
@@ -1028,6 +1156,7 @@
     "ruleId": "frontend-render-blocking-script",
     "file": "packages/frontend/editor-ui/index.html",
     "line": 11,
+    "code": "c1e27eb18aef",
     "verdict": "tp",
     "note": "The head loads posthog.init.js synchronously after base-path.js, introducing another blocking fetch before editor markup."
   },
@@ -1036,6 +1165,7 @@
     "ruleId": "vue-watch-missing-cleanup",
     "file": "packages/frontend/@n8n/design-system/src/components/N8nRecycleScroller/RecycleScroller.vue",
     "line": 118,
+    "code": "cb21c42cd366",
     "verdict": "tp",
     "note": "RecycleScroller attaches a window resize listener on mount without removing it on teardown."
   },
@@ -1044,6 +1174,7 @@
     "ruleId": "vue-index-as-key",
     "file": "packages/frontend/editor-ui/src/features/core/dataTable/components/AddDataTableModal.vue",
     "line": 448,
+    "code": "b47d05ee98bb",
     "verdict": "tp",
     "note": "The CSV mapping form keys editable column checkboxes and text inputs by position rather than column identity."
   },
@@ -1052,6 +1183,7 @@
     "ruleId": "retry-without-backoff",
     "file": "packages/quality/environments/containers/services/sandbox.ts",
     "line": 190,
+    "code": "0cd43ac6df95",
     "verdict": "tp",
     "note": "deleteHostedSandbox retries the DELETE twice with no pause after either an HTTP failure or a thrown network error. The per-request timeout does not delay a fast failure."
   },
@@ -1060,6 +1192,7 @@
     "ruleId": "uncaught-exception-continues",
     "file": "packages/core/src/errors/error-reporter.ts",
     "line": 222,
+    "code": "03dc038c1344",
     "verdict": "tp",
     "note": "The uncaughtException listener delegates to error(), which wraps and reports the error at lines 439-443 and returns. Neither path rethrows or shuts down the process."
   },
@@ -1068,6 +1201,7 @@
     "ruleId": "unreachable-code",
     "file": "packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts",
     "line": 3561,
+    "code": "8ed85277ffd4",
     "verdict": "tp",
     "note": "When projectId is missing, the code throws No project selected unconditionally at line 3560. The return directly below cannot execute."
   },
@@ -1076,6 +1210,7 @@
     "ruleId": "vue-async-effect-callback",
     "file": "packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/FilterConditions.vue",
     "line": 128,
+    "code": "880a5d170ed3",
     "verdict": "fp",
     "note": "The effect explicitly tracks node parameters and type options before awaiting. The later state.paramValue.options comparison avoids writing its own output twice. Separate watchers at lines 134 and 144 handle input changes and deep state updates."
   },
@@ -1084,6 +1219,7 @@
     "ruleId": "arguments-object",
     "file": "packages/@n8n/typeorm/test/functional/entity-subscriber/transaction-flow/entity-subscriber-transaction-flow.ts",
     "line": 29,
+    "code": "eeb9bdb935a3",
     "verdict": "tp",
     "note": "afterInsert reads arguments[0].queryRunner.data and forwards the untyped arguments object to a Sinon spy. The hook can declare its event."
   },
@@ -1092,6 +1228,7 @@
     "ruleId": "arguments-object",
     "file": "packages/@n8n/typeorm/src/util/OrmUtils.ts",
     "line": 167,
+    "code": "5eb805e6b10f",
     "verdict": "tp",
     "note": "deepCompare already declares ...args but still uses arguments.length and indexes arguments to compare objects."
   },
@@ -1100,6 +1237,7 @@
     "ruleId": "arguments-object",
     "file": "packages/@n8n/typeorm/test/functional/entity-subscriber/transaction-flow/entity-subscriber-transaction-flow.ts",
     "line": 38,
+    "code": "0aa2d027d334",
     "verdict": "tp",
     "note": "afterTransactionCommit forwards arguments to a Sinon spy. Assertions check call order, with no dependence on the special arguments object."
   },
@@ -1108,6 +1246,7 @@
     "ruleId": "explicit-any",
     "file": "packages/@n8n/typeorm/src/driver/postgres/PostgresQueryRunner.ts",
     "line": 222,
+    "code": "6d4a99759475",
     "verdict": "tp",
     "note": "PostgresQueryRunner.query accepts any[] and returns Promise<any>, passing unchecked parameters to the database driver."
   },
@@ -1116,6 +1255,7 @@
     "ruleId": "node-callback-api",
     "file": "packages/@n8n/typeorm/src/util/ImportUtils.ts",
     "line": 54,
+    "code": "0c1c3a47c190",
     "verdict": "tp",
     "note": "getNearestPackageJson wraps fs.stat in a callback, then nests fs.readFile or recurses on failure."
   },
@@ -1124,6 +1264,7 @@
     "ruleId": "then-chain-in-async",
     "file": "packages/nodes-base/nodes/RabbitMQ/GenericFunctions.ts",
     "line": 267,
+    "code": "dd0e08ac30bd",
     "verdict": "tp",
     "note": "handleMessage awaits responsePromise.promise.then(async ...), nesting acknowledgement decisions inside an async handler."
   },
@@ -1132,6 +1273,7 @@
     "ruleId": "unsafe-wide-type",
     "file": "packages/@n8n/typeorm/src/query-runner/QueryRunner.ts",
     "line": 132,
+    "code": "ec3f0b8ab6e8",
     "verdict": "tp",
     "note": "QueryRunner.stream declares both onEnd and onError as Function without specifying their argument types."
   },
@@ -1140,6 +1282,7 @@
     "ruleId": "unused-local-function",
     "file": "packages/@n8n/eslint-plugin-community-nodes/src/rules/webhook-lifecycle-complete.ts",
     "line": 76,
+    "code": "6c96f8ddb5d1",
     "verdict": "tp",
     "note": "isMethodProperty occurs only in its definition. The ESLint rule does not call this helper."
   },
@@ -1148,6 +1291,7 @@
     "ruleId": "terraform-admin-port-open-to-world",
     "file": "packages/quality/efficiency/scale/benchmark/infra/modules/benchmark-vm/vm.tf",
     "line": 32,
+    "code": "a9564bd864d1",
     "verdict": "tp",
     "note": "The benchmark VM associates a network security group that allows inbound TCP on port 22 from any source address."
   },
@@ -1156,6 +1300,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "packages/frontend/editor-ui/src/app/components/WorkflowPreview.vue",
     "line": 224,
+    "code": "bdcb7d0d070f",
     "verdict": "tp",
     "note": "The preview message listener destructures only data and dispatches UI commands after parsing. It checks neither the sender origin nor the source window."
   },
@@ -1164,6 +1309,7 @@
     "ruleId": "a11y-placeholder-link-action",
     "file": "packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettings.vue",
     "line": 939,
+    "code": "309d4f5bc5a8",
     "verdict": "tp",
     "note": "The feature-request anchor sets target but no href. onFeatureRequestClick opens the URL in script, leaving no native keyboard link."
   },
@@ -1172,6 +1318,7 @@
     "ruleId": "a11y-heading-level-skipped",
     "file": "packages/@n8n/instance-ai/evaluations/fixtures/providers/slack/apps.html",
     "line": 50,
+    "code": "22832594a8f0",
     "verdict": "fp",
     "note": "The h1 to h4 gap is in a mock Slack provider served by the instance-ai evaluation harness. The fixture is test input for provider simulations."
   },
@@ -1180,6 +1327,7 @@
     "ruleId": "explicit-any",
     "file": "packages/nodes-base/nodes/JotForm/GenericFunctions.ts",
     "line": 15,
+    "code": "e52b458d61d4",
     "verdict": "tp",
     "note": "jotformApiRequest accepts an any request body and returns Promise<any>."
   },
@@ -1188,6 +1336,7 @@
     "ruleId": "explicit-any",
     "file": "packages/nodes-base/nodes/Aws/SES/GenericFunctions.ts",
     "line": 47,
+    "code": "47172ba3794f",
     "verdict": "tp",
     "note": "awsApiRequestREST exposes an untyped asynchronous result."
   },
@@ -1196,6 +1345,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/nodes-base/nodes/Microsoft/Outlook/v1/MicrosoftOutlookV1.node.ts",
     "line": 199,
+    "code": "7958aae753e5",
     "verdict": "tp",
     "note": "Outlook response data is cast through unknown to IDataObject[] before appending."
   },
@@ -1204,6 +1354,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/@n8n/codemirror-lang-sql/src/tokens.ts",
     "line": 230,
+    "code": "d33361f9d9e4",
     "verdict": "tp",
     "note": "The dialect passes through unknown to a string-indexed record before assignment."
   },
@@ -1212,6 +1363,7 @@
     "ruleId": "large-module",
     "file": "packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/Examples.stories.ts",
     "line": 1,
+    "code": "6daef5e63b94",
     "verdict": "tp",
     "note": "Settings layout Storybook examples exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -1220,6 +1372,7 @@
     "ruleId": "large-module",
     "file": "packages/cli/src/modules/agents/integrations/platforms/whatsapp/whatsapp-integration.ts",
     "line": 1,
+    "code": "23adbdbaf771",
     "verdict": "tp",
     "note": "WhatsAppIntegration exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -1228,6 +1381,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/nodes-base/nodes/Google/Contacts/GoogleContacts.node.ts",
     "line": 170,
+    "code": "6591ee9c2159",
     "verdict": "tp",
     "note": "execute nests an additional-field loop below the item loop and resource, operation and option checks."
   },
@@ -1236,6 +1390,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/nodes-base/nodes/Google/Gmail/v2/GmailV2.node.ts",
     "line": 309,
+    "code": "695044a19deb",
     "verdict": "tp",
     "note": "execute inspects attachments below the item loop and resource, operation and option tests."
   },
@@ -1244,6 +1399,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/frontend/editor-ui/src/features/shared/editors/components/CodeNodeEditor/linter.ts",
     "line": 38,
+    "code": "d2b35dafa8eb",
     "verdict": "tp",
     "note": "lintSource has fourteen ifs, a catch and a ternary."
   },
@@ -1252,6 +1408,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/cli/src/modules/source-control.ee/source-control-status.service.ee.ts",
     "line": 836,
+    "code": "6835adf3da26",
     "verdict": "tp",
     "note": "getStatusTagsMappings has five loops, eleven ifs and eight ternaries."
   },
@@ -1260,6 +1417,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/frontend/editor-ui/src/app/composables/useResolvedExpression.test.ts",
     "line": 50,
+    "code": "7f4d04b07d82",
     "verdict": "tp",
     "note": "mockResolveExpression has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -1268,6 +1426,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/@n8n/expression-runtime/src/extensions/array-extensions.ts",
     "line": 201,
+    "code": "7682664b6b4e",
     "verdict": "tp",
     "note": "chunk has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -1276,6 +1435,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/nodes-base/nodes/GraphQL/GraphQL.node.ts",
     "line": 426,
+    "code": "fda46fe8a794",
     "verdict": "fp",
     "note": "Each configured headerParametersUi entry supplies a header name and value. The list is the node header configuration, separate from GraphQL result rows."
   },
@@ -1284,6 +1444,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/@n8n/nodes-langchain/nodes/mcp/shared/utils.ts",
     "line": 216,
+    "code": "f1640cf4a3b0",
     "verdict": "fp",
     "note": "Closing the client is best-effort cleanup from the abort listener."
   },
@@ -1292,6 +1453,7 @@
     "ruleId": "swallowed-error",
     "file": "scripts/instance-seeding/seedInstance.mjs",
     "line": 1460,
+    "code": "e746567d1886",
     "verdict": "tp",
     "note": "The seed reports a successful row count even when the row insertion fails."
   },
@@ -1300,6 +1462,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/frontend/editor-ui/src/experiments/quickjsExpressionShadow/init.ts",
     "line": 116,
+    "code": "46b9fab3fc57",
     "verdict": "fp",
     "note": "The source explicitly documents optional WebAssembly warmup and permits failures."
   },
@@ -1308,6 +1471,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/@n8n/db/src/connection/db-connection-monitor.ts",
     "line": 507,
+    "code": "12e1860ebf8c",
     "verdict": "fp",
     "note": "settlesWithin deliberately treats a rejection as settlement and only tests for timeout."
   },
@@ -1316,6 +1480,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts",
     "line": 2986,
+    "code": "ff0566898a23",
     "verdict": "tp",
     "note": "Webhook removal errors are ignored while workflow state is reset without reporting cleanup failure."
   },
@@ -1324,6 +1489,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/nodes-base/nodes/Google/CloudStorage/BucketDescription.ts",
     "line": 53,
+    "code": "ff0566898a23",
     "verdict": "tp",
     "note": "Invalid ACL JSON passes through without reporting the invalid input."
   },
@@ -1332,6 +1498,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/nodes-base/nodes/Webhook/utils.ts",
     "line": 357,
+    "code": "b320b0d5d981",
     "verdict": "fp",
     "note": "The next guard throws WebhookAuthorizationError when the missing credential lookup left expectedAuth undefined."
   },
@@ -1340,6 +1507,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/cli/src/utils/ai-service-retry.ts",
     "line": 34,
+    "code": "338991fb205a",
     "verdict": "fp",
     "note": "The temporary observer covers late rejection while Promise.race still receives the original promise."
   },
@@ -1348,6 +1516,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/cli/src/webhooks/webhook.service.ts",
     "line": 303,
+    "code": "00d0bbbf8ff5",
     "verdict": "fp",
     "note": "A failed cache cleanup logs a warning and does not invalidate successful webhook removal."
   },
@@ -1356,6 +1525,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/nodes-base/nodes/FileMaker/FileMaker.node.ts",
     "line": 717,
+    "code": "e39dcdfb1eb0",
     "verdict": "fp",
     "note": "Portal options depend on input item i and must be strings in the FileMaker request."
   },
@@ -1364,6 +1534,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/@n8n/db/src/migrations/common/1784000000047-BackfillPreScopingOAuthGrantScopes.ts",
     "line": 90,
+    "code": "a49ab72ade88",
     "verdict": "tp",
     "note": "Every row update repeats serialization of the same PRE_SCOPING_FULL_SCOPES constant."
   },
@@ -1372,6 +1543,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/cli/src/credentials/credentials.service.ts",
     "line": 1839,
+    "code": "a85c92186466",
     "verdict": "fp",
     "note": "The credential field is reparsed and redacted individually before writing its JSON string."
   },
@@ -1380,6 +1552,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/nodes-base/nodes/Mocean/Mocean.node.ts",
     "line": 258,
+    "code": "29cd5df2f692",
     "verdict": "fp",
     "note": "Voice requests need their own encoded command body for the current input."
   },
@@ -1388,6 +1561,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/@n8n/db/src/migrations/common/1793353273511-ResetAgentPlansForJobStatus.ts",
     "line": 63,
+    "code": "d4845ad5f9a5",
     "verdict": "fp",
     "note": "The migration updates each agent thread with its own stop value."
   },
@@ -1396,6 +1570,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/nodes-base/nodes/Google/Sheet/v2/helpers/GoogleSheet.ts",
     "line": 604,
+    "code": "6a4747178495",
     "verdict": "fp",
     "note": "Object-valued cells require their own text representation for Google Sheets."
   },
@@ -1404,6 +1579,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/cli/src/modules/source-control.ee/source-control-export.service.ee.ts",
     "line": 168,
+    "code": "516de9b85ea7",
     "verdict": "fp",
     "note": "Each exported workflow needs its own formatted JSON file."
   },
@@ -1412,6 +1588,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/cli/src/telemetry/index.ts",
     "line": 264,
+    "code": "101805a54c37",
     "verdict": "fp",
     "note": "Each entry's clients are persisted separately as JSON."
   },
@@ -1420,6 +1597,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/nodes-base/nodes/KoBoToolbox/KoBoToolbox.node.ts",
     "line": 180,
+    "code": "61831f218fef",
     "verdict": "fp",
     "note": "KoBoToolbox submission fields are parsed from each input item's query options."
   },
@@ -1428,6 +1606,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/@n8n/nodes-langchain/nodes/agents/Agent/agents/ToolsAgent/V2/execute.ts",
     "line": 209,
+    "code": "8bd12d8bccb0",
     "verdict": "fp",
     "note": "The fallback log formats the individual tool call's own arguments."
   },
@@ -1436,6 +1615,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/@n8n/db/src/migrations/common/1659888469333-AddJsonKeyPinData.ts",
     "line": 76,
+    "code": "11b7506608af",
     "verdict": "fp",
     "note": "Each migration update needs the pinned data for its workflow."
   },
@@ -1444,6 +1624,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/cli/src/modules/agents/integrations/chat-integration.service.ts",
     "line": 1078,
+    "code": "44277985d0c7",
     "verdict": "fp",
     "note": "Disconnect waits for the existing queue consumers to settle without launching new operations."
   },
@@ -1452,6 +1633,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/@n8n/nodes-langchain/nodes/vendors/GoogleGemini/actions/image/edit.operation.ts",
     "line": 204,
+    "code": "a5ca18fcbc42",
     "verdict": "tp",
     "note": "The response candidates all start binary data preparation together with no chunking."
   },
@@ -1460,6 +1642,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/@n8n/nodes-langchain/nodes/vendors/Anthropic/actions/text/message.operation.ts",
     "line": 538,
+    "code": "e0c6176b02b2",
     "verdict": "tp",
     "note": "Every URL starts a download and subsequent upload concurrently."
   },
@@ -1468,6 +1651,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/cli/src/modules/source-control.ee/source-control-export.service.ee.ts",
     "line": 585,
+    "code": "5e2db5382efe",
     "verdict": "tp",
     "note": "Team project export maps the selected project set to simultaneous file operations."
   },
@@ -1476,6 +1660,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/cli/src/modules/external-secrets.ee/provider-registry.service.ts",
     "line": 62,
+    "code": "028fb754ebb6",
     "verdict": "fp",
     "note": "Shutdown disconnects configured providers once each, a lifecycle operation on a registry."
   },
@@ -1484,6 +1669,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/frontend/editor-ui/src/app/composables/useWorkflowInitialization.ts",
     "line": 262,
+    "code": "b703fa81861f",
     "verdict": "fp",
     "note": "Workflow initialization collects a fixed set of optional store loads."
   },
@@ -1492,6 +1678,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "packages/frontend/@n8n/chat/src/components/Chat.vue",
     "line": 122,
+    "code": "b247af77bacd",
     "verdict": "tp",
     "note": "The async mount awaits initialize before subscribing to the shared event bus. Unmount can run before the disposer is assigned, leaving a late subscription active."
   },
@@ -1500,6 +1687,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "packages/frontend/@n8n/design-system/src/components/N8nTabs/Tabs.vue",
     "line": 45,
+    "code": "69f4eb0f1c4b",
     "verdict": "fp",
     "note": "The scroll target is this mount's own tabs element. Unmount disconnects the observer and attempts to remove the same scroll callback."
   },
@@ -1508,6 +1696,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/cli/src/commands/execute-batch.ts",
     "line": 651,
+    "code": "8e6c7c9a509d",
     "verdict": "fp",
     "note": "The awaited runner calls are caught and converted into an error result. Both the timeout and the final path explicitly resolve the outer promise."
   },
@@ -1516,6 +1705,7 @@
     "ruleId": "async-promise-executor",
     "file": "packages/cli/src/webhooks/test-webhooks.ts",
     "line": 186,
+    "code": "b1efdf47f1c2",
     "verdict": "tp",
     "note": "deactivateWebhooks is awaited outside the forwarding catch. A teardown rejection can escape through the ignored executor promise even after the callback has settled."
   }
