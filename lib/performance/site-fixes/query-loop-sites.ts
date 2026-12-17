@@ -1,3 +1,4 @@
+import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 // Finds the for-of loops the per-item query rewrites can batch: the loop site, the item key its
 // read filters by, and what the rest of the loop does to the rows it reads.
 import { bindingNames, ts, textOf, enclosingIteration, isPlainReference } from './helpers.js';
@@ -50,7 +51,7 @@ interface ItemKeyFilter extends LoopItemKey {
   properties: ReadonlyMap<string, ObjectLiteralElementLike>;
 }
 
-const exitKinds = new Set([
+const exitKinds = syntaxKindSet(() => [
   ts.SyntaxKind.ContinueStatement,
   ts.SyntaxKind.BreakStatement,
   ts.SyntaxKind.ReturnStatement,

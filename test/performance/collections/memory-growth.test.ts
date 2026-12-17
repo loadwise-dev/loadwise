@@ -351,7 +351,6 @@ export function translate(input: string, name: string) {
     source.replace('const key', '({ locale } = { locale: input }); const key'),
     source.replace('locale = locales', 'if (name) locale = locales'),
     source.replace('locales.includes', 'input.includes'),
-    `import settings from './languages.config';\n${source.replace('locales.includes', 'settings.locales.includes')}`,
   ])
     assert.equal(cacheFindings(change)[0].contextualReason, undefined);
 });
@@ -440,4 +439,57 @@ export function getTranslator(locale: string) {
   return bundle;
 }`);
   assert.deepEqual(bounded, []);
+});
+
+test('a key checked against a list with a literal fallback is configured even when the list is imported', () => {
+  const source = `import settings from './languages.config';
+const SUPPORTED = ['common'];
+const translationCache = new Map<string, object>();
+export function load(rawLocale: string, rawNs: string) {
+  let locale = rawLocale;
+  locale = settings.locales.includes(locale) ? locale : 'en';
+  const ns = SUPPORTED.includes(rawNs) ? rawNs : 'common';
+  const key = \`\${locale}-\${ns}\`;
+  const hit = translationCache.get(key);
+  if (hit) return hit;
+  translationCache.set(key, {});
+}`;
+  assert.ok(cacheFindings(source)[0].contextualReason);
+  for (const change of [
+    source.replace('? locale', '? rawLocale'),
+    source.replace("'en';", 'rawLocale;'),
+    source.replace('settings.locales.includes(locale)', 'rawLocale.length > 2'),
+    source.replace('settings.locales.includes', 'settings.locales.concat(rawNs).includes'),
+  ])
+    assert.equal(cacheFindings(change)[0].contextualReason, undefined);
+});
+
+test('a private Intl helper keyed by the imported language property is configured, a getter or an escape is not', () => {
+  const source = `import i18n from './i18n';
+const catalogues = new Map<string, object>();
+function catalogue(language: string) {
+  let entry = catalogues.get(language);
+  if (!entry) {
+    entry = { collator: new Intl.Collator(language), names: new Intl.DisplayNames([language], { type: 'region' }) };
+    catalogues.set(language, entry);
+  }
+  return entry;
+}
+export const names = () => catalogue(i18n.language || 'en');`;
+  const i18nFiles = {
+    ...files,
+    'i18n.ts': 'declare const i18n: { language: string }; export default i18n;',
+  };
+  const check = (code: string) => lint(code, i18nFiles).filter((finding: Finding) => finding.ruleId === CACHE_RULE);
+  assert.ok(check(source)[0].contextualReason);
+  for (const change of [
+    source + 'export function raw(input: string) { return catalogue(input); }',
+    source + 'export { catalogue };',
+    source.replace("'./i18n'", "'./request'"),
+    source.replace(
+      "{ collator: new Intl.Collator(language), names: new Intl.DisplayNames([language], { type: 'region' }) }",
+      '{}',
+    ),
+  ])
+    assert.equal(check(change)[0].contextualReason, undefined);
 });

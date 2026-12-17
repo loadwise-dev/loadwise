@@ -1,3 +1,4 @@
+import { showReviewFirst } from '../shared/show-review-first.js';
 import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import assert from 'node:assert/strict';
@@ -43,10 +44,14 @@ function ungeneratedMonorepo(context: TestContext, source: string) {
 }
 
 function scan(directory: string) {
-  const result = spawnSync(process.execPath, [bin, 'perf', '--engine', 'js', '-p', 'tsconfig.json', '--json'], {
-    cwd: directory,
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    process.execPath,
+    [bin, ...showReviewFirst(['perf', '--engine', 'js', '-p', 'tsconfig.json', '--json'])],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+    },
+  );
   const findings = JSON.parse(result.stdout).findings.filter(
     (finding: Finding) => finding.ruleId === 'prisma-query-in-loop',
   );

@@ -1,3 +1,4 @@
+import { syntaxKindMap, syntaxKindSet } from '../../shared/analysis/compiler.js';
 import { ts, textOf, replaceNode, calleeCall, hasCommentBetween, requireReview } from './helpers.js';
 import { effectiveProperty, staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { awaitedResult, outsideWrappers } from '../query-loops/query-results.js';
@@ -259,33 +260,33 @@ function returnNewlineFix({ node, text }: SiteFixInput): FixResult | undefined {
 
 // --- prisma-count-for-existence ---
 
-const EXISTS_WHEN_COUNT_ON_LEFT = new Map([
+const EXISTS_WHEN_COUNT_ON_LEFT = syntaxKindMap(() => [
   [ts.SyntaxKind.GreaterThanToken, '0'],
   [ts.SyntaxKind.GreaterThanEqualsToken, '1'],
   [ts.SyntaxKind.ExclamationEqualsEqualsToken, '0'],
   [ts.SyntaxKind.ExclamationEqualsToken, '0'],
 ]);
-const MISSING_WHEN_COUNT_ON_LEFT = new Map([
+const MISSING_WHEN_COUNT_ON_LEFT = syntaxKindMap(() => [
   [ts.SyntaxKind.LessThanEqualsToken, '0'],
   [ts.SyntaxKind.LessThanToken, '1'],
   [ts.SyntaxKind.EqualsEqualsEqualsToken, '0'],
   [ts.SyntaxKind.EqualsEqualsToken, '0'],
 ]);
 // The same comparisons written with the count on the right-hand side.
-const EXISTS_WHEN_COUNT_ON_RIGHT = new Map([
+const EXISTS_WHEN_COUNT_ON_RIGHT = syntaxKindMap(() => [
   [ts.SyntaxKind.LessThanToken, '0'],
   [ts.SyntaxKind.LessThanEqualsToken, '1'],
   [ts.SyntaxKind.ExclamationEqualsEqualsToken, '0'],
   [ts.SyntaxKind.ExclamationEqualsToken, '0'],
 ]);
-const MISSING_WHEN_COUNT_ON_RIGHT = new Map([
+const MISSING_WHEN_COUNT_ON_RIGHT = syntaxKindMap(() => [
   [ts.SyntaxKind.GreaterThanEqualsToken, '0'],
   [ts.SyntaxKind.GreaterThanToken, '1'],
   [ts.SyntaxKind.EqualsEqualsEqualsToken, '0'],
   [ts.SyntaxKind.EqualsEqualsToken, '0'],
 ]);
 // Parents that already delimit the comparison, so the replacement needs no extra parentheses.
-const DELIMITED_PARENTS = new Set([
+const DELIMITED_PARENTS = syntaxKindSet(() => [
   ts.SyntaxKind.IfStatement,
   ts.SyntaxKind.ReturnStatement,
   ts.SyntaxKind.VariableDeclaration,
@@ -296,7 +297,7 @@ const DELIMITED_PARENTS = new Set([
   ts.SyntaxKind.ArrayLiteralExpression,
   ts.SyntaxKind.PropertyAssignment,
 ]);
-const LOGICAL_OPERATORS = new Set([
+const LOGICAL_OPERATORS = syntaxKindSet(() => [
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,

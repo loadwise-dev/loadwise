@@ -1,5 +1,4 @@
 import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
-import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { findRepeatOwner, outerExpression, standardInterface } from './repeated.js';
 import { repeatedReviewContext } from '../analysis/review-context.js';
 import {
@@ -11,7 +10,6 @@ import {
   mayChange,
   nativeCollection,
   repeatableCollections,
-  resolvedSymbol,
   setTypes,
   smallLiteralLimit,
   syncCallback,
@@ -19,11 +17,21 @@ import {
   unchangedConstant,
 } from './collection-bindings.js';
 import { arraySizeBound, iterationInput, reusableArrayOwner } from './collection-bounds.js';
+import { BOUNDED_COLLECTION_REASON, collectionProvenance } from '../analysis/collection-provenance.js';
+import { boundedDomainReason, confirmedSourceDetails, loopDomain } from '../analysis/loop-domain.js';
+import {
+  comparesUiFilters,
+  independentLookupInputs,
+  isChildListOfOneRecord,
+  isSelectionFromLookupList,
+  isSmallConstantCollection,
+} from './collection-small-lists.js';
 import { isEnvironmentList } from './environment-list.js';
 import type { BindingElement, CallExpression, Expression, Node } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { FindComparison, FindDetails, FindKeySides } from '../types/collections.js';
 import type { FindLookupFacts } from '../types/find-lookup-facts.js';
+import type { RepeatOwner } from '../types/repeat-owner.js';
 import type { MethodCall } from '../types/method-call.js';
 
 const objectIdPackages = ['bson', 'mongodb', 'mongoose'];
@@ -58,26 +66,12 @@ const smallConfigListNames = new Set([
 ]);
 const smallConfigListReason =
   "The receiver's name suggests a small configuration list; dismiss if it stays a handful of items.";
+const smallConstantReason =
+  'The searched collection is a constant literal of at most 32 entries, so each lookup scans a bounded list; assess only if that bound is expected to grow.';
 const childListReason =
   "Looks up within one record's own child list (such as one product's options or one run's steps), which usually holds a handful of entries; assess only if that list grows with stored data.";
-// Property names that usually hold a whole query or API result rather than one record's children.
-const resultListNames = new Set([
-  'body',
-  'data',
-  'docs',
-  'documents',
-  'edges',
-  'entries',
-  'hits',
-  'items',
-  'list',
-  'nodes',
-  'records',
-  'response',
-  'results',
-  'rows',
-  'values',
-]);
+const selectionReason =
+  'The iterated values are a condition-selected subset of this same list, so the cost depends on how many entries match; assess only if most of the list can match.';
 const printableKeyFlags =
   ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
 const nullishFlags = ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void;
@@ -100,26 +94,6 @@ function receiverName(receiver: Expression): string | undefined {
 
 const smallConfigSuffixPattern =
   /^(?:providers|origins|candidates|hosts)$|(?:Filters|Options|Props|Columns|Fields|Roles|Permissions|Tabs|Steps|Providers|Origins|Candidates|Hosts)$/;
-
-function independentLookupInputs(
-  receiver: Expression,
-  input: Expression | undefined,
-  checker: CheckerAdapter,
-): boolean {
-  const lookup = ts.skipOuterExpressions(receiver);
-  const iteration = input && ts.skipOuterExpressions(input);
-  if (!ts.isIdentifier(lookup) || !iteration || !ts.isIdentifier(iteration)) return false;
-  const lookupBinding = checker.getSymbolAtLocation(lookup)?.valueDeclaration;
-  const iterationBinding = checker.getSymbolAtLocation(iteration)?.valueDeclaration;
-  return (
-    lookupBinding !== undefined &&
-    iterationBinding !== undefined &&
-    lookupBinding !== iterationBinding &&
-    ts.isParameter(lookupBinding) &&
-    ts.isParameter(iterationBinding) &&
-    lookupBinding.parent === iterationBinding.parent
-  );
-}
 
 // Only a weak hint: it applies when the array's size is unknown, never over a database read or
 // request payload.
@@ -513,40 +487,6 @@ function findLookupFacts(call: MethodCall, sides: FindKeySides, checker: Checker
   };
 }
 
-function emptyFallback(expression: Expression): Expression {
-  const value = ts.skipOuterExpressions(expression);
-  if (
-    !ts.isBinaryExpression(value) ||
-    ![ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken].includes(value.operatorToken.kind)
-  )
-    return value;
-  const fallback = ts.skipOuterExpressions(value.right);
-  return ts.isArrayLiteralExpression(fallback) && fallback.elements.length === 0
-    ? ts.skipOuterExpressions(value.left)
-    : value;
-}
-
-// `record.options.find(...)` or `const steps = run.state?.flow?.steps ?? []`: a list hanging off
-// one non-list local value, not off `this` or a result container.
-function isChildListOfOneRecord(receiver: Expression, checker: CheckerAdapter): boolean {
-  let list = ts.skipOuterExpressions(receiver);
-  if (ts.isIdentifier(list)) {
-    const binding = resolvedSymbol(list, checker)?.valueDeclaration;
-    if (
-      !binding ||
-      !ts.isVariableDeclaration(binding) ||
-      !(binding.parent.flags & ts.NodeFlags.Const) ||
-      !binding.initializer
-    )
-      return false;
-    list = emptyFallback(binding.initializer);
-  }
-  if (!ts.isPropertyAccessExpression(list) || resultListNames.has(list.name.text)) return false;
-  let root = ts.skipOuterExpressions(list.expression);
-  while (ts.isPropertyAccessExpression(root)) root = ts.skipOuterExpressions(root.expression);
-  return ts.isIdentifier(root) && !nativeCollection(root, repeatableCollections, checker);
-}
-
 function findDetails(
   call: MethodCall,
   projections: readonly (Expression | undefined)[],
@@ -558,25 +498,34 @@ function findDetails(
   return findLookup ? { findLookup } : undefined;
 }
 
-// Comparing previous and next filter state scales with the number of UI fields,
-// even if the filtered data set itself is large.
-function comparesUiFilters(receiver: Expression, iteration: Expression | undefined, checker: CheckerAdapter): boolean {
-  if (!ts.isIdentifier(receiver) || !iteration || !ts.isIdentifier(iteration)) return false;
-  if (!/^(?:prev|previous|old)$/.test(receiver.text) || !/^(?:next|current|new)$/.test(iteration.text)) return false;
-  if (!independentLookupInputs(receiver, iteration, checker)) return false;
-  const filterType = (identifier: Expression) => {
-    const binding = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-    if (!binding || !ts.isParameter(binding) || !binding.type || !ts.isArrayTypeNode(binding.type)) return;
-    const element = binding.type.elementType;
-    if (ts.isTypeReferenceNode(element) && ts.isIdentifier(element.typeName)) return element.typeName.text;
-  };
-  const previousType = filterType(receiver);
-  return (
-    !!previousType &&
-    previousType.endsWith('Filter') &&
-    previousType === filterType(iteration) &&
-    classifyExecutionContext(receiver.getSourceFile()).runtime === 'browser'
-  );
+function findReviewReason(
+  call: MethodCall,
+  owner: RepeatOwner,
+  projections: readonly (Expression | undefined)[],
+  context: PerformanceRuleContext,
+): string | undefined {
+  const { checker } = context;
+  const receiver = call.expression.expression;
+  if (projections.some(Boolean))
+    return 'ObjectId string keys require review. Keep the same conversion and first-match behavior when indexing.';
+  if (isChildListOfOneRecord(receiver, checker)) return childListReason;
+  if (comparesUiFilters(receiver, iterationInput(owner), checker))
+    return 'This compares two snapshots of browser filter settings. Review if a single view can have many active filters.';
+  if (nameSuggestsSmallConfigList(receiver, checker, iterationInput(owner)) || isRouteStrategyList(receiver, checker))
+    return smallConfigListReason;
+  if (isSmallConstantCollection(receiver, checker)) return smallConstantReason;
+  if (isSelectionFromLookupList(receiver, iterationInput(owner), checker)) return selectionReason;
+  if (collectionProvenance(receiver, context).size === 'bounded') return BOUNDED_COLLECTION_REASON;
+  // A handful of searches over any list is linear work, however large the list is.
+  return boundedDomainReason(loopDomain(call, context));
+}
+
+// Items times rows only grows when both sides do: the loop walks database rows or request input
+// and the searched list is itself large.
+function confirmedFindDetails(call: MethodCall, context: PerformanceRuleContext) {
+  const details = confirmedSourceDetails(loopDomain(call, context));
+  if (!details) return;
+  return collectionProvenance(call.expression.expression, context).size === 'large' ? details : undefined;
 }
 
 export function checkFind(call: MethodCall, context: PerformanceRuleContext): void {
@@ -599,21 +548,15 @@ export function checkFind(call: MethodCall, context: PerformanceRuleContext): vo
     // The find details describe a row lookup; a findIndex lookup needs a Map to the index, so it is
     // left manual.
     const details = method === 'find' ? findDetails(call, projections, context.checker) : undefined;
+    const reviewReason = findReviewReason(call, owner, projections, context);
+    // Evidence alone decides confirmation; settings withdraw it when a contextual reason survives.
+    const confirmed = confirmedFindDetails(call, context);
     context.report(
       call.expression.name,
       'array-repeated-find',
       `Each item can rescan the lookup array with ${method}(), so cost grows with items times rows. Build \`const byKey = new Map()\` once (first match wins) and call \`byKey.get(key)\`; keep the original key-equality semantics.`,
-      projections.some(Boolean)
-        ? 'ObjectId string keys require review. Keep the same conversion and first-match behavior when indexing.'
-        : isChildListOfOneRecord(call.expression.expression, context.checker)
-          ? childListReason
-          : comparesUiFilters(call.expression.expression, iterationInput(owner), context.checker)
-            ? 'This compares two snapshots of browser filter settings. Review if a single view can have many active filters.'
-            : nameSuggestsSmallConfigList(call.expression.expression, context.checker, iterationInput(owner)) ||
-                isRouteStrategyList(call.expression.expression, context.checker)
-              ? smallConfigListReason
-              : undefined,
-      details,
+      reviewReason,
+      confirmed ? { ...details, ...confirmed } : details,
     );
   }
 }

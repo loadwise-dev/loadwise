@@ -1243,3 +1243,16 @@ test('a sibling jsconfig caller hidden by an alias or an export list keeps a red
     assert.equal(Boolean(finding.contextualReason), false, `expected default finding for ${variant.label}`);
   }
 });
+
+test('a hand-written constant list of tens of entries bounds the reducer, a longer one or a mutated one does not', () => {
+  const entries = (count: number) => Array.from({ length: count }, (_, index) => `'item${index}'`).join(', ');
+  const reducer = (list: string, extra = '') => `
+    const names = [${list}];
+    ${extra}
+    export const byName = () => names.reduce((all, name) => ({ ...all, [name]: name.length }), {});
+  `;
+  assert.deepEqual(reducerContexts(reducer(entries(30))), [[4, true]]);
+  assert.deepEqual(reducerContexts(reducer(entries(65))), [[4, false]]);
+  assert.deepEqual(reducerContexts(reducer(entries(30), 'names.push(...loadNames());')), [[4, false]]);
+  assert.deepEqual(reducerContexts(reducer(`...loadNames(), ${entries(30)}`)), [[4, false]]);
+});

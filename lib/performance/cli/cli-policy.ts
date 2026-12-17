@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../../shared/config.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
-import { conventionalProjects } from '../../shared/conventional-projects.js';
+import { inferredProjects, maximumNestedProjects } from '../../shared/conventional-projects.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
 import type { ScanSettings } from '../types/source-scan-values.js';
 import * as ts from 'typescript';
@@ -25,6 +25,7 @@ import {
   workspaceRootSources,
 } from '../../shared/workspaces.js';
 import { errorMessage } from './cli-arguments.js';
+import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import type { PolicySource, WorkspaceTarget } from './cli-types.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
 
@@ -79,6 +80,20 @@ export function noteConfiglessCoverage(directory: string, skippedSources: readon
   if (!skippedSources.length) return;
   console.error(
     `Note: ${directory} has no tsconfig.json or jsconfig.json, and a sub-folder's own tsconfig.json or jsconfig.json holds some sources; skipped those sources. Check the nested project separately.`,
+  );
+}
+
+function noteInferredProjects(directory: string, scanned: readonly string[], omitted: readonly string[]): void {
+  console.error(
+    terminalSafe(
+      `Note: ${directory} has no tsconfig.json or jsconfig.json; scanned ${scanned.length} nested project(s) with their own config: ${scanned.join(', ')}.`,
+    ),
+  );
+  if (!omitted.length) return;
+  console.error(
+    terminalSafe(
+      `Note: found ${scanned.length + omitted.length} nested projects in ${directory} and checked at most ${maximumNestedProjects}; skipped ${omitted.join(', ')}. Check those projects separately with -p <folder>.`,
+    ),
   );
 }
 
@@ -213,11 +228,12 @@ function conventionalTarget(
 ): WorkspaceTarget | undefined {
   if (rootConfig || values.watch || values.fix || values.policy || values['loadwise-config']) return;
   const inventory = workspaceFileInventory(directory, true);
-  const packages = conventionalProjects(directory, inventory);
+  const { projects: packages, omitted } = inferredProjects(directory, inventory);
   if (!packages.length) return;
   const projectFolders = packages.map((project) => relativePosix(directory, project.directory));
   const loose = configlessCoverage(directory, (root, exclude = []) => inventory(root, [...exclude, ...projectFolders]));
   const skippedSources = loose?.skippedSources ?? [];
+  noteInferredProjects(directory, projectFolders, omitted);
   noteConfiglessCoverage(directory, skippedSources);
   return {
     directory,

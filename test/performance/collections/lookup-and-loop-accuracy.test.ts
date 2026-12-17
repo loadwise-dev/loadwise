@@ -190,3 +190,29 @@ test('ancestor paths are contextual and preserve prepend order in advice', () =>
   assert.equal(copy(source.replaceAll('parentId', 'nextId')).contextualReason, undefined);
   assert.equal(copy(source.replace('item.id === current', 'item.id === "fixed"')).contextualReason, undefined);
 });
+
+test('a loop that awaits a network request per iteration is contextual, a loop without one is not', () => {
+  const pages = (awaited: string) => `
+    declare function load(url: string): Promise<{ names: string[]; next: string | null }>;
+    export async function collect(first: string) {
+      let all: string[] = [];
+      let next: string | null = first;
+      while (next) {
+        const page = ${awaited};
+        all = all.concat(page.names);
+        next = page.next;
+      }
+      return all;
+    }`;
+  const finding = (code: string) => {
+    const [copy] = lint(code).filter(({ ruleId }) => ruleId === 'loop-copy-accumulator');
+    assert.ok(copy);
+    return copy;
+  };
+  assert.match(
+    finding(pages('await (await fetch(next!)).json() as { names: string[]; next: string | null }')).contextualReason ??
+      '',
+    /network request/,
+  );
+  assert.equal(finding(pages('await load(next!)')).contextualReason, undefined);
+});

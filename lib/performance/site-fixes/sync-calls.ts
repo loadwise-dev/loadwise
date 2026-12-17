@@ -566,17 +566,68 @@ const concurrentMapMarker = 'await Promise.all(';
 // The rewrites whose imports one file-wide plan covers.
 const rewriteKinds: readonly RewriteCall[] = [fsRewrite, compressionRewrite, cryptoRewrite, childProcessRewrite];
 
+const concurrencyReview = 'The calls in the map callback now run concurrently, so their order and error timing change.';
+const addsConcurrency = (fix: FixResult): boolean =>
+  fix.edits?.some(({ text }) => text.includes(concurrentMapMarker)) ?? false;
+
+// Array methods that start every callback before any of them finishes once the callback awaits.
+const perItemMethods = new Set([
+  'map',
+  'forEach',
+  'flatMap',
+  'filter',
+  'reduce',
+  'reduceRight',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+]);
+
+// True when the call sits in a function passed to an array iteration method, such as an existing
+// `async` map callback, where an added `await` lets the per-item calls overlap.
+function runsPerItem(node: Node | undefined): boolean {
+  for (let current = node?.parent; current; current = current.parent) {
+    const parent = current.parent;
+    if (!ts.isFunctionLike(current) || !parent || !ts.isCallExpression(parent)) continue;
+    if (!parent.arguments.some((argument) => argument === current) || !ts.isPropertyAccessExpression(parent.expression))
+      continue;
+    const method = parent.expression.name.text;
+    if (perItemMethods.has(method)) return true;
+  }
+  return false;
+}
+
+// Reviews the fix when it adds `Promise.all` or rewrites a call that runs once per array item.
+function reviewConcurrency(builder: (input: SiteFixInput) => FixResult | undefined) {
+  return (input: SiteFixInput): FixResult | undefined => {
+    const fix = builder(input);
+    if (!fix) return fix;
+    return requireReview(
+      concurrencyReview,
+      () => fix,
+      () => addsConcurrency(fix) || runsPerItem(input.node),
+    )();
+  };
+}
+
 export default {
-  'node-sync-fs-in-async': fixWithImports(fsRewrite),
-  'node-sync-compression-in-async': fixWithImports(compressionRewrite),
-  'node-sync-crypto-in-async': fixWithImports(cryptoRewrite),
+  'node-sync-fs-in-async': reviewConcurrency(fixWithImports(fsRewrite)),
+  'node-sync-compression-in-async': reviewConcurrency(fixWithImports(compressionRewrite)),
+  'node-sync-crypto-in-async': reviewConcurrency(fixWithImports(cryptoRewrite)),
   'node-sync-process-in-async': requireReview(
     'The child process no longer shares the parent stdio and its failure surfaces as a rejection.',
     fixWithImports(childProcessRewrite),
   ),
-  'password-hash-sync-in-async': requireReview(
-    'The hashes in the map callback now run concurrently, so their order and error timing change.',
-    fixBcrypt,
-    (fix: FixResult) => fix.edits?.some(({ text }) => text.includes(concurrentMapMarker)) ?? false,
-  ),
+  'password-hash-sync-in-async': (input: SiteFixInput): FixResult | undefined => {
+    const fix = fixBcrypt(input);
+    if (!fix) return fix;
+    return requireReview(
+      'The hashes in the map callback now run concurrently, so their order and error timing change.',
+      () => fix,
+      () => addsConcurrency(fix) || runsPerItem(input.node),
+    )();
+  },
 };

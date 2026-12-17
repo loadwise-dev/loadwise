@@ -83,6 +83,8 @@ function findingDetailLines(finding: Finding, { example = true } = {}): string[]
   if (impact) lines.push('  ' + impact);
   const hotPath = hotPathLabel(finding);
   if (hotPath) lines.push(`  Hot path: ${hotPath} (${finding.hotPath?.reason})`);
+  if (finding.confidence === 'confirmed' && finding.confidenceReason && !finding.contextualReason)
+    lines.push(`  Confirmed: ${finding.confidenceReason}`);
   if (finding.fix) lines.push(...fixLines(finding.fix));
   else if (example && needsExample(finding)) lines.push(...exampleLines(finding.example.code));
   return lines;

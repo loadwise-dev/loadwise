@@ -281,8 +281,11 @@ function readField(entry: LogicalLine): PrismaField | undefined {
   };
 }
 
+// Prisma accepts a single-field index without brackets: `@@index(projectId)`.
 function keysFromList(value: string | undefined): SchemaIndexKey[] | undefined {
-  const keys = listItems(value).map(readIndexKey);
+  const trimmed = value?.trim();
+  const items = trimmed && !trimmed.startsWith('[') ? [trimmed] : listItems(value);
+  const keys = items.map(readIndexKey);
   return keys.length && allDefined(keys) ? keys : undefined;
 }
 

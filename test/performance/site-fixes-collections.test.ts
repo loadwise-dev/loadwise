@@ -627,7 +627,8 @@ export async function load(id: string) {
   return Promise.all([await loadUser(id), await loadPosts(id)]);
 }`,
   );
-  assert.equal(finding.fix?.requiresReview, undefined);
+  assert.equal(finding.fix?.requiresReview, true);
+  assert.equal(finding.fix?.safety, 'unsafe');
 });
 
 test('Promise.allSettled and awaited writes in a combinator are rewritten for review only', (context) => {

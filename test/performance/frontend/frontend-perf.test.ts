@@ -212,6 +212,105 @@ test('all reachable returns must dispose the timer using the actual timer API', 
   assert.deepEqual(timers('if (flag) return; return () => clearInterval(id);'), timer);
 });
 
+test('react-missing-cleanup accepts a returned cleanup inside a branch that registers several listeners', () => {
+  const effect = (cleanup: string, extra = '') => `${REACT_IMPORT}
+export function Panel(active: boolean, onMove: EventListener, onUp: EventListener) {
+  useEffect(() => {
+    if (active) {
+      window.addEventListener('mousemove', onMove);
+      ${extra}
+      window.addEventListener('mouseup', onUp);
+      return () => { ${cleanup} };
+    }
+  }, [active]);
+}`;
+  const both = "window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp);";
+  assert.deepEqual(only(effect(both), 'react-missing-cleanup'), []);
+  const names = (source: string) => only(source, 'react-missing-cleanup').map((finding) => finding.node.getText());
+  assert.deepEqual(names(effect("window.removeEventListener('mouseup', onUp);")), [
+    "window.addEventListener('mousemove', onMove)",
+  ]);
+  assert.equal(names(effect(both, 'prepare();')).length, 1);
+});
+
+test('react-missing-cleanup accepts a timer branch and a guarded release of an optional handle', () => {
+  const branch = `${REACT_IMPORT}export function A(seconds: number, tick: () => void) {
+    useEffect(() => {
+      if (seconds > 0) {
+        const timer = setInterval(tick, 1000);
+        return () => clearInterval(timer);
+      } else {
+        tick();
+      }
+    }, [seconds]);
+  }`;
+  assert.deepEqual(only(branch, 'react-missing-cleanup'), []);
+  const guarded = (guard: string) => `${REACT_IMPORT}export function A(on: boolean, flag: boolean, tick: () => void) {
+    useEffect(() => {
+      let timer: ReturnType<typeof setInterval> | undefined;
+      if (on) timer = setInterval(tick, 1000);
+      return () => { if (${guard}) clearInterval(timer); };
+    }, [on]);
+  }`;
+  assert.deepEqual(only(guarded('timer'), 'react-missing-cleanup'), []);
+  assert.deepEqual(only(guarded('timer !== undefined'), 'react-missing-cleanup'), []);
+  assert.equal(only(guarded('flag'), 'react-missing-cleanup').length, 1);
+  const earlyExit = `${REACT_IMPORT}export function A(on: boolean, tick: () => void) {
+    const ref = { current: undefined as ReturnType<typeof setInterval> | undefined };
+    useEffect(() => {
+      ref.current = setInterval(tick, 1000);
+      return () => { if (!ref.current) return; clearInterval(ref.current); };
+    }, [on]);
+  }`;
+  assert.deepEqual(only(earlyExit, 'react-missing-cleanup'), []);
+});
+
+test('react-missing-cleanup matches capture options held in the same unchanged variable', () => {
+  const effect = (
+    removeOptions: string,
+  ) => `${REACT_IMPORT}export function A(capture: boolean, other: boolean, on: EventListener) {
+    useEffect(() => {
+      document.addEventListener('pointerdown', on, { capture });
+      return () => document.removeEventListener('pointerdown', on, ${removeOptions});
+    }, [capture]);
+  }`;
+  assert.deepEqual(only(effect('{ capture }'), 'react-missing-cleanup'), []);
+  assert.equal(only(effect('{ capture: other }'), 'react-missing-cleanup').length, 1);
+  assert.equal(only(effect('true'), 'react-missing-cleanup').length, 1);
+});
+
+test('react-missing-cleanup marks a mount-only page load listener contextual', () => {
+  const effect = (event: string, dependencies: string) =>
+    `${REACT_IMPORT}export function A(on: EventListener) { useEffect(() => { window.addEventListener('${event}', on); }, ${dependencies}); return null; }`;
+  assert.match(only(effect('load', '[]'), 'react-missing-cleanup')[0].contextualReason ?? '', /fires once/);
+  assert.equal(only(effect('click', '[]'), 'react-missing-cleanup')[0].contextualReason, undefined);
+  assert.equal(only(effect('load', '[on]'), 'react-missing-cleanup')[0].contextualReason, undefined);
+});
+
+test('react-fetch-in-effect-no-abort treats a mutation as contextual and honours a flag read through a wrapper', () => {
+  const mutation = `${REACT_IMPORT}export function A(id: string) { useEffect(() => { fetch('/x', { method: 'POST' }).then(() => refresh()); }, [id]); return null; }`;
+  assert.match(only(mutation, 'react-fetch-in-effect-no-abort')[0].contextualReason ?? '', /cancel the write/);
+  const read = mutation.replace("{ method: 'POST' }", "{ method: 'GET' }");
+  assert.equal(only(read, 'react-fetch-in-effect-no-abort')[0].contextualReason, undefined);
+  const poll = (
+    guard: string,
+  ) => `${REACT_IMPORT}declare function tryCatch<T>(promise: Promise<T>): Promise<[unknown, T]>;
+export function A(id: string, apply: (r: Response) => void) {
+  useEffect(() => {
+    let stopped = false;
+    const poll = async () => {
+      const [error, response] = await tryCatch(fetch('/s/' + id));
+      ${guard}
+      apply(response);
+    };
+    const timer = setInterval(() => void poll(), 1000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [id]);
+}`;
+  assert.deepEqual(only(poll('if (stopped || error) return;'), 'react-fetch-in-effect-no-abort'), []);
+  assert.equal(only(poll('if (error) return;'), 'react-fetch-in-effect-no-abort').length, 1);
+});
+
 test('react-fetch-in-effect-no-abort is firm with dependencies and contextual with an empty array', () => {
   const withDeps = `${REACT_IMPORT}export function A(p: { id: string }) { useEffect(() => { fetch('/x/' + p.id); }, [p.id]); return null; }`;
   const once = `${REACT_IMPORT}export function A() { useEffect(() => { const load = async () => { await fetch('/x'); }; load(); }, []); return null; }`;

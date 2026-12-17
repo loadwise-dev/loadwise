@@ -1050,7 +1050,10 @@ describe('loadwise rel migrations', { concurrency: migrationTestConcurrency }, (
     const accepted = await migrations(root);
     assert.equal(accepted.code, 0);
     assert.equal(accepted.stderr, '');
-    assert.match(accepted.stdout, /0 finding\(s\)\.\n1 contextual finding\(s\) available with --include-contextual\./);
+    assert.match(
+      accepted.stdout,
+      /0 finding\(s\)\.\n1 lower-confidence finding\(s\) hidden: add --all-findings to show them\.\n/,
+    );
 
     write(root, NEW_MIGRATION, 'CREATE INDEX orders_id_idx ON orders (id);\n');
     const { code, stdout } = await migrations(root, '--json', '--include-contextual');

@@ -19,9 +19,12 @@ import { findRepeatOwner, UNTYPED_COLLECTION_REASON, untypedIterationCallback } 
 import { isBatchCollection, shouldReportLoopQuery } from '../query-loops/query-loops.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 import { awaitedWriteConstraint } from '../query-loops/query-write-context.js';
-import { isSequentialByDesign } from '../query-loops/sequential-loops.js';
+import { isSequentialByDesign, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { isUnboundedTrpcArray } from '../request/request-inputs.js';
 import { comparesCountWithNone } from './count-existence.js';
+import { boundedDomainReason, confirmedSourceDetails, loopDomain } from '../analysis/loop-domain.js';
+import { isToolingSource } from '../analysis/review-context.js';
+import type { LoopDomain } from '../analysis/loop-domain.js';
 import type {
   AwaitExpression,
   CallExpression,
@@ -343,13 +346,44 @@ function updatesByGroup(call: CallExpression, owner: RepeatOwner, checker: Check
   );
 }
 
-function reportPrismaLoopQuery(
-  call: CallExpression,
-  access: PropertyAccessExpression,
-  operation: string,
-  untypedOwner: ReturnType<typeof untypedIterationCallback> | false,
-  context: PerformanceRuleContext,
-): void {
+interface PrismaLoopQuery {
+  call: CallExpression;
+  access: PropertyAccessExpression;
+  operation: string;
+  untypedOwner: ReturnType<typeof untypedIterationCallback> | false;
+  owner: RepeatOwner;
+}
+
+// A write usually carries a payload built from each item, which no set-based statement replaces, so
+// only reads and key-only deletes over a proven source are confirmed.
+const CONFIRMABLE_LOOP_OPERATIONS = new Set(READ_OPERATIONS);
+const DELETE_OPERATIONS = new Set(['delete', 'deleteMany']);
+
+// A delete matching one field by a plain value, such as `{ where: { id } }`, becomes a single `{ in: [...] }` delete.
+// A filter such as `contains` or several fields has no such one-statement form.
+function isKeyOnlyDelete(call: CallExpression): boolean {
+  const where = readProperty(call.arguments[0], 'where');
+  if (!where || !ts.isObjectLiteralExpression(where) || where.properties.length !== 1) return false;
+  const [property] = where.properties;
+  if (ts.isShorthandPropertyAssignment(property)) return true;
+  if (!ts.isPropertyAssignment(property) || ts.isComputedPropertyName(property.name)) return false;
+  const value = ts.skipOuterExpressions(property.initializer);
+  return !ts.isObjectLiteralExpression(value) && !ts.isArrayLiteralExpression(value);
+}
+const TRPC_INPUT_DETAILS = {
+  confidence: 'confirmed',
+  confidenceReason:
+    'The loop maps an unbounded array from the tRPC request input, so the caller controls how many round trips run.',
+} as const;
+
+function confirmedOperationDetails(operation: string, call: CallExpression, domain: LoopDomain) {
+  const confirmable =
+    CONFIRMABLE_LOOP_OPERATIONS.has(operation) || (DELETE_OPERATIONS.has(operation) && isKeyOnlyDelete(call));
+  return confirmable ? confirmedSourceDetails(domain) : undefined;
+}
+
+function reportPrismaLoopQuery(query: PrismaLoopQuery, context: PerformanceRuleContext): void {
+  const { call, access, operation, untypedOwner, owner } = query;
   const constraint = SINGLE_ROW_WRITES.has(operation) ? awaitedWriteConstraint(call, context.checker) : undefined;
   const iteration = untypedOwner && outsideWrappers(untypedOwner).parent;
   const mapping = iteration && ts.isCallExpression(iteration) && iteration.expression;
@@ -362,11 +396,25 @@ function reportPrismaLoopQuery(
     provenInput && SINGLE_ROW_WRITES.has(operation)
       ? 'Review a set-based write only if it preserves later operations that need each returned row, their order and item-specific failure handling.'
       : repeatedOperationAdvice(operation);
+  const domain = loopDomain(call, context);
+  const reviewReason = provenInput
+    ? undefined
+    : (boundedDomainReason(domain) ??
+      constraint ??
+      loopReviewReason(call, owner, context.checker, 'prisma-query-in-loop') ??
+      (untypedOwner ? UNTYPED_COLLECTION_REASON : undefined));
   context.report(
     access.name,
     'prisma-query-in-loop',
     `Prisma ${operation}() runs once per iteration, adding a round trip per item. ${constraint ?? advice}`,
-    provenInput ? undefined : (constraint ?? (untypedOwner ? UNTYPED_COLLECTION_REASON : undefined)),
+    reviewReason,
+    // Evidence alone decides confirmation; settings withdraw it when a contextual reason survives. Operator tooling
+    // such as a data migration runs once, so its loop is never confirmed.
+    isToolingSource(call.getSourceFile())
+      ? undefined
+      : provenInput
+        ? TRPC_INPUT_DETAILS
+        : confirmedOperationDetails(operation, call, domain),
   );
 }
 
@@ -383,10 +431,12 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
       !isSequentialByDesign(call, owner) &&
       shouldReportLoopQuery(call, context.checker, { owner })
     ) {
+      // A raw statement can be a write with a per-item payload, so its source is never confirmed.
       context.report(
         access.name,
         'prisma-query-in-loop',
         'This raw Prisma statement adds a round trip per iteration. Use one parameterized set-based statement if ordering and results allow.',
+        boundedDomainReason(loopDomain(call, context)),
       );
     }
     return;
@@ -472,7 +522,7 @@ function checkPrismaCall(call: CallExpression, context: PerformanceRuleContext) 
       );
       return;
     }
-    reportPrismaLoopQuery(call, access, operation, untypedOwner, context);
+    reportPrismaLoopQuery({ call, access, operation, untypedOwner, owner: repeatOwner }, context);
   }
 }
 

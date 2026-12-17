@@ -599,10 +599,10 @@ test('loop-copy advice is contextual only when the initial array and each copy a
       [5, false],
       [7, false],
       [9, false],
-      [11, false],
-      [13, false],
-      [15, false],
-      [17, false],
+      [11, true],
+      [13, true],
+      [15, true],
+      [17, true],
     ],
   );
 });

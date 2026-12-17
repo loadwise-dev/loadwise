@@ -12,6 +12,7 @@ import { parseReport } from '../types/cli-report.js';
 import type { CliReport } from '../types/cli-report.js';
 import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
 import { tempDirectory } from '../shared/temp-project.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const policyName = 'loadwise.config.json';
@@ -20,7 +21,10 @@ const scopeRule = 'prisma-scope-unverified';
 const regExpRule = 'js-fixed-regexp-in-loop';
 const requirement = { field: 'tenantId', from: '@app/auth', export: 'requireAuthorizedTenantId' };
 const rawPolicyFor = (model: string) => JSON.stringify({ prismaScopes: { [model]: requirement } });
-const policyFor = (model: string) => JSON.stringify({ performance: { prismaScopes: { [model]: requirement } } });
+// Every project config also shows the rules hidden by default.
+const optIn: { rules: Record<string, string> } = JSON.parse(reviewFirstOptInConfig);
+const policyFor = (model: string) =>
+  JSON.stringify({ ...optIn, performance: { prismaScopes: { [model]: requirement } } });
 const config = JSON.stringify({
   compilerOptions: { target: 'ES2022', module: 'NodeNext', strict: true, types: [] },
   files: ['reads.ts', 'perf.ts'],
@@ -28,6 +32,7 @@ const config = JSON.stringify({
 
 function project(context: TestContext) {
   const root = tempDirectory(context, 'loadwise-query-');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   // Watch polls policy files every 250 ms. An in-place write can show the poller the truncated file and then the
   // written one, which refreshes twice and prints an extra report that the next transition then read as its own.
   // Replacing the file in one rename gives each write one stat change.
@@ -103,6 +108,7 @@ test('query policy discovery follows project configuration or the explicit-file 
 
 test('opting out preserves existing performance checks and malformed policy files stop analysis', (context) => {
   const { root, write } = project(context);
+  write('app/' + policyName, reviewFirstOptInConfig);
   assert.deepEqual(locations(checked(root, ['-p', 'app'], 1)), [expectedProject[0]]);
   write('broken.json', '{');
   write('wrong-shape.json', JSON.stringify({ prismaScopes: [] }));
@@ -152,7 +158,7 @@ async function exerciseWatch(context: TestContext, explicit: boolean) {
   const args = [bin, 'perf', '--watch', '--json', '-p', 'app'];
   const marker = path.join(root, 'regexp-validation.log');
   const setRegExpLevel = (level: 'off' | 'warn', ignore: string[] = []) =>
-    write('app/' + policyName, JSON.stringify({ rules: { [regExpRule]: level }, ignore }));
+    write('app/' + policyName, JSON.stringify({ rules: { ...optIn.rules, [regExpRule]: level }, ignore }));
   if (explicit) {
     write(
       'observe-regexp.cjs',

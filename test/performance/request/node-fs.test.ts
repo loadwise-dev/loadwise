@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { analyzeFile } from '../../../lib/performance/analyze.js';
 import { rootRelativePath } from '../../../lib/performance/request/node-fs-context.js';
+import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
 
 test('root-relative paths follow changes to the working directory', (context) => {
   const directory = tempDirectory(context);
@@ -438,6 +439,8 @@ function scanProject(directory: string, file: string, content = projectHandler) 
     }),
   );
   fs.writeFileSync(path.join(directory, file), content);
+  // The rules are hidden by default; the test is about how their path context is classified.
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
   return ['perf', 'rel'].flatMap((checker) => {
     const run = spawnSync(process.execPath, [bin, checker, file, '--json', '--include-contextual'], {

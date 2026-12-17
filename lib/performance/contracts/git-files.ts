@@ -2,6 +2,7 @@
 // network.
 import { git, mergeBaseSince } from '../migrations/enforce.js';
 import { gitBytes } from '../../shared/system/git.js';
+import { listNonLinkFiles } from '../../shared/system/git-inventory.js';
 
 class OpenApiSymlinkError extends Error {
   constructor(file: string) {
@@ -32,9 +33,11 @@ function changedSince(ref: string, cwd: string) {
   return { base, changed, deleted };
 }
 
-// Every tracked or untracked, not ignored, file under `cwd`.
+// Every tracked or untracked, not ignored, file under `cwd`, except those Git records as symbolic links.
 function listProjectFiles(cwd: string) {
-  return splitNul(git(['ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd));
+  const files = listNonLinkFiles(cwd);
+  if (!files) throw new Error(`Cannot list the files Git tracks under ${cwd}`);
+  return files;
 }
 
 function listBaselineFiles(base: string, cwd: string): Set<string> {

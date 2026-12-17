@@ -1,3 +1,4 @@
+import { syntaxKindMap } from '../../shared/analysis/compiler.js';
 import {
   hasMultilineTemplate,
   ts,
@@ -70,7 +71,7 @@ function leftmostName(reference: Expression): string {
 
 // ---- prisma-read-modify-write ----
 
-const incrementOperators = new Map([
+const incrementOperators = syntaxKindMap(() => [
   [ts.SyntaxKind.PlusToken, 'increment'],
   [ts.SyntaxKind.MinusToken, 'decrement'],
 ]);

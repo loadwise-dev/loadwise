@@ -9,6 +9,7 @@ import type { Finding } from '../../../lib/shared/types.js';
 import type { FileMap } from '../../types/project-files.js';
 import * as nativeRuntime from '../../../lib/performance/engine/native-runtime.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';
+import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
 
 const root = packageRoot;
 const bin = path.join(root, 'dist/bin/loadwise.js');
@@ -40,6 +41,7 @@ const sources = {
 
 function scanBothEngines(context: TestContext, configs: FileMap, expectedLines = [5, 9]) {
   const directory = tempDirectory(context, 'loadwise-native-base-url-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   for (const [name, contents] of Object.entries({ ...sources, ...configs })) {
     fs.mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
     fs.writeFileSync(path.join(directory, name), contents);

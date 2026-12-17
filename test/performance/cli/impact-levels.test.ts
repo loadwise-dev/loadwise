@@ -7,6 +7,10 @@ import { tempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { knownRules, impactByRule } from '../../../lib/performance/rule-ids.js';
 import { impactLevels } from '../../../lib/shared/reporting/impact-levels.js';
+import { showReviewFirst } from '../../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 interface ImpactReportFinding {
   ruleId: string;
@@ -82,7 +86,10 @@ function project(context: TestContext) {
   };
   for (const [name, contents] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), contents);
   return (...args: string[]) =>
-    spawnSync(process.execPath, [bin, 'perf', 'service.ts', ...args], { cwd: directory, encoding: 'utf8' });
+    spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', 'service.ts', ...args])], {
+      cwd: directory,
+      encoding: 'utf8',
+    });
 }
 
 test('JSON findings carry impactLevel and text output shows it, most severe first', (context) => {

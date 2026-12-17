@@ -10,6 +10,7 @@ import type { Program, SourceFile } from 'typescript';
 import type { ProgramAdapter } from '../../lib/shared/types.js';
 import { fileOf } from '../types/finding-fix.js';
 import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 // The JS engine hands the rules a real TypeScript program; `analyzeProgram` needs its root-file
 // listing.
@@ -29,6 +30,7 @@ test('the same logical source passed twice is counted and analyzed once', () => 
 
 test('one-shot probes see newly installed declarations on the next run', (context) => {
   const root = tempDirectory(context, 'loadwise-probes-');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const source = path.join(root, 'query.ts');
   const modules = path.join(root, 'node_modules');
   const driver = path.join(modules, 'pg');
@@ -74,6 +76,8 @@ test('linked entry paths resolve their imports independently', (context) => {
   });
   for (const directory of directories) fs.mkdirSync(path.join(root, directory));
   for (const [filename, code] of Object.entries(files)) fs.writeFileSync(path.join(root, filename), code);
+  // The rule is hidden by default; the CLI run below opts in with this config.
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   for (const folder of ['local', 'live']) {
     const link = path.join(root, folder, 'entry');
     try {
@@ -107,7 +111,15 @@ test('linked entry paths resolve their imports independently', (context) => {
   const bin = path.join(import.meta.dirname, '../../bin/loadwise.js');
   const checked = spawnSync(
     process.execPath,
-    [bin, 'perf', '--native', '--json', ...links.map((link) => path.join(link, 'check.ts'))],
+    [
+      bin,
+      'perf',
+      '--native',
+      '--json',
+      '--loadwise-config',
+      path.join(root, 'loadwise.config.json'),
+      ...links.map((link) => path.join(link, 'check.ts')),
+    ],
     { encoding: 'utf8' },
   );
   assert.equal(checked.status, 1, checked.stderr);
@@ -120,6 +132,8 @@ test('linked entry paths resolve their imports independently', (context) => {
     delete finding.id;
     delete finding.fixable;
     delete finding.impactLevel;
+    // A configured rule level is applied after analysis, so the analyzer result has none.
+    delete finding.level;
   }
   assert.deepEqual(printed, result);
 });

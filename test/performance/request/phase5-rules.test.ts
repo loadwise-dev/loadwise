@@ -861,6 +861,15 @@ test('node-event-listener-leak flags uncleaned listeners in handlers, loops, and
     }, []);
   }`;
   assert.equal(findingsFor(inHook, 'node-event-listener-leak').length, 1);
+  assert.match(findingsFor(inHook, 'node-event-listener-leak')[0].contextualReason ?? '', /once per mount/);
+
+  const mismatchedCleanup = inHook.replace(
+    "window.addEventListener('resize', onResize);",
+    "window.addEventListener('resize', onResize); return () => { window.removeEventListener('resize', () => {}); };",
+  );
+  assert.equal(findingsFor(mismatchedCleanup, 'node-event-listener-leak')[0].contextualReason, undefined);
+  const withDependency = inHook.replace('}, []);', '}, [onResize]);');
+  assert.equal(findingsFor(withDependency, 'node-event-listener-leak')[0].contextualReason, undefined);
 
   const underscoreRoute = `declare const app: { get: (p: string, fn: (req: unknown, res: { write: (s: string) => void }) => void) => void };
   declare const eventBus: { on: (ev: string, fn: () => void) => void };

@@ -26,6 +26,8 @@ test('overlapping projects retain the visible advisory in either reference order
     'service-callback.d.ts': callback,
     'jest.json': leaf(jestDeclaration),
     'service.json': leaf('service-callback.d.ts'),
+    // The rule is hidden by default; the test is about how the project's test runtime classifies it.
+    'loadwise.config.json': JSON.stringify({ rules: { 'node-sync-fs-in-async': 'error' } }),
     'jest-first.json': solution('jest.json', 'service.json'),
     'service-first.json': solution('service.json', 'jest.json'),
   };
@@ -48,8 +50,11 @@ test('overlapping projects retain the visible advisory in either reference order
       function scan(config: string, ...options: string[]) {
         const args = [bin, 'perf', ...(native ? ['--native'] : []), '-p', config, '--json', ...options];
         const result = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
-        assert.equal(result.status, 1, result.stderr || result.stdout);
-        return parseReport(result.stdout);
+        const report = parseReport(result.stdout);
+        // Listed contextual findings never count toward the exit code.
+        const counted = report.findings.some((finding: Finding) => !finding.contextualReason);
+        assert.equal(result.status, counted ? 1 : 0, result.stderr || result.stdout);
+        return report;
       }
       const fixture = scan('jest.json', '--include-contextual');
       assert.equal(fixture.contextualFindingCount, 1);

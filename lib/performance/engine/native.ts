@@ -13,6 +13,7 @@ import {
 } from '../analysis/source-inputs.js';
 import type { ScanEntry, WorkspaceSourceOwnership } from '../analysis/source-inputs.js';
 import { fileKey } from '../../shared/system/file-key.js';
+import { recordJavaScriptBoundary, unpreparedFolderSources } from '../analysis/config-folder-scope.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import { withoutEmitOptions } from '../cli/emit-options.js';
 import { withSyntax } from '../../shared/analysis/compiler.js';
@@ -21,6 +22,15 @@ import { batchRoots, packageDirectoryFinder, planConfigBatches } from '../progra
 import type { AnalyzerSkips } from '../types/program-scan.js';
 import { requireNative, executable, nativeStartupError } from './native-runtime.js';
 import { withWorkspaceSources } from './native-workspaces.js';
+import {
+  isBlockingConfigError,
+  missingPackageBase,
+  missingTypeLibraryCode,
+  withoutBaseUrl,
+  withoutRemovedOptions,
+} from './native-config.js';
+import { generatedConfigHint } from '../../shared/workspaces.js';
+import { planReferences, unpreparedReferencesNote } from '../analysis/unprepared-references.js';
 import { recordSkippedFile } from '../../shared/reporting/coverage-notes.js';
 import { noteFlowSkips, recordUnparsedFile } from '../../shared/reporting/flow-skips.js';
 import { existingRootFiles } from '../../shared/config-root-files.js';
@@ -51,12 +61,10 @@ import { sourcePillarOf } from '../../shared/rule-registry.js';
 import { countsWithStandalone, standaloneFindings, sweptFolders } from '../../reliability/standalone-sources.js';
 import * as schemaTooling from '../analysis/schema-tooling.js';
 import { emailPrograms } from '../analysis/email-programs.js';
-import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
+import { relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
 
 // What a caller passes: one config or several, or explicit files; `onlyFiles` keeps just the
 // changed ones.
-const noInputsCode = 18003;
-const emptyFilesListCode = 18002;
 
 interface NativeAnalysisOptions {
   project?: string | string[];
@@ -114,88 +122,7 @@ function openCompiler(): { api: NativeApi; binding: NativeBinding } {
 // Raised only in fallback mode, while the process can still switch to the JS compiler.
 class IncompatibleProject extends Error {}
 
-// TypeScript's "Cannot find type definition file for '{0}'." diagnostic.
-const missingTypeLibraryCode = 2688;
-// TypeScript's "File '{0}' not found." diagnostic.
-const missingFileCode = 6053;
-
-// The package a missing `extends` names; relative and absolute paths are the project's own
-// mistakes.
-function missingPackageBase(diagnostic: NativeDiagnostic): string | undefined {
-  if (diagnostic.code !== missingFileCode) return undefined;
-  const missing = /'([^']+)'/.exec(diagnostic.text)?.[1];
-  return missing !== undefined && !/^(?:\.|\/|[a-z]:)/i.test(missing) ? missing : undefined;
-}
-
 const isExistingFile = (filename: string) => fs.statSync(filename, { throwIfNoEntry: false })?.isFile() === true;
-
-// TypeScript 7 removed `baseUrl`, so its mapping moves into `paths`, as in the TypeScript 7
-// migration. The parser has already resolved `baseUrl` against the config that declared it, even
-// through `extends`, and earlier compilers resolve every `paths` target against it; absolute
-// targets keep that meaning wherever `paths` was declared. Bare imports that match no pattern still
-// looked in `baseUrl`, which a catch-all pattern keeps, since the longest matching pattern wins.
-// The config on disk is left untouched.
-function withoutBaseUrl(options: CompilerOptions): CompilerOptions {
-  if (options.baseUrl === undefined) return options;
-  const { baseUrl, ...rest } = options;
-  const fromBaseUrl = (target: string) => normalizeSlashes(path.resolve(String(baseUrl), target));
-  const paths: Record<string, string[]> = { '*': [fromBaseUrl('*')] };
-  for (const [pattern, targets] of Object.entries(options.paths ?? {})) paths[pattern] = targets.map(fromBaseUrl);
-  return { ...rest, paths };
-}
-
-// TypeScript 7 rejects these options only to force their removal; dropping a value that is off, or
-// that only shaped emit, leaves the types the rules read unchanged. `esModuleInterop` and
-// `allowSyntheticDefaultImports` off only turn default imports of CommonJS modules from errors into
-// the module type, which TypeScript 7 always does.
-const removedWhenOff: (keyof CompilerOptions)[] = ['esModuleInterop', 'allowSyntheticDefaultImports', 'alwaysStrict'];
-const removedWhenSet: (keyof CompilerOptions)[] = ['downlevelIteration', 'outFile'];
-// Rejected as unknown options. `keyofStringsOnly` is absent because it changes the type of `keyof`.
-const unknownOptionsWithoutEffect = new Set([
-  'importsNotUsedAsValues',
-  'preserveValueImports',
-  'suppressImplicitAnyIndexErrors',
-  'suppressExcessPropertyErrors',
-  'noStrictGenericChecks',
-  'noImplicitUseStrict',
-  'charset',
-  'out',
-]);
-const unknownOptionCode = 5023;
-// TypeScript's ES5 target, which the TypeScript 7 enum no longer lists.
-const es5Target = 1;
-const es2015Target = 2;
-
-function isIgnorableUnknownOption(diagnostic: NativeDiagnostic): boolean {
-  if (diagnostic.code !== unknownOptionCode) return false;
-  const option = /'([^']+)'/.exec(diagnostic.text)?.[1];
-  return option !== undefined && unknownOptionsWithoutEffect.has(option);
-}
-
-// `node10` ignores package `exports`, as do the other choices TypeScript 7 offers except `bundler`,
-// which keeps node10's extensionless and directory-index imports and accepts `module` commonjs,
-// preserve and es2015+, so a commonjs project keeps its `module`. `nodenext` would also demand
-// `module: nodenext` and import extensions.
-// AMD, UMD and System are swapped for ESNext only beside an explicit node10, whose resolution they do not change;
-// without it they implied `classic`, which stays rejected. ES5 only moves to ES2015 when `lib` is
-// explicit, because the target otherwise picks the default libraries that the rules' types come
-// from.
-function withoutRemovedOptions(
-  options: CompilerOptions,
-  { ModuleKind, ModuleResolutionKind }: Pick<NativeBinding, 'ModuleKind' | 'ModuleResolutionKind'>,
-): CompilerOptions {
-  const result = { ...options };
-  for (const name of removedWhenOff) if (result[name] === false) delete result[name];
-  for (const name of removedWhenSet) delete result[name];
-  if (result.moduleResolution === ModuleResolutionKind.Node10) {
-    result.moduleResolution = ModuleResolutionKind.Bundler;
-    const needsModernModule =
-      result.module !== undefined && [ModuleKind.AMD, ModuleKind.UMD, ModuleKind.System].includes(result.module);
-    if (needsModernModule) result.module = ModuleKind.ESNext;
-  }
-  if (result.target === es5Target && result.lib !== undefined) result.target = es2015Target;
-  return result;
-}
 
 // With fallback, an unavailable compiler or a rejected config returns { fallback: true, reason }
 // with the caller's syntax restored, so the JS engine can run in this process.
@@ -253,6 +180,8 @@ function scanWithCompiler(
   let usesReferences = false;
   const multipleProjects = [project].flat().length > 1;
   const notedRootFiles = new Set<string>();
+  // Sources of folders whose config only references configs that are not generated yet.
+  const unpreparedSources: string[] = [];
   // Folders scanned with a config that leaves JavaScript out.
   const scopesWithoutJs = new Map<string, LeftOutScope>();
   // Folders whose files no program may have analyzed, listed once the programs are done.
@@ -343,7 +272,7 @@ function scanWithCompiler(
       const location = `${path.resolve(diagnostic.fileName)}(${line + 1},${character + 1})`;
       console.error(
         terminalSafe(
-          `Note: ${location} ${diagnostic.text} Checked with this config's own settings until it is installed.`,
+          `Note: ${location} ${diagnostic.text} Checked with this config's own settings until it is installed. ${generatedConfigHint(base)}`.trimEnd(),
         ),
       );
     }
@@ -536,31 +465,33 @@ function scanWithCompiler(
     // leaves the JavaScript out still has that JavaScript checked, so TS18003 waits for the final source count.
     const allowsJs = parsed.options.allowJs ?? parsed.options.checkJs;
     checkConfig(
-      parsed.errors?.filter(
-        (diagnostic) =>
-          !isIgnorableUnknownOption(diagnostic) &&
-          !(
-            diagnostic.code === noInputsCode &&
-            (components.length || allowNoSourceFiles || (!allowsJs && !explicit))
-          ) &&
-          !(diagnostic.code === emptyFilesListCode && allowNoSourceFiles),
+      parsed.errors?.filter((diagnostic) =>
+        isBlockingConfigError(diagnostic, {
+          toleratesNoInputs: components.length > 0 || allowNoSourceFiles || (!allowsJs && !explicit),
+          toleratesEmptyFilesList: allowNoSourceFiles,
+        }),
       ),
     );
     const missingBase = parsed.errors?.some((diagnostic) => missingPackageBase(diagnostic) !== undefined) ?? false;
     const compilerOptions = optionsWithFallbackJsx(parsed, missingBase);
     const options = withWorkspaceSources(withoutBaseUrl(withoutEmitOptions(compilerOptions)), path.dirname(filename));
-    if (parsed.projectReferences?.length) usesReferences = true;
-    for (const reference of parsed.projectReferences ?? []) {
-      visitConfig({ config: resolveConfig(reference.path), scope, explicit }, projects);
+    const references = planReferences((parsed.projectReferences ?? []).map((reference) => reference.path));
+    // With nothing of its own and nothing generated to delegate to, the folder is checked with standalone defaults.
+    // Declarations such as an `env.d.ts` and files that do not exist yet leave it with nothing to analyze.
+    const hasOwnSources = parsed.fileNames.some(
+      (file) => (isSourceInput(file) || isComponentFile(file)) && isExistingFile(file),
+    );
+    const checksFolder = references.unprepared.length > 0 && !references.followed.length && !hasOwnSources;
+    if (references.unprepared.length) {
+      console.error(terminalSafe(unpreparedReferencesNote(filename, references.unprepared, checksFolder)));
     }
-    // The companion jsconfig names the JavaScript the project checks, so its folder needs no fallback.
-    if (companion) scopesWithoutJs.delete(scope ?? path.dirname(filename));
-    else if (!allowsJs) {
-      const jsScope = scope ?? path.dirname(filename);
-      const leftOut = scopesWithoutJs.get(jsScope) ?? { configs: [], checksLeftOut: !explicit };
-      leftOut.configs.push(filename);
-      scopesWithoutJs.set(jsScope, leftOut);
+    if (references.followed.length) usesReferences = true;
+    for (const reference of references.followed) {
+      visitConfig({ config: resolveConfig(reference), scope, explicit }, projects);
     }
+    const folder = { config: filename, scope, explicit, excludedRoots };
+    if (checksFolder) unpreparedSources.push(...unpreparedFolderSources(folder, isComponentFile));
+    recordJavaScriptBoundary(scopesWithoutJs, folder, { companion, allowsJs, checksFolder });
     const existing = existingRootFiles(filename, parsed.fileNames, isExistingFile, notedRootFiles);
     if (!standaloneScope && analyzers?.some(({ pillar }) => pillar === 'reliability')) {
       for (const folder of sweptFolders({ config: filename, scope, explicit, fileNames: existing })) {
@@ -620,7 +551,11 @@ function scanWithCompiler(
     const configless = standaloneFiles.filter(
       (filename) => !isScanned(filename) && (!onlyFiles || onlyFiles(filename)),
     );
-    scan([...leftOut.files, ...configless], standaloneOptions, () => true);
+    const swept = new Set([...leftOut.files, ...configless]);
+    const unprepared = unpreparedSources.filter(
+      (filename) => !isScanned(filename) && !swept.has(filename) && (!onlyFiles || onlyFiles(filename)),
+    );
+    scan([...leftOut.files, ...configless, ...unprepared], standaloneOptions, () => true);
     leftOut.note();
     const standaloneCoverage = { checked: 0, skipped: 0, excluded: 0 };
     const firstStandaloneSkip = skippedFiles.length;

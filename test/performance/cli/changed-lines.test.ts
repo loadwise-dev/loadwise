@@ -8,6 +8,7 @@ import { collectChangedLines, keepChangedFindings, fileKey } from '../../../lib/
 import { parseReport } from '../../types/cli-report.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { fixAllCommand } from '../../../lib/shared/fix/fix-command.js';
+import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const slowExample = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -32,6 +33,7 @@ test('findings are kept only when their line range overlaps a changed range', ()
 
 function gitRepository(context: TestContext) {
   const root = tempDirectory(context, 'loadwise-changed-');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const git = (...args: string[]) =>
     spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: root, encoding: 'utf8' });
   git('init', '-q');
@@ -63,6 +65,7 @@ test('source-only changed ranges include Vue and Svelte scripts', (context) => {
 
 test('a changed-line fix command cannot turn an explicit root config into a workspace scan', (context) => {
   const root = tempDirectory(context, 'loadwise-changed-workspaces-');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const config = path.join(root, 'tsconfig.json');
   fs.writeFileSync(config, '{"include":["*.ts"]}');
   fs.writeFileSync(path.join(root, 'package.json'), '{"workspaces":["packages/*"]}');
@@ -73,6 +76,7 @@ test('a changed-line fix command cannot turn an explicit root config into a work
 
 test('a changed-line fix command cannot widen an explicit config to include its companion', (context) => {
   const root = tempDirectory(context, 'loadwise-changed-companion-');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const configs = ['tsconfig.json', 'jsconfig.json'].map((name) => path.join(root, name));
   for (const config of configs) fs.writeFileSync(config, '{}');
   const values = { 'changed-since': 'HEAD', workspace: [], engine: 'js' };

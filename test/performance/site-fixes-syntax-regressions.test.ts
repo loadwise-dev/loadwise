@@ -105,6 +105,30 @@ test('effect cleanup separates a semicolonless last statement and preserves fetc
   }
 });
 
+test('a request that may write gets no abort controller, as aborting it can cancel the write', () => {
+  const effect = (options: string) =>
+    `useEffect(() => { fetch(url, { ${options} }).catch((error) => { if (error.name === 'AbortError') return; throw error; }); }, [id])`;
+  for (const options of ["method: 'POST'", 'method: "delete"', 'method: verb', 'method', "'method': `PUT`"]) {
+    assert.equal(rewrite('react-fetch-in-effect-no-abort', effect(options), 'fetch'), undefined, options);
+  }
+  for (const options of ["method: 'GET'", "cache: 'no-store'"]) {
+    assert.match(rewrite('react-fetch-in-effect-no-abort', effect(options), 'fetch') ?? '', /controller\.abort\(\)/);
+  }
+});
+
+test('the inserted abort controller takes the effect body indentation', () => {
+  const nested = `useEffect(() => {\n    if (id) {\n      fetch(url);\n    }\n  }, [id]);`;
+  assert.match(
+    rewrite('react-fetch-in-effect-no-abort', nested, 'fetch') ?? '',
+    /\{\n {4}const controller = new AbortController\(\);\n {4}if/,
+  );
+  const tabs = `useEffect(() => {\n\t\tfetch(url);\n\t}, []);`;
+  assert.match(
+    rewrite('react-fetch-in-effect-no-abort', tabs, 'fetch') ?? '',
+    /\{\n\t\tconst controller = new AbortController\(\);/,
+  );
+});
+
 test('optional subscriptions short-circuit before the inserted pipe', () => {
   for (const receiver of ['obs$', 'obs$.pipe(filter)']) {
     const source = `import { takeUntilDestroyed } from '@angular/core/rxjs-interop';

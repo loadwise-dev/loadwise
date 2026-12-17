@@ -851,3 +851,120 @@ export async function trigger(request: { body: { pair: readonly [string, string]
   ];
   for (const body of bounded) assert.deepEqual(findings(body), [], body);
 });
+
+const promiseAllFindings = (source: string) =>
+  lint(source).filter((finding) => finding.ruleId === 'unbounded-promise-all');
+
+test('unbounded-promise-all accepts runners started up to a concurrency cap', () => {
+  const source = `export async function mapLimit(list: string[], concurrency: number, run: () => Promise<void>) {
+    const runners: Promise<void>[] = [];
+    for (let i = 0; i < Math.min(concurrency, list.length); i++) {
+      runners.push(run());
+    }
+    await Promise.all(runners);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 0);
+});
+
+test('unbounded-promise-all still reports promises pushed once per input item', () => {
+  const source = `export async function mapAll(list: string[], other: string[], run: (item: string) => Promise<void>) {
+    const byLength: Promise<void>[] = [];
+    for (let i = 0; i < Math.min(other.length, list.length); i++) {
+      byLength.push(run(list[i]));
+    }
+    const byItem: Promise<void>[] = [];
+    for (const item of list) {
+      byItem.push(run(item));
+    }
+    await Promise.all(byLength);
+    await Promise.all(byItem);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 2);
+});
+
+test('unbounded-promise-all accepts one promise per entry of a short private list', () => {
+  const source = `const transports = [{ send: (id: string) => Promise.resolve(id) }, { send: (id: string) => Promise.resolve(id) }];
+  export async function publish(id: string) {
+    const pending: Promise<string>[] = [];
+    for (const transport of transports) {
+      pending.push(transport.send(id));
+    }
+    return Promise.all(pending);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 0);
+});
+
+test('unbounded-promise-all reports loops over a list that can grow', () => {
+  const source = `const transports = [{ send: (id: string) => Promise.resolve(id) }];
+  export function register(transport: { send: (id: string) => Promise<string> }) {
+    transports.push(transport);
+  }
+  export async function publish(id: string) {
+    const pending: Promise<string>[] = [];
+    for (const transport of transports) {
+      pending.push(transport.send(id));
+    }
+    return Promise.all(pending);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 1);
+});
+
+test('unbounded-promise-all accepts a filtered short literal that is only measured', () => {
+  const source = `export async function shutdown(first?: () => Promise<void>, second?: () => Promise<void>) {
+    const pending = [first?.(), second?.()].filter((promise) => promise !== undefined);
+    if (pending.length === 0) return;
+    await Promise.all(pending);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 0);
+});
+
+test('unbounded-promise-all reports a filtered list that is also handed elsewhere', () => {
+  const source = `export async function shutdown(items: Array<() => Promise<void>>, track: (list: Promise<void>[]) => void) {
+    const pending = items.map((item) => item()).filter(Boolean);
+    track(pending);
+    await Promise.all(pending);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 1);
+});
+
+test('unbounded-promise-all does not treat a const alias of another collection size as a cap', () => {
+  const source = `export async function mapAll(list: string[], other: string[], run: (item: string) => Promise<void>) {
+    const count = other.length;
+    const { length: otherSize } = other;
+    const byAlias: Promise<void>[] = [];
+    for (let i = 0; i < Math.min(count, list.length); i++) {
+      byAlias.push(run(list[i]));
+    }
+    const byDestructured: Promise<void>[] = [];
+    for (let i = 0; i < Math.min(otherSize, list.length); i++) {
+      byDestructured.push(run(list[i]));
+    }
+    await Promise.all(byAlias);
+    await Promise.all(byDestructured);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 2);
+});
+
+test('unbounded-promise-all analyses a batch declared and awaited inside a short literal loop', () => {
+  const source = `export {};
+const items = ['a', 'b'];
+
+for (const id of items) {
+  const jobs: Promise<void>[] = [];
+  jobs.push(Promise.resolve());
+  await Promise.all(jobs);
+  await Promise.all(jobs);
+}`;
+  assert.doesNotThrow(() => promiseAllFindings(source));
+});
+
+test('unbounded-promise-all does not treat a request-controlled operand as a concurrency cap', () => {
+  const source = `export async function mapAll(req: { query: { limit: number } }, list: string[], run: (item: string) => Promise<void>) {
+    const runners: Promise<void>[] = [];
+    for (let i = 0; i < Math.min(req.query.limit, list.length); i++) {
+      runners.push(run(list[i]));
+    }
+    await Promise.all(runners);
+  }`;
+  assert.equal(promiseAllFindings(source).length, 1);
+});

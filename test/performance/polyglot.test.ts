@@ -10,6 +10,7 @@ import { checkPolyglot } from '../../lib/performance/polyglot.js';
 import { parseAstGrepMatch, retryCompatibility } from '../../lib/shared/analysis/polyglot-compatibility.js';
 import { fileOf } from '../types/finding-fix.js';
 import { nativeAvailable, nativeOnly } from '../shared/optional-ast-grep.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 test('ast-grep stdout tolerates blank lines and warnings without hiding damaged matches', () => {
   const match = {
@@ -25,8 +26,11 @@ test('ast-grep stdout tolerates blank lines and warnings without hiding damaged 
   assert.throws(() => parseAstGrepMatch('{}'), /incomplete match/);
 });
 
+const optIn: { rules: Record<string, string> } = JSON.parse(reviewFirstOptInConfig);
+
 function fixture(context: TestContext, files: Record<string, string | Buffer>) {
   const directory = tempDirectory(context, 'perfcheck polyglot ');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), content);
   return directory;
 }
@@ -288,7 +292,7 @@ test('polyglot reports parser error nodes as invalid inputs', nativeOnly, async 
     'Bad.cs': 'class Broken { void ??? }',
     'bad.rs': 'fn ??? {',
   });
-  for (const filename of fs.readdirSync(directory)) {
+  for (const filename of fs.readdirSync(directory).filter((name) => name !== 'loadwise.config.json')) {
     await assert.rejects(checkPolyglot([path.join(directory, filename)]), /invalid or unsupported syntax/);
   }
 });
@@ -582,7 +586,7 @@ test(
     );
     fs.writeFileSync(path.join(project, 'src', '_skip.py'), 'from (\n');
     const config = path.join(project, 'loadwise.config.json');
-    fs.writeFileSync(config, JSON.stringify({ ignore: ['**/_*'] }));
+    fs.writeFileSync(config, JSON.stringify({ ...optIn, ignore: ['**/_*'] }));
     const run = spawnSync(
       process.execPath,
       [packagePath('dist/bin/loadwise.js'), 'perf', 'polyglot', '.', '--loadwise-config', config, '--json'],
@@ -605,7 +609,7 @@ test('polyglot excludes configured ignore globs before parsing across perf, rel,
   );
   fs.writeFileSync(path.join(project, 'generated', 'nested', 'unfinished.py'), 'from (\n');
   const localConfig = path.join(project, 'loadwise.config.json');
-  fs.writeFileSync(localConfig, JSON.stringify({ ignore: ['generated/**'] }));
+  fs.writeFileSync(localConfig, JSON.stringify({ ...optIn, ignore: ['generated/**'] }));
 
   for (const pillar of ['perf', 'rel', 'sec']) {
     const run = spawnSync(
@@ -622,7 +626,7 @@ test('polyglot excludes configured ignore globs before parsing across perf, rel,
   }
 
   const externalConfig = path.join(externalConfigDir, 'loadwise.config.json');
-  fs.writeFileSync(externalConfig, JSON.stringify({ ignore: ['../project/generated/**'] }));
+  fs.writeFileSync(externalConfig, JSON.stringify({ ...optIn, ignore: ['../project/generated/**'] }));
   const externalRun = spawnSync(
     process.execPath,
     [packagePath('dist/bin/loadwise.js'), 'perf', 'polyglot', '.', '--loadwise-config', externalConfig, '--json'],
@@ -654,7 +658,9 @@ def collect(items):
   const regexRule = 'python-fixed-regex-in-loop';
   const configFile = 'loadwise.config.json';
   const config = {
-    rules: { [copyRule]: 'off' },
+    // The opt-in shows the rules hidden by default at their normal level.
+    ...optIn,
+    rules: { ...optIn.rules, [copyRule]: 'off' },
     overrides: [{ files: ['strict.py'], rules: { [copyRule]: 'warn' } }],
   };
   const root = fixture(context, { 'ordinary.py': source, 'strict.py': source, [configFile]: JSON.stringify(config) });

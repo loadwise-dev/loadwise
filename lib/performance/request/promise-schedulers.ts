@@ -4,8 +4,10 @@ import { hasPromiseType } from '../async/awaits.js';
 import { mayWriteLimit } from './http-options-writes.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { effectiveProperty, isUnshadowedGlobal, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { constSource, containsMatchingNode, identifiersByName, valueSymbol } from './phase5-ast.js';
-import type { CallExpression, CatchClause, Expression, Identifier, Node } from 'typescript';
+import { smallLiteralLimit } from '../collections/collection-bindings.js';
+import { isRequestPayload } from '../analysis/request-sources.js';
+import { constSource, containsMatchingNode, identifiersByName, isGlobalMethodCall, valueSymbol } from './phase5-ast.js';
+import type { CallExpression, CatchClause, Expression, Identifier, Node, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 function mappingCallback(input: Expression) {
@@ -226,4 +228,232 @@ function sharedSemaphoreCoverage(input: Expression, checker: CheckerAdapter): fa
   return guard.catchClause && !isSynchronousRethrow(guard.catchClause, checker) ? 'try' : 'mapper';
 }
 
-export { mappedTask, schedulesLimitedWork, sharedSemaphoreCoverage };
+const NON_MUTATING_LIST_MEMBERS = new Set([
+  'length',
+  'map',
+  'filter',
+  'forEach',
+  'some',
+  'every',
+  'find',
+  'includes',
+  'indexOf',
+  'join',
+]);
+
+function isExported(declaration: Node): boolean {
+  const statement = declaration.parent.parent;
+  return (
+    ts.isVariableStatement(statement) && !!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+  );
+}
+
+// A private const list of a few literal entries that is only read, so a loop over it has a fixed trip count.
+function isSmallReadOnlyLiteralList(list: Expression, checker: CheckerAdapter): boolean {
+  const value = unwrapExpression(list);
+  if (!ts.isIdentifier(value)) return false;
+  const source = constSource(value, checker);
+  const binding = valueSymbol(value, checker);
+  const declaration = binding?.valueDeclaration;
+  if (
+    !source ||
+    !ts.isArrayLiteralExpression(source) ||
+    source.elements.length > smallLiteralLimit ||
+    source.elements.some(ts.isSpreadElement) ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    isExported(declaration)
+  )
+    return false;
+  return (identifiersByName(value.getSourceFile()).get(value.text) ?? []).every((reference) => {
+    if (reference === declaration.name || valueSymbol(reference, checker) !== binding) return true;
+    const parent = reference.parent;
+    if (ts.isForOfStatement(parent)) return parent.expression === reference;
+    return (
+      ts.isPropertyAccessExpression(parent) &&
+      parent.expression === reference &&
+      NON_MUTATING_LIST_MEMBERS.has(parent.name.text) &&
+      !ts.isAssignmentTarget(parent)
+    );
+  });
+}
+
+function isCountUp(incrementor: Expression | undefined, counter: Identifier): boolean {
+  const step = unwrapExpression(incrementor);
+  if (!step) return false;
+  if (ts.isPostfixUnaryExpression(step) || ts.isPrefixUnaryExpression(step))
+    return (
+      step.operator === ts.SyntaxKind.PlusPlusToken &&
+      ts.isIdentifier(step.operand) &&
+      step.operand.text === counter.text
+    );
+  return (
+    ts.isBinaryExpression(step) &&
+    step.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken &&
+    ts.isIdentifier(step.left) &&
+    step.left.text === counter.text &&
+    ts.isNumericLiteral(step.right) &&
+    step.right.text === '1'
+  );
+}
+
+function writesCounter(body: Node, counter: Identifier, checker: CheckerAdapter): boolean {
+  const symbol = valueSymbol(counter, checker);
+  return containsMatchingNode(
+    body,
+    (node) =>
+      ts.isIdentifier(node) &&
+      node.text === counter.text &&
+      valueSymbol(node, checker) === symbol &&
+      (ts.isAssignmentTarget(node) ||
+        ((ts.isPrefixUnaryExpression(node.parent) || ts.isPostfixUnaryExpression(node.parent)) &&
+          (node.parent.operator === ts.SyntaxKind.PlusPlusToken ||
+            node.parent.operator === ts.SyntaxKind.MinusMinusToken))),
+  );
+}
+
+// `for (let i = 0; i < Math.min(limit, items.length); i++)` starts at most `limit` workers. Taking the
+// minimum of two collection sizes bounds nothing, so one operand must not be a size read.
+function isCappedCountLoop(loop: Node, checker: CheckerAdapter): boolean {
+  if (
+    !ts.isForStatement(loop) ||
+    !loop.condition ||
+    !loop.initializer ||
+    !ts.isVariableDeclarationList(loop.initializer)
+  )
+    return false;
+  const [counterDeclaration] = loop.initializer.declarations;
+  const start = counterDeclaration?.initializer;
+  if (loop.initializer.declarations.length !== 1 || !ts.isIdentifier(counterDeclaration.name)) return false;
+  if (!start || !ts.isNumericLiteral(start) || start.text !== '0') return false;
+  const condition = unwrapExpression(loop.condition);
+  if (
+    !ts.isBinaryExpression(condition) ||
+    condition.operatorToken.kind !== ts.SyntaxKind.LessThanToken ||
+    !ts.isIdentifier(condition.left) ||
+    condition.left.text !== counterDeclaration.name.text
+  )
+    return false;
+  const cap = unwrapExpression(condition.right);
+  if (!ts.isCallExpression(cap) || !isGlobalMethodCall(cap, 'Math', 'min', checker)) return false;
+  return (
+    cap.arguments.some(
+      (argument) =>
+        !ts.isSpreadElement(argument) && !isSizeRead(argument, checker) && !isRequestDerived(argument, checker),
+    ) &&
+    isCountUp(loop.incrementor, counterDeclaration.name) &&
+    !writesCounter(loop.statement, counterDeclaration.name, checker)
+  );
+}
+
+// A request-controlled operand, such as `req.query.limit`, is as unbounded as the collection it is meant to cap.
+function isRequestDerived(argument: Expression, checker: CheckerAdapter): boolean {
+  return containsMatchingNode(
+    unwrapExpression(argument),
+    (node) => ts.isPropertyAccessExpression(node) && isRequestPayload(node, checker),
+  );
+}
+
+const sizeProperties = new Set(['length', 'size']);
+const maxAliasDepth = 8;
+
+// A collection size read directly or through a chain of const aliases, as in `const count = other.length`.
+// Anything mentioning a size, such as `other.length * 2`, scales with that collection and caps nothing.
+function isSizeRead(argument: Expression, checker: CheckerAdapter, depth = 0): boolean {
+  const value = unwrapExpression(argument);
+  if (containsMatchingNode(value, (node) => ts.isPropertyAccessExpression(node) && sizeProperties.has(node.name.text)))
+    return true;
+  if (!ts.isIdentifier(value) || depth >= maxAliasDepth) return false;
+  const declaration = valueSymbol(value, checker)?.declarations?.[0];
+  if (declaration && ts.isBindingElement(declaration)) {
+    const property = declaration.propertyName ?? declaration.name;
+    if (ts.isIdentifier(property) && sizeProperties.has(property.text)) return true;
+  }
+  const source = constSource(value, checker);
+  return source !== undefined && isSizeRead(source, checker, depth + 1);
+}
+
+function isBoundedLoop(loop: Node, checker: CheckerAdapter): boolean {
+  if (ts.isForOfStatement(loop)) return !loop.awaitModifier && isSmallReadOnlyLiteralList(loop.expression, checker);
+  return isCappedCountLoop(loop, checker);
+}
+
+// Whether every append to `batch` runs at most a fixed number of times per loop with a proven trip
+// count, such as one worker per entry of a short private list or one runner up to a concurrency cap.
+function isLoopBoundedBatch(batch: Identifier, checker: CheckerAdapter): boolean {
+  const source = constSource(batch, checker);
+  const binding = valueSymbol(batch, checker);
+  const declaration = binding?.valueDeclaration;
+  if (
+    !source ||
+    !ts.isArrayLiteralExpression(source) ||
+    source.elements.length > 0 ||
+    !declaration ||
+    !ts.isVariableDeclaration(declaration)
+  )
+    return false;
+  const scope = declaration.parent.parent.parent;
+  if (!ts.isBlock(scope)) return false;
+  const pushes = (identifiersByName(scope).get(batch.text) ?? []).filter(
+    (reference) => reference !== declaration.name && reference !== batch && valueSymbol(reference, checker) === binding,
+  );
+  // The batch handed to Promise.all is found among the references, so only pushes are expected here.
+  const appended = pushes.filter((reference) => !isPromiseAllArgument(reference, checker));
+  return appended.length > 0 && appended.every((reference) => isPushInBoundedLoop(reference, scope, checker));
+}
+
+function isPromiseAllArgument(reference: Identifier, checker: CheckerAdapter): boolean {
+  const call = reference.parent;
+  return (
+    ts.isCallExpression(call) &&
+    call.arguments.includes(reference) &&
+    isGlobalMethodCall(call, 'Promise', 'all', checker)
+  );
+}
+
+function isPushInBoundedLoop(reference: Identifier, scope: Node, checker: CheckerAdapter): boolean {
+  const member = reference.parent;
+  if (!ts.isPropertyAccessExpression(member) || member.expression !== reference || member.name.text !== 'push')
+    return false;
+  const call = member.parent;
+  if (!ts.isCallExpression(call) || call.expression !== member || !ts.isExpressionStatement(call.parent)) return false;
+  if (call.arguments.some(ts.isSpreadElement)) return false;
+  let owner: Node = call.parent.parent;
+  // A push straight in the declaring block has no loop of its own; climbing past it would find a loop
+  // that encloses the declaration and repeats with a fresh batch rather than bounding this one.
+  while (owner !== scope && (ts.isBlock(owner) || ts.isIfStatement(owner) || ts.isTryStatement(owner)))
+    owner = owner.parent;
+  if (owner === scope || !isBoundedLoop(owner, checker)) return false;
+  // Any further loop between this one and the declaring block repeats the whole bounded loop.
+  for (let outer: Node | undefined = owner.parent; outer !== scope; outer = outer.parent) {
+    if (!outer || ts.isFunctionLike(outer) || isLoopNode(outer)) return false;
+  }
+  return true;
+}
+
+function isLoopNode(node: Node): node is Statement {
+  return (
+    ts.isForStatement(node) ||
+    ts.isForOfStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isWhileStatement(node) ||
+    ts.isDoStatement(node)
+  );
+}
+
+// A const that is only ever measured, so its transforms keep the bound of the literal they start from.
+function isOnlyMeasured(identifier: Identifier, checker: CheckerAdapter): Expression | undefined {
+  const source = constSource(identifier, checker);
+  const binding = valueSymbol(identifier, checker);
+  const declaration = binding?.valueDeclaration;
+  if (!source || !declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
+  const unmeasured = (identifiersByName(identifier.getSourceFile()).get(identifier.text) ?? []).some((reference) => {
+    if (reference === declaration.name || reference === identifier || valueSymbol(reference, checker) !== binding)
+      return false;
+    const parent = reference.parent;
+    return !(ts.isPropertyAccessExpression(parent) && parent.expression === reference && parent.name.text === 'length');
+  });
+  return unmeasured ? undefined : source;
+}
+
+export { isLoopBoundedBatch, isOnlyMeasured, mappedTask, schedulesLimitedWork, sharedSemaphoreCoverage };

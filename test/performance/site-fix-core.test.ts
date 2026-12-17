@@ -49,6 +49,7 @@ test('a finding in a non-JS file gets the raw text and no parsed node', (context
   assert.deepEqual(fix, {
     changes: [{ file: schema, line: 3, before: '}', after: '  @@index([userId])\n}' }],
     note: 'Check the index.',
+    safety: 'safe',
   });
 });
 

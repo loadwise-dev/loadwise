@@ -2,6 +2,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { enclosingRequestHandler } from '../request/request-handlers.js';
 import { findRepeatOwner } from './repeated.js';
 import { syncCallback } from './collection-bindings.js';
+import { isTestSource } from '../analysis/review-context.js';
 import { workspaceScopedPath } from '../../shared/analysis/execution-context.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import {
@@ -233,6 +234,8 @@ function isModuleInitialization(node: Node, checker: CheckerAdapter): boolean {
 function check(node: Node, context: PerformanceRuleContext): void {
   const input = roundTripInput(node, context.checker);
   if (!input) return;
+  // Test fixtures round-trip small values on purpose, for example to simulate persistence.
+  if (isTestSource(node.getSourceFile().fileName)) return;
   // A one-off clone at startup or in a script is cheap; only per-request or per-item clones add up.
   if (
     !enclosingRequestHandler(node) &&

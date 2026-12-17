@@ -9,9 +9,11 @@ import { checkPolyglot } from '../../lib/performance/polyglot.js';
 import type { FileMap } from '../types/project-files.js';
 import { nativeOnly } from '../shared/optional-ast-grep.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 function fixture(context: TestContext, files: FileMap): string {
   const directory = tempDirectory(context, 'loadwise perf polyglot v2 ');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), content);
   return directory;
 }

@@ -1,7 +1,8 @@
+import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 // Signature text of a generated batch sibling: modifiers, parameters with the item one turned into
 // a list, and the return type.
 import { ts, textOf } from './helpers.js';
-import type { ParameterDeclaration, SyntaxKind, TypeNode } from 'typescript';
+import type { ParameterDeclaration, TypeNode } from 'typescript';
 import type { HelperFunction } from '../types/helper-function.js';
 
 interface SignatureInput {
@@ -18,7 +19,7 @@ function arrayType(typeNode: TypeNode): string {
   return ts.isUnionTypeNode(typeNode) || ts.isFunctionTypeNode(typeNode) ? `(${text})[]` : `${text}[]`;
 }
 
-const keptModifierKinds: ReadonlySet<SyntaxKind> = new Set([
+const keptModifierKinds = syntaxKindSet(() => [
   ts.SyntaxKind.PrivateKeyword,
   ts.SyntaxKind.ProtectedKeyword,
   ts.SyntaxKind.PublicKeyword,

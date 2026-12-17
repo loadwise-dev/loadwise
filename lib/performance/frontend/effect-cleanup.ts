@@ -10,7 +10,7 @@ import {
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
 import { walkSkippingFunctions } from './frontend-helpers.js';
 import { isTimerGlobal } from './lifecycle-frameworks.js';
-import type { CaseOrDefaultClause, Expression, Node, ReturnStatement, Statement } from 'typescript';
+import type { CaseOrDefaultClause, Expression, Identifier, Node, ReturnStatement, Statement } from 'typescript';
 import type { CheckerAdapter } from '../../shared/types.js';
 
 // A const object can still change. Only follow one when the listener calls are its only uses.
@@ -163,6 +163,47 @@ export function handleTarget(acquisition: Node): Expression | undefined {
     return ts.skipOuterExpressions(owner.left);
 }
 
+function flagSymbol(flag: Identifier, checker: CheckerAdapter) {
+  return ts.isShorthandPropertyAssignment(flag.parent)
+    ? checker.getShorthandAssignmentValueSymbol(flag.parent)
+    : checker.getSymbolAtLocation(flag);
+}
+
+// `{ capture }` on both calls: the flag is unknown, but it is the same unchanged variable on both sides.
+function sameCaptureVariable(
+  acquisitionOptions: Expression | undefined,
+  releaseOptions: Expression | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  const flags = [acquisitionOptions, releaseOptions].map((options) => {
+    const value = options && ts.skipOuterExpressions(options);
+    if (!value || !ts.isObjectLiteralExpression(value)) return;
+    if (value.properties.some((property) => ts.isSpreadAssignment(property) || ts.isMethodDeclaration(property)))
+      return;
+    const property = value.properties.find(
+      (candidate) =>
+        (ts.isShorthandPropertyAssignment(candidate) && candidate.name.text === 'capture') ||
+        (ts.isPropertyAssignment(candidate) &&
+          !ts.isComputedPropertyName(candidate.name) &&
+          candidate.name.text === 'capture'),
+    );
+    if (!property) return;
+    const flag = ts.isShorthandPropertyAssignment(property)
+      ? property.name
+      : ts.isPropertyAssignment(property) &&
+          !ts.isComputedPropertyName(property.name) &&
+          property.name.text === 'capture'
+        ? ts.skipOuterExpressions(property.initializer)
+        : undefined;
+    return flag && ts.isIdentifier(flag) ? flag : undefined;
+  });
+  const [first, second] = flags;
+  if (!first || !second) return false;
+  const symbol = flagSymbol(first, checker);
+  if (!symbol || symbol !== flagSymbol(second, checker)) return false;
+  return referencesOf(first, first.getSourceFile(), checker).every((reference) => !ts.isAssignmentTarget(reference));
+}
+
 export function releases(acquisition: Node, method: string, release: Expression, checker: CheckerAdapter): boolean {
   if (!ts.isCallExpression(release)) return false;
   if (method === 'removeEventListener') {
@@ -173,10 +214,15 @@ export function releases(acquisition: Node, method: string, release: Expression,
       release.expression.name.text !== method
     )
       return false;
-    const capture = listenerCapture(listenerOptions(acquisition.arguments[2], checker));
+    const acquisitionOptions = listenerOptions(acquisition.arguments[2], checker);
+    const releaseOptions = listenerOptions(release.arguments[2], checker);
+    const capture = listenerCapture(acquisitionOptions);
+    const sameCapture =
+      capture === undefined
+        ? sameCaptureVariable(acquisitionOptions, releaseOptions, checker)
+        : capture === listenerCapture(releaseOptions);
     return (
-      capture !== undefined &&
-      capture === listenerCapture(listenerOptions(release.arguments[2], checker)) &&
+      sameCapture &&
       sameValue(acquisition.expression.expression, release.expression.expression, checker) &&
       sameValue(acquisition.arguments[0], release.arguments[0], checker) &&
       sameSnapshot(acquisition.arguments[1], release.arguments[1], checker)
@@ -225,24 +271,44 @@ function disposesOnEveryPath(
   statement: Statement,
   continuation: boolean,
   matches: (expression: Expression) => boolean,
+  handleGuard: (condition: Expression) => HandleGuard | undefined,
 ): boolean {
   if (ts.isBlock(statement))
-    return statement.statements.reduceRight((next, child) => disposesOnEveryPath(child, next, matches), continuation);
-  if (ts.isIfStatement(statement))
-    return (
-      disposesOnEveryPath(statement.thenStatement, continuation, matches) &&
-      (statement.elseStatement ? disposesOnEveryPath(statement.elseStatement, continuation, matches) : continuation)
+    return statement.statements.reduceRight(
+      (next, child) => disposesOnEveryPath(child, next, matches, handleGuard),
+      continuation,
     );
+  if (ts.isIfStatement(statement)) {
+    const thenDisposes = disposesOnEveryPath(statement.thenStatement, continuation, matches, handleGuard);
+    // `if (timer) clearInterval(timer)` and `if (!timer) return`: a handle that was never assigned has
+    // nothing to release.
+    const guard = statement.elseStatement ? undefined : handleGuard(statement.expression);
+    if (guard === 'absent') return continuation;
+    if (guard === 'present') return thenDisposes || continuation;
+    return (
+      thenDisposes &&
+      (statement.elseStatement
+        ? disposesOnEveryPath(statement.elseStatement, continuation, matches, handleGuard)
+        : continuation)
+    );
+  }
   if (ts.isReturnStatement(statement)) return !!statement.expression && matches(statement.expression);
   if (ts.isExpressionStatement(statement)) return continuation || matches(statement.expression);
   return continuation && !mayExit(statement);
 }
 
-function returnedDisposes(expression: Expression | undefined, matches: (release: Expression) => boolean): boolean {
+function returnedDisposes(
+  expression: Expression | undefined,
+  matches: (release: Expression) => boolean,
+  handleGuard: (condition: Expression) => HandleGuard | undefined,
+): boolean {
   if (!expression) return false;
   const disposer = ts.skipOuterExpressions(expression);
   if (ts.isConditionalExpression(disposer))
-    return returnedDisposes(disposer.whenTrue, matches) && returnedDisposes(disposer.whenFalse, matches);
+    return (
+      returnedDisposes(disposer.whenTrue, matches, handleGuard) &&
+      returnedDisposes(disposer.whenFalse, matches, handleGuard)
+    );
   if (!ts.isArrowFunction(disposer) && !ts.isFunctionExpression(disposer)) {
     // A helper can own the resource even if its implementation is outside this callback.
     return (
@@ -252,18 +318,68 @@ function returnedDisposes(expression: Expression | undefined, matches: (release:
     );
   }
   if (disposer.asteriskToken) return false;
-  return ts.isBlock(disposer.body) ? disposesOnEveryPath(disposer.body, false, matches) : matches(disposer.body);
+  return ts.isBlock(disposer.body)
+    ? disposesOnEveryPath(disposer.body, false, matches, handleGuard)
+    : matches(disposer.body);
+}
+
+type HandleGuard = 'present' | 'absent';
+
+// `handle` or `handle !== undefined` hold something to release; `!handle` or `handle === null` do not.
+function handleGuardOf(condition: Expression, handle: Expression, checker: CheckerAdapter): HandleGuard | undefined {
+  const test = ts.skipOuterExpressions(condition);
+  if (ts.isPrefixUnaryExpression(test) && test.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = handleGuardOf(test.operand, handle, checker);
+    return inner && (inner === 'present' ? 'absent' : 'present');
+  }
+  if (!ts.isBinaryExpression(test)) return sameValue(test, handle, checker) ? 'present' : undefined;
+  const { kind } = test.operatorToken;
+  const isNotEqual =
+    kind === ts.SyntaxKind.ExclamationEqualsToken || kind === ts.SyntaxKind.ExclamationEqualsEqualsToken;
+  const isEqual = kind === ts.SyntaxKind.EqualsEqualsToken || kind === ts.SyntaxKind.EqualsEqualsEqualsToken;
+  const other = ts.skipOuterExpressions(test.right);
+  const isAbsentValue =
+    other.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(other) && other.text === 'undefined');
+  if (!(isNotEqual || isEqual) || !isAbsentValue || !sameValue(test.left, handle, checker)) return;
+  return isNotEqual ? 'present' : 'absent';
+}
+
+// `window.addEventListener(...)` as a statement or `const timer = setInterval(...)`.
+function acquiringStatement(site: Node): Statement | undefined {
+  const holder = outermostExpression(site).parent;
+  const statement =
+    ts.isVariableDeclaration(holder) && ts.isVariableDeclarationList(holder.parent)
+      ? holder.parent.parent
+      : ts.isBinaryExpression(holder)
+        ? holder.parent
+        : holder;
+  return ts.isExpressionStatement(statement) || ts.isVariableStatement(statement) ? statement : undefined;
+}
+
+// Only a registration with the same capture flag is released by the same `removeEventListener` call.
+function isSiblingRegistration(statement: Statement, site: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false;
+  const callee = statement.expression.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'addEventListener') return false;
+  if (!ts.isCallExpression(site)) return false;
+  const capture = listenerCapture(listenerOptions(site.arguments[2], checker));
+  return (
+    capture !== undefined && capture === listenerCapture(listenerOptions(statement.expression.arguments[2], checker))
+  );
 }
 
 // A top-level effect branch can fall through when it did not acquire the resource.
-function directBranchDisposer(body: Node, site: Node): Expression | undefined {
-  const acquisition = site.parent;
-  if (!ts.isExpressionStatement(acquisition)) return;
+function directBranchDisposer(body: Node, site: Node, checker: CheckerAdapter): Expression | undefined {
+  const acquisition = acquiringStatement(site);
+  if (!acquisition) return;
   const branch = acquisition.parent;
   if (!ts.isBlock(branch) || !ts.isIfStatement(branch.parent) || branch.parent.parent !== body) return;
   const following = branch.statements.slice(branch.statements.indexOf(acquisition) + 1);
-  // An intervening operation can fail before React receives the cleanup.
-  const next = following.find((statement) => !ts.isEmptyStatement(statement));
+  // An intervening operation can fail before React receives the cleanup. Registering another listener on
+  // the same branch is the exception: both registrations belong to the one cleanup.
+  const next = following.find(
+    (statement) => !ts.isEmptyStatement(statement) && !isSiblingRegistration(statement, site, checker),
+  );
   if (!next || !ts.isReturnStatement(next) || !next.expression) return;
   const disposer = ts.skipOuterExpressions(next.expression);
   return ts.isArrowFunction(disposer) || ts.isFunctionExpression(disposer) ? disposer : undefined;
@@ -286,9 +402,11 @@ export function effectDisposes(
 ): boolean {
   const callback = cleanup.body.parent;
   if (ts.isFunctionLike(callback) && ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) return false;
-  const branchDisposer = cleanup.alwaysReturns ? undefined : directBranchDisposer(cleanup.body, site);
+  const branchDisposer = cleanup.alwaysReturns ? undefined : directBranchDisposer(cleanup.body, site, checker);
   if (!cleanup.alwaysReturns && !branchDisposer) return false;
   const activeHelpers = new Set<Node>();
+  const handle = handleTarget(site);
+  const handleGuard = (condition: Expression) => (handle ? handleGuardOf(condition, handle, checker) : undefined);
   function matchesCleanup(expression: Expression): boolean {
     if (matches(expression)) return true;
     if (!ts.isCallExpression(expression) || expression.arguments.length || !ts.isIdentifier(expression.expression))
@@ -309,12 +427,12 @@ export function effectDisposes(
       return false;
     activeHelpers.add(helper);
     const result = ts.isBlock(helper.body)
-      ? disposesOnEveryPath(helper.body, false, matchesCleanup)
+      ? disposesOnEveryPath(helper.body, false, matchesCleanup, handleGuard)
       : matchesCleanup(helper.body);
     activeHelpers.delete(helper);
     return result;
   }
-  if (branchDisposer) return returnedDisposes(branchDisposer, matchesCleanup);
+  if (branchDisposer) return returnedDisposes(branchDisposer, matchesCleanup, handleGuard);
   const exits = cleanup.returns.filter((exit) => exit.end > site.end);
-  return exits.length > 0 && exits.every((exit) => returnedDisposes(exit.expression, matchesCleanup));
+  return exits.length > 0 && exits.every((exit) => returnedDisposes(exit.expression, matchesCleanup, handleGuard));
 }

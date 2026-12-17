@@ -32,3 +32,30 @@ window.removeEventListener(eventName, listener.bind(window) as EventListener, tr
     [true, false, false, false],
   );
 });
+
+test('listener teardown matches a shared capture variable that follows other options', () => {
+  const name = 'effect-cleanup-shared-capture-fixture.ts';
+  const source = ts.createSourceFile(
+    name,
+    `
+declare const window: EventTarget;
+declare const listener: EventListener;
+declare const capture: boolean;
+declare const otherCapture: boolean;
+window.addEventListener('click', listener, { once: true, capture });
+window.removeEventListener('click', listener, { capture });
+window.removeEventListener('click', listener, { once: true, capture: otherCapture });
+`,
+    ts.ScriptTarget.ES2022,
+    true,
+  );
+  const options = { noLib: true, types: [] };
+  const host = ts.createCompilerHost(options, true);
+  host.getSourceFile = (file) => (file === name ? source : undefined);
+  const checker = ts.createProgram([name], options, host).getTypeChecker();
+  const [acquisition, ...removals] = source.statements.filter(ts.isExpressionStatement);
+  assert.deepEqual(
+    removals.map((statement) => releases(acquisition.expression, 'removeEventListener', statement.expression, checker)),
+    [true, false],
+  );
+});

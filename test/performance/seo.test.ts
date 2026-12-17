@@ -380,6 +380,8 @@ test('frontend-navigation-without-link skips API targets and marks signed-in tar
       'apis.tsx': navigation("() => router.push('/apis')"),
       'account.tsx': navigation("() => router.push('/account/settings')"),
       'dashboard.tsx': navigation('() => router.push(`/dashboard?tab=${1}`)'),
+      'workspace.tsx': navigation('() => router.push(`/${slug}/settings/domains`)'),
+      'pricing.tsx': navigation('() => router.push(`/${slug}/pricing`)'),
     },
     'frontend-navigation-without-link',
   );
@@ -387,6 +389,8 @@ test('frontend-navigation-without-link skips API targets and marks signed-in tar
     { at: ['account.tsx', 4], contextual: true },
     { at: ['apis.tsx', 4], contextual: false },
     { at: ['dashboard.tsx', 4], contextual: true },
+    { at: ['pricing.tsx', 4], contextual: false },
+    { at: ['workspace.tsx', 4], contextual: true },
   ]);
 });
 

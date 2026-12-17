@@ -8,6 +8,12 @@ import test from 'node:test';
 import { cliEntryPath } from '../../../lib/shared/package-root.js';
 import { tempProject } from '../../shared/temp-project.js';
 import type { Finding } from '../../../lib/shared/types.js';
+import { withReviewFirstOptIn } from '../../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 // An explicit heap limit keeps the CLI from re-spawning itself, so killing the child stops the whole watch.
 const heapFlag = '--max-old-space-size=4096';
@@ -118,7 +124,7 @@ test(
   'the editor watcher reports the source findings of a full sec run, and refreshes taint across files',
   { timeout: 180_000 },
   async (context) => {
-    const directory = tempProject(context, files);
+    const directory = optedInProject(context, files);
     const watch = startWatch(directory, true);
     try {
       const first = await watch.report(1);
@@ -145,7 +151,7 @@ test(
 );
 
 test('the watcher leaves security out unless the editor asks for it', async (context) => {
-  const directory = tempProject(context, files);
+  const directory = optedInProject(context, files);
   const watch = startWatch(directory, false);
   try {
     const report = await watch.report(1);
@@ -156,7 +162,7 @@ test('the watcher leaves security out unless the editor asks for it', async (con
 });
 
 test('a terminal perf watch reports performance findings only, while the editor watch keeps every checker', async (context) => {
-  const directory = tempProject(context, {
+  const directory = optedInProject(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', types: [] }, files: ['a.ts'] }),
     'a.ts': 'export function pick() {\n  try {\n    return 1;\n  } finally {\n    return 2;\n  }\n}\n',
   });

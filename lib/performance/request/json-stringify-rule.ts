@@ -11,288 +11,22 @@ import {
 } from '../../shared/analysis/ast-semantics.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import {
-  bindingIdentifiers,
-  conditionalAssignments,
   containsMatchingNode,
-  constSource,
   enclosingLoop,
-  freshSelectedProperty,
   isGlobalMethodCall,
   MAX_SOURCE_DEPTH,
   valueSymbol,
 } from './phase5-ast.js';
+import {
+  dependsOnIteration,
+  isCheapFallback,
+  isDirectIterationValue,
+  isLiteralScalar,
+} from './json-stringify-iteration.js';
 import { isSeedSource, relativeToProject, SEED_REASON } from '../analysis/review-context.js';
 import { consoleDiagnosticCall, enclosingText, isPerItemOutput } from './json-stringify-output.js';
-import type { CallExpression, ConditionalExpression, Expression, Identifier, Node } from 'typescript';
+import type { CallExpression, Expression, Identifier, Node } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext, TypeAdapter } from '../../shared/types.js';
-
-// The names that take a new value on each pass: the item and index parameters of an array callback
-// (not a reduce accumulator or the array itself) and the variables a `for` statement declares.
-function iterationBindings(loop: Node): Identifier[] {
-  if (ts.isCallExpression(loop)) {
-    const callback = loop.arguments[0];
-    if (!callback || (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback))) return [];
-    const first = ts.isPropertyAccessExpression(loop.expression) && loop.expression.name.text === 'reduce' ? 1 : 0;
-    return callback.parameters.slice(first, first + 2).flatMap((parameter) => bindingIdentifiers(parameter.name, []));
-  }
-  const initializer =
-    ts.isForStatement(loop) || ts.isForOfStatement(loop) || ts.isForInStatement(loop) ? loop.initializer : undefined;
-  if (!initializer) return [];
-  if (ts.isIdentifier(initializer) && (ts.isForOfStatement(loop) || ts.isForInStatement(loop))) return [initializer];
-  if (!ts.isVariableDeclarationList(initializer)) return [];
-  if (ts.isForStatement(loop) && (initializer.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const) return [];
-  return initializer.declarations.flatMap((declaration) => bindingIdentifiers(declaration.name, []));
-}
-
-const maxStreamFrameDepth = 12;
-
-function isLiteralScalar(expression: Expression): boolean {
-  return (
-    ts.isStringLiteralLike(expression) ||
-    ts.isNumericLiteral(expression) ||
-    expression.kind === ts.SyntaxKind.TrueKeyword ||
-    expression.kind === ts.SyntaxKind.FalseKeyword ||
-    expression.kind === ts.SyntaxKind.NullKeyword
-  );
-}
-
-const maxCheapFallbackTextLength = 64;
-
-function isCheapFallback(value: Expression): boolean {
-  const fallback = unwrapExpression(value);
-  if (ts.isStringLiteralLike(fallback)) return fallback.text.length <= maxCheapFallbackTextLength;
-  return (
-    isLiteralScalar(fallback) ||
-    (ts.isObjectLiteralExpression(fallback) && fallback.properties.length === 0) ||
-    (ts.isArrayLiteralExpression(fallback) && fallback.elements.length === 0)
-  );
-}
-
-const maxStringProjectionPrefixLength = 256;
-// A positive class of literal delimiters leaves other characters available to distinguish items.
-const delimiterClassLiteral = /^\/\[[<>{}(),:;!?]+\]\/g$/;
-
-function strippedStringReceiver(value: Expression, checker: CheckerAdapter): Expression | undefined {
-  const call = unwrapExpression(value);
-  if (!ts.isCallExpression(call) || call.questionDotToken || call.arguments.length !== 2) return;
-  const callee = call.expression;
-  if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken || callee.name.text !== 'replace') return;
-  const [pattern, replacement] = call.arguments;
-  if (
-    !ts.isRegularExpressionLiteral(pattern) ||
-    !delimiterClassLiteral.test(pattern.text) ||
-    !ts.isStringLiteralLike(replacement) ||
-    replacement.text !== ''
-  )
-    return;
-  const source = unwrapExpression(callee.expression);
-  if (!(checker.getTypeAtLocation(source).flags & ts.TypeFlags.String)) return;
-  if (standardInterface(call, checker) === 'String') return source;
-}
-
-function boundedStringPrefixReceiver(call: CallExpression, checker: CheckerAdapter): Expression | undefined {
-  const callee = call.expression;
-  if (
-    !ts.isPropertyAccessExpression(callee) ||
-    callee.questionDotToken ||
-    callee.name.text !== 'slice' ||
-    call.questionDotToken ||
-    call.arguments.length !== 2
-  )
-    return;
-  const start = unwrapExpression(call.arguments[0]);
-  const end = unwrapExpression(call.arguments[1]);
-  if (!ts.isNumericLiteral(start) || Number(start.text) !== 0) return;
-  const limit = ts.isIdentifier(end) ? constInitializer(end, checker) : end;
-  if (!limit || !ts.isNumericLiteral(limit)) return;
-  const length = Number(limit.text);
-  if (!Number.isSafeInteger(length) || length <= 0 || length > maxStringProjectionPrefixLength) return;
-  const source = strippedStringReceiver(callee.expression, checker);
-  if (source && standardInterface(call, checker) === 'String') return source;
-}
-
-// Broader output cases admit fresh records. Stream frames can also contain literal arrays and text.
-function isDirectIterationValue(value: Expression, loop: Node, checker: CheckerAdapter, frameDepth?: number): boolean {
-  if (frameDepth !== undefined && frameDepth > maxStreamFrameDepth) return false;
-  const nextDepth = frameDepth === undefined ? undefined : frameDepth + 1;
-  function directFields(fields: readonly (Expression | undefined)[]): boolean {
-    let hasItemField = false;
-    const plainFields = fields.every((field) => {
-      if (!field) return false;
-      const expression = unwrapExpression(field);
-      if (isLiteralScalar(expression)) return true;
-      if (!isDirectIterationValue(expression, loop, checker, nextDepth)) return false;
-      hasItemField = true;
-      return true;
-    });
-    return plainFields && hasItemField;
-  }
-  const expression = unwrapExpression(value);
-  if (ts.isConditionalExpression(expression))
-    return (
-      isDirectIterationValue(expression.whenTrue, loop, checker, nextDepth) &&
-      isDirectIterationValue(expression.whenFalse, loop, checker, nextDepth)
-    );
-  if (ts.isObjectLiteralExpression(expression)) {
-    const names = expression.properties.map((property) => staticPropertyName(property.name));
-    if (
-      names.includes(undefined) ||
-      names.includes('toJSON') ||
-      names.includes('__proto__') ||
-      new Set(names).size !== names.length
-    )
-      return false;
-    return directFields(
-      expression.properties.map((property) =>
-        ts.isPropertyAssignment(property)
-          ? property.initializer
-          : ts.isShorthandPropertyAssignment(property)
-            ? property.name
-            : undefined,
-      ),
-    );
-  }
-  if (frameDepth !== undefined) {
-    if (ts.isArrayLiteralExpression(expression)) return directFields(expression.elements);
-    if (ts.isTemplateExpression(expression))
-      return directFields(expression.templateSpans.map((span) => span.expression));
-    if (
-      ts.isCallExpression(expression) &&
-      expression.arguments.length === 1 &&
-      isGlobalMethodCall(expression, 'JSON', 'stringify', checker)
-    )
-      return isDirectIterationValue(expression.arguments[0], loop, checker, nextDepth);
-  }
-  let binding = expression;
-  while (ts.isPropertyAccessExpression(binding) || ts.isElementAccessExpression(binding)) {
-    if (staticMemberName(binding) === undefined) return false;
-    binding = unwrapExpression(binding.expression);
-  }
-  if (!ts.isIdentifier(binding)) return false;
-  const symbol = valueSymbol(binding, checker);
-  return !!symbol && iterationBindings(loop).some((item) => valueSymbol(item, checker) === symbol);
-}
-
-// Some migrations receive a column as either JSON text or its decoded value.
-// Only a parser of the same guarded field can stand in for that field here.
-function decodesStringColumn(choice: ConditionalExpression, checker: CheckerAdapter): boolean {
-  const condition = unwrapExpression(choice.condition);
-  if (!ts.isBinaryExpression(condition) || condition.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken)
-    return false;
-  if (
-    !ts.isTypeOfExpression(condition.left) ||
-    !ts.isStringLiteral(condition.right) ||
-    condition.right.text !== 'string'
-  )
-    return false;
-  const decoded = unwrapExpression(choice.whenTrue);
-  if (!ts.isCallExpression(decoded) || decoded.arguments.length !== 1 || !ts.isIdentifier(decoded.expression))
-    return false;
-  if (decoded.expression.text !== 'parse' && decoded.expression.text !== 'parseJSON') return false;
-  const declarations = checker.getSymbolAtLocation(decoded.expression)?.declarations;
-  if (declarations?.some((declaration) => !ts.isImportSpecifier(declaration))) return false;
-  const field = unwrapExpression(choice.whenFalse).getText();
-  return (
-    unwrapExpression(condition.left.expression).getText() === field &&
-    unwrapExpression(decoded.arguments[0]).getText() === field
-  );
-}
-
-function dependsOnIteration(
-  value: Expression,
-  serialize: CallExpression,
-  loop: Node,
-  checker: CheckerAdapter,
-  evidence: 'output' | 'context' | 'migration' = 'output',
-): boolean {
-  const symbols = new Set(iterationBindings(loop).map((name) => checker.getSymbolAtLocation(name)));
-  symbols.delete(undefined);
-  if (symbols.size === 0) return false;
-  function resolvesToIteration(
-    expression: Expression,
-    depth = 0,
-    allowObjectLiteral = false,
-    allowCall = true,
-    path: 'value' | 'call-input' = 'value',
-  ): boolean {
-    const origin = unwrapExpression(expression);
-    if (ts.isConditionalExpression(origin))
-      return (
-        resolvesToIteration(
-          origin.whenTrue,
-          depth,
-          allowObjectLiteral,
-          evidence === 'migration' && decodesStringColumn(origin, checker),
-          path,
-        ) && resolvesToIteration(origin.whenFalse, depth, allowObjectLiteral, false, path)
-      );
-    if (
-      ts.isBinaryExpression(origin) &&
-      (origin.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
-        origin.operatorToken.kind === ts.SyntaxKind.BarBarToken)
-    )
-      // A transformed fallback is weak evidence. It may lower priority for a
-      // row-local update, but cannot justify dropping the finding.
-      return (
-        (path === 'value' || evidence !== 'output') &&
-        isCheapFallback(origin.right) &&
-        resolvesToIteration(origin.left, depth, false, false)
-      );
-    if (ts.isAwaitExpression(origin))
-      return resolvesToIteration(origin.expression, depth, allowObjectLiteral, allowCall, path);
-    if (ts.isPropertyAccessExpression(origin))
-      return resolvesToIteration(origin.expression, depth, false, allowCall, path);
-    if (ts.isElementAccessExpression(origin))
-      return (
-        resolvesToIteration(origin.expression, depth, false, allowCall, path) ||
-        resolvesToIteration(origin.argumentExpression, depth, false, allowCall, path)
-      );
-    if (ts.isCallExpression(origin)) {
-      const source = path === 'value' && boundedStringPrefixReceiver(origin, checker);
-      if (source && resolvesToIteration(source, depth, false, false)) return true;
-      // Keep direct argument evidence. A varying receiver or a fallback argument can still yield a shared result.
-      return (
-        allowCall &&
-        origin.arguments.some((argument) => resolvesToIteration(argument, depth, false, true, 'call-input'))
-      );
-    }
-    if (allowObjectLiteral && ts.isObjectLiteralExpression(origin)) {
-      const names = origin.properties.map((property) => staticPropertyName(property.name));
-      if (names.includes(undefined) || new Set(names).size !== names.length) return false;
-      return origin.properties.some((property) => {
-        if (ts.isPropertyAssignment(property))
-          return resolvesToIteration(property.initializer, depth, true, allowCall, path);
-        return (
-          ts.isShorthandPropertyAssignment(property) && resolvesToIteration(property.name, depth, true, allowCall, path)
-        );
-      });
-    }
-    if (!ts.isIdentifier(origin)) return false;
-    const symbol = valueSymbol(origin, checker);
-    if (symbols.has(symbol)) return true;
-    const isDestructured = !!symbol?.valueDeclaration && ts.isBindingElement(symbol.valueDeclaration);
-    const source = depth < MAX_SOURCE_DEPTH ? constSource(origin, checker) : undefined;
-    if (!source || (isDestructured && ts.isConditionalExpression(source))) return false;
-    return resolvesToIteration(source, depth + 1, allowObjectLiteral && !isDestructured, allowCall, path);
-  }
-
-  // Whole-object output can depend on any field. A selected member cannot inherit proof from siblings.
-  const selected = freshSelectedProperty(value, serialize, checker);
-  if (selected && resolvesToIteration(selected, 0, true)) return true;
-  const binding = unwrapExpression(value);
-  if (ts.isIdentifier(binding)) {
-    const declaration = valueSymbol(binding, checker)?.valueDeclaration;
-    const initializer = declaration && ts.isVariableDeclaration(declaration) && constSource(binding, checker);
-    // Resolve this one local choice before walking aliases in each arm. Nested choices do not reset the limit.
-    if (initializer && ts.isConditionalExpression(initializer)) return resolvesToIteration(initializer, 0, true);
-  }
-  if (resolvesToIteration(value, 0, true)) return true;
-  if (ts.isIdentifier(binding)) {
-    const alternatives = conditionalAssignments(binding, loop, checker);
-    return alternatives.length > 0 && alternatives.every((branch) => resolvesToIteration(branch, 0, true, false));
-  }
-  return false;
-}
 
 const maxSortedTupleFields = 8;
 const untypedFlags = ts.TypeFlags.Any | ts.TypeFlags.Unknown;
@@ -419,6 +153,89 @@ function isEscapingThrow(node: Node, loop: Node): boolean {
       return false;
   }
   return true;
+}
+
+// In `for (let attempt = 0; attempt <= max; attempt++)`, code after `if (attempt < max) { ...; continue; }`
+// runs only on the last attempt, so it executes once however many retries happen.
+function runsOnlyOnFinalAttempt(call: Node, loop: Node, checker: CheckerAdapter): boolean {
+  if (!ts.isForStatement(loop) || !loop.condition) return false;
+  const condition = unwrapExpression(loop.condition);
+  if (
+    !ts.isBinaryExpression(condition) ||
+    condition.operatorToken.kind !== ts.SyntaxKind.LessThanEqualsToken ||
+    !ts.isIdentifier(condition.left)
+  )
+    return false;
+  const limit = unwrapExpression(condition.right);
+  if (!ts.isNumericLiteral(limit) && !(ts.isIdentifier(limit) && constInitializer(limit, checker))) return false;
+  const counter = condition.left;
+  const rewritten = referencesOf(counter, loop.statement, checker).some((reference) =>
+    ts.isAssignmentTarget(outermostExpression(reference)),
+  );
+  if (rewritten) return false;
+  const isRetryGuard = (statement: Node): boolean => {
+    if (!ts.isIfStatement(statement) || statement.elseStatement) return false;
+    const test = unwrapExpression(statement.expression);
+    if (
+      !ts.isBinaryExpression(test) ||
+      test.operatorToken.kind !== ts.SyntaxKind.LessThanToken ||
+      !ts.isIdentifier(test.left) ||
+      valueSymbol(test.left, checker) !== valueSymbol(counter, checker) ||
+      test.right.getText() !== condition.right.getText()
+    )
+      return false;
+    const taken = ts.isBlock(statement.thenStatement)
+      ? statement.thenStatement.statements.at(-1)
+      : statement.thenStatement;
+    return !!taken && ts.isContinueStatement(taken) && !taken.label;
+  };
+  for (let child: Node = call; child.parent && child !== loop; child = child.parent) {
+    if (ts.isFunctionLike(child.parent)) return false;
+    const parent = child.parent;
+    if (!ts.isBlock(parent)) continue;
+    const index = parent.statements.findIndex((statement) => statement === child);
+    if (index > 0 && parent.statements.slice(0, index).some(isRetryGuard)) return true;
+  }
+  return false;
+}
+
+function continuesLoop(node: Node): boolean {
+  if (ts.isContinueStatement(node)) return true;
+  if (ts.isFunctionLike(node)) return false;
+  return ts.forEachChild(node, (child) => (continuesLoop(child) ? true : undefined)) ?? false;
+}
+
+// A catch block that always returns or throws ends the loop, so its work happens once.
+function inLoopEndingCatch(call: Node, loop: Node): boolean {
+  if (ts.isCallExpression(loop)) return false;
+  const clause = ts.findAncestor(call, (node) => node === loop || ts.isFunctionLike(node) || ts.isCatchClause(node));
+  if (!clause || !ts.isCatchClause(clause)) return false;
+  const last = clause.block.statements.at(-1);
+  return !!last && (ts.isReturnStatement(last) || ts.isThrowStatement(last)) && !continuesLoop(clause.block);
+}
+
+const maxTinyLiteralNodes = 8;
+
+// A fixed literal of a few scalars costs almost nothing to serialize, even though it could be hoisted.
+function isTinyConstantLiteral(value: Expression): boolean {
+  let nodes = 0;
+  function constant(expression: Expression): boolean {
+    const literal = unwrapExpression(expression);
+    if (++nodes > maxTinyLiteralNodes) return false;
+    if (isLiteralScalar(literal)) return true;
+    if (ts.isArrayLiteralExpression(literal)) return literal.elements.every(constant);
+    return (
+      ts.isObjectLiteralExpression(literal) &&
+      literal.properties.every(
+        (property) =>
+          ts.isPropertyAssignment(property) &&
+          staticPropertyName(property.name) !== undefined &&
+          constant(property.initializer),
+      )
+    );
+  }
+  const literal = unwrapExpression(value);
+  return (ts.isArrayLiteralExpression(literal) || ts.isObjectLiteralExpression(literal)) && constant(literal);
 }
 
 function diagnosticPrecedesEscapingThrow(call: CallExpression, loop: Node, checker: CheckerAdapter): boolean {
@@ -567,7 +384,10 @@ function itemEncoding(call: CallExpression, value: Expression, loop: Node, check
   if (!ts.isCallExpression(parent)) return false;
   const callee = parent.expression;
   const name = ts.isIdentifier(callee) ? callee.text : staticMemberName(callee);
-  return !!name && /^(?:fsWriteFile|writeFile(?:Sync)?|\$executeRawUnsafe)$/.test(name);
+  return (
+    !!name &&
+    (/^(?:fsWriteFile|writeFile(?:Sync)?|\$executeRawUnsafe|btoa)$/.test(name) || /hash|digest|checksum/i.test(name))
+  );
 }
 
 function hasJsonReplacer(argument: Expression, checker: CheckerAdapter, depth = 0): boolean {
@@ -583,6 +403,7 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
   let loop = enclosingLoop(call);
   while (loop && runsOncePerLoop(call, loop)) loop = enclosingLoop(loop);
   if (!loop || isEscapingThrow(call, loop) || diagnosticPrecedesEscapingThrow(call, loop, context.checker)) return;
+  if (runsOnlyOnFinalAttempt(call, loop, context.checker) || inLoopEndingCatch(call, loop)) return;
   const [value, replacer] = call.arguments;
   const hasReplacer = !!replacer && hasJsonReplacer(replacer, context.checker);
   if (value && isStreamedItemFrame(call, value, loop, context.checker)) return;
@@ -620,6 +441,15 @@ function checkJsonStringifyInLoop(call: CallExpression, context: PerformanceRule
       'json-stringify-in-loop',
       'The serialized value depends on the current item. For large payloads, measure encoding cost and avoid serializing the same item twice.',
       'Each iteration can produce a different JSON value. Moving serialization outside the loop may change the output.',
+    );
+    return;
+  }
+  if (value && !hasReplacer && isTinyConstantLiteral(value)) {
+    context.report(
+      call,
+      'json-stringify-in-loop',
+      'JSON.stringify serializes the same small literal on every pass. Move it into a constant outside the loop if the loop is hot.',
+      'The serialized value is a fixed literal of a few scalars, so each pass costs very little.',
     );
     return;
   }

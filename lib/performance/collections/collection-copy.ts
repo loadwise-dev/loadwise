@@ -1,6 +1,11 @@
-import { ts } from '../../shared/analysis/compiler.js';
+import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
 import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
 import { findRepeatOwner, isStandardArrayCall, outerExpression } from './repeated.js';
+import {
+  BOUNDED_COLLECTION_REASON,
+  collectionProvenance,
+  repeatProvenance,
+} from '../analysis/collection-provenance.js';
 import { isDotSplitCall } from './collection-bounds.js';
 import {
   arrays,
@@ -20,7 +25,7 @@ import type {
   ObjectLiteralElementLike,
   ParameterDeclaration,
 } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
 import type { ObjectAssignCopy } from '../types/collections.js';
 import type { RepeatOwner } from '../types/repeat-owner.js';
 
@@ -334,6 +339,59 @@ function prependsAncestor(owner: RepeatOwner, result: Expression, checker: Check
   );
 }
 
+// A loop that awaits one `fetch` per iteration is paced by the network round trip, which costs far more
+// than copying the page results accumulated so far.
+function awaitsFetchEachIteration(owner: RepeatOwner, checker: CheckerAdapter): boolean {
+  if (!ts.isIterationStatement(owner, false)) return false;
+  function visit(node: Node): boolean {
+    if (ts.isFunctionLike(node) || ts.isClassLike(node)) return false;
+    if (ts.isAwaitExpression(node)) {
+      const call = ts.skipOuterExpressions(node.expression);
+      if (ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === 'fetch') {
+        const declaration = checker.getSymbolAtLocation(call.expression)?.valueDeclaration;
+        if (!declaration || isDefaultLibrary(checker, declaration.getSourceFile())) return true;
+      }
+    }
+    return ts.forEachChild(node, (child) => visit(child) || undefined) === true;
+  }
+  return visit(owner.statement);
+}
+
+const ANCESTOR_COPY_MESSAGE =
+  'Each step copies the accumulated path. For deep trees, append to a fresh array and reverse it once after the walk if intermediate paths are unobserved.';
+const ARRAY_COPY_MESSAGE =
+  'Each iteration copies the whole accumulated array before adding items, which takes quadratic time. Append in place with `result.push(...items)` on one fresh array if earlier versions are unobserved.';
+const OBJECT_COPY_MESSAGE =
+  'Each iteration copies the whole accumulated object before adding keys, which takes quadratic time. Assign in place with `result[key] = value` on one fresh object if earlier versions are unobserved.';
+
+function copyMessage(copiesArray: boolean, ancestorPath: boolean): string {
+  if (ancestorPath) return ANCESTOR_COPY_MESSAGE;
+  return copiesArray ? ARRAY_COPY_MESSAGE : OBJECT_COPY_MESSAGE;
+}
+
+interface CopyReasonInput {
+  assignment: BinaryExpression;
+  owner: RepeatOwner;
+  result: Expression;
+  symbol: SymbolAdapter;
+  copiesArray: boolean;
+  ancestorPath: boolean;
+}
+
+function copyReason(input: CopyReasonInput, context: PerformanceRuleContext): string | undefined {
+  const { assignment, owner, result, symbol, copiesArray, ancestorPath } = input;
+  if (ancestorPath) return 'The loop follows parent links. The number of copies depends on the depth of one path.';
+  if (awaitsFetchEachIteration(owner, context.checker))
+    return 'Each iteration waits for a network request, so the copy is small next to the request that supplies the next items.';
+  if (copiesArray && fixedLoopCopy(assignment, owner, result, symbol.valueDeclaration))
+    return 'The loop starts with a short literal array and only copies a proven small number of elements.';
+  // The accumulator as a whole, so every addition and how often it repeats count towards its size.
+  const isBounded =
+    repeatProvenance(assignment, context).size === 'bounded' &&
+    collectionProvenance(assignment.left, context).size === 'bounded';
+  return isBounded ? BOUNDED_COLLECTION_REASON : undefined;
+}
+
 export function checkCollectionAssignment(assignment: BinaryExpression, context: PerformanceRuleContext): void {
   if (assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isIdentifier(assignment.left)) return;
   const target = assignment.left;
@@ -355,15 +413,7 @@ export function checkCollectionAssignment(assignment: BinaryExpression, context:
   context.report(
     assignment,
     'loop-copy-accumulator',
-    ancestorPath
-      ? 'Each step copies the accumulated path. For deep trees, append to a fresh array and reverse it once after the walk if intermediate paths are unobserved.'
-      : copiesArray
-        ? 'Each iteration copies the whole accumulated array before adding items, which takes quadratic time. Append in place with `result.push(...items)` on one fresh array if earlier versions are unobserved.'
-        : 'Each iteration copies the whole accumulated object before adding keys, which takes quadratic time. Assign in place with `result[key] = value` on one fresh object if earlier versions are unobserved.',
-    ancestorPath
-      ? 'The loop follows parent links. The number of copies depends on the depth of one path.'
-      : copiesArray && fixedLoopCopy(assignment, owner, result, symbol.valueDeclaration)
-        ? 'The loop starts with a short literal array and only copies a proven small number of elements.'
-        : undefined,
+    copyMessage(copiesArray, ancestorPath),
+    copyReason({ assignment, owner, result, symbol, copiesArray, ancestorPath }, context),
   );
 }

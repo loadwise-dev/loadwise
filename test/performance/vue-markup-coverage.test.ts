@@ -14,9 +14,15 @@ import {
 import { scanVueTracking } from '../../lib/performance/frontend/template-tracking.js';
 import { attachSiteFixes, loadBuilders } from '../../lib/performance/site-fix.js';
 import { tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 test('Vue inventory failure keeps the shared security report available', async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, types: [] }, files: ['index.ts'] }),
     'index.ts': 'export const version = 1;\n',
     'Component.vue': '<template><p>Example</p></template>',
@@ -46,7 +52,7 @@ test('Vue inventory failure keeps the shared security report available', async (
 });
 
 test('Vue reads both ordinary files and files at the size limit, and skips larger files', (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'Small.vue': '<template/>',
     'Limit.vue': '<template/>',
     'Oversized.VUE': '<template/>',
@@ -74,7 +80,7 @@ test('Vue reads both ordinary files and files at the size limit, and skips large
 });
 
 test('the Svelte markup pass records errors from the checked component reader', (context) => {
-  const root = tempProject(context, { 'Page.svelte': '<p>Hello</p>' });
+  const root = optedInProject(context, { 'Page.svelte': '<p>Hello</p>' });
   const file = path.join(root, 'Page.svelte');
   const open = fs.openSync;
   context.mock.method(fs, 'openSync', (...args: Parameters<typeof open>) => {
@@ -87,7 +93,7 @@ test('the Svelte markup pass records errors from the checked component reader', 
 });
 
 test('explicit markup limits Accessibility without dropping the configured shared Security scan', async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true, types: [] }, files: ['index.ts'] }),
     'index.ts': 'export const generateInviteCode = () => Math.random().toString(16).substring(2, 10);\n',
     Dockerfile: 'FROM node:latest\nUSER node\n',
@@ -129,7 +135,7 @@ for (const [primary, withCommands, configured] of [
   [accessibilityCommand, 'sec', false],
 ] as const) {
   test(`markup-only ${primary.command} with ${withCommands} accounts for omitted Security checks (${configured ? 'configured' : 'configless'})`, async (context) => {
-    const root = tempProject(context, {
+    const root = optedInProject(context, {
       'Page.vue': '<template><p>Hello</p></template>',
       'index.ts': 'export const version = 1;\n',
       Dockerfile: 'FROM node:latest\nUSER node\n',
@@ -159,7 +165,7 @@ for (const [primary, withCommands, configured] of [
 }
 
 test('Security reports named source coverage and is omitted when not selected', async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'Page.vue': '<template><p>Hello</p></template>',
     'index.ts': 'export const version = 1;\n',
     Dockerfile: 'FROM node:latest\nUSER node\n',
@@ -186,7 +192,7 @@ test('Security reports named source coverage and is omitted when not selected', 
 test('configured Vue-only projects still inspect the markup selected by their scope', async (context) => {
   const source = '<template><div v-for="row in rows"></div></template>';
   for (const config of [{ files: [] }, { compilerOptions: { allowJs: true }, include: ['src/**/*'] }]) {
-    const root = tempProject(context, { 'tsconfig.json': JSON.stringify(config), 'Page.vue': source });
+    const root = optedInProject(context, { 'tsconfig.json': JSON.stringify(config), 'Page.vue': source });
     const print = context.mock.method(console, 'log', () => undefined);
     assert.equal(await checkCode(['-p', root, '--json']), 1);
     const report = JSON.parse(String(print.mock.calls.at(-1)?.arguments[0]));
@@ -198,14 +204,14 @@ test('configured Vue-only projects still inspect the markup selected by their sc
     print.mock.restore();
   }
 
-  const excluded = tempProject(context, {
+  const excluded = optedInProject(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { allowJs: true }, include: ['src/**/*'] }),
     'loadwise.config.json': JSON.stringify({ ignore: ['Page.vue'] }),
     'Page.vue': source,
   });
   await assert.rejects(checkCode(['-p', excluded, '--json']), /No inputs were found/);
 
-  const invalid = tempProject(context, {
+  const invalid = optedInProject(context, {
     'tsconfig.json': JSON.stringify({ compilerOptions: { strict: 'invalid' }, files: [] }),
     'Page.vue': source,
   });
@@ -217,7 +223,7 @@ test('standalone and unified perf scan Svelte and HTML without a source config',
     ['Page.svelte', '{#each rows as row}<input value={row.name} />{/each}', 'svelte-each-missing-key'],
     ['index.html', '<html><head><script src="/fixture.js"></script></head></html>', 'frontend-render-blocking-script'],
   ]) {
-    const root = tempProject(context, { [file]: source });
+    const root = optedInProject(context, { [file]: source });
     const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
     for (const args of [
       ['perf', '-p', '.'],
@@ -242,10 +248,10 @@ test('standalone and unified perf scan Svelte and HTML without a source config',
 
 test('SvelteKit HTML shell detection and scanning resolve candidates under the project root', async (context) => {
   const script = '<html><head><script src="/fixture.js"></script></head></html>';
-  const unrelated = tempProject(context, { 'src/README.md': '# Unrelated source folder' });
+  const unrelated = optedInProject(context, { 'src/README.md': '# Unrelated source folder' });
   const unrelatedSource = path.join(unrelated, 'src');
-  const root = tempProject(context, { 'app.html': script, 'src/app.html': script });
-  const bare = tempProject(context, { 'app.html': script });
+  const root = optedInProject(context, { 'app.html': script, 'src/app.html': script });
+  const bare = optedInProject(context, { 'app.html': script });
   const cwd = process.cwd();
   const print = context.mock.method(console, 'log', () => undefined);
   try {
@@ -263,7 +269,7 @@ test('SvelteKit HTML shell detection and scanning resolve candidates under the p
 
 test('Vue fix previews omit a file that has grown past the scan limit', async (context) => {
   const source = '<template><div v-for="row in rows" :id="row.id"></div></template>';
-  const root = tempProject(context, { 'Page.vue': source });
+  const root = optedInProject(context, { 'Page.vue': source });
   const file = path.join(root, 'Page.vue');
   const { findings } = scanVueTracking(file, source);
   assert.equal(findings.length, 1);
@@ -278,7 +284,7 @@ test('Vue fix previews omit a file that has grown past the scan limit', async (c
 });
 
 test('a combined run gives the perf fix command only the Vue templates among its markup files', async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'Component.vue': '<template>\n<div v-for="(row, index) in rows" :id="row.uid">{{ row.text }}</div>\n</template>\n',
     'page.html': '<button></button>',
   });
