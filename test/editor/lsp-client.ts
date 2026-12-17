@@ -12,6 +12,8 @@ type ServerRequestHandler = (params: unknown) => unknown;
 export interface Notification {
   method: string;
   params: unknown;
+  /** performance.now() when the client received it. */
+  receivedAt: number;
 }
 
 export interface LspClient {
@@ -76,7 +78,7 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
     return true;
   }
   function answer(id: unknown, method: string, params: unknown): void {
-    serverRequests.push({ method, params });
+    serverRequests.push({ method, params, receivedAt: performance.now() });
     const handler = handlers.get(method);
     // A handler may answer later, as a slow editor would.
     void Promise.resolve(handler ? handler(params) : null).then((result) => send({ id, result }));
@@ -86,7 +88,7 @@ function startLspClient(cwd: string, executable = cli, nodeArgs: readonly string
     const { id, method, params } = message;
     if (typeof method === 'string' && id !== undefined) return answer(id, method, params);
     if (typeof method === 'string') {
-      notifications.push({ method, params });
+      notifications.push({ method, params, receivedAt: performance.now() });
       if (method === 'textDocument/publishDiagnostics' && isRecord(params) && typeof params.uri === 'string') {
         diagnostics.set(params.uri, Array.isArray(params.diagnostics) ? params.diagnostics : []);
       }

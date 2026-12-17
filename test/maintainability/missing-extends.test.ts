@@ -38,3 +38,30 @@ test('a tsconfig extending a missing relative base still fails', (context) => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Invalid compiler configuration|missing\.json/);
 });
+
+for (const [generator, command] of [
+  ['.nuxt', 'nuxi prepare'],
+  ['.svelte-kit', 'svelte-kit sync'],
+] as const) {
+  test(`a tsconfig extending an ungenerated ${generator} base scans with a note naming ${command}`, (context) => {
+    const root = project(context, `{"extends":"./${generator}/tsconfig.json","include":["src"]}`);
+    const result = scan(root);
+    assert.notEqual(result.status, 2, result.stderr);
+    assert.match(result.stderr, new RegExp(`Note: .*${generator.replace('.', '\\.')}.tsconfig\\.json.*${command}`));
+    assert.match(result.stdout, /long-parameter-list/);
+  });
+
+  for (const checker of ['perf', 'rel', 'sec']) {
+    test(`${checker} completes on an ungenerated ${generator} base`, (context) => {
+      const root = project(context, `{"extends":"./${generator}/tsconfig.json","include":["src"]}`);
+      const result = spawnSync(process.execPath, [cli, checker, '-p', root, '--json'], {
+        encoding: 'utf8',
+        windowsHide: true,
+      });
+      assert.notEqual(result.status, 2, result.stderr);
+      assert.match(result.stderr, new RegExp(`Note: .*${command}`));
+      // A report on stdout shows the checker went on to scan rather than stopping after the note.
+      assert.equal(typeof JSON.parse(result.stdout), 'object', result.stdout);
+    });
+  }
+}

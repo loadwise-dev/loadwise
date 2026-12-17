@@ -1,5 +1,5 @@
 // Scan failures otherwise reach only the output log, so a first-time user would see no diagnostics
-// and no reason. Each folder gets one notice per server session; later failures stay in the log.
+// and no reason. Each folder gets one notice per server session, plus one for a coverage gap; later failures stay in the log.
 import type { Connection } from 'vscode-languageserver/node';
 import { fileKey } from './workspace-paths.js';
 
@@ -11,18 +11,37 @@ type NoticeConnection = Pick<Connection, 'sendNotification'> & {
   window: Pick<Connection['window'], 'showWarningMessage'>;
 };
 
+const maxReasonLength = 160;
+
+function firstLine(note: string): string {
+  const line = note.trim().split(/\r?\n/, 1)[0];
+  const shortened = line.length > maxReasonLength ? line.slice(0, maxReasonLength - 1) + '…' : line;
+  return /[.!?…]$/.test(shortened) ? shortened : shortened + '.';
+}
+
 /** `canShowOutput` is true for a client that handles the show-output notification. */
 export function createFailureNotice(connection: NoticeConnection, canShowOutput: () => boolean) {
   const notified = new Set<string>();
-  return (folder: { root: string; name: string }): void => {
+  // A coverage gap says what was missed, so it still gets its own notice after a generic one.
+  const gapNotified = new Set<string>();
+  /** `coverageGap` is a checker's note about files it could not read; the notice then says what was missed. */
+  return (folder: { root: string; name: string }, coverageGap?: string): void => {
     const key = fileKey(folder.root);
-    if (notified.has(key)) return;
+    const alreadyNotified = coverageGap ? gapNotified : notified;
+    if (alreadyNotified.has(key)) return;
+    alreadyNotified.add(key);
     notified.add(key);
     const withAction = canShowOutput();
-    const message =
-      'Loadwise could not finish scanning ' +
-      folder.name +
-      (withAction ? '. The Loadwise output shows why.' : ". The language server's log shows why.");
+    const where = withAction ? 'The Loadwise output shows' : "The language server's log shows";
+    const message = coverageGap
+      ? 'Loadwise could not finish scanning ' +
+        folder.name +
+        ' completely: ' +
+        firstLine(coverageGap) +
+        ' ' +
+        where +
+        ' more.'
+      : 'Loadwise could not finish scanning ' + folder.name + '. ' + where + ' why.';
     const actions = withAction ? [showOutput] : [];
     void connection.window
       .showWarningMessage(message, ...actions)
@@ -33,6 +52,7 @@ export function createFailureNotice(connection: NoticeConnection, canShowOutput:
         },
         () => {
           // Retry on the next scan failure only if the warning itself was not delivered.
+          alreadyNotified.delete(key);
           notified.delete(key);
         },
       )

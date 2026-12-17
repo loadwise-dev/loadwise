@@ -263,6 +263,20 @@ test('an empty catch block is reported at the catch clause', () => {
   assert.match(findings[0].message, /empty/);
 });
 
+test('a parse that follows awaited work is still reported when the fallback hides its failure', () => {
+  const pureParse = check(
+    'function read(raw: string) {\n  try {\n    return JSON.parse(raw);\n  } catch {}\n  return {};\n}',
+  );
+  assert.equal(pureParse.length, 0);
+  const withFetch = check(
+    'async function load(u: string) {\n  try {\n    const r = await fetch(u);\n    return JSON.parse(await r.text());\n  } catch {}\n  return compute(u);\n}',
+  );
+  assert.deepEqual(
+    withFetch.map(({ ruleId }) => ruleId),
+    ['swallowed-error'],
+  );
+});
+
 test('a catch that only logs is reported when the code carries on afterwards', () => {
   const sources = [
     'function run() { try { work(); } catch (error) { console.error(error); } done(); }',
@@ -468,4 +482,210 @@ test('promise rejection callbacks respect shadowing and trailing explanations', 
   assert.equal(scan('{ const p = registry; p.catch(() => {}); }').length, 0);
   assert.equal(scan('function inner(p: Registry){p.catch(() => {});}').length, 0);
   assert.equal(scan('try { save(); await cache.set(key,value); } catch {}').length, 1);
+});
+
+test('browser storage access that fails in private mode is not a swallowed error', () => {
+  const source = `function save(key: string, value: string) {
+    try { localStorage.setItem(key, String(value)); } catch (error) { console.error(error); }
+    notify();
+  }`;
+  assert.deepEqual(typedCheck(source), []);
+  assert.deepEqual(check('function clear() { try { sessionStorage.removeItem("a"); } catch {} }'), []);
+  assert.equal(typedCheck(source.replace('localStorage.setItem(key', 'sync(key); localStorage.setItem(key')).length, 1);
+  assert.equal(typedCheck(source.replace('localStorage.', 'store.')).length, 1);
+  assert.equal(
+    typedCheck('function save(localStorage: Store) { try { localStorage.setItem("a", "b"); } catch {} }').length,
+    1,
+  );
+});
+
+test('a success exit followed by code is a deliberate fallback path', () => {
+  const source = `function decode(cursor: string) {
+    if (cursor) {
+      try { return { parts: JSON.parse(cursor) }; } catch {}
+    }
+    return { parts: [] };
+  }
+  function pick(items: string[]) {
+    for (const item of items) {
+      try { const parsed = JSON.parse(item); use(parsed); continue; } catch {}
+      fallback(item);
+    }
+  }`;
+  // `use(parsed)` consumes the parsed value, which nothing proves is part of the parse, so it is contextual.
+  const [consumed, ...others] = check(source);
+  assert.equal(others.length, 0);
+  assert.match(consumed.contextualReason ?? '', /uses the parsed value/);
+  assert.equal(check(source.replace('use(parsed);', '')).length, 0);
+  assert.equal(check(source.replace('return { parts: [] };', '')).length, 2);
+  assert.equal(check('function run() { try { save(); } catch {} return 1; }').length, 1);
+  assert.equal(check('function run() { try { return; } catch {} return 1; }').length, 1);
+});
+
+test('a parse failure leaves the declared variable in place but not a mutated property', () => {
+  const source = `function show(value: string) {
+    let path = value;
+    try { const url = new URL(value); path = url.pathname; } catch {}
+    return path;
+  }`;
+  assert.deepEqual(check(source), []);
+  assert.equal(check(source.replace('let path', 'const path')).length, 1);
+  assert.equal(check(source.replace('const url = new URL(value);', 'save(); const url = new URL(value);')).length, 1);
+  assert.equal(
+    check('function fix(body: any) { try { body.acl = JSON.parse(body.acl); } catch {} other(); }').length,
+    1,
+  );
+  assert.equal(check(source.replace('new URL(value)', 'await load(value)')).length, 1);
+});
+
+test('a success flag consumed after the try records the failure', () => {
+  const source = `async function run(work: () => Promise<void>) {
+    let success = false;
+    try { await work(); success = true; } catch (err) { console.error(err); }
+    record(success);
+  }`;
+  assert.deepEqual(check(source), []);
+  assert.equal(check(source.replace('record(success);', 'record(true);')).length, 1);
+  assert.equal(check(source.replace('success = false', 'success = true')).length, 1);
+});
+
+test('only a recognised logger call makes a detached handler a contextual swallow', () => {
+  const source = (call: string) => `declare function notify(): Promise<void>;
+  async function run() {
+    notify().catch(err => ${call});
+    return 1;
+  }`;
+  assert.ok(typedCheck(source("logger.error('Cannot notify.', { err })"))[0].contextualReason);
+  assert.ok(typedCheck(source('log.warn({ err })'))[0].contextualReason);
+  // A handler that is not a logging call is not classified as a swallow, so it is never reached as logged.
+  assert.deepEqual(typedCheck(source('queue.push({ err })')), []);
+});
+
+test('releasing a resource ignores rejection, a detached logged task stays contextual', () => {
+  const source = `declare const reader: { cancel(): Promise<void> };
+  declare function notify(): Promise<void>;
+  async function run() {
+    await reader.cancel().catch(() => {});
+    notify().catch(err => logger.error('Cannot notify.', { err }));
+    return 1;
+  }`;
+  const findings = typedCheck(source);
+  assert.equal(findings.length, 1);
+  assert.ok(findings[0].contextualReason);
+  assert.equal(typedCheck(source.replace('reader.cancel()', 'reader.cancel(1)')).length, 2);
+  // Cancelling a subscription is a business operation, not the release of a stream.
+  assert.equal(typedCheck(source.replaceAll('reader', 'subscription')).length, 2);
+  const typedStream = source
+    .replace('declare const reader: { cancel(): Promise<void> };', 'declare const body: ReadableStreamDefaultReader;')
+    .replace('reader.cancel()', 'body.cancel()');
+  assert.equal(typedCheck(typedStream).length, 1);
+  assert.equal(
+    typedCheck(source.replace('reader.cancel()', 'reader.save()').replace('cancel(): ', 'save(): ')).length,
+    2,
+  );
+});
+
+test('a parser fallback needs an initialized value and no unrelated call in the try', () => {
+  const uninitialized = `function show(raw: string) {
+    let user;
+    try { user = JSON.parse(raw); } catch {}
+    return user.name;
+  }`;
+  assert.equal(check(uninitialized).length, 1);
+  assert.deepEqual(check(uninitialized.replace('let user;', 'let user = { name: "" };')), []);
+  const sideEffect = `function read(raw: string) {
+    try { save(); return JSON.parse(raw); } catch {}
+    return { empty: true };
+  }`;
+  assert.equal(check(sideEffect).length, 1);
+  assert.deepEqual(check(sideEffect.replace('save(); ', '')), []);
+  assert.deepEqual(check(sideEffect.replace('JSON.parse(raw)', 'JSON.parse(raw.trim())').replace('save(); ', '')), []);
+});
+
+test('a parser fallback needs the assigned value to come from the parser', () => {
+  const source = (write: string) => `function read(raw: string) {
+    let path = '/';
+    let ready = false;
+    try { JSON.parse(raw); ${write} } catch {}
+    return path;
+  }`;
+  assert.equal(check(source('ready = true;')).length, 1);
+  assert.deepEqual(check(source('').replace('JSON.parse(raw);', 'path = new URL(raw).pathname;')), []);
+});
+
+test('a success flag read in a nested scope is not the flag the try set', () => {
+  const source = (after: string) => `async function run() {
+    let ok = false;
+    try { await charge(); ok = true; } catch {}
+    ${after}
+  }`;
+  assert.equal(typedCheck(source('const later = (ok: boolean) => ok; return later;')).length, 1);
+  assert.deepEqual(typedCheck(source('return report(ok);')), []);
+});
+
+test('a window or globalThis binding that is not the browser global does not make storage optional', () => {
+  const source = (host: string) => `function save(value: string) {
+    ${host}
+    try { window.localStorage.setItem('k', value); } catch {}
+  }`;
+  assert.deepEqual(typedCheck(source('')), []);
+  assert.equal(typedCheck(source('const window = { localStorage: sink };')).length, 1);
+});
+
+test('a success flag counts only when its value is read before being overwritten', () => {
+  const source = (after: string) => `async function run() {
+    let ok = false;
+    try { await charge(); ok = true; } catch {}
+    ${after}
+  }`;
+  assert.equal(check(source('return { ok: true };')).length, 1);
+  assert.equal(check(source('ok = true; return ok;')).length, 1);
+  assert.deepEqual(check(source('return { ok };')), []);
+  assert.deepEqual(check(source('return { done: ok };')), []);
+});
+
+test('exemptions that rest on a guess stay as contextual findings', () => {
+  const contextualReasons = (source: string) => typedCheck(source).map((finding) => finding.contextualReason);
+  const storage = (body: string) => `function save(key: string, value: string, settings: object) { let ready = false;
+    try { ${body} } catch {} }`;
+  assert.deepEqual(contextualReasons(storage('localStorage.setItem(key, String(value));')), []);
+  assert.match(
+    contextualReasons(storage('localStorage.setItem(key, JSON.stringify(settings));'))[0] ?? '',
+    /can throw/,
+  );
+  assert.match(contextualReasons(storage('localStorage.setItem(key, value); ready = true;'))[0] ?? '', /changes state/);
+  assert.equal(contextualReasons(storage('localStorage.setItem(key, value); throw new Error(key);'))[0], undefined);
+  assert.equal(contextualReasons(storage('localStorage.setItem(key, value); throw new Error(key);')).length, 1);
+  assert.deepEqual(check('function save() { try { localStorage.setItem("a", "b"); } catch {} }'), []);
+  assert.match(
+    check('function save(localStorage: Store) { try { localStorage.setItem("a", "b"); } catch {} }')[0]
+      .contextualReason ?? '',
+    /browser global/,
+  );
+
+  const parsing = (body: string) => `function read(raw: string) { try { ${body} } catch {} done(); }`;
+  assert.equal(typedCheck(parsing('return JSON.parse(raw);')).length, 0);
+  assert.equal(typedCheck(parsing('return new Widget(JSON.parse(raw));')).length, 1);
+  assert.equal(contextualReasons(parsing('return new Widget(JSON.parse(raw));'))[0], undefined);
+  assert.equal(typedCheck(parsing('const data = JSON.parse(raw); return data;')).length, 0);
+  // A same-named local in a nested function is not the parsed value, so the call is unrelated and plain.
+  assert.equal(
+    contextualReasons(parsing('const data = JSON.parse(raw); return [1].map((data) => save(data)).concat(data);'))[0],
+    undefined,
+  );
+  assert.match(
+    contextualReasons(parsing('const data = JSON.parse(raw); return save(data);'))[0] ?? '',
+    /uses the parsed value/,
+  );
+
+  const flag = (nested: string) => `async function run(work: () => Promise<void>) {
+    let success = false;
+    try { await work(); success = true; } catch (err) { console.error(err); }
+    ${nested}
+  }`;
+  assert.deepEqual(typedCheck(flag('record(success);')), []);
+  assert.match(
+    check(flag('record((() => { const success = 1; return success; })());'))[0]?.contextualReason ?? '',
+    /different variable/,
+  );
 });

@@ -7,7 +7,14 @@ import { functionAnchor } from './functions.js';
 import { generatedSource } from './duplicates.js';
 import { isVendoredMinified } from '../../shared/analysis/execution-context.js';
 import { defaultLimits } from './limits.js';
-import type { ClassLikeDeclaration, Node, ParameterDeclaration, SignatureDeclaration, SourceFile } from 'typescript';
+import type {
+  ClassLikeDeclaration,
+  ConstructorDeclaration,
+  Node,
+  ParameterDeclaration,
+  SignatureDeclaration,
+  SourceFile,
+} from 'typescript';
 import type { LocatedFinding } from '../types/module-graph.js';
 import type { AnalysisLimits } from '../types/policy.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -110,6 +117,36 @@ function callerSuppliedParameters(node: SignatureDeclaration): ParameterDeclarat
   );
 }
 
+// False when a parameter is not a plain injected property, so the class keeps other state.
+function collectInjectedNames(constructor: ConstructorDeclaration, injected: Set<string>): boolean {
+  for (const parameter of constructor.parameters) {
+    if (!ts.getModifiers(parameter)?.length || !ts.isIdentifier(parameter.name)) return false;
+    injected.add(parameter.name.text);
+  }
+  return true;
+}
+
+// A `*Repository` whose only state is its injected clients and whose methods are separate queries
+// over them has no shared mutable state to split along, so a long list of queries can be cohesive.
+function statelessRepositoryContext(classNode: ClassLikeDeclaration): string | undefined {
+  if (!classNode.name || !classNode.name.text.endsWith('Repository')) return;
+  const injected = new Set<string>();
+  const ownMethods = new Set<string>();
+  for (const member of classNode.members) {
+    if (ts.isConstructorDeclaration(member)) {
+      if (!collectInjectedNames(member, injected)) return;
+    } else if (ts.isMethodDeclaration(member) && ts.isIdentifier(member.name)) ownMethods.add(member.name.text);
+    else if (!ts.isSemicolonClassElement(member)) return;
+  }
+  if (!injected.size) return;
+  const touchesOtherState = searchNodes(classNode, (node) => {
+    if (!ts.isPropertyAccessExpression(node) || node.expression.kind !== ts.SyntaxKind.ThisKeyword) return;
+    return injected.has(node.name.text) || ownMethods.has(node.name.text) ? undefined : 'stop';
+  });
+  if (touchesOtherState) return;
+  return 'A repository that keeps no state beyond its injected clients groups independent queries over one data source. Splitting it only helps if the queries serve separate responsibilities.';
+}
+
 function checkSizeLimits(
   sourceFile: SourceFile,
   file: string,
@@ -122,9 +159,16 @@ function checkSizeLimits(
   )
     return [];
   const findings: LocatedFinding[] = [];
-  function report(node: Node, ruleId: string, message: string): void {
+  function report(node: Node, ruleId: string, message: string, contextualReason?: string): void {
     const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-    findings.push({ file, line: position.line + 1, column: position.character + 1, ruleId, message });
+    findings.push({
+      file,
+      line: position.line + 1,
+      column: position.character + 1,
+      ruleId,
+      message,
+      ...(contextualReason && { contextualReason }),
+    });
   }
 
   if (
@@ -157,6 +201,7 @@ function checkSizeLimits(
           node.name ?? node,
           'large-class',
           `This class has ${count} methods and accessors (limit ${limits.largeClassMembers}). A class this wide usually owns several responsibilities. Group the methods that share state into their own classes and have this one delegate to them.`,
+          statelessRepositoryContext(node),
         );
       } else if (limits.maxClassLines !== undefined) {
         const lines = linesOfCode(sourceFile, node);

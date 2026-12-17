@@ -15,7 +15,7 @@ const resolve = createResolver(root, jsFiles);
 // would.
 // A rejection in an async listener would crash the worker without a reply, so any failure outside
 // the per-file analysis is reported for every file of the batch instead.
-port.on('message', async ({ batch, files, limits }: BatchRequest) => {
+port.on('message', async ({ batch, files, limits, cachedFacts }: BatchRequest) => {
   try {
     const entries = await readSourceFiles(root, files);
     const results = files.map((file, index): SourceAnalysis => {
@@ -24,6 +24,7 @@ port.on('message', async ({ batch, files, limits }: BatchRequest) => {
           ...analysisOptions,
           limits: limits?.[index] ?? analysisOptions.limits,
           disk: entries[index],
+          cachedFacts: cachedFacts?.[index],
         });
       } catch (error) {
         return { failure: errorMessage(error) };

@@ -1,6 +1,6 @@
 // The interval rule of the resource-leak checker: a `setInterval` whose handle is dropped or never cleared.
 import { resourceScope } from './resource-leak-paths.js';
-import { ts } from '../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import { calleeName } from '../performance/analysis/call-syntax.js';
 import { walkNodes } from './walk.js';
 import type { CallExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';
@@ -254,15 +254,7 @@ function collectHandledNames(sourceFile: SourceFile, checker: CheckerAdapter): H
       if (key !== undefined) handled.cleared.add(key);
       const handle = node.arguments[0];
       const cleanup = handle && propertyCleanup(handle, checker);
-      const method = cleanup && enclosingFunction(node);
-      if (
-        cleanup &&
-        method &&
-        ts.isMethodDeclaration(method) &&
-        method.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword) &&
-        ts.isPropertyAccessExpression(handle) &&
-        checker.getSymbolAtLocation(handle.expression)?.declarations?.some(ts.isParameter)
-      ) {
+      if (cleanup) {
         const owners = handled.cleanupOwners.get(cleanup.property) ?? new Set<Node>();
         owners.add(cleanup.owner);
         handled.cleanupOwners.set(cleanup.property, owners);
@@ -367,6 +359,56 @@ function privateStartupTimer(owner: Node, checker: CheckerAdapter): boolean {
   return !otherUse && constructorCalls === 1 && instances === 1;
 }
 
+const logicalOperators = syntaxKindSet(() => [
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+// Code that runs on only some ticks: a branch, a loop body, a `catch`, or the right side of `&&`, `||` and `??`.
+function isConditionalPath(node: Node): boolean {
+  return (
+    ts.isIfStatement(node) ||
+    ts.isConditionalExpression(node) ||
+    ts.isIterationStatement(node, false) ||
+    ts.isCaseOrDefaultClause(node) ||
+    ts.isCatchClause(node) ||
+    (ts.isBinaryExpression(node) && logicalOperators.has(node.operatorToken.kind))
+  );
+}
+
+// A timer whose callback ends the process on every tick stops itself: it only ticks until the exit it performs. An exit
+// on a branch that may not be taken proves nothing.
+function callbackExitsProcess(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callback = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  if (!callback) return false;
+  let body: Node | undefined = callback;
+  if (ts.isIdentifier(callback)) {
+    const declaration = checker.getSymbolAtLocation(callback)?.valueDeclaration;
+    body =
+      declaration && ts.isVariableDeclaration(declaration)
+        ? declaration.initializer
+        : declaration && ts.isFunctionDeclaration(declaration)
+          ? declaration
+          : undefined;
+  }
+  if (!body || !ts.isFunctionLike(body)) return false;
+  let exits = false;
+  walkNodes(body, (node: Node) => {
+    // An exit inside a function the callback merely defines does not run when the timer ticks.
+    if (!ts.isCallExpression(node) || enclosingFunction(node) !== body) return;
+    if (ts.findAncestor(node.parent, (ancestor) => (ancestor === body ? 'quit' : isConditionalPath(ancestor)))) return;
+    const callee = ts.skipOuterExpressions(node.expression);
+    exits ||=
+      ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'exit' &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === 'process' &&
+      isGlobalIdentifier(callee.expression, checker);
+  });
+  return exits;
+}
+
 function checkIntervals(sourceFile: SourceFile, file: string, checker: CheckerAdapter, findings: Finding[]): void {
   if (!sourceFile.text.includes('setInterval')) return;
   if (importsModule(sourceFile, (moduleName) => frontendFramework.test(moduleName))) return;
@@ -375,7 +417,7 @@ function checkIntervals(sourceFile: SourceFile, file: string, checker: CheckerAd
     if (!ts.isCallExpression(node) || !isIntervalCall(node, checker)) return;
     const owner = enclosingFunction(node);
     if (!owner || isStartupFunction(owner) || insideFrontendLifecycle(node, checker)) return;
-    if (insideAppLifetimeService(node, checker)) return;
+    if (insideAppLifetimeService(node, checker) || callbackExitsProcess(node, checker)) return;
     if (isDiscarded(outermostWrapper(node)) && isSingletonInitializer(owner)) return;
     if (!intervalLeaks(node, checker, handled)) return;
     const finding = findingAt(

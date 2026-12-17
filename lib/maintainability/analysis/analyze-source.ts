@@ -9,7 +9,8 @@ import { isAttributedBundle } from './source-exclusions.js';
 import { checkDataAccess } from '../architecture/data-access.js';
 import { checkSizeLimits } from '../quality/size-limits.js';
 import { collectModuleUsage } from '../unused/module-usage.js';
-import { sourceFacts } from './source-facts.js';
+import { identifierIndexOf, sourceFacts } from './source-facts.js';
+import { factsKey } from './file-facts-cache.js';
 import { checkUnusedBindings } from '../unused/unused-bindings.js';
 import { checkStrayConsole } from '../quality/stray-console.js';
 import { checkDeprecatedApis } from '../quality/deprecated-apis.js';
@@ -24,9 +25,11 @@ import type {
   DiskFacts,
   AnalysisOptions,
   AnalyzedSource,
+  FileFacts,
   SourceRead,
   UnparsableSource,
 } from '../types/source-analysis.js';
+import type { SourceFacts } from '../types/source-facts.js';
 import type { ModuleResolver } from '../types/module-resolver.js';
 
 const READ_CONCURRENCY = 64;
@@ -87,29 +90,67 @@ function analyzeSource(
   }
   const compilerOptions = resolve.optionsFor(filename);
   const accessFindings = dataAccess ? checkDataAccess(source, file, resolve, dataAccess, compilerOptions) : [];
-  const generated = Boolean(generatedSource(source, file));
+  const key =
+    options.cacheEnvironment === undefined ? undefined : factsKey(options.cacheEnvironment, text, disk, options);
+  const cached = key !== undefined && options.cachedFacts?.key === key ? options.cachedFacts.facts : undefined;
+  const facts = cached ?? computeFileFacts(source, file, text, disk, options);
   const usage = collectModuleUsage(source, file, resolve);
   // Bundled output loads files by computed paths that say nothing about the project's own code.
-  if (generated) usage.dynamicUnresolved = [];
+  if (facts.generated) usage.dynamicUnresolved = [];
+  return {
+    generated: facts.generated,
+    bundled: facts.bundled,
+    duplicates: facts.duplicates,
+    findings: [
+      ...facts.functionFindings,
+      ...accessFindings,
+      ...facts.sizeFindings,
+      ...checkUnusedBindings(source, file, compilerOptions ?? {}),
+      ...checkStrayConsole(source, file, compilerOptions ?? {}, limits?.allowedConsoleMethods, resolve),
+      ...facts.hygieneFindings,
+      ...checkModernSyntax(source, file, resolve),
+    ],
+    edges: collectEdges(source, file, resolve, compilerOptions),
+    constEnums: facts.constEnums,
+    usage,
+    facts: withIdentifierIndex(facts.sourceFacts, text, disk, options),
+    ...(key !== undefined && !cached && { freshFacts: { key, facts } }),
+  };
+}
+
+// The identifier index is as large as the file's text, so it is rebuilt from the text instead of cached.
+function withIdentifierIndex(
+  facts: SourceFacts,
+  text: string,
+  { utf16 }: DiskFacts,
+  { indexIdentifiers }: AnalysisOptions,
+): SourceFacts {
+  return indexIdentifiers && !utf16 ? { ...facts, identifierIndex: identifierIndexOf(text) } : facts;
+}
+
+// Everything here depends only on the file's own text, its disk facts and the policy, never on how
+// imports resolve, so it can be replayed from the facts cache. The order of the finding groups
+// matches the report order of the uncached scan.
+function computeFileFacts(
+  source: ts.SourceFile,
+  file: string,
+  text: string,
+  disk: DiskFacts,
+  { limits, declarativeRules }: AnalysisOptions,
+): FileFacts {
+  const generated = Boolean(generatedSource(source, file));
   return {
     generated,
     bundled: isAttributedBundle(source, file),
     duplicates: extractImplementations(source, file, generated, limits?.minDuplicateNodes),
-    findings: [
-      ...analyzeFunctions(source, file, limits),
-      ...accessFindings,
-      ...checkDeclarativeImports(source, file, options.declarativeRules),
+    functionFindings: analyzeFunctions(source, file, limits),
+    sizeFindings: [
+      ...checkDeclarativeImports(source, file, declarativeRules),
       ...checkSizeLimits(source, file, limits, generated),
-      ...checkUnusedBindings(source, file, compilerOptions ?? {}),
-      ...checkStrayConsole(source, file, compilerOptions ?? {}, limits?.allowedConsoleMethods, resolve),
-      ...checkDeprecatedApis(source, file),
-      ...checkTypeSafetyHygiene(source, file),
-      ...checkModernSyntax(source, file, resolve),
     ],
-    edges: collectEdges(source, file, resolve, compilerOptions),
+    hygieneFindings: [...checkDeprecatedApis(source, file), ...checkTypeSafetyHygiene(source, file)],
     constEnums: exportedConstEnums(source),
-    usage,
-    facts: sourceFacts(source, text, disk, options),
+    sourceFacts: sourceFacts(source, text, disk),
   };
 }
 

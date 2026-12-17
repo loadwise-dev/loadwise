@@ -306,7 +306,7 @@ function startServer(connection: Connection): void {
         settings: () => settingsFor(folder),
         log: (text) => connection.console.info(text),
         logError: (text) => connection.console.error(text),
-        onFailure: () => notifyScanFailure(folder),
+        onFailure: (coverageGap) => notifyScanFailure(folder, coverageGap),
         onPolicyFiles: (filenames) => updateInheritedPolicyWatches(folder, filenames),
         onReports: () => {
           openSnapshots = new WeakMap();

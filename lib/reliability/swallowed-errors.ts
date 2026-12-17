@@ -1,15 +1,19 @@
+import { loggedFailureContext } from './logged-failure-context.js';
 import { swallowedRejection } from './swallowed-rejections.js';
 import { ts } from '../shared/analysis/compiler.js';
-import { isUnshadowedGlobal } from '../shared/analysis/ast-semantics.js';
+import { isUnshadowedGlobal, symbolOf } from '../shared/analysis/ast-semantics.js';
 import { walkNodes } from './walk.js';
 import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
 import { vendoredFolder } from './source-helpers.js';
+import { declaredNames, declaresAnyName, onlyTouchesBrowserStorage } from './swallowed-storage.js';
+import type { Exemption } from './swallowed-storage.js';
 import type {
   Block,
   CallExpression,
   CatchClause,
   Expression,
+  Identifier,
   Node,
   ParameterDeclaration,
   SignatureDeclaration,
@@ -30,7 +34,6 @@ import {
   hasComment,
   insideCleanupPath,
   nextStatement,
-  messageText,
   logExplainsFallback,
   hasExplanatoryLeadingComment,
   advice,
@@ -321,11 +324,236 @@ function usesErrorFallback(statement: TryStatement): boolean {
   return !!previous && declaresWithDefault(previous, targets[0]);
 }
 
-function swallowKind(
-  sourceFile: SourceFile,
-  clause: CatchClause,
-  checker?: CheckerAdapter,
-): 'empty' | 'logs' | undefined {
+const parserFunctions = new Set(['JSON.parse', 'atob', 'decodeURI', 'decodeURIComponent']);
+
+function containsParser(tryBlock: Block): boolean {
+  let found = false;
+  walkNodes(tryBlock, (node: Node) => {
+    if (ts.isCallExpression(node) && parserFunctions.has(calleeNames(node).join('.'))) found = true;
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'URL') found = true;
+  });
+  return found;
+}
+
+function isParserCall(node: Node): boolean {
+  return (
+    (ts.isCallExpression(node) && parserFunctions.has(calleeNames(node).join('.'))) ||
+    (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'URL')
+  );
+}
+
+const PARSED_VALUE_USE_REASON =
+  'A call or constructor in the try block uses the parsed value, so it can fail on its own and the fallback would hide that; confirm that is intended.';
+
+// `try { save(); return JSON.parse(raw); } catch {}`: a call that neither feeds the parser nor uses what it
+// produced can fail on its own, and the fallback would hide that failure. One that only uses what the parser
+// produced is probably part of the parse, but nothing proves it, so it makes the exemption contextual.
+function parseFallbackExemption(tryBlock: Block, checker?: CheckerAdapter): Exemption | undefined {
+  const parsedDeclarations = new Set<Node>();
+  walkNodes(tryBlock, (node: Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) parsedDeclarations.add(node);
+  });
+  const parsedNames = declaredNames(tryBlock);
+  // With a checker the identifier must resolve to a declaration from this try block, not a shadowing local.
+  const isParsedName = (identifier: Identifier) => {
+    if (!parsedNames.has(identifier.text)) return false;
+    const declarations = checker && symbolOf(identifier, checker)?.declarations;
+    return !declarations?.length || declarations.some((declaration) => parsedDeclarations.has(declaration));
+  };
+  const usesParsed = (call: Node) => {
+    let found = false;
+    walkNodes(call, (node: Node) => {
+      if (ts.isIdentifier(node) && isParsedName(node)) found = true;
+    });
+    return found;
+  };
+  let usesParsedValue = false;
+  let unrelated = false;
+  walkNodes(tryBlock, (node: Node) => {
+    if (!ts.isCallExpression(node) && !ts.isNewExpression(node)) return;
+    if (isParserCall(node)) return;
+    const feedsParser = ts.findAncestor(node.parent, (ancestor) =>
+      ancestor === tryBlock ? 'quit' : isParserCall(ancestor),
+    );
+    if (feedsParser) return;
+    if (usesParsed(node)) usesParsedValue = true;
+    else unrelated = true;
+  });
+  if (unrelated) return;
+  return usesParsedValue ? { contextualReason: PARSED_VALUE_USE_REASON } : {};
+}
+
+function containsAwait(tryBlock: Block): boolean {
+  let found = false;
+  walkNodes(tryBlock, (node: Node) => {
+    if (ts.isAwaitExpression(node)) found = true;
+  });
+  return found;
+}
+
+// The written value must come from the parser (`new URL(value).pathname`) or from a local the try declared for it.
+function receivesParseResult(value: Expression, parsedNames: ReadonlySet<string>): boolean {
+  let found = false;
+  walkNodes(value, (node: Node) => {
+    if (isParserCall(node) || (ts.isIdentifier(node) && parsedNames.has(node.text))) found = true;
+  });
+  return found;
+}
+
+// `let path = value; try { path = new URL(value).pathname; } catch {}`: a value that does not parse
+// leaves the declared variable as it was. Property targets are excluded because they may leave a
+// half-converted object behind, and so is `let user;`, which leaves nothing usable behind. An unrelated call such
+// as `save()` beside the parse could fail on its own, so that stays reported.
+function parsesIntoDeclaredVariable(tryStatement: TryStatement, checker?: CheckerAdapter): Exemption | undefined {
+  const { parent, tryBlock } = tryStatement;
+  if (!ts.isBlock(parent) || containsAwait(tryBlock) || !containsParser(tryBlock)) return;
+  const exemption = parseFallbackExemption(tryBlock, checker);
+  if (!exemption) return;
+  const earlier = parent.statements.slice(0, parent.statements.indexOf(tryStatement));
+  const parsedNames = declaredNames(tryBlock);
+  let targets = 0;
+  let foreignWrite = false;
+  walkNodes(tryBlock, (node: Node) => {
+    if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+    targets += 1;
+    if (!receivesParseResult(node.right, parsedNames)) foreignWrite = true;
+    const target = node.left;
+    const declared =
+      ts.isIdentifier(target) &&
+      earlier.some(
+        (statement: Statement) =>
+          ts.isVariableStatement(statement) &&
+          !(statement.declarationList.flags & ts.NodeFlags.Const) &&
+          statement.declarationList.declarations.some(
+            (declaration) =>
+              ts.isIdentifier(declaration.name) &&
+              declaration.name.text === target.text &&
+              declaration.initializer !== undefined,
+          ),
+      );
+    if (!declared) foreignWrite = true;
+  });
+  return targets > 0 && !foreignWrite ? exemption : undefined;
+}
+
+// Whether `return value;` or `continue` leaves the function or loop on success. A `break` is left out
+// because it ends a retry or search loop rather than producing a result.
+function exitsOnSuccess(tryBlock: Block): boolean {
+  const owner = enclosingFunction(tryBlock);
+  let found = false;
+  walkNodes(tryBlock, (node: Node) => {
+    if (enclosingFunction(node) !== owner) return;
+    if (ts.isReturnStatement(node) && node.expression) found = true;
+    if (!ts.isContinueStatement(node) || node.label) return;
+    const loop = ts.findAncestor(node, (ancestor) => ts.isIterationStatement(ancestor, false));
+    if (loop && loop.pos < tryBlock.pos) found = true;
+  });
+  return found;
+}
+
+// Code that follows the try, possibly after leaving enclosing blocks, is the alternative route.
+function hasCodeAfter(tryStatement: TryStatement): boolean {
+  for (let node: Node = tryStatement; node.parent && !ts.isFunctionLike(node.parent); node = node.parent) {
+    const parent = node.parent;
+    if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) continue;
+    if (parent.statements.findIndex((statement) => statement === node) < parent.statements.length - 1) return true;
+  }
+  return false;
+}
+
+// `try { return JSON.parse(raw); } catch {} return fallback;`: when the try parses input and success
+// leaves the function or loop, the code after it only runs as the deliberate alternative. Without a
+// parser, or with other calls beside it, the failure could equally be a lost side effect, so those stay reported. An await means the
+// block does other work (a fetch, a read) whose failure the fallback would hide.
+function fallsBackAfterSuccessExit(tryStatement: TryStatement, checker?: CheckerAdapter): Exemption | undefined {
+  const { tryBlock, finallyBlock } = tryStatement;
+  if (finallyBlock || containsAwait(tryBlock) || !containsParser(tryBlock)) return;
+  if (!exitsOnSuccess(tryBlock) || !hasCodeAfter(tryStatement)) return;
+  return parseFallbackExemption(tryBlock, checker);
+}
+
+// `let success = false; try { run(); success = true; } catch { log } record(success);`
+const OUTCOME_FLAG_SHADOW_REASON =
+  'Without type information a later read of the flag may be a different variable with the same name; confirm the code after the try reads this flag.';
+
+function recordsOutcomeFlag(tryStatement: TryStatement, checker?: CheckerAdapter): Exemption | undefined {
+  const { parent, tryBlock } = tryStatement;
+  const last = tryBlock.statements.at(-1);
+  if (!ts.isBlock(parent) || !last || !ts.isExpressionStatement(last)) return;
+  const assignment = last.expression;
+  if (
+    !ts.isBinaryExpression(assignment) ||
+    assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+    !ts.isIdentifier(assignment.left) ||
+    !(assignment.right.kind === ts.SyntaxKind.TrueKeyword)
+  )
+    return;
+  const flag = assignment.left.text;
+  const index = parent.statements.indexOf(tryStatement);
+  const declaredFalse = parent.statements
+    .slice(0, index)
+    .some(
+      (statement: Statement) =>
+        ts.isVariableStatement(statement) &&
+        statement.declarationList.declarations.some(
+          (declaration) =>
+            ts.isIdentifier(declaration.name) &&
+            declaration.name.text === flag &&
+            declaration.initializer?.kind === ts.SyntaxKind.FalseKeyword,
+        ),
+    );
+  const flagSymbol = checker && symbolOf(assignment.left, checker);
+  const isSameFlag = (identifier: Identifier) =>
+    !checker ||
+    !flagSymbol ||
+    ts.isShorthandPropertyAssignment(identifier.parent) ||
+    symbolOf(identifier, checker) === flagSymbol;
+  const later = parent.statements.slice(index + 1);
+  if (!declaredFalse || !readsBeforeOverwrite(later, flag, isSameFlag)) return;
+  // Without a checker a read of the same name may be a different variable, so only a name that nothing after the
+  // try declares again is known to be the flag.
+  const mayBeShadowed = !flagSymbol && later.some((statement) => declaresAnyName(statement, new Set([flag])));
+  return mayBeShadowed ? { contextualReason: OUTCOME_FLAG_SHADOW_REASON } : {};
+}
+
+// `return { ok: true }` names a property, and `ok = true; record(ok)` reads a value the catch never chose.
+function readsBeforeOverwrite(
+  statements: readonly Statement[],
+  flag: string,
+  isSameFlag: (identifier: Identifier) => boolean,
+): boolean {
+  let outcome: 'read' | 'overwritten' | undefined;
+  for (const statement of statements)
+    walkNodes(statement, (node: Node) => {
+      if (outcome || !ts.isIdentifier(node) || node.text !== flag || !isSameFlag(node)) return;
+      outcome = flagUse(node);
+      return outcome !== undefined;
+    });
+  return outcome === 'read';
+}
+
+function flagUse(identifier: Identifier): 'read' | 'overwritten' | undefined {
+  const parent = identifier.parent;
+  if (
+    (ts.isPropertyAssignment(parent) && parent.name === identifier) ||
+    (ts.isPropertyAccessExpression(parent) && parent.name === identifier) ||
+    (ts.isVariableDeclaration(parent) && parent.name === identifier) ||
+    ts.isParameter(parent)
+  )
+    return undefined;
+  const assigned =
+    ts.isBinaryExpression(parent) &&
+    parent.left === identifier &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+  return assigned ? 'overwritten' : 'read';
+}
+
+interface Swallow {
+  kind: 'empty' | 'logs';
+  contextualReason?: string;
+}
+
+function swallowKind(sourceFile: SourceFile, clause: CatchClause, checker?: CheckerAdapter): Swallow | undefined {
   const tryStatement = clause.parent;
   const statements = clause.block.statements;
   if (hasComment(sourceFile, clause.block)) return;
@@ -341,23 +569,21 @@ function swallowKind(
   )
     return;
   if (retriesInLoop(tryStatement) || passesToNext(tryStatement)) return;
+  const exemptions = [
+    onlyTouchesBrowserStorage(tryStatement.tryBlock, checker),
+    fallsBackAfterSuccessExit(tryStatement, checker),
+    recordsOutcomeFlag(tryStatement, checker),
+    parsesIntoDeclaredVariable(tryStatement, checker),
+  ].filter((exemption) => exemption !== undefined);
+  if (exemptions.some((exemption) => !exemption.contextualReason)) return;
+  const exemptionReason = exemptions[0]?.contextualReason;
   if (onlyAwaitsCache(tryStatement.tryBlock, checker) || onlySerializesTelemetry(tryStatement.tryBlock)) return;
-  if (!statements.length)
-    return hasDeclaredFallback(tryStatement) || usesErrorFallback(tryStatement) ? undefined : 'empty';
+  if (!statements.length) {
+    if (hasDeclaredFallback(tryStatement) || usesErrorFallback(tryStatement)) return;
+    return { kind: 'empty', contextualReason: exemptionReason };
+  }
   if (statements.every(isLoggingCall) && continuesAfter(tryStatement) && !logExplainsFallback(statements))
-    return 'logs';
-}
-
-// Input that is not valid JSON or base64 usually just means "no value supplied", so the default
-// stays in use.
-function parsesInput(tryBlock: Block): boolean {
-  let found = false;
-  walkNodes(tryBlock, (node: Node) => {
-    if (!ts.isCallExpression(node)) return;
-    const names = calleeNames(node);
-    if (names.join('.') === 'JSON.parse' || ['atob', 'decodeURIComponent'].includes(names[0])) found = true;
-  });
-  return found;
+    return { kind: 'logs', contextualReason: exemptionReason ?? loggedFailureContext(clause, checker) };
 }
 
 // Preserved version banners and bundler license references identify copied builds. A plain license
@@ -384,152 +610,6 @@ function swallowedErrorApplies(sourceFile: SourceFile, file: string, isGenerated
   );
 }
 
-function logsDerivedDisplay(block: Block): boolean {
-  const [setup, output] = block.statements;
-  if (
-    block.statements.length !== 2 ||
-    !ts.isVariableStatement(setup) ||
-    setup.declarationList.declarations.length !== 1 ||
-    !isLoggingCall(output)
-  )
-    return false;
-  const [{ name, initializer }] = setup.declarationList.declarations;
-  if (
-    !ts.isIdentifier(name) ||
-    !initializer ||
-    !ts.isCallExpression(initializer) ||
-    !/^(?:(?:format|render)(?:[A-Z]\w*)?|build\w*(?:Table|Report|Message))$/.test(calleeNames(initializer).at(-1) ?? '')
-  )
-    return false;
-  if (initializer.arguments.some((arg) => !ts.isIdentifier(arg) && !ts.isPropertyAccessExpression(arg))) return false;
-  const log = callOf(output);
-  if (!log || log.arguments.length !== 1) return false;
-  const [display] = log.arguments;
-  const value =
-    ts.isCallExpression(display) &&
-    !display.arguments.length &&
-    ts.isPropertyAccessExpression(display.expression) &&
-    display.expression.name.text === 'toString'
-      ? display.expression.expression
-      : display;
-  return ts.isIdentifier(value) && value.text === name.text;
-}
-
-function logsCacheInvalidation(statement: TryStatement, checker?: CheckerAdapter): boolean {
-  if (!checker || !ts.isBlock(statement.parent)) return false;
-  const previous = statement.parent.statements[statement.parent.statements.indexOf(statement) - 1];
-  const next = nextStatement(statement);
-  if (
-    !previous ||
-    !ts.isVariableStatement(previous) ||
-    previous.declarationList.declarations.length !== 1 ||
-    !(previous.declarationList.flags & ts.NodeFlags.Const) ||
-    !next ||
-    !ts.isReturnStatement(next) ||
-    !next.expression ||
-    !ts.isIdentifier(next.expression)
-  )
-    return false;
-  const [{ name, initializer }] = previous.declarationList.declarations;
-  if (
-    !ts.isIdentifier(name) ||
-    name.text !== next.expression.text ||
-    !initializer ||
-    !ts.isAwaitExpression(initializer)
-  )
-    return false;
-  const steps = statement.tryBlock.statements;
-  const last = steps.at(-1);
-  if (
-    !last ||
-    !ts.isExpressionStatement(last) ||
-    !ts.isAwaitExpression(last.expression) ||
-    !steps.slice(0, -1).every(ts.isVariableStatement)
-  )
-    return false;
-  const batch = callOf(last);
-  if (
-    !batch ||
-    !ts.isPropertyAccessExpression(batch.expression) ||
-    batch.expression.name.text !== 'allSettled' ||
-    !isUnshadowedGlobal(batch.expression.expression, 'Promise', checker)
-  )
-    return false;
-  const jobs = batch.arguments[0];
-  if (!jobs || !ts.isCallExpression(jobs) || calleeNames(jobs).at(-1) !== 'map') return false;
-  const mapper = jobs.arguments[0];
-  if (!mapper || !ts.isArrowFunction(mapper) || !ts.isCallExpression(mapper.body)) return false;
-  const chain = calleeNames(mapper.body);
-  return (
-    /^(?:del|delete|invalidate|evict)$/.test(chain.at(-1) ?? '') && chain.some((part) => /cache|redis/i.test(part))
-  );
-}
-
-// Standalone JavaScript scans have no checker. Only accept a directly preceding
-// const destructure so no intervening scope or assignment can change its meaning.
-function adjacentRegisterBinding(block: Block, name: string) {
-  const owner = block.parent;
-  if (!ts.isTryStatement(owner)) return;
-  const scope = owner.parent;
-  if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) return;
-  const previous = scope.statements[scope.statements.indexOf(owner) - 1];
-  if (!previous || !ts.isVariableStatement(previous) || !(previous.declarationList.flags & ts.NodeFlags.Const)) return;
-  const [declaration] = previous.declarationList.declarations;
-  if (!declaration || !ts.isObjectBindingPattern(declaration.name)) return;
-  return declaration.name.elements.find(
-    (binding) =>
-      !binding.dotDotDotToken && !binding.initializer && ts.isIdentifier(binding.name) && binding.name.text === name,
-  );
-}
-
-function explainsMissingModule(block: Block, message: string, checker?: CheckerAdapter): boolean {
-  const register = block.statements.length === 1 && callOf(block.statements[0]);
-  if (!register || !ts.isIdentifier(register.expression) || !/\bplease install\b/i.test(message)) return false;
-  const binding = checker
-    ? checker.getSymbolAtLocation(register.expression)?.valueDeclaration
-    : adjacentRegisterBinding(block, register.expression.text);
-  if (!binding || !ts.isBindingElement(binding) || (binding.propertyName ?? binding.name).getText() !== 'register')
-    return false;
-  const declaration = binding.parent.parent;
-  if (
-    !ts.isVariableDeclaration(declaration) ||
-    !declaration.initializer ||
-    !ts.isAwaitExpression(declaration.initializer)
-  )
-    return false;
-  const module = declaration.initializer.expression;
-  if (
-    !ts.isCallExpression(module) ||
-    module.expression.kind !== ts.SyntaxKind.ImportKeyword ||
-    !module.arguments[0] ||
-    !ts.isStringLiteralLike(module.arguments[0]) ||
-    module.arguments[0].text !== 'node:module'
-  )
-    return false;
-  const [loader] = register.arguments;
-  if (!loader || !ts.isStringLiteralLike(loader) || !/^(?:@[\w.-]+\/)?[\w-]/.test(loader.text)) return false;
-  const packageName = loader.text
-    .split('/')
-    .slice(0, loader.text.startsWith('@') ? 2 : 1)
-    .join('/');
-  return message.split(/[\s,`'"]+/).includes(packageName);
-}
-
-function loggedFailureContext(clause: CatchClause, checker?: CheckerAdapter): string | undefined {
-  const block = clause.parent.tryBlock;
-  if (parsesInput(block))
-    return 'The try block parses input, so the logged failure may just mean no valid value was supplied.';
-  const log = callOf(clause.block.statements[0]);
-  if (!log) return;
-  const message = messageText(log);
-  if (/\b(?:display|displaying|rendering|formatting)\b/i.test(message) && logsDerivedDisplay(block))
-    return 'The failed operation formats diagnostic output. Check whether it affects the underlying operation.';
-  if (/\bcache invalidation\b/i.test(message) && logsCacheInvalidation(clause.parent, checker))
-    return 'This cache cleanup follows a completed operation whose original result is returned. Verify the stale-data policy.';
-  if (explainsMissingModule(block, message, checker))
-    return 'The diagnostic explains how to install the missing registration dependency. Verify that startup can continue without it.';
-}
-
 function checkSwallowedErrors(
   sourceFile: SourceFile,
   file: string,
@@ -540,8 +620,9 @@ function checkSwallowedErrors(
   const findings: Finding[] = [];
   walkNodes(sourceFile, (node: Node) => {
     if (ts.isCatchClause(node)) {
-      const kind = swallowKind(sourceFile, node, checker);
-      if (!kind) return;
+      const swallow = swallowKind(sourceFile, node, checker);
+      if (!swallow) return;
+      const { kind, contextualReason } = swallow;
       const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
       findings.push({
         file,
@@ -552,7 +633,7 @@ function checkSwallowedErrors(
           (kind === 'empty'
             ? 'This catch block is empty.'
             : 'This catch block only logs the error and the code after it continues.') + advice,
-        contextualReason: kind === 'logs' ? loggedFailureContext(node, checker) : undefined,
+        contextualReason,
       });
       return;
     }

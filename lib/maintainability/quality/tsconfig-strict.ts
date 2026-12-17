@@ -103,7 +103,7 @@ function readConfig(context: ScanContext, absolute: string): ConfigSource | unde
   if (context.configs.has(key)) return context.configs.get(key);
   let config: ConfigSource | undefined;
   if (fs.statSync(key, { throwIfNoEntry: false })?.isFile()) {
-    const sourceFile = ts.parseJsonText(key, fs.readFileSync(key, 'utf8'));
+    const sourceFile = ts.parseJsonText(normalizeSlashes(key), fs.readFileSync(key, 'utf8'));
     const rootObject = sourceFile.statements[0]?.expression;
     if (rootObject && ts.isObjectLiteralExpression(rootObject))
       config = { sourceFile, root: rootObject, options: compilerOptionsOf(sourceFile) };
@@ -555,7 +555,7 @@ function strictnessPreview(finding: Finding, root: string, entry: LoadedFile): F
     GENERATED_HEADER.test(text.slice(0, CONFIG_HEADER_LENGTH))
   )
     return;
-  const sourceFile = ts.parseJsonText(absolute, text);
+  const sourceFile = ts.parseJsonText(normalizeSlashes(absolute), text);
   const options = compilerOptionsOf(sourceFile, true);
   const strict = options ? objectProperties(options, 'strict') : [];
   const [property] = strict;

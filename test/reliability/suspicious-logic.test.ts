@@ -10,6 +10,7 @@ import { buildFix, createFileCache, loadBuilders } from '../../lib/performance/s
 import type { Finding } from '../../lib/shared/types.js';
 import { withProgram } from '../performance/helpers.js';
 import { tempDirectory } from '../shared/temp-project.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 await loadBuilders();
 
@@ -32,6 +33,7 @@ function checkedRuleIds(source: string): string[] {
 
 function fixFixture(context: TestContext, source: string, fileName = 'fixture.js') {
   const directory = tempDirectory(context, 'loadwise-suspicious-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   const file = path.join(directory, fileName);
   fs.writeFileSync(file, source);
   const [finding] = check(source, file);
@@ -469,6 +471,7 @@ test('loop-index-past-length still reports || with the element on the right and 
 
 test('loop-index-past-length fix declines a sentinel loop that flushes on the undefined read', (context) => {
   const directory = tempDirectory(context, 'loadwise-suspicious-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   const file = path.join(directory, 'fixture.js');
   fs.writeFileSync(file, csvSentinelLoop);
   const finding: Finding = {
@@ -504,6 +507,7 @@ test('test files, vendored folders and generated sources are skipped', () => {
 
 test('rel --json reports a JavaScript finding with a fix', (context) => {
   const directory = tempDirectory(context, 'loadwise-suspicious-cli-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   const file = path.join(directory, 'check.js');
   fs.writeFileSync(file, 'export function isMissing(value) {\n  return value === NaN;\n}\n');
   const run = spawnSync(process.execPath, [bin, 'rel', file, '--json'], {

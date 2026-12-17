@@ -157,6 +157,7 @@ function attachVerifiedPrivateTypes(findings: Finding[], directory: string) {
       for (const { finding, change } of candidates) {
         finding.fix = {
           requiresReview: true,
+          safety: 'unsafe',
           changes: [change],
           note: 'This batch passed the application’s TypeScript and declaration checks in memory. Confirm external users do not import the type before removing its export.',
         };

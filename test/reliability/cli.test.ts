@@ -7,6 +7,10 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import { tempProject } from '../shared/temp-project.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 interface SourceReport {
   findings: Finding[];
@@ -43,7 +47,11 @@ function project(context: TestContext): string {
 }
 
 function loadwise(directory: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [bin, ...args], { cwd: directory, encoding: 'utf8', timeout: 120000 });
+  const run = spawnSync(process.execPath, [bin, ...showReviewFirst([...args])], {
+    cwd: directory,
+    encoding: 'utf8',
+    timeout: 120000,
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 

@@ -23,6 +23,8 @@ export interface MarkupAttribute {
   value: MarkupAttributeValue;
   /** A handler can receive the click without providing an activation action. */
   nonActivating?: true;
+  /** The handler runs in the capture phase (`onClickCapture`), so it observes clicks on descendants. */
+  capturePhase?: true;
   /**
    * The handler always cancels the default action as well (`event.preventDefault()` as a top-level statement, Vue
    * `.prevent`, Svelte `|preventDefault`), so a click does not submit the button's form.
@@ -78,6 +80,8 @@ export interface MarkupElement {
   passesChildrenThrough?: true;
   /** The sole JSX child whose callback clears the same visual state as the wrapper. */
   repeatedStateChild?: MarkupElement;
+  /** The click only sets state that its sole nested text field also sets on focus. */
+  focusRepeatsClick?: true;
   /** The subtree can render a label whose target is not statically known. */
   mayContainLabels?: boolean;
   /** Template-local variable names in scope on this element (e.g. `{#each}`, `{@const}`, `v-for`). */

@@ -531,3 +531,37 @@ test('a guard must reject the wrong type on the same access path', () => {
   assert.equal(cast("typeof req.body === 'object'").length, 1);
   assert.equal(cast("typeof req.body !== 'object'").length, 0);
 });
+
+test('a handler registered after a validator middleware is contextual, one without it is not', () => {
+  const route = (middleware: string) => `declare const router: any;
+declare function asyncMiddleware(handler: unknown): unknown;
+declare const requestValidator: unknown;
+interface Body { jobTypes: string[] }
+function handle(req: { body: unknown }) { return (req.body as Body).jobTypes; }
+router.post('/jobs', ${middleware}asyncMiddleware(handle));`;
+  assert.deepEqual(casts(route('')), [{ line: 5, level: 'default' }]);
+  assert.deepEqual(casts(route('requestValidator, ')), [{ line: 5, level: 'contextual' }]);
+  const inlineArray = `declare function body(name: string): { isInt(): unknown };
+interface Body { id: number }
+export const update = [body('id').isInt(), (req: { body: unknown }) => (req.body as Body).id];`;
+  assert.deepEqual(casts(inlineArray), [{ line: 3, level: 'contextual' }]);
+  assert.deepEqual(casts(inlineArray.replace("body('id').isInt(), ", '')), [{ line: 3, level: 'default' }]);
+});
+
+test('only a validator word in the middleware name, on every route of a shared handler, makes it contextual', () => {
+  const route = (registrations: string) => `declare const router: any;
+declare const invalidateCache: unknown;
+declare const validateBody: unknown;
+interface Body { jobTypes: string[] }
+function handle(req: { body: unknown }) { return (req.body as Body).jobTypes; }
+${registrations}`;
+  assert.deepEqual(casts(route("router.post('/a', invalidateCache, handle);")), [{ line: 5, level: 'default' }]);
+  assert.deepEqual(casts(route("router.post('/a', validateBody, handle);")), [{ line: 5, level: 'contextual' }]);
+  assert.deepEqual(casts(route("router.post('/a', validateBody, handle);\nrouter.post('/b', handle);")), [
+    { line: 5, level: 'default' },
+  ]);
+  const shadowed = route(
+    "router.post('/a', handle);\nfunction mount(handle: unknown) { router.post('/b', validateBody, handle); }",
+  );
+  assert.deepEqual(casts(shadowed), [{ line: 5, level: 'default' }]);
+});

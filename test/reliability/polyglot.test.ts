@@ -535,8 +535,9 @@ func unrelated(url string) {
     assert.deepEqual(JSON.parse(defaultReport.stdout).findings, []);
     assert.equal(JSON.parse(defaultReport.stdout).contextualFindingCount, undefined);
 
+    // Listed contextual findings never count toward the exit code.
     const contextualReport = spawnSync(process.execPath, [...args, '--include-contextual'], { encoding: 'utf8' });
-    assert.equal(contextualReport.status, 1, contextualReport.stderr);
+    assert.equal(contextualReport.status, 0, contextualReport.stderr);
     const { findings } = JSON.parse(contextualReport.stdout);
     assert.deepEqual(
       findings.map((finding: { ruleId: string }) => finding.ruleId),
@@ -796,7 +797,8 @@ test('request advisories are disabled in the native scanner until enabled', nati
   assert.deepEqual(nativeOffFlags(0), [`--off=${goRule}`, `--off=${pythonRule}`]);
   assert.ok(!reads.mock.calls.some(({ arguments: [filename] }) => filename === file));
 
-  assert.equal(await runPolyglot([...args, '--include-contextual'], 'reliability'), 1);
+  // Listed contextual findings never count toward the exit code.
+  assert.equal(await runPolyglot([...args, '--include-contextual'], 'reliability'), 0);
   const report = JSON.parse(String(output.mock.calls[1]?.arguments[0]));
   assert.equal(report.contextualFindingCount, requestsPerLine);
   assert.equal(report.findings.length, requestsPerLine);

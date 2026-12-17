@@ -96,6 +96,25 @@ test('large-class counts implementations once per overload group and accessor bo
   assert.deepEqual(ids('constructor() {} start() {}'), ['large-class']);
 });
 
+test('a stateless repository over injected clients is contextual, other large classes stay default findings', () => {
+  const limits = limitsOf({ largeClassMembers: 2 });
+  const reasons = (source: string) => check(source, limits).map((finding) => Boolean(finding.contextualReason));
+  const queries =
+    'find() { return this.db.find(); } findAll() { return this.findOne(); } findOne() { return this.db.one(); }';
+  assert.deepEqual(reasons(`class UsersRepository { constructor(private readonly db: Db) {} ${queries} }`), [true]);
+  assert.deepEqual(reasons(`class UsersService { constructor(private readonly db: Db) {} ${queries} }`), [false]);
+  assert.deepEqual(
+    reasons(
+      `class UsersRepository { constructor(private readonly db: Db) {} ${queries} cache() { return this.memo; } }`,
+    ),
+    [false],
+  );
+  assert.deepEqual(
+    reasons(`class UsersRepository { private memo = 1; constructor(private readonly db: Db) {} ${queries} }`),
+    [false],
+  );
+});
+
 test('long-parameter-list counts positional parameters and treats a destructured object as one', () => {
   assert.deepEqual(ruleIds(check('function send(a, b, c, d, e, f) {}')), ['long-parameter-list']);
   assert.deepEqual(ruleIds(check('const send = (a, b, c, d, e, f, g) => {};')), ['long-parameter-list']);

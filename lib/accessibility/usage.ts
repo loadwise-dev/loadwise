@@ -5,7 +5,7 @@ Scan options
   -p <project>  --workspace <name|path>  --engine <auto|native|js>
   --loadwise-config <file>  --ignore <rule-id>
   --staged | --changed-since <git-ref>
-  --json | --format <text|json|sarif|github>  --include-contextual
+  --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
   --min-impact <low|medium|high|critical>  --fail-on <all|contract>
   --baseline [file] | --write-baseline [file]
   --fix [--yes | --only <ids>] [--no-comments] [--no-format]

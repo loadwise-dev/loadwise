@@ -57,6 +57,7 @@ interface ImportBatch {
 interface MakePrivateFix {
   changes: FixChange[];
   requiresReview: boolean;
+  safety: 'unsafe';
   requiresExplicitSelection?: boolean;
   note: string;
 }
@@ -347,6 +348,7 @@ function checkUnusedModules({
           ? {
               changes: [exported.makePrivate],
               requiresReview: true,
+              safety: 'unsafe',
               ...(exported.runtime && { requiresExplicitSelection: true }),
               note: exported.forwardsImportedType
                 ? 'Removes the re-export and the type-only import that only it used. Check external TypeScript consumers before removing it.'

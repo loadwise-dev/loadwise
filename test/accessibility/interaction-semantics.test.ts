@@ -294,3 +294,50 @@ ${svgLink}
     ],
   );
 });
+
+test('a capture-phase click wrapper is contextual, a bubbling one is still reported', () => {
+  const clickable = 'a11y-clickable-non-interactive';
+  const capture = jsxFindings(
+    'export const A = () => <div onClickCapture={() => track()}><a href="/x">x</a></div>;',
+    clickable,
+  );
+  assert.equal(capture.length, 1);
+  assert.match(capture[0].contextualReason ?? '', /capture phase/);
+  const bubbling = jsxFindings(
+    'export const A = () => <div onClick={() => track()}><a href="/x">x</a></div>;',
+    clickable,
+  );
+  assert.equal(bubbling.length, 1);
+  assert.equal(bubbling[0].contextualReason, undefined);
+});
+
+test('a lint directive for the click-without-key rule makes the finding contextual only for the next element', () => {
+  const clickable = 'a11y-clickable-non-interactive';
+  const reasons = (source: string) => jsxFindings(source, clickable).map(({ contextualReason }) => contextualReason);
+  const next = [
+    'export const A = () => (',
+    '  // biome-ignore lint/a11y/useKeyWithClickEvents: forwards focus',
+    '  <div onClick={() => open()}>x</div>',
+    ');',
+  ].join('\n');
+  assert.match(reasons(next)[0] ?? '', /lint directive/);
+  const stale = [
+    '// biome-ignore lint/a11y/useKeyWithClickEvents: forwards focus',
+    'const gap = 1;',
+    'export const A = () => <div onClick={() => open()}>x</div>;',
+  ].join('\n');
+  assert.deepEqual(reasons(stale), [undefined]);
+  const unrelated = next.replace('lint/a11y/useKeyWithClickEvents', 'lint/style/noNonNullAssertion');
+  assert.deepEqual(reasons(unrelated), [undefined]);
+  const range = [
+    '/* oxlint-disable jsx-a11y/click-events-have-key-events -- reviewed */',
+    'export const A = () => <div onClick={() => open()}>x</div>;',
+  ].join('\n');
+  assert.match(reasons(range)[0] ?? '', /lint directive/);
+  const closed = range.replace('export', '/* oxlint-enable */\nexport');
+  assert.deepEqual(reasons(closed), [undefined]);
+  const html =
+    '<!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->\n<div (click)="open()"></div>';
+  const [angular] = angularExternalFindings(html, clickable);
+  assert.match(angular.contextualReason ?? '', /lint directive/);
+});

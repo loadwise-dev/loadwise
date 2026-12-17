@@ -25,7 +25,9 @@ import { testPathKind } from '../shared/analysis/execution-context.js';
 import type { AstGrepMatch } from '../performance/types/ast-grep-match.js';
 import type { LocatedFinding } from './types/module-graph.js';
 import type { DuplicateIndex, PolyglotAnalysis, SpannedMatch, UnparsableFile } from './types/polyglot-scan.js';
+import { isRecord } from '../shared/system/is-record.js';
 import { relativePosix } from '../shared/system/posix-path.js';
+import { CliUsageError } from '../shared/system/sentry.js';
 
 // What one language's scan needs besides its files.
 interface LanguageScan {
@@ -557,6 +559,25 @@ async function scanBatch(
     );
 }
 
+// Windows refuses to start a binary whose path exceeds MAX_PATH, which surfaces as ENOENT. Report the
+// batch as unparsed so the checker ends with incomplete coverage instead of an unexpected error.
+async function scanBatchOrSkip(
+  binary: string,
+  scan: ParserBatch,
+  sinks: ScanSinks & { root: string; files: readonly string[] },
+): Promise<void> {
+  try {
+    await scanBatch(binary, scan, sinks);
+  } catch (error) {
+    if (!isRecord(error)) throw error;
+    const { code, syscall } = error;
+    if ((code !== 'ENOENT' && code !== 'ENAMETOOLONG') || typeof syscall !== 'string' || !syscall.startsWith('spawn'))
+      throw error;
+    const reason = `could not start the ast-grep parser at ${binary} (${code}); a path over the platform limit can cause this`;
+    for (const file of sinks.files) sinks.unparsable.push({ file, parseError: `${file}: ${reason}` });
+  }
+}
+
 async function analyzePolyglot({
   root,
   files,
@@ -602,16 +623,16 @@ async function analyzePolyglot({
     let current = 0;
     for (const file of inputs) {
       const units = file.length * 2 + 3;
-      if (units > budget) throw new Error('Input path exceeds the parser command size limit: ' + file);
+      if (units > budget) throw new CliUsageError('Input path exceeds the parser command size limit: ' + file);
       if (current + units > budget || batch.length === maxFilesPerBatch) {
-        await scanBatch(binary, { args, language, rules }, { root, files: batch, ...sinks });
+        await scanBatchOrSkip(binary, { args, language, rules }, { root, files: batch, ...sinks });
         batch = [];
         current = 0;
       }
       batch.push(file);
       current += units;
     }
-    await scanBatch(binary, { args, language, rules }, { root, files: batch, ...sinks });
+    await scanBatchOrSkip(binary, { args, language, rules }, { root, files: batch, ...sinks });
     languageCounts[language] = inputs.length;
   }
   for (const group of duplicates.findings()) findings.push(group);
@@ -625,4 +646,4 @@ async function analyzePolyglot({
   return { findings, languageCounts, unparsable };
 }
 
-export { analyzePolyglot, nonJsLanguages };
+export { analyzePolyglot, nonJsLanguages, scanBatchOrSkip };
