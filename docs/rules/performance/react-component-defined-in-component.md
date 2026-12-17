@@ -14,6 +14,8 @@ Declaring a component inside another component gives it a new identity on each r
 
 Static email HTML has no mounted tree to update. In a project scan, Loadwise keeps a contextual finding when it can trace an exported `*Email` constant in an `*Email.tsx` or `*Email.jsx` file through a single registry to React's `renderToStaticMarkup`. Multiple projects can use the same renderer. A separate runtime import, such as a browser preview, keeps the warning active. Check for consumers outside the scanned project before dismissing the risk.
 
+This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -12,6 +12,10 @@ import type { FileMap } from '../types/project-files.js';
 import { isTestSource } from '../../lib/performance/analysis/review-context.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
+import { showReviewFirst } from './show-review-first.js';
+import { showUnprovenRulesInChildren } from './show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -30,7 +34,7 @@ function project(context: TestContext, files: FileMap) {
 }
 
 function loadwise(cwd: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, ...args], {
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(args)], {
     cwd,
     encoding: 'utf8',
     windowsHide: true,
@@ -117,15 +121,16 @@ test('security separates source coverage from readable files in a configless non
   assert.deepEqual(security.findings, []);
 });
 
-test("a package without a config keeps the skipped-checker note when a sub-folder's tsconfig holds its TypeScript", (context) => {
+test('a package without a config scans a sub-folder whose tsconfig holds its TypeScript', (context) => {
   const root = project(context, {
     'package.json': '{"name":"nested"}',
     'src/tsconfig.json': JSON.stringify({ include: ['*.ts'] }),
     'src/slow.ts': slowSource,
   });
   const run = loadwise(root, 'check', '--json', '--only', 'perf');
-  assert.equal(run.code, 0, run.stderr);
-  assert.match(run.stderr, /no tsconfig\.json or jsconfig\.json in .*; skipped the performance checker/);
+  assert.match(run.stderr, /scanned 1 nested project\(s\) with their own config: src\./);
+  assert.doesNotMatch(run.stderr, /skipped the performance checker/);
+  assert.ok(JSON.parse(run.stdout).performance.findings.length > 0, run.stderr);
 });
 
 test('perf reports only files under the config folder, not files its include pulls in from outside', (context) => {

@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { redactExcerpt, redactedLine } from '../../../lib/shared/agent/excerpt-redaction.js';
+
+// Synthetic values, split so the test source itself holds no credential-shaped literal.
+const password = 'hunter2' + 'hunter2';
+const base64Key = 'q8Zr3VbN1x' + 'Lk7Pw2Ys9Dm4Hf6Tg0Jc5Ue8Ra1Wn3Qo7Xi2Kb9Ml4Vd6Ep0';
+
+function redacts(line: string): boolean {
+  return redactExcerpt([line])[0] === redactedLine;
+}
+
+// Review fix: unquoted values, names the list missed, long keys under unknown names and windows opening inside a
+// private key all reached excerpts.
+test('unquoted credential values in YAML, compose, properties and shell files are redacted', () => {
+  assert.ok(redacts(`POSTGRES_PASSWORD: ${password}`));
+  assert.ok(redacts(`  - POSTGRES_PASSWORD=${password}`));
+  assert.ok(redacts(`spring.datasource.password=${password}`));
+  assert.ok(redacts('export API_KEY=abcdef123456'));
+});
+
+test('credential names beyond password, secret and token are redacted', () => {
+  for (const name of ['DB_PASS', 'pass', 'signingKey', 'hmacKey', 'encryptionKey', 'masterKey', 'passphrase'])
+    assert.ok(redacts(`${name}: "${password}"`), name);
+});
+
+test('a long base64 key under an unknown name is redacted', () => {
+  assert.ok(redacts(`  "signingKey": "${base64Key}",`));
+  assert.ok(redacts(`  "material": "${base64Key}",`));
+});
+
+test('a window that opens inside a private key block hides every line up to its end', () => {
+  const window = ['Zm9vYmFy', 'YmF6cXV4==', '-----END RSA PRIVATE KEY-----', 'const after = 1;'];
+  assert.deepEqual(redactExcerpt(window), [redactedLine, redactedLine, redactedLine, 'const after = 1;']);
+});
+
+test('lines the scan flagged under a credential rule are redacted whatever they look like', () => {
+  const window = ['const before = 1;', 'const value = lookup;', 'const after = 2;'];
+  assert.deepEqual(redactExcerpt(window, 10, new Set([11])), ['const before = 1;', redactedLine, 'const after = 2;']);
+});
+
+test('code that only names a credential stays visible', () => {
+  assert.ok(!redacts('const token = jwt.sign(payload, secret);'));
+  assert.ok(!redacts('  password: string;'));
+  assert.ok(!redacts('const apiKey = process.env.API_KEY;'));
+  assert.ok(!redacts('export API_KEY=$API_KEY'));
+  assert.ok(!redacts("router.post('/api/v1/organizations/members/invitations/accept', handler);"));
+  assert.ok(!redacts('const passport = require("passport");'));
+});

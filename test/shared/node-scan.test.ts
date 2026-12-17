@@ -6,6 +6,12 @@ import test from 'node:test';
 import { scan } from '../../lib/shared/node-scan.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 test('rejects empty selections and blank config paths before opening the project', async () => {
   const directory = 'missing-project';
@@ -20,7 +26,7 @@ test('rejects empty selections and blank config paths before opening the project
 });
 
 test('the public Node scan returns CLI findings, partial coverage and invalid configuration', async (context) => {
-  const directory = tempProject(context, {
+  const directory = optedInProject(context, {
     'package.json': '{}',
     'tsconfig.json': '{"files":["entry.ts","broken.ts"],"compilerOptions":{"types":[]}}',
     'entry.ts': fs.readFileSync(packagePath('examples/slow.ts'), 'utf8'),
@@ -49,7 +55,7 @@ test('the public Node scan returns CLI findings, partial coverage and invalid co
 });
 
 test('the Node scan distinguishes a missing checker report from explicit non-applicability', async (context) => {
-  const directory = tempProject(context, { 'package.json': '{}' });
+  const directory = optedInProject(context, { 'package.json': '{}' });
   const missing = await scan({ directory, checkers: ['performance'] });
   assert.equal(missing.status, 'incomplete');
   assert.equal(missing.report?.performance, null);

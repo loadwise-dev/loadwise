@@ -21,6 +21,8 @@ In Express, Next.js, Fastify and hapi handlers, the rule checks credential reads
 
 The rule follows aliases such as `const query = req.query` and `let` bindings that are never reassigned. An unrelated object's `query` property, a plain assignment (`=`) to a query field and a `delete` of that field do not count as request query reads.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Send it in a header or the body. Reset, verify and invite tokens, and map or weather APIs that require a query key, are contextual.

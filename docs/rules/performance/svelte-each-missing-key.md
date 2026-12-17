@@ -24,6 +24,8 @@ Not reported:
 
 `animate:` is left out because Svelte refuses to compile it in an unkeyed block.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Key the block by a stable identifier from the item: `{#each todos as todo (todo.id)}`. If the list never changes order or length while the component is mounted, the finding can be dismissed.

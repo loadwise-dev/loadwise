@@ -2,6 +2,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import type { Expression, NewExpression, Node, VariableDeclaration } from 'typescript';
 import type { CheckerAdapter, TaintApi, UrlControl } from '../../shared/types.js';
+import { appendedUrlPart as partAfter, startsWithFixedOrigin } from './url-concatenation.js';
 
 // The `stripExpression` of bindings.cjs: removes parentheses, assertions and `await`.
 interface StripExpression {
@@ -21,33 +22,10 @@ interface DynamicPiece {
 // time.
 type UrlPiece = LiteralPiece | DynamicPiece;
 
-// A scheme and a complete host followed by a path, query or fragment: the rest cannot change the
-// host.
-const fixedOrigin = /^[a-z][a-z\d+.-]*:\/\/[^/?#\\]+[/?#]/i;
-// A relative reference whose first path segment or query start is literal: `./callback?`,
-// `original?`, `../login#`. Without a leading slash or scheme it resolves against the current URL,
-// so the rest cannot choose a host.
-const relativeReference = /^(?:[\w.~-]+[/?#]|[?#])/;
-// A scheme, possibly with a partial host: the rest still chooses the host.
-const openHost = /^[a-z][a-z\d+.-]*:\/\/[^/?#]*$/i;
 // URL fields that never carry a host.
 const pathOnlyFields = new Set(['pathname', 'search', 'hash']);
 // Const aliases followed before giving up.
 const maxAliasDepth = 4;
-
-// A leading slash alone leaves open whether the following component starts a network path.
-function beginsLocalPath(text: string) {
-  return text.startsWith('/') && text.charCodeAt(1) > 0x20 && text[1] !== '/' && text[1] !== '\\';
-}
-
-// `textAfterBase` is the literal text since the last clean runtime piece (env, config,
-// `req.protocol`), or undefined.
-function partAfter(prefix: string, textAfterBase?: string): string {
-  if (fixedOrigin.test(prefix) || beginsLocalPath(prefix) || relativeReference.test(prefix)) return 'path';
-  if (textAfterBase !== undefined && (textAfterBase === '/' || beginsLocalPath(textAfterBase))) return 'path';
-  if (openHost.test(prefix)) return 'host';
-  return 'whole';
-}
 
 function literalText(
   node: Expression | undefined,
@@ -287,7 +265,7 @@ function createUrlControl(
     const fromInput = control(input, depth + 1);
     const initialText = literalText(input, checker, strip) ?? leadingText(urlPieces(strip(input), checker, strip));
     if (fromInput && (fromInput.part !== 'path' || fromInput.rawPathname)) return fromInput;
-    if (initialText && fixedOrigin.test(initialText)) return fromInput;
+    if (initialText && startsWithFixedOrigin(initialText)) return fromInput;
     return (base && control(base, depth + 1)) ?? fromInput;
   }
 

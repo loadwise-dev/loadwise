@@ -30,9 +30,9 @@ const rows = groups.reduce<string[]>((all, group) => {
 
 Both `reduce` and `reduceRight` can copy a growing accumulator. The rule checks each return path and reports once per call. A copy inside `if (index === 0)` can run only once when `index` is the unchanged third callback parameter. A condition on the item itself can match repeatedly, even if its type has only two possible values.
 
-Use `--include-contextual` to see lower-confidence copies in UI components and lookups over a finite set of configuration keys. Flattening variable-length arrays from a variable-length list of groups can still appear by default in UI code. Check the input before any display limit or pagination is applied.
+Use `--all-findings` to see lower-confidence copies in UI components and lookups over a finite set of configuration keys. Flattening variable-length arrays from a variable-length list of groups can still appear by default in UI code. Check the input before any display limit or pagination is applied.
 
-When the reduced list is a function parameter and every call to that function in the project (outside tests) passes an array literal of at most 16 items, the finding appears only with `--include-contextual`. A caller the type checker cannot resolve, more than 20 call sites, or more than 25 files that call a function by that name keeps the finding. Those files are counted across the project and the other configs described below. Calls through a function passed as a value are not seen.
+When the reduced list is a function parameter and every call to that function in the project (outside tests) passes an array literal of at most 16 items, the finding appears only with `--all-findings`. A caller the type checker cannot resolve, more than 20 call sites, or more than 25 files that call a function by that name keeps the finding. Those files are counted across the project and the other configs described below. Calls through a function passed as a value are not seen.
 
 The caller search also covers every other `tsconfig.json` and `jsconfig.json` in the repository, so callers that another config compiles count too. The search runs down from the Git top level. Without Git, it starts at the outermost workspace root (a folder with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` with `workspaces`), or else at the config's own folder. Folders such as `node_modules`, `dist` and `build` are skipped.
 
@@ -49,13 +49,15 @@ A rename of the function name in any non-test source file of the project or thos
 
 Other forms, such as `const other = fn.bind(this)`, are not checked.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Check whether another part of the program observes intermediate results. For a fresh, private array, replace `[...all, item]` with `all.push(item)` and return the same array. Preserve duplicates and any branch that skips a group. If callers retain earlier versions, mutating the shared accumulator can change their results.
 
 `reduceRight` visits items from right to left. If the original callback prepends one item with `[item, ...all]`, pushing alone reverses the output. For an initially empty array, push each item and reverse the completed array once. If the callback prepends groups of rows, preserve the order within each group as well.
 
-Some schema projections, editor registrations and updates restricted to existing fields appear only with `--include-contextual`. A small set of recognized values does not bound the number of keys. Even a field assigned `undefined` can add an enumerable property that the next spread must copy.
+Some schema projections, editor registrations and updates restricted to existing fields appear only with `--all-findings`. A small set of recognized values does not bound the number of keys. Even a field assigned `undefined` can add an enumerable property that the next spread must copy.
 
 ## Configuration
 

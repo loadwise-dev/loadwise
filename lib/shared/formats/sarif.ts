@@ -172,6 +172,7 @@ function resultFor(
   const file = findingFile(finding.file);
   const properties = {
     ...(finding.impactLevel && { impact: finding.impactLevel }),
+    ...(finding.confidence && !finding.contextualReason && { confidence: finding.confidence }),
     // The real location is unknown; the result sits on line 1 of a project file so code scanning shows it.
     ...(file?.fallback && { loadwiseLocation: 'fallback' }),
   };

@@ -14,6 +14,8 @@ An `onChange` or `onInput` handler on a JSX `<textarea>` or text-like `<input>` 
 
 A `fetch()` inside a timer or another nested callback is not reported, because it no longer runs per keystroke. Neither are checkboxes, radios and other inputs that change once per deliberate action, other events such as `onBlur` or `onSubmitEditing`, handlers passed to custom components, elements with spread attributes, and handlers that read `Date.now()`, `performance.now()` or `event.timeStamp`, which is how a hand-written rate limit looks.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Debounce the request (about 300 ms is common), or keep the text in state and fetch from an effect that aborts the previous request with an `AbortController`.

@@ -13,6 +13,12 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { ReportEntry } from '../../lib/shared/types/report-formats.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const action = packagePath('action.yml');
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -23,7 +29,7 @@ function entryOf(pillar: ReportEntry['pillar'], findings: Finding[], scanRoot = 
 }
 
 test('GitLab and Checkstyle keep a file-less finding on the project manifest', (context) => {
-  const repository = tempProject(context, { 'package.json': '{}' }, { isolate: false, prefix: 'loadwise-ci-' });
+  const repository = optedInProject(context, { 'package.json': '{}' }, { isolate: false, prefix: 'loadwise-ci-' });
   fs.mkdirSync(path.join(repository, '.git'));
   const entries = [
     entryOf(
@@ -40,7 +46,7 @@ test('GitLab and Checkstyle keep a file-less finding on the project manifest', (
 });
 
 test('GitLab and Checkstyle list an incomplete checker on the project manifest, but not a pillar that does not apply', (context) => {
-  const repository = tempProject(context, { 'package.json': '{}' }, { isolate: false, prefix: 'loadwise-ci-' });
+  const repository = optedInProject(context, { 'package.json': '{}' }, { isolate: false, prefix: 'loadwise-ci-' });
   fs.mkdirSync(path.join(repository, '.git'));
   const entries: ReportEntry[] = [
     { pillar: 'security', root: repository, report: null, coverage: { status: 'incomplete', exitCode: 2 } },
@@ -199,7 +205,7 @@ test('the checker schema declares every property real findings carry', (context)
   assert.equal(schema.definitions.finding.properties.line.minimum, 1);
   assert.equal(schema.definitions.finding.properties.column.minimum, 1);
 
-  const directory = tempProject(
+  const directory = optedInProject(
     context,
     {
       'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true }, include: ['*.ts'] }),

@@ -21,6 +21,8 @@ Bucket, policy and container calls are reported only when the receiver or comman
 
 Not covered: S3 `GrantRead` or `GrantFullControl` to the AllUsers group URI (rare next to canned ACLs) and bucket settings in infrastructure code (Terraform buckets are covered by `terraform-storage-bucket-public`). Cloudflare R2, DigitalOcean Spaces and other S3-compatible stores are covered when they are called through the S3 SDK or MinIO client.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Keep objects private and hand out short-lived presigned URLs. Read-only access to keys, buckets or containers named like public assets is contextual; public write access (a read-write ACL, or a policy or IAM role that allows writes) never is.

@@ -19,6 +19,9 @@ interface ExpectedFinding extends FindingIdentity {
   file?: string;
   line?: number;
   column?: number;
+  /** The flagged line's hashes when a triage report captured them; see saveReviewOutcomes. */
+  lineHash?: string;
+  contextHash?: string;
 }
 
 interface FailedApplication extends Partial<FindingIdentity> {
@@ -117,8 +120,10 @@ function identity(finding: unknown, defaultChecker?: string): FindingIdentity | 
 
 function reviewLocation(finding: JsonRecord): Omit<ExpectedFinding, keyof FindingIdentity> {
   const location: Omit<ExpectedFinding, keyof FindingIdentity> = {};
-  const { ruleId, file, line, column } = finding;
+  const { ruleId, file, line, column, lineHash, contextHash } = finding;
   if (typeof ruleId === 'string') location.ruleId = ruleId;
+  if (typeof lineHash === 'string') location.lineHash = lineHash;
+  if (typeof contextHash === 'string') location.contextHash = contextHash;
   if (typeof file === 'string') location.file = file;
   if (typeof line === 'number' && Number.isSafeInteger(line) && line > 0) location.line = line;
   if (typeof column === 'number' && Number.isSafeInteger(column) && column > 0) location.column = column;
@@ -196,6 +201,35 @@ function recordStandaloneScan(report: JsonRecord, source: string, state: VerifyS
   recordFindings(findings, source + '.findings', state, checker);
 }
 
+// `agent triage --json` names its checkers, so an empty finding list is still a complete review of them, and the
+// checkers it could not cover are unavailable.
+function isTriageReport(report: JsonRecord): boolean {
+  return Array.isArray(report.checkers) && Array.isArray(report.incompleteCheckers) && 'findings' in report;
+}
+
+function triageCheckers(value: unknown, source: string): string[] {
+  return requireArray(value, source).map((name) => {
+    const checker = checkerNamed(name);
+    if (!checker) throw new Error(source + ' names an unknown checker: ' + String(name));
+    return checker;
+  });
+}
+
+function recordTriage(report: JsonRecord, source: string, state: VerifyState, selectedChecker?: string): void {
+  const checkers = triageCheckers(report.checkers, source + '.checkers');
+  const incomplete = triageCheckers(report.incompleteCheckers, source + '.incompleteCheckers');
+  if (!checkers.length || incomplete.some((checker) => !checkers.includes(checker)))
+    throw new Error(source + ' has an invalid checker selection.');
+  if (selectedChecker && checkers.some((checker) => checker !== selectedChecker))
+    throw new Error(source + ' covers checkers other than --checker ' + selectedChecker + '.');
+  // Skipped files are counted across all checkers, so none of them covered the whole project.
+  const unavailable = hasSkippedFiles(report, source) ? checkers : incomplete;
+  for (const checker of unavailable) state.unavailable.push({ source, checker });
+  const findings = recordFindings(report.findings, source + '.findings', state);
+  if (findings.some((finding) => !checkers.includes(checkerNamed(declaredChecker(finding)) ?? '')))
+    throw new Error(source + ' contains a finding outside its checkers.');
+}
+
 function hasSkippedFiles(report: JsonRecord, source: string): boolean {
   const skipped = report.skippedFiles;
   if (skipped === undefined) return false;
@@ -217,6 +251,11 @@ function recordCombinedScan(report: JsonRecord, source: string, state: VerifySta
     throw new Error(source + ' declares coverage for an unknown or absent checker.');
   for (const [name, result] of Object.entries(report)) {
     if (name === '_coverage') continue;
+    // Unused-dismissal comments are reported alongside the checkers; they are cleanup, not findings to review.
+    if (name === 'unusedDismissals') {
+      requireArray(result, source + '.unusedDismissals');
+      continue;
+    }
     const checker = checkerNamed(name);
     if (!checker) throw new Error(source + ' has an unrecognized checker: ' + name);
     const detail = coverage[name];
@@ -274,6 +313,10 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
   if ([isHistory, isFix, isScan, isStandalone].filter(Boolean).length !== 1)
     throw new Error(source + ' must contain one scan, fix or history report.');
   if ('_coverage' in report && !isScan) throw new Error(source + ' declares coverage outside a combined scan.');
+  if (isStandalone && isTriageReport(report)) {
+    recordTriage(report, source, state, selectedChecker);
+    return;
+  }
   if (isStandalone) {
     recordStandaloneScan(report, source, state, selectedChecker);
     return;

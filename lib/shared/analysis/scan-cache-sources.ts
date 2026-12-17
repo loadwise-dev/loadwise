@@ -94,6 +94,12 @@ const unwatchedFs: typeof fs = {
   statSync: fs.statSync,
 };
 
+/**
+ * Reads that are Loadwise's own bookkeeping, not report inputs, such as a cache's key material and store folder.
+ * Captured before the wrappers replace them, so they never stop the report from being stored.
+ */
+const unwatchedFileSystem = { readFileSync: fs.readFileSync, readdirSync: fs.readdirSync };
+
 // A link anywhere on the path counts, the file itself included, also inside ignored folders and under node_modules.
 // A missing file resolves through its nearest existing folder, since a later read of it would land there, except
 // under a dangling link, whose target can appear anywhere: that path has no known place.
@@ -205,6 +211,9 @@ function opensForReading(flags: unknown): boolean {
 
 // Set once this process watches its reads.
 let noteRead: ((file: unknown) => void) | undefined;
+// True while Loadwise reads bookkeeping that the cache key already covers; see withoutSourceObservation.
+let observationPaused = false;
+let noteFolderListing: ((folder: unknown) => void) | undefined;
 
 function watchSourceReads(topLevel: string): void {
   let reported = false;
@@ -238,10 +247,11 @@ function watchSourceReads(topLevel: string): void {
     noteFile: (file: unknown) => void = note,
   ) =>
     function watchedRead(this: unknown, ...call: unknown[]): unknown {
-      if (reads(call[1])) noteFile(call[0]);
+      if (!observationPaused && reads(call[1])) noteFile(call[0]);
       return Reflect.apply(read, this, call);
     };
   const noteListing = noter(isOutsideFolder);
+  noteFolderListing = noteListing;
   const always = () => true;
   Object.assign(fs, {
     readdirSync: watched(fs.readdirSync, always, noteListing),
@@ -289,6 +299,31 @@ function noteSourcesRead(files: readonly string[]): void {
   if (noteRead) for (const file of files) noteRead(file);
 }
 
+/**
+ * Runs synchronous reads of state the scan cache already keys, such as the review history behind remembered verdicts,
+ * without counting them as report inputs: that history lives outside the repository and would otherwise stop every
+ * report that applies verdicts from being stored.
+ */
+function withoutSourceObservation<Result>(run: () => Result): Result {
+  const previous = observationPaused;
+  observationPaused = true;
+  try {
+    return run();
+  } finally {
+    observationPaused = previous;
+  }
+}
+
+/** Whether this process watches its reads, so readers on worker threads must report theirs. */
+function watchesSourceReads(): boolean {
+  return noteRead !== undefined;
+}
+
+/** Checks folders a worker thread listed as if listed here. */
+function noteFoldersListed(folders: readonly string[]): void {
+  if (noteFolderListing) for (const folder of folders) noteFolderListing(folder);
+}
+
 function isOutsideSourceSignal(message: unknown): boolean {
   return message === outsideSourceSignal;
 }
@@ -322,8 +357,12 @@ if (watchedTopLevel && process.send) watchSourceReads(watchedTopLevel);
 export {
   inheritedSourceWatch,
   isOutsideSourceSignal,
+  noteFoldersListed,
   noteSourcesRead,
   reportOutsideSource,
   sourceWatchSpawn,
+  unwatchedFileSystem,
   unwatchedFs,
+  watchesSourceReads,
+  withoutSourceObservation,
 };

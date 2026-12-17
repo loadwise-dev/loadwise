@@ -24,6 +24,8 @@ A filter value can be cleared by a completed Joi or Zod string validation immedi
 
 A `typeof value === 'string'` check that the query runs under (inside the `if`, or after an early exit on `!==`) clears the value too, unless an intervening assignment replaces the checked binding, its property or an object that contains it. A write to an unrelated sibling property leaves the check in effect.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Fix: wrap the value in `$eq`.

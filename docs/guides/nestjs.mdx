@@ -1,0 +1,74 @@
+---
+title: "NestJS"
+description: "Run Loadwise on a NestJS service and read the rules that matter most for it."
+---
+
+## Install and first check
+
+Use Node.js 22.24.0 or later. Install your dependencies first so the compiler can resolve `@nestjs/*` types. Then run Loadwise from the project root.
+
+```sh
+npm install --save-dev loadwise
+npx loadwise check
+```
+
+Loadwise reads your `tsconfig.json`. A Nest project already has one. A file that only a tool entry point or the Nest CLI loads can be reported as `unreferenced-file`. The finding's reason tells you to check `package.json` and `nest-cli.json` before you delete it.
+
+Start with the findings that matter most, then widen.
+
+```sh
+npx loadwise check --only sec,rel --min-impact high
+npx loadwise explain nest-validation-without-whitelist
+```
+
+## Rules that matter most
+
+| Rule                                                                                     | Checker     | What it catches                                                                               |
+| ---------------------------------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| [`nest-validation-without-whitelist`](/rules/security/nest-validation-without-whitelist) | Security    | A `ValidationPipe` that lets undeclared properties reach handlers.                            |
+| [`auth-route-without-rate-limit`](/rules/security/auth-route-without-rate-limit)         | Security    | A login or password-reset route with no limiter. `@nestjs/throttler` counts.                  |
+| [`express-missing-helmet`](/rules/security/express-missing-helmet)                       | Security    | A Nest server that starts without security headers. Contextual, because a proxy may set them. |
+| [`upload-without-size-limit`](/rules/reliability/upload-without-size-limit)              | Reliability | A Nest upload parser with no file size limit.                                                 |
+| [`express-missing-compression`](/rules/performance/express-missing-compression)          | Performance | A Node server with no response compression. Low impact.                                       |
+| [`orm-query-in-loop`](/rules/performance/orm-query-in-loop)                              | Performance | A repository call per loop item. See the [ORM guide](/guides/prisma-typeorm-drizzle).         |
+
+## Example finding and fix
+
+A global pipe created with no options:
+
+```ts
+const app = await NestFactory.create(AppModule);
+app.useGlobalPipes(new ValidationPipe());
+```
+
+Loadwise reports it:
+
+```text
+src/main.ts:8:22 [nest-validation-without-whitelist #8d4cb2ff0480] medium
+  Why: This `ValidationPipe` keeps properties that the DTO does not declare, so extra fields reach
+       your handlers. Set `whitelist: true` (and `forbidNonWhitelisted: true` to reject them).
+```
+
+Set the option.
+
+```ts
+app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+```
+
+With `whitelist` on, a DTO property with no validation decorator is stripped from the request. Add a decorator to each DTO field you still need. The fix is marked for individual review for this reason. Preview it with `npx loadwise fix --id <finding-id> --dry-run`. See [Fix examples](/fix-examples).
+
+## Monorepos
+
+A Nest monorepo with several apps or libraries is a workspace project. When the root has no `tsconfig.json`, Loadwise finds the packages from `workspaces`, `pnpm-workspace.yaml` or `lerna.json` and checks each one. To scan one app:
+
+```sh
+npx loadwise check --workspace @acme/orders-api
+npx loadwise check --workspace apps/orders-api
+```
+
+Each app needs its own `tsconfig.json`, or a `package.json` that Loadwise can infer sources from. See [Commands](/commands) for how workspaces are chosen.
+
+## Next steps
+
+- Review a rule you disagree with in [False positives](/false-positives).
+- Run Loadwise on every pull request with the [GitHub Action](/github-action).

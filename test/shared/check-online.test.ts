@@ -7,6 +7,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import type { TestContext } from 'node:test';
 import { tempDirectory } from './temp-project.js';
+import { reviewFirstOptInConfig } from './show-review-first.js';
 
 interface CheckOutcome {
   code: number;
@@ -35,6 +36,8 @@ async function project(context: TestContext, { typed = true, remoteFailure = fal
       packages: { '': { dependencies }, [`node_modules/${packageName}`]: { version: '1.0.0' } },
     }),
   );
+  // Dependency advisories are hidden by default until evidence admits the rule.
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   if (typed) {
     fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ include: ['*.ts'] }));
     fs.writeFileSync(path.join(root, 'index.ts'), 'export const number = 4;\n');
@@ -124,6 +127,7 @@ test('check --online keeps ancestor npm advisories when a nested Deno lockfile e
   const child = path.join(root, 'packages', 'child');
   fs.mkdirSync(child, { recursive: true });
   fs.writeFileSync(path.join(child, 'tsconfig.json'), JSON.stringify({ include: ['*.ts'] }));
+  fs.writeFileSync(path.join(child, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.writeFileSync(path.join(child, 'index.ts'), 'export const value = 1;\n');
   fs.writeFileSync(
     path.join(child, 'deno.lock'),

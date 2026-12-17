@@ -24,6 +24,8 @@ Left out:
 - formidable (200 MB `maxFileSize` by default) and `@fastify/multipart` (Fastify's 1 MiB `bodyLimit` by default) already cap uploads.
 - Hono `c.req.parseBody()`/`formData()` and Next.js route-handler `request.formData()`: the limit is usually a `bodyLimit()` middleware, a proxy or the hosting platform (Vercel caps request bodies at 4.5 MB), none of which is visible from the handler's file.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -46,7 +46,7 @@ jobs:
           cp examples/slow.ts '.loadwise action fixture/slow.ts'
           printf '%s\n' '{"compilerOptions":{"types":[]},"include":["*.ts"]}' > '.loadwise action fixture/tsconfig.json'
           printf '%s\n' '{' > '.loadwise action fixture/loadwise.config.json'
-          printf '%s\n' '{"checkers":["perf"]}' > '.loadwise action fixture/scan config.json'
+          printf '%s\n' '{"checkers":["perf"],"showUnprovenRules":true}' > '.loadwise action fixture/scan config.json'
       - name: Run the public composite action
         id: loadwise
         uses: ./

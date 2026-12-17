@@ -11,6 +11,7 @@ import { isOutsideSourceSignal, sourceWatchSpawn, type SourceWatch } from '../an
 import type { ChildRun } from '../types/checker-run.js';
 import { isRecord } from '../system/is-record.js';
 import { pillarNames, titleList } from './checker-names.js';
+import { childBudgetEnvironment } from '../../performance/parallel/concurrency.js';
 
 const invalidInputCode = 2;
 const timeoutVariable = 'LOADWISE_CHECKER_TIMEOUT_MS';
@@ -192,6 +193,8 @@ export function spawnChecker(
         // Only checker children carry the variable; a `check` run started here is a parent that reports notes.
         [collectFixSignals]: isPillarChild ? (collect ? '1' : '0') : undefined,
         [collectRulePackFingerprint]: receiveFingerprint ? '1' : '0',
+        // Checkers started side by side split the cores and memory their worker threads may use.
+        ...childBudgetEnvironment(),
       }),
     });
     trackCheckerChild(child, detached);

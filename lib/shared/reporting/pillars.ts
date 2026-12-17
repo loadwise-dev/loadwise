@@ -2,6 +2,7 @@
 // its own process-wide state and output.
 import { optionArguments } from '../system/shell-argument.js';
 import { spawnChecker } from './spawn-checker.js';
+import { withChildBudget } from '../../performance/parallel/concurrency.js';
 import { conventionalProjects } from '../conventional-projects.js';
 import {
   configlessSources,
@@ -341,16 +342,22 @@ async function runPillars(
           const { directory, workspaces } = options(pillar);
           return hasFrontendSourcesInWorkspaces(directory, workspaces);
         });
-  const runs = await withSharedInputFingerprint(() => {
-    const sharedRun = shared.length >= 2 && runSharedSourceCheck(shared, options);
-    return Promise.all(
-      selected.map((pillar) => {
-        if (sharedRun && shared.includes(pillar)) return sharedRun;
-        if (pillar.name === 'a11y' && !shared.includes(pillar)) return runAccessibilityChecker(options(pillar), false);
-        return pillar.run(options(pillar));
-      }),
-    );
-  });
+  // One shared child builds the programs of every source checker in it; any other source checker builds its own.
+  const programBuilders =
+    shared.length >= 2 ? 1 + sources.filter((pillar) => !shared.includes(pillar)).length : sources.length;
+  const runs = await withChildBudget(programBuilders, () =>
+    withSharedInputFingerprint(() => {
+      const sharedRun = shared.length >= 2 && runSharedSourceCheck(shared, options);
+      return Promise.all(
+        selected.map((pillar) => {
+          if (sharedRun && shared.includes(pillar)) return sharedRun;
+          if (pillar.name === 'a11y' && !shared.includes(pillar))
+            return runAccessibilityChecker(options(pillar), false);
+          return pillar.run(options(pillar));
+        }),
+      );
+    }),
+  );
   return runs.map((run, index) => (run && 'reports' in run ? run.reports[selected[index].jsonKey] : run));
 }
 

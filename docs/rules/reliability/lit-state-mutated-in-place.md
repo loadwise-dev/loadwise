@@ -21,6 +21,8 @@ Not reported:
 - A method call when the value is not an array, Map or Set: the type decides, and without a type the initial value must be an array literal or `new Map()`/`new Set()` (for a value nested below the property, only the type decides).
 - Properties declared through `static properties` instead of decorators.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Assign a new value (`this.items = [...this.items, item]`) or call `this.requestUpdate()` after the change.

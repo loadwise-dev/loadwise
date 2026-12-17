@@ -8,10 +8,8 @@ import { pillars } from './reporting/pillars.js';
 import { realTarget } from './system/real-target.js';
 import type { Finding, FixChange } from './types.js';
 import { needsFixReview } from './fix/fix-safety.js';
-import type { FileUpdate, FixableFinding } from './types/fix-run.js';
-import { ruleWhy, withoutWhyComment } from './fix/fix-presentation.js';
-import { labelledLines, previewDiff } from './fix/fix-terminal.js';
-import { groupByReason } from './reporting/reason-groups.js';
+import type { FixableFinding } from './types/fix-run.js';
+import { withoutWhyComment } from './fix/fix-presentation.js';
 import { formatHandoff, fixInstructions } from './fix/fix-handoff.js';
 import { attachRecipeFixes } from './fix/fix-recipes.js';
 import { readReversalReceipt, recordBulk } from './fix/fix-history.js';
@@ -19,12 +17,10 @@ import { writeReviewHandoff } from './agent/review-delivery.js';
 import { hunkRange, writeFixes } from './fix/fix-convergence.js';
 import { applyInteractiveFixes, validateInteractive } from './fix/fix-interactive.js';
 import { writeFixUpdates } from './fix/project-file-access.js';
-import { stylePatchLine } from './system/terminal-style.js';
-import { printTerminalLine, terminalSafe } from './system/terminal-safe.js';
+import { terminalSafe } from './system/terminal-safe.js';
 import { optionArguments, quoteArgument } from './system/shell-argument.js';
-import { relativePosix } from './system/posix-path.js';
 import { fixUsage } from './fix/fix-usage.js';
-import { printRunNotes } from './fix/fix-run-notes.js';
+import { location, printFixes, printFixReport } from './fix/fix-report.js';
 import { CliUsageError } from './system/sentry.js';
 
 interface BulkFixOptions {
@@ -58,6 +54,7 @@ function parseFixArgs(args: string[]) {
       yes: { type: 'boolean' },
       apply: { type: 'boolean' },
       all: { type: 'boolean' },
+      'unsafe-fixes': { type: 'boolean' },
       interactive: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       rule: { type: 'string', multiple: true },
@@ -135,8 +132,10 @@ function validatePatchAndHandoff(values: FixValues, applyAutomatic: boolean): vo
       '--patch is read-only and prints only a Git patch. Use it without --apply, --yes, --json, --handoff, or --review.',
     );
   if (values.patch && process.stdout.isTTY) throw new Error('For --patch, redirect stdout to a file or pipe.');
-  if (values.handoff && (applyAutomatic || values.all || values.recipe !== undefined))
-    throw new Error('--handoff is read-only. Use it separately from --apply, --yes, --all and --recipe.');
+  if (values.handoff && (applyAutomatic || values.all || values['unsafe-fixes'] || values.recipe !== undefined))
+    throw new Error(
+      '--handoff is read-only. Use it separately from --apply, --yes, --all, --unsafe-fixes and --recipe.',
+    );
   if (values.handoff && values.json)
     throw new Error('--handoff prints Markdown. Use check --json for a read-only JSON report.');
   if (values.handoff && values.review) throw new Error('--review cannot be combined with --handoff.');
@@ -206,7 +205,7 @@ function fixOptions(args: string[], { values, positionals, tokens } = parseFixAr
     ...target,
     applyCommand: ['npx', 'loadwise', 'fix', ...applyArgs.map(quoteArgument)].join(' '),
     ids: ids ? new Set(ids) : undefined,
-    includeReview: Boolean(values.all || ids),
+    includeReview: Boolean(values.all || values['unsafe-fixes'] || ids),
     interactive: Boolean(values.interactive),
     dryRun,
     recordReversal: Boolean(values['record-reversal']),
@@ -223,10 +222,6 @@ function fixOptions(args: string[], { values, positionals, tokens } = parseFixAr
   };
 }
 
-function location(finding: Finding): string {
-  return `${finding.file}:${finding.line}  ${finding.checker}/${finding.ruleId}  #${finding.id}`;
-}
-
 function selectFindingIds(findings: Finding[], ids: Set<string> | undefined): Finding[] {
   if (!ids) return findings;
   const matches = findings.filter((finding) => finding.id && ids.has(finding.id));
@@ -238,37 +233,6 @@ function selectFindingIds(findings: Finding[], ids: Set<string> | undefined): Fi
     if (count > 1) throw new Error(`Invalid --id: #${id} is ambiguous. Narrow the scan with --only.`);
   }
   return matches;
-}
-
-function counted(count: number, noun: string, plural = noun + 's'): string {
-  return `${count} ${count === 1 ? noun : plural}`;
-}
-
-function printExplanation(label: string, text: string | undefined, indent: string): void {
-  if (!text) return;
-  for (const line of labelledLines(label, text, indent)) printTerminalLine(line);
-}
-
-function printFixes(applied: readonly FixableFinding[]): void {
-  for (const group of groupByReason(applied, (finding) => [finding.checker, finding.ruleId])) {
-    const [first] = group;
-    const multiple = group.length > 1;
-    const title = multiple
-      ? `${first.checker}/${first.ruleId}  (${counted(group.length, 'fix', 'fixes')})`
-      : location(first);
-    printTerminalLine('  ' + title);
-    printExplanation('Why', ruleWhy(first.ruleId), '    ');
-    for (const finding of group) {
-      if (multiple) printTerminalLine(`    ${finding.file}:${finding.line}  #${finding.id}`);
-      printExplanation('Note', finding.fix.note, multiple ? '      ' : '    ');
-    }
-  }
-}
-
-function printOutstanding(title: string, findings: readonly Finding[]): void {
-  if (!findings.length) return;
-  console.log(`\n${title} (${findings.length})`);
-  for (const finding of findings) printTerminalLine('  ' + location(finding));
 }
 
 function classifyFixes(
@@ -398,50 +362,6 @@ async function attachRecipe(scanned: Finding[], recipe: string | undefined, dire
 
 function withoutFixComment(finding: Finding): Finding {
   return finding.fix ? { ...finding, fix: withoutWhyComment(finding.fix, finding.ruleId) } : finding;
-}
-
-function printDryRunDiff(updates: readonly FileUpdate[], directory: string): void {
-  const printPatch = (line: string) => console.log(stylePatchLine(terminalSafe(line)));
-  for (const { file, before, after } of updates) {
-    const rel = relativePosix(directory, file);
-    printPatch(before === undefined ? '--- /dev/null' : `--- a/${rel}`);
-    printPatch(`+++ b/${rel}`);
-    for (const line of previewDiff(before ?? '', after)) printPatch(line);
-  }
-}
-
-function printFixReport(
-  result: FixRunResult,
-  directory: string,
-  instructions: string,
-  { includeReview, dryRun }: { includeReview: boolean; dryRun: boolean },
-  runNotes: { format: boolean; staged: boolean | undefined },
-): void {
-  const { applied, manual, review, refused, changedFiles, updates } = result;
-  const editKind = dryRun ? 'proposed' : includeReview ? 'generated' : 'automatic';
-  const summary = `${counted(applied.length, editKind + ' fix', editKind + ' fixes')} in ${counted(changedFiles, 'file')}`;
-  console.log(`${dryRun ? 'Preview' : 'Applied'}: ${summary}.`);
-  printFixes(applied);
-  if (includeReview && review.length) {
-    const reviewedIds = new Set(review.map((finding) => finding.id));
-    const reviewCount = applied.filter((finding) => reviewedIds.has(finding.id)).length;
-    if (reviewCount) console.log(`  Includes ${counted(reviewCount, 'review-marked fix', 'review-marked fixes')}.`);
-  }
-  if (dryRun && updates.length) {
-    console.log('\nDiff');
-    printDryRunDiff(updates, directory);
-  }
-  printOutstanding('Requires individual review', result.pendingReview);
-  printOutstanding('Manual changes', manual);
-  if (refused.length) {
-    console.log(`\nRefused fixes (${refused.length})`);
-    for (const { finding, reason } of refused) {
-      printTerminalLine('  ' + location(finding));
-      for (const line of labelledLines('Reason', reason, '    ')) printTerminalLine(line);
-    }
-  }
-  if (!dryRun || changedFiles) console.log('\n' + terminalSafe(instructions));
-  printRunNotes({ dryRun, changedFiles, reversalId: result.reversalId, ...runNotes });
 }
 
 async function prepareFixes(

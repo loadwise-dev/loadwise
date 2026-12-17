@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
+import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -33,6 +34,8 @@ function workspace(context: TestContext, source = quietSource) {
   fs.writeFileSync(path.join(project, 'package.json'), '{}');
   fs.writeFileSync(path.join(project, 'tsconfig.json'), '{"files":["entry.ts"]}');
   fs.writeFileSync(path.join(project, 'entry.ts'), source);
+  // `fix` has no --include-contextual option, so the review-first rules in the sample are shown by config.
+  fs.writeFileSync(path.join(project, 'loadwise.config.json'), reviewFirstOptInConfig);
   // Launch each CLI as a fresh process with only the environment supplied by this fixture's caller.
   const baseEnvironment = Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
@@ -42,7 +45,12 @@ function workspace(context: TestContext, source = quietSource) {
   const state = path.join(scratch, 'local-state');
   const run = (args: string[], signals: Record<string, string> = {}, cwd = project, expectedStatus = 0) => {
     const env = { ...baseEnvironment, LOCALAPPDATA: state, XDG_STATE_HOME: state, ...signals };
-    const result = spawnSync(process.execPath, [bin, ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
+    const result = spawnSync(process.execPath, [bin, ...showReviewFirst([...args])], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
     assert.ifError(result.error);
     assert.equal(result.status, expectedStatus, result.stderr || result.stdout);
     return result;

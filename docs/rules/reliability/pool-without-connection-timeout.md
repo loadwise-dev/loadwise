@@ -21,6 +21,8 @@ Other drivers are not checked because their defaults already time out: Prisma `p
 
 MySQL2 uses `connectTimeout` for connection setup. An exhausted MySQL2 pool can wait indefinitely under its default queue settings. This rule covers the PostgreSQL options above. [MySQL2 timeout reference](https://sidorares.github.io/node-mysql2/docs/documentation/timeouts)
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Choose a timeout that fits the caller's connection acquisition budget. A configured timeout can add the option to a literal PostgreSQL config or replace a literal zero. Review the callers' timeout and error handling before applying the edit.

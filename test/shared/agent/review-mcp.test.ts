@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { reviewFirstOptInConfig } from '../show-review-first.js';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -151,6 +152,7 @@ test('an active session can scan its project, read all pages and keep project fi
   const project = createTempDirectory('loadwise-mcp-scan-', base);
   context.after(() => removeTempDirectory(project));
   await fs.writeFile(path.join(project, 'tsconfig.json'), '{}');
+  await fs.writeFile(path.join(project, 'loadwise.config.json'), reviewFirstOptInConfig);
   const source = await fs.readFile(packagePath('examples/slow.ts'), 'utf8');
   const files = Array.from({ length: 10 }, (_, index) => path.join(project, `example-${index}.ts`));
   await Promise.all(files.map((file) => fs.writeFile(file, source)));
@@ -221,6 +223,7 @@ test('MCP paginates the same workspace-scoped changed-line findings as the offli
     'packages/app/package.json': '{"name":"app"}',
     'packages/app/tsconfig.json': '{"include":["*.ts"]}',
     'packages/app/existing.ts': source,
+    'loadwise.config.json': reviewFirstOptInConfig,
     'packages/other/package.json': '{"name":"other"}',
     'packages/other/tsconfig.json': '{"include":["*.ts"]}',
     'packages/other/existing.ts': source,

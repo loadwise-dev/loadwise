@@ -22,6 +22,8 @@ Only literal values, constants (also through a shorthand option such as `{ memor
 
 Not covered: Web Crypto `subtle.deriveBits` with PBKDF2 and the crypto-js `PBKDF2` helper (their key-derivation use is hard to tell apart from password storage), and scrypt's block size and parallelization.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Use `argon2`, `bcrypt` or `crypto.scrypt`. For a parameter finding, raise the work factor to the minimum or above, and use argon2id rather than argon2d.

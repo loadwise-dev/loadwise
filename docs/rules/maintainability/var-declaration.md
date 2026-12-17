@@ -20,7 +20,7 @@ Loadwise can replace `var` with `let` when a TypeScript function starts with one
 
 For other declarations, use `const` or, when the variable is reassigned, `let`. Check that no code reads the name before its declaration or outside the block it now belongs to.
 
-A `.mjs` file containing just a `var` arrow function and a matching named export can be generated output. When the scan resolves a sibling `.ts` source, use `--include-contextual` to review this pattern and check which file to edit.
+A `.mjs` file containing just a `var` arrow function and a matching named export can be generated output. When the scan resolves a sibling `.ts` source, use `--all-findings` to review this pattern and check which file to edit.
 
 ## Configuration
 

@@ -14,11 +14,13 @@ fixable: manual
 
 The rule reports an escaping await, throw, or returned thenable when its failure can leave callers pending. Returning a thenable from inside a `try` lets the async executor adopt it after leaving that handler. Using `return await` sends its rejection through the local `catch`.
 
-Use `loadwise rel --include-contextual` to see cases where an unexpected synchronous failure could reject the ignored executor promise, a catch already settled the outer promise before later work failed, or an armed timer can still settle callers after a failure. A plain, non-abortable `node:timers/promises` delay with a numeric delay and a primitive result also does not by itself imply an escaping rejection.
+Use `loadwise rel --all-findings` to see cases where an unexpected synchronous failure could reject the ignored executor promise, a catch already settled the outer promise before later work failed, or an armed timer can still settle callers after a failure. A plain, non-abortable `node:timers/promises` delay with a numeric delay and a primitive result also does not by itself imply an escaping rejection.
 
 When the only consumer is a two-way `Promise.race` with an independent timer, the rule can mark the finding contextual. The timer gives that caller a way to settle. The executor can still produce an unhandled rejection, and any separate consumer of the original promise could wait indefinitely.
 
 The rule leaves quiet code whose failures are forwarded, such as an executor that awaits work in a `try` and calls the original `reject` first in its `catch`. The rule examines discarded rejections. It does not verify that every successful path settles the outer promise.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

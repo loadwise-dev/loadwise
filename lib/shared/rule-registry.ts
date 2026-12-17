@@ -58,6 +58,9 @@ const rulesByPillar: Readonly<Record<PillarName, PillarRules>> = {
   },
 };
 
+/** Rules reported only by subcommands the user runs by name: `rel migrations` and the API contract scans. */
+const subcommandScanRules: ReadonlySet<string> = new Set([...reliability.migrationRules, ...reliability.contractRules]);
+
 /** The pillar whose tables list `ruleId`, or undefined for an id no pillar registers. */
 function pillarOfRule(ruleId: string): PillarName | undefined {
   return pillarOrder.find((pillar) => Object.hasOwn(rulesByPillar[pillar].impactByRule, ruleId));
@@ -69,4 +72,4 @@ function sourcePillarOf(ruleId: string, analyzerPillar: PillarName): PillarName 
   return pillarOfRule(ruleId) === 'reliability' ? 'reliability' : analyzerPillar;
 }
 
-export { rulesByPillar, pillarOrder, pillarOfRule, sourcePillarOf };
+export { rulesByPillar, pillarOrder, pillarOfRule, sourcePillarOf, subcommandScanRules };

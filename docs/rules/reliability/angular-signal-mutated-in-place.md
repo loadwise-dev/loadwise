@@ -24,6 +24,8 @@ Not reported:
 
 A stable same-file updater passed by name also qualifies when it mutates its parameter directly and returns the same reference. A `this.method` updater qualifies only while the method is private and the class never assigns over it. A method a subclass can override counts as unknown, static ones included because a subclass replaces them for `this` inside an inherited static method. So does a method the class replaces, whether through `this.method = ...`, `this['method'] = ...` or an alias of `this`, and an updater that writes the signal before it mutates the value.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Write a new value with `.set([...this.items(), item])` or `.update((items) => [...items, item])`.

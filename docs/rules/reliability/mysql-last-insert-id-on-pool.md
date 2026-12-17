@@ -20,6 +20,8 @@ Covered handles:
 
 A transaction (`Knex.Transaction`, Kysely `Transaction`), a checked-out mysql2 `PoolConnection` and a single mysql2 `Connection` hold one connection, so they are not reported. Neither is a handle received as a function parameter or a const alias of that handle: a callback such as Kysely's `db.connection().execute(async (db) => ...)` is bound to one connection, and a helper typed `Knex` or `Kysely` is often passed a transaction. Drizzle's mysql2 lookup is covered by [`drizzle-last-insert-id`](../performance/drizzle-last-insert-id.md).
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Read the ID from the INSERT result instead of a second query:

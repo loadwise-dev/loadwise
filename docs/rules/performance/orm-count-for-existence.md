@@ -25,6 +25,8 @@ Prisma has [`prisma-count-for-existence`](prisma-count-for-existence.md).
 
 Not covered: Drizzle `db.$count()`, Knex and Kysely counts (their results are rows holding the count, not numbers), and a count stored in a variable before the comparison.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Read one match instead: TypeORM `exists()`/`existsBy()`, Mongoose `Model.exists(filter)`, Sequelize `findOne` with only the primary key selected, MikroORM `find` with `limit: 1` and only the primary key in `fields` (its `findOne` rejects an empty filter), MongoDB `countDocuments(filter, { limit: 1 })` or `findOne` with a key projection. Preserve the condition's polarity. If the original comparison is true at zero matches, test for absence (a false existence boolean, a null result, an empty array or a capped count of zero). If the comparison is true when at least one row matches, test for presence.

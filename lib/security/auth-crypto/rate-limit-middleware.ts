@@ -70,15 +70,27 @@ function appliesFrameworkLimit(source: SourceFile, projectFiles: readonly string
   return isFrameworkMiddleware(fileName, projectFiles) && callsLimiter(source);
 }
 
+function projectSources(program: ProgramAdapter) {
+  return (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).filter(isProjectSource);
+}
+
 // Cached per program: some framework middleware file of the project applies a rate limit.
 function frameworkMiddlewareLimited(program: ProgramAdapter) {
   const cached = limitedPrograms.get(program);
   if (cached !== undefined) return cached;
-  const sources = (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).filter(isProjectSource);
+  const sources = projectSources(program);
   const projectFiles = sources.map((source) => normalizeSlashes(source.fileName));
   const limited = sources.some((source) => appliesFrameworkLimit(source, projectFiles));
   limitedPrograms.set(program, limited);
   return limited;
 }
 
-export { frameworkMiddlewareLimited };
+// The project's framework middleware files, for a protection that is recognised by declaration
+// rather than by a limiter's name.
+function frameworkMiddlewareFiles(program: ProgramAdapter): SourceFile[] {
+  const sources = projectSources(program);
+  const projectFiles = sources.map((source) => normalizeSlashes(source.fileName));
+  return sources.filter((source) => isFrameworkMiddleware(normalizeSlashes(source.fileName), projectFiles));
+}
+
+export { frameworkMiddlewareFiles, frameworkMiddlewareLimited };

@@ -18,7 +18,7 @@ For a smaller installation, `npm install --save-dev --omit=optional loadwise` ke
 
 By default `loadwise check` selects all five checkers. Check the coverage notes for skipped inputs and checkers that do not apply. See the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md) for measured precision and recall across open-source projects.
 
-Run `npx loadwise check --include-contextual` to see lower-priority findings and their reasons. For example, copying an accumulator over a fixed table of settings may have little cost compared with doing the same work on a growing list of orders.
+Run `npx loadwise check --all-findings` to see lower-priority findings and their reasons. For example, copying an accumulator over a fixed table of settings may have little cost compared with doing the same work on a growing list of orders.
 
 Use `npx loadwise explain <rule-id>` to understand a finding. To focus on local changes, keep `--uncommitted` on every command. Each command chooses its own scope.
 
@@ -38,6 +38,38 @@ For the whole project, `npx loadwise fix --apply` writes automatic fixes and run
 ```
 
 **With an AI coding agent**, say **“Run Loadwise”** in your project chat. The agent can run the installed CLI directly. It should check the findings against the code, explain what it would fix or leave alone and why, and let you choose before making edits. [Active-agent workflow and optional MCP setup](/ai-agents#using-loadwise-with-an-active-coding-agent)
+
+## Your first run
+
+Static analysis reads your code without running it and reports patterns that tend to cause trouble. It does not prove a bug. Each result is a finding for you to judge.
+
+A finding looks like this.
+
+```text
+src/server.ts:14:1 [auth-route-without-rate-limit #454c4d32d788] medium
+  Why: This login or credential endpoint has no rate limit, so attackers can try passwords and
+       one-time codes without end (brute force, credential stuffing). ...
+  Example (generic, adapt it to this code):
+    app.post('/login', rateLimit({ windowMs: 60_000, max: 5 }), loginHandler);
+```
+
+- `src/server.ts:14:1` is the file, line and column.
+- `auth-route-without-rate-limit` is the rule. Run `npx loadwise explain auth-route-without-rate-limit` to read about it.
+- `#454c4d32d788` is a stable ID that you can pass to `loadwise fix --id`.
+- `medium` is the impact. It says how costly the pattern is likely to be: `critical` for data loss or an outage, `high` for a cost that scales with each request, `medium` for a local cost or real maintenance debt, and `low` for small costs. It is not a measurement of your system. See [impact levels](/configuration#impact-levels).
+- `Why` says what Loadwise saw and what to do. A `Fix` block, when present, is a diff Loadwise can apply for you.
+
+Findings come in two kinds. Default findings are the ones Loadwise expects you to act on. Contextual findings are hidden unless you ask for them with `--all-findings`. Loadwise saw the pattern but found a reason it may be harmless, such as a dismissal comment in your code or a bounded loop. Neither kind is proof. Read the code before you change it. [False positives](/false-positives) covers what to do when a finding is wrong.
+
+What to do first.
+
+1. Run `npx loadwise check --min-impact high`. Read each finding and its `Why`.
+2. Fix what is clearly right. Preview automatic edits with `npx loadwise fix`. See [Fix examples](/fix-examples).
+3. If the rest is too large, record it with `npx loadwise check --write-baseline` and use `npx loadwise check --baseline` so only new findings show up.
+4. Read the coverage notes. They say which checkers or files were skipped.
+5. Add [the GitHub Action](/github-action) so new code is checked on every pull request.
+
+Using one of these stacks? See the guides for [NestJS](/guides/nestjs), [Next.js](/guides/nextjs), [Express and Fastify](/guides/express-fastify), [React, Vue and Angular](/guides/react-vue-angular) and [Prisma, TypeORM and Drizzle](/guides/prisma-typeorm-drizzle).
 
 ## Try a finding and a fix
 

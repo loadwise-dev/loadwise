@@ -16,6 +16,8 @@ An `EXPO_PUBLIC_` variable is inlined only where the code reads it as a member (
 
 The rule stays quiet for code that runs in Node with the full environment: Expo Router API routes (`+api`), `+middleware` and `+html` files, `.server.*` files, `'use server'` files, config files and tests. It also stays quiet when the nearest `package.json` does not declare `expo`, declares `next` (a shared Next.js package), or has an env plugin, and when any Babel config Babel loads for the project (`babel.config.*`, `.babelrc*` or the `babel` key of `package.json`) uses an inline-environment-variables or dotenv plugin.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

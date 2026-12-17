@@ -24,6 +24,8 @@ The rule treats an imported Medusa `IMedusaInternalService` annotation alone as 
 
 For Payload source projects, the checker can follow `BasePayload.findByID` through its local wrapper to a collection operation. When the caller supplies no document and both the draft and regular branches await database adapter reads, the loop can issue a query per eligible ID. Check access rules and hooks before batching. A supplied document, unresolved options spread or early cache return in the wrapper keeps this path contextual.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Consider a batch variant when it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the items that would take each operation's branch. Test, seed, benchmark and script sources get a softer note.

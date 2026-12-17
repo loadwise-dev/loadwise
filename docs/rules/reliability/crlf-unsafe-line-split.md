@@ -16,6 +16,8 @@ The analysis treats overwrites inside `try` as conditional for comparisons insid
 
 The check follows a read promise stored in a local constant before it is awaited. It also follows the data parameter of a Node `fs.readFile` callback when the call specifies a known text encoding.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Split on `/\r?\n/`, or normalize the text with `.replaceAll('\r\n', '\n')` before splitting. The review edit replaces the literal delimiter at an unambiguous reported split. It is not offered when the split lines, or a variable copied from them, are joined again in the file, because the joined text would lose its CRLF line endings. Named or dynamic delimiters stay available for manual review.

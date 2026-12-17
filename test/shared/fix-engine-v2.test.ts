@@ -11,9 +11,15 @@ import { importTextEdits, type ImportEdit } from '../../lib/shared/fix/import-te
 import { applyEdits, validFix } from '../../lib/shared/fix/fix-hunks.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { tempProject } from './temp-project.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 function fixture(context: test.TestContext, files: Record<string, string>) {
-  return tempProject(context, files, { isolate: false, prefix: 'loadwise-fix-v2-' });
+  return optedInProject(context, files, { isolate: false, prefix: 'loadwise-fix-v2-' });
 }
 
 function applyImportEdits(text: string, edits: ImportEdit[]): string {

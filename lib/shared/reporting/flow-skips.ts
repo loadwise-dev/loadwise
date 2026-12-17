@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SkippedFile } from '../types.js';
-import { isSkippedFileRecorded, recordSkippedFile } from './coverage-notes.js';
+import { testPathKind, testPathKindInProject } from '../analysis/execution-context.js';
+import { isSkippedFileRecorded, noteOnce, recordSkippedFile } from './coverage-notes.js';
 
 // A shebang, then comments only: where the `@flow` pragma sits.
 const leadingComments = /^(?:#![^\n]*)?(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/;
@@ -80,8 +81,17 @@ function firstOrdinaryFailure(
   });
 }
 
+// A test location within its own package, or within the scanned folder, such as a sample project under `tests/`.
+// `reported` is the path the report names, relative to the scanned folder.
+function inTestLocation(filename: string, reported: string): boolean {
+  if (testPathKindInProject(filename) !== undefined) return true;
+  return !reported.startsWith('../') && testPathKind(reported) !== undefined;
+}
+
 // A file that does not parse is listed like any skipped file, but the Flow-typed ones share the one
-// note of noteFlowSkips instead of a note each. `describe` words the diagnostic at an index.
+// note of noteFlowSkips instead of a note each. A test or fixture file that does not parse is often
+// broken on purpose, such as a fixture for a syntax-error message, so it keeps its note but is not
+// listed: production coverage stays complete. `describe` words the diagnostic at an index.
 function recordUnparsedFile(
   skippedFiles: SkippedFile[],
   filename: string,
@@ -95,7 +105,9 @@ function recordUnparsedFile(
   }
   const ordinary = firstOrdinaryFailure(filename, failures, state.flowconfigByFolder);
   const { skipped, note } = describe(Math.max(ordinary, 0));
-  if (ordinary !== -1) {
+  if (ordinary !== -1 && inTestLocation(filename, skipped.file)) {
+    noteOnce(JSON.stringify(['unparsed test file', skipped.file, skipped.reason]), 'Note: ' + note);
+  } else if (ordinary !== -1) {
     recordSkippedFile(skippedFiles, skipped, note);
   } else if (!isSkippedFileRecorded(skippedFiles, skipped)) {
     skippedFiles.push({ file: skipped.file, reason: skipped.reason });
@@ -112,4 +124,16 @@ function noteFlowSkips(skippedFiles: SkippedFile[]): void {
   console.error(`Note: ${files} skipped: Flow syntax is not supported. The JSON report lists them in skippedFiles.`);
 }
 
-export { noteFlowSkips, recordUnparsedFile };
+// Flow-typed files a worker thread skipped share the one note of the list they are merged into.
+function flowSkipCount(skippedFiles: SkippedFile[]): number {
+  return flowSkips.get(skippedFiles)?.count ?? 0;
+}
+
+function addFlowSkips(skippedFiles: SkippedFile[], count: number): void {
+  if (!count) return;
+  const state = flowSkips.get(skippedFiles) ?? { count: 0, flowconfigByFolder: new Map() };
+  state.count += count;
+  flowSkips.set(skippedFiles, state);
+}
+
+export { addFlowSkips, flowSkipCount, noteFlowSkips, recordUnparsedFile };

@@ -14,9 +14,11 @@ fixable: inline
 - Handlebars `compile`/`precompile` sets `noEscape: true`, or express-handlebars (`engine`, `create`, the default export or `new ExpressHandlebars`) sets `compilerOptions: { noEscape: true }`.
 - eta's `new Eta` or `configure` sets `autoEscape: false`.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Contextual findings
 
-These shapes are also how an engine renders plain text (emails, config files, generated code), so they are left out of the default report and shown with `--include-contextual`:
+These shapes are also how an engine renders plain text (emails, config files, generated code), so they are left out of the default report and shown with `--all-findings`:
 
 - ejs `render`, `compile` or `renderFile` given an `escape` or `escapeFunction` that returns its input unchanged, such as `(text) => text`.
 - `Mustache.escape` assigned a function that returns its input unchanged.

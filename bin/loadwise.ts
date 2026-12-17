@@ -9,6 +9,7 @@ import {
 import { packageManifest } from '../lib/shared/package-root.js';
 const { version } = packageManifest;
 import { respawnWithLargerHeap, shouldRespawnWithLargerHeap } from '../lib/shared/system/heap-limit.js';
+import { concurrencyVariable, parseConcurrency } from '../lib/performance/parallel/concurrency.js';
 
 const usage = `Usage: loadwise [command] [options]
 
@@ -24,6 +25,7 @@ For local changes only
   loadwise fix --uncommitted --apply  Apply automatic fixes within those changes
 
 Explore findings
+  loadwise baseline prune           Remove baseline entries that no longer match
   loadwise explain <rule-id>        Read about a finding's rule
   loadwise explain --list           Discover rules by checker or keyword
 
@@ -67,6 +69,7 @@ Scope and configuration
   --staged                          Check lines changed in the Git index
   --changed-since <git-ref>         Check lines changed since a Git ref
   --config <file>                   Use a different Loadwise configuration
+  --concurrency <n|auto|off>        Scan independent TypeScript programs on worker threads (default auto)
   --watch                           Refresh the selected checkers after saves and removals
   --online                          Query OSV with lockfile package names and versions
 
@@ -74,13 +77,14 @@ Reports and thresholds
   --json                            Output JSON grouped by checker, with _coverage for incomplete or inapplicable checks
                                     With --watch, print one JSON snapshot per line
   --format <format>                 text, json, sarif, github, gitlab, junit, checkstyle, markdown, html, or editor
-  --include-contextual              Show contextual findings and their reasons
+  --all-findings                    Also show lower-confidence findings, under their own heading (alias: --include-contextual)
   --confidence                      Add confidence, reasoning and verification guidance to check JSON
   --ignore <rule-id>                Hide findings for a rule (repeatable)
   --min-impact <level>              Select low, medium, high, or critical and above
   --fail-on <contract|all>          Override each checker's exit threshold
   --baseline [file]                 Report findings new since the baseline
   --write-baseline [file]           Record the current findings
+  --report-unused-dismissals        Report loadwise-reviewed comments that dismiss nothing (full scan)
   --review                          Save a structured report for agent review (defaults to JSON output)
   --report-crashes                  Opt in to reporting unexpected CLI errors
 
@@ -109,6 +113,7 @@ async function main(args: readonly string[]): Promise<number> {
     console.log(checkUsage);
     return 0;
   }
+  if (command === 'baseline') return (await import('../lib/shared/baseline-command.js')).runBaseline(rest);
   if (command === 'explain') return (await import('../lib/shared/explain.js')).runExplain(rest);
   if (command === 'report-fp') return (await import('../lib/shared/report-fp.js')).runReportFp(rest);
   if (command === 'lsp') return (await import('../lib/editor/language-server.js')).runLanguageServer(rest);
@@ -177,11 +182,51 @@ async function runMain(commandArgs: readonly string[], reportCrashesFlag: boolea
     });
 }
 
-const args = process.argv.slice(2);
+const concurrencyOption = '--concurrency';
+
+// Every checker reads the choice from the environment, so it also reaches the checkers `check` starts. Returns the
+// arguments without the option.
+function takeConcurrencyOption(given: readonly string[]): string[] {
+  const endOfOptions = given.indexOf('--');
+  const kept: string[] = [];
+  for (let index = 0; index < given.length; index++) {
+    const option = given[index];
+    const isOption = endOfOptions === -1 || index < endOfOptions;
+    if (isOption && option === concurrencyOption) process.env[concurrencyVariable] = given[++index] ?? 'missing';
+    else if (isOption && option.startsWith(concurrencyOption + '='))
+      process.env[concurrencyVariable] = option.slice(concurrencyOption.length + 1);
+    else kept.push(option);
+  }
+  return kept;
+}
+
+function concurrencyError(): string | undefined {
+  try {
+    parseConcurrency(process.env[concurrencyVariable]);
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+// `--all-findings` is the documented name of `--include-contextual`. Mapping it once here means every checker, subcommand and
+// child process `check` starts sees the one option each already parses.
+function renameAllFindingsOption(given: readonly string[]): string[] {
+  const endOfOptions = given.indexOf('--');
+  return given.map((option, index) =>
+    option === '--all-findings' && (endOfOptions === -1 || index < endOfOptions) ? '--include-contextual' : option,
+  );
+}
+
+const args = renameAllFindingsOption(takeConcurrencyOption(process.argv.slice(2)));
+const invalidConcurrency = concurrencyError();
 const globalCrashFlag = args[0] === crashReportOption;
 const commandArgs = globalCrashFlag ? args.slice(1) : args;
 const reportCrashesFlag = globalCrashFlag || checkCrashFlag(commandArgs);
-if (scansProject(commandArgs) && shouldRespawnWithLargerHeap()) {
+if (invalidConcurrency) {
+  console.error(invalidConcurrency);
+  process.exitCode = 2;
+} else if (scansProject(commandArgs) && shouldRespawnWithLargerHeap()) {
   respawnWithLargerHeap(import.meta.filename, args);
 } else {
   void runMain(commandArgs, reportCrashesFlag);

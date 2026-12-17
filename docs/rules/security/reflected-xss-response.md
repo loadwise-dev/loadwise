@@ -18,6 +18,8 @@ h3 helpers are recognized through named and namespace imports, including Nuxt's 
 
 A NestJS route with `@Render`, `@Redirect`, `@Sse`, a referenced `@Next()`, or an injected `@Res()` with passthrough disabled is skipped. Readable constant passthrough options used only by the decorator allow the return check, and unknown passthrough remains contextual. AdonisJS `response.send(…)` is covered by the generic `send` check. Named Hono callbacks count when their bindings are stable, they are declared in the same file, and they are registered directly on a local `const` initialized with the Hono constructor. Hono's imported `html` tag is treated as escaping. Other tags passed to `c.html()` receive a contextual check.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

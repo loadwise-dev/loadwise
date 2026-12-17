@@ -16,6 +16,8 @@ Liquid templates cannot run JavaScript, but a caller-written one can read every 
 
 Not covered: eta's `render` and liquidjs's `renderFile`, which take a template name rather than template text (eta 1 and 2 `render` took text, but the two versions cannot be told apart), and Hogan.js.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

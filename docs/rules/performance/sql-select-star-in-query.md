@@ -22,6 +22,8 @@ The chain must start at a client the analysis recognises: a typed `Knex`, `Trans
 
 Projection changes are read in order. After `clearSelect()` or Knex `clear('select')` or `clear('columns')`, selections from before that step no longer count. A Knex clear of `where`, `join`, `order`, `limit` or `offset` preserves the projection. Knex reads with no remaining column selection default to `SELECT *`. A Kysely query needs an explicit `selectAll()` after a clear to match this rule.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 List the columns the caller uses, such as `.select('id', 'total')` or `.select(['id', 'total'])` in Kysely. Keep `*` when the code really needs every column, for example to copy whole rows.

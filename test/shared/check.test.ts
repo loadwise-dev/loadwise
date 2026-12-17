@@ -9,6 +9,10 @@ import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { parsedReport } from '../../lib/shared/check.js';
+import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
+import { showUnprovenRulesInChildren } from './show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -27,6 +31,11 @@ function project(context: TestContext, files: FileMap) {
 }
 
 function loadwise(root: string, ...args: string[]) {
+  return loadwiseDefault(root, ...showReviewFirst(args));
+}
+
+// Runs without --include-contextual, for tests that assert the default output of a project that opts in by config.
+function loadwiseDefault(root: string, ...args: string[]) {
   const run = spawnSync(process.execPath, [cli, ...args], {
     cwd: root,
     encoding: 'utf8',
@@ -98,14 +107,19 @@ test('a configless mixed project infers its JavaScript and TypeScript, unless a 
   assert.equal(fix.code, 0, fix.stdout + fix.stderr);
   assert.equal(fs.existsSync(path.join(root, 'jsconfig.json')), false);
   assert.equal(JSON.parse(loadwise(root, 'check', '--only', 'perf', '--json').stdout).performance.scannedFiles, 2);
-  // That config's settings would be missed, so the scan is incomplete and cannot authorize fixes.
+  // The sub-folder is scanned as an inferred project, which only an explicit selection can fix.
   fs.mkdirSync(path.join(root, 'src'));
   fs.writeFileSync(path.join(root, 'src', 'tsconfig.json'), tsconfig);
   fs.renameSync(path.join(root, 'impl.ts'), path.join(root, 'src', 'impl.ts'));
   const nested = loadwise(root, 'fix', '--all');
   assert.equal(nested.code, 2, nested.stdout + nested.stderr);
+  assert.match(nested.stderr, /To apply fixes, select an individual project/);
+  // A config in a folder that is never inferred as a project would be missed, so the scan cannot authorize fixes.
+  fs.renameSync(path.join(root, 'src'), path.join(root, 'examples'));
+  const skipped = loadwise(root, 'fix', '--all');
+  assert.equal(skipped.code, 2, skipped.stdout + skipped.stderr);
   assert.match(
-    nested.stderr,
+    skipped.stderr,
     /No tsconfig\.json or jsconfig\.json in .+ Run loadwise fix from the project folder, or add a tsconfig\.json or jsconfig\.json there\./,
   );
 });
@@ -126,11 +140,13 @@ test('quality workspace findings stay contextual while production findings remai
     'apps/api/quality/environments/containers/package.json': '{"name":"production-containers"}',
     [helper]: source,
     [production]: source,
+    // The rules are hidden by default; the test is about the quality-workspace context, so it opts in.
+    'loadwise.config.json': JSON.stringify({ rules: { 'sequential-http-in-loop': 'error', 'secret-in-log': 'error' } }),
   });
   const check = ['check', '--only', 'perf,sec', '--json'];
-  const run = loadwise(root, ...check, '--include-contextual');
+  const run = loadwiseDefault(root, ...check, '--include-contextual');
   assert.equal(run.code, 1, run.stderr);
-  const defaultRun = loadwise(root, ...check);
+  const defaultRun = loadwiseDefault(root, ...check);
   assert.equal(defaultRun.code, 1, defaultRun.stderr);
   const report: Record<'performance' | 'security', { findings: Finding[] }> = JSON.parse(run.stdout);
   const defaultReport: typeof report = JSON.parse(defaultRun.stdout);
@@ -226,8 +242,13 @@ test('plain loadwise checks the current folder with every checker in titled sect
 });
 
 test('a performance finding exits 1 and ends with one automatic fix preview', (context) => {
-  const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource, '-scan config.json': '{}' });
-  const run = loadwise(root, 'check');
+  const root = project(context, {
+    'tsconfig.json': tsconfig,
+    'a.ts': slowSource,
+    '-scan config.json': reviewFirstOptInConfig,
+    'loadwise.config.json': reviewFirstOptInConfig,
+  });
+  const run = loadwiseDefault(root, 'check');
   assert.equal(run.code, 1, run.stderr);
   assert.match(run.stdout, /^a\.ts:6:\d+ \[array-repeated-membership #[0-9a-f]+\] medium\n  Why: Each includes\(\)/m);
   assert.match(run.stdout, /\n\na\.ts:7:\d+ \[array-repeated-find /);
@@ -236,17 +257,17 @@ test('a performance finding exits 1 and ends with one automatic fix preview', (c
   assert.doesNotMatch(run.stdout, /^Fix all:/m);
   assert.equal(fs.readFileSync(path.join(root, 'a.ts'), 'utf8'), slowSource);
 
-  const filtered = loadwise(root, 'check', '--only', 'perf', '--ignore', 'array-repeated-membership');
+  const filtered = loadwiseDefault(root, 'check', '--only', 'perf', '--ignore', 'array-repeated-membership');
   assert.equal(filtered.code, 1, filtered.stderr);
   assert.match(filtered.stdout, /^Checkers: perf$/m);
   assert.match(filtered.stdout, /^Fix all: npx loadwise perf .* --fix --only [0-9a-f,]+$/m);
   assert.doesNotMatch(filtered.stdout, /^npx loadwise fix/m);
   assert.doesNotMatch(filtered.stdout, /^Total:/m);
 
-  const scoped = loadwise(root, 'check', '--only', 'perf', '--config=-scan config.json');
+  const scoped = loadwiseDefault(root, 'check', '--only', 'perf', '--config=-scan config.json');
   assert.equal(scoped.code, 1, scoped.stderr);
   assert.match(scoped.stdout, /\nnpx loadwise fix --only perf '--config=-scan config\.json'\n$/);
-  const preview = loadwise(root, 'fix', '--only', 'perf', '--config=-scan config.json');
+  const preview = loadwiseDefault(root, 'fix', '--only', 'perf', '--config=-scan config.json');
   assert.equal(preview.code, 0, preview.stderr);
   assert.match(preview.stdout, /^Previewing fixes\nScope: \. \(all files\) \| Config: -scan config\.json\n/);
   assert.equal(fs.readFileSync(path.join(root, 'a.ts'), 'utf8'), slowSource);
@@ -476,7 +497,11 @@ test('perf and sec selected together share one child whose envelope splits into 
 
 test('changed-only scans use the selected project repository and keep caller-relative paths', (context) => {
   const caller = project(context, {});
-  const selected = project(context, { 'tsconfig.json': tsconfig, 'app with spaces.ts': quietSource });
+  const selected = project(context, {
+    'tsconfig.json': tsconfig,
+    'app with spaces.ts': quietSource,
+    'loadwise.config.json': reviewFirstOptInConfig,
+  });
   function git(...args: string[]) {
     const run = spawnSync(
       'git',
@@ -504,7 +529,7 @@ test('changed-only scans use the selected project repository and keep caller-rel
   git('add', '--', 'app with spaces.ts', 'Dockerfile');
   const relative = (file: string) => path.relative(caller, path.join(selected, file)).split(path.sep).join('/');
   for (const change of [['--staged'], ['--changed-since', 'HEAD']]) {
-    const run = loadwise(caller, 'check', selected, '--only', 'perf,sec', '--json', ...change);
+    const run = loadwiseDefault(caller, 'check', selected, '--only', 'perf,sec', '--json', ...change);
     assert.equal(run.code, 1, `${change.join(' ')}\n${run.stderr}\n${run.stdout}`);
     const { performance, security } = JSON.parse(run.stdout);
     assert.equal(performance.findings[0].file, relative('app with spaces.ts'));
@@ -513,7 +538,7 @@ test('changed-only scans use the selected project repository and keep caller-rel
       [relative('Dockerfile')],
     );
   }
-  const text = loadwise(caller, 'check', selected, '--skip', 'rel,maint,a11y', '--staged');
+  const text = loadwiseDefault(caller, 'check', selected, '--skip', 'rel,maint,a11y', '--staged');
   assert.equal(text.code, 1, text.stderr);
   assert.match(text.stdout, /^Scope: \.\.\/loadwise-check-\S+ \(staged lines\)\nCheckers: perf, sec\n/);
   assert.match(
@@ -526,7 +551,7 @@ test('changed-only scans use the selected project repository and keep caller-rel
     /\nnpx loadwise fix \.\.\/loadwise-check-\S+ --only 'perf,sec' --staged\n\nTotal: 4 findings\.\n$/,
   );
 
-  const manual = loadwise(caller, 'check', selected, '--only', 'sec', '--staged');
+  const manual = loadwiseDefault(caller, 'check', selected, '--only', 'sec', '--staged');
   assert.equal(manual.code, 1, manual.stderr);
   assert.match(manual.stdout, /Run npx loadwise explain <rule-id> for rule details/);
   assert.doesNotMatch(manual.stdout, /Preview automatic fixes/);

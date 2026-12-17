@@ -35,6 +35,8 @@ const python = path.join(project, 'scan.py');
 fs.writeFileSync(python, 'import re\nfor item in items:\n    re.compile("ab")\n');
 const scan = spawnSync(process.execPath, [cli, 'perf', 'polyglot', python, '--json'], {
   cwd: project,
+  // The packaged scan must report this rule, which the strict default hides.
+  env: { ...process.env, LOADWISE_SHOW_UNPROVEN_RULES: '1' },
   encoding: 'utf8',
   timeout: 30_000,
 });

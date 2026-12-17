@@ -1,24 +1,41 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { isAgentSession } from '../agent/agent-session.js';
 import { renameWithRetry, temporarySibling } from '../system/atomic-write.js';
 import type { Finding, FindingFix, FixChange } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
-import { findProjectRoot } from '../agent/agent-init.js';
-import { realDirectory } from '../project-root.js';
 import { realTarget } from '../system/real-target.js';
+import { toPosixPath } from '../system/posix-path.js';
 import { pillars } from '../reporting/pillars.js';
-import { isRecord } from '../system/is-record.js';
 import { CliUsageError } from '../system/sentry.js';
 import { reversalProof } from './fix-reversal-proof.js';
 import { withReversalLock } from './reversal-lock.js';
 import type { ReversalProof } from './fix-reversal-proof.js';
+import {
+  existingStorages,
+  findProjectRoot,
+  historyCandidates,
+  latestReviews,
+  readableHistory,
+  readReceipt,
+  recordingHistory,
+  reviewFile,
+  reviewKey,
+  runFile,
+  storage,
+  storedRecords,
+  within,
+  agentOnlySuffix,
+  pendingSuffix,
+  reversalOnlySuffix,
+} from './history-store.js';
+import type { HistoryRecord, ReversalState, StoredEntry } from './history-store.js';
 import type { FileUpdate } from '../types/fix-run.js';
+import { isRemembered, verdictAnchor } from '../agent/remembered-verdicts.js';
+import type { VerdictAnchor } from '../agent/remembered-verdicts.js';
 
 type OutcomeGroup = 'applied' | 'planned' | 'manual' | 'pendingReview' | 'alreadyApplied' | 'failed';
-type ReversalState = 'applying' | 'applied' | 'reversing' | 'reversed';
 
 /** A finding as a history receipt records it, with the checker that reported it. */
 interface ReceiptFinding {
@@ -30,7 +47,7 @@ interface ReceiptFinding {
   column?: number;
   message: string;
   related?: unknown;
-  fix?: Pick<FindingFix, 'note' | 'requiresReview' | 'requiresExplicitSelection' | 'changes'>;
+  fix?: Pick<FindingFix, 'note' | 'requiresReview' | 'safety' | 'requiresExplicitSelection' | 'changes'>;
 }
 
 /** A finding id (or a record with one) a fix run could not apply or found already applied. */
@@ -49,29 +66,6 @@ interface ReceiptGroups {
   pendingReview: ReceiptFinding[];
   alreadyApplied: TaggedOutcome[];
   failed: TaggedOutcome[];
-}
-
-/** One finding or outcome inside a stored history record. */
-interface StoredEntry {
-  id?: string;
-  checker?: string;
-  [detail: string]: unknown;
-}
-
-/** A history receipt and its public projection. */
-interface HistoryRecord {
-  at?: string;
-  directory?: string;
-  reversal?: ReversalProof;
-  reversalId?: string;
-  reversalState?: ReversalState;
-  applied?: StoredEntry[];
-  planned?: StoredEntry[];
-  manual?: StoredEntry[];
-  pendingReview?: StoredEntry[];
-  alreadyApplied?: StoredEntry[];
-  failed?: StoredEntry[];
-  outcomes?: ReviewOutcome[];
 }
 
 interface BulkFixResult {
@@ -98,110 +92,11 @@ interface HistoryReport {
   reviews: ReviewOutcome[];
 }
 
-const runFile = /^\d{13}-\d{20}-[0-9a-f-]{36}\.json$/;
-const reviewFile = /^\d{13}-\d{20}-[0-9a-f-]{36}\.review\.json$/;
 const outcomes: readonly OutcomeGroup[] = ['applied', 'planned', 'manual', 'pendingReview', 'alreadyApplied', 'failed'];
-
-function stateHome(): string {
-  const home = os.homedir();
-  const windows = process.platform === 'win32';
-  const configured = windows ? process.env.LOCALAPPDATA : process.env.XDG_STATE_HOME;
-  if (configured && path.isAbsolute(configured)) return configured;
-  return windows ? path.join(home, 'AppData', 'Local') : path.join(home, '.local', 'state');
-}
-
-function within(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
-}
-
-function privateEntry(file: string, stat: fs.Stats | fs.BigIntStats): void {
-  if (
-    stat.isSymbolicLink() ||
-    (process.getuid && (Number(stat.uid) !== process.getuid() || Number(stat.mode) & 0o077))
-  ) {
-    throw new Error('Expected a private, user-owned Loadwise history path: ' + file);
-  }
-}
-
-// The folders from the project root up to the Git top level. Outside Git, or when the walk reaches the home folder
-// (a dotfiles repository) or a folder holding the Loadwise state, only the project root: history there would sit
-// inside the checkout it describes.
-function historyCandidates(projectRoot: string): string[] {
-  const home = realDirectory(os.homedir());
-  const base = stateHome();
-  const stateFolders = [base, realDirectory(base)].map((folder) => path.join(folder, 'loadwise'));
-  const candidates: string[] = [];
-  for (let current = projectRoot; ; current = path.dirname(current)) {
-    if (current === home || stateFolders.some((folder) => within(current, folder))) return [projectRoot];
-    candidates.push(current);
-    if (fs.existsSync(path.join(current, '.git'))) return candidates;
-    if (path.dirname(current) === current) return [projectRoot];
-  }
-}
-
-// History belongs to the repository, so a fix run in a workspace package is recorded where `agent history` at the
-// root reads it. New storage goes to the outermost candidate that already has history, then the Git top level.
-// That write root comes first; the other candidates follow so reads still find history earlier releases stored
-// per workspace package.
-function historyRoots(project: string): string[] {
-  const candidates = historyCandidates(fs.realpathSync.native(findProjectRoot(project)));
-  const suffixes = ['', agentOnlySuffix, reversalOnlySuffix, pendingSuffix];
-  const hasHistory = (directory: string) => suffixes.some((suffix) => storageAt(directory, false, suffix));
-  const writeRoot = candidates.findLast(hasHistory) ?? candidates[candidates.length - 1];
-  return [writeRoot, ...candidates.filter((candidate) => candidate !== writeRoot).reverse()];
-}
-
-// Creates, or opens, the store new history goes to.
-function storage(project: string, suffix = ''): HistoryStorage {
-  return storageAt(historyRoots(project)[0], true, suffix);
-}
-
-// Every existing store of this kind, the write root's first.
-function existingStorages(project: string, suffix = ''): HistoryStorage[] {
-  return historyRoots(project)
-    .map((root) => storageAt(root, false, suffix))
-    .filter(isHistoryStorage);
-}
-
-function storageAt(root: string, create: true, suffix?: string): HistoryStorage;
-function storageAt(root: string, create: boolean, suffix?: string): HistoryStorage | undefined;
-function storageAt(root: string, create: boolean, suffix = ''): HistoryStorage | undefined {
-  const parts = ['loadwise', 'review-history', createHash('sha256').update(root).digest('hex') + suffix];
-  const base = stateHome();
-  const destination = path.join(base, ...parts);
-  if (within(root, destination)) throw new Error('Loadwise review history must be outside the project.');
-  if (create) fs.mkdirSync(base, { recursive: true, mode: 0o700 });
-  const baseStat = fs.lstatSync(base, { throwIfNoEntry: false });
-  if (!baseStat) return;
-  if (baseStat.isSymbolicLink()) {
-    const setting = process.platform === 'win32' ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
-    throw new Error(
-      `Linked Loadwise state base. Set ${setting} to an absolute user-owned state directory outside this project.`,
-    );
-  }
-  if (!baseStat.isDirectory() || (process.getuid && (baseStat.uid !== process.getuid() || baseStat.mode & 0o022))) {
-    throw new Error('Expected a user-owned local state directory: ' + base);
-  }
-  let directory = fs.realpathSync.native(base);
-  if (within(root, path.join(directory, ...parts)))
-    throw new Error('Loadwise review history must be outside the project.');
-  for (const part of parts) {
-    directory = path.join(directory, part);
-    if (create) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
-    if (!stat) return;
-    privateEntry(directory, stat);
-    if (!stat.isDirectory()) throw new Error('Expected a review history directory: ' + directory);
-  }
-  return { root, directory };
-}
 
 function enableHistory(project: string): string {
   return storage(project).directory;
 }
-
-const pendingSuffix = '.pending';
 
 // An inbox shares the checkout's private storage rules but does not opt the user into fix history.
 function pendingReviewStorage(directory: string, create: true): HistoryStorage;
@@ -209,25 +104,6 @@ function pendingReviewStorage(directory: string, create: false): HistoryStorage[
 function pendingReviewStorage(directory: string, create: boolean): HistoryStorage | HistoryStorage[] {
   const project = fs.realpathSync.native(directory);
   return create ? storage(project, pendingSuffix) : existingStorages(project, pendingSuffix);
-}
-
-// The original directory means the user explicitly enabled recording for manual CLI fixes.
-const agentOnlySuffix = '.agent';
-// Holds the receipts of `fix --record-reversal` runs outside an agent session in a project that never opted
-// in, so a one-off reversal does not turn history on.
-const reversalOnlySuffix = '.reversal';
-
-function isHistoryStorage(history: HistoryStorage | undefined): history is HistoryStorage {
-  return history !== undefined;
-}
-
-// The storages an opt-in or an agent session created; their existence means history is on.
-function recordingHistory(project: string): HistoryStorage[] {
-  return [...existingStorages(project), ...existingStorages(project, agentOnlySuffix)];
-}
-
-function readableHistory(project: string): HistoryStorage[] {
-  return [...recordingHistory(project), ...existingStorages(project, reversalOnlySuffix)];
 }
 
 function sourceHistoryProject(directory: string, files: readonly string[]): string | null {
@@ -268,6 +144,7 @@ function receiptFinding(finding: Finding, checker?: string, changes?: FixChange[
       fix: {
         note: fix.note,
         requiresReview: fix.requiresReview,
+        safety: fix.safety,
         requiresExplicitSelection: fix.requiresExplicitSelection,
         changes: changes ?? fix.changes,
       },
@@ -408,34 +285,6 @@ function checkerHistory(project: string | null, directory: string, checker: stri
   };
 }
 
-function parseReceipt(text: string, file: string): HistoryRecord {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error('Invalid Loadwise history file: ' + file);
-  }
-  if (!isRecord(parsed)) throw new Error('Invalid Loadwise history file: ' + file);
-  return parsed;
-}
-
-function readReceipt(directory: string, name: string): HistoryRecord {
-  const file = path.join(directory, name);
-  // Bigint stats keep NTFS file ids exact for the identity check below.
-  const stat = fs.lstatSync(file, { bigint: true });
-  privateEntry(file, stat);
-  if (!stat.isFile() || Number(stat.nlink) !== 1) throw new Error('Invalid Loadwise history file: ' + file);
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-  try {
-    const opened = fs.fstatSync(fd, { bigint: true });
-    if (stat.dev !== opened.dev || stat.ino !== opened.ino)
-      throw new Error('Review history changed while opening: ' + file);
-    return parseReceipt(fs.readFileSync(fd, 'utf8'), file);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 function locateReversal(directory: string, runId: string) {
   const filename = runId + '.json';
   if (!runFile.test(filename)) throw new Error('Invalid fix run ID. Use the ID printed when the fix was recorded.');
@@ -496,19 +345,8 @@ function selectOutcomes(run: HistoryRecord, selected: ReadonlySet<string>): Hist
   if (outcomes.some((key) => (run[key] ?? []).length)) return run;
 }
 
-function reviewKey(outcome: Pick<ReviewOutcome, 'checker' | 'id'>): string {
-  return outcome.checker + '/' + outcome.id;
-}
-
 function* records(histories: readonly HistoryStorage[], pattern: RegExp): Generator<HistoryRecord> {
-  const files = histories.flatMap(({ directory }) =>
-    fs
-      .readdirSync(directory)
-      .filter((name: string) => pattern.test(name))
-      .map((name: string) => ({ directory, name })),
-  );
-  for (const { directory, name } of files.sort((first, second) => first.name.localeCompare(second.name))) {
-    const receipt = readReceipt(directory, name);
+  for (const { name, receipt } of storedRecords(histories, pattern)) {
     if (runFile.test(name) && receipt.reversal) {
       delete receipt.reversal;
       receipt.reversalId = name.slice(0, -'.json'.length);
@@ -521,14 +359,6 @@ function* records(histories: readonly HistoryStorage[], pattern: RegExp): Genera
   }
 }
 
-function latestReviews(histories: readonly HistoryStorage[]): Map<string, ReviewOutcome> {
-  const entries = new Map<string, ReviewOutcome>();
-  for (const record of records(histories, reviewFile)) {
-    for (const outcome of record.outcomes ?? []) entries.set(reviewKey(outcome), outcome);
-  }
-  return entries;
-}
-
 function sameOutcome(previous: ReviewOutcome | undefined, current: ReviewOutcome): boolean {
   return (
     previous !== undefined &&
@@ -539,7 +369,22 @@ function sameOutcome(previous: ReviewOutcome | undefined, current: ReviewOutcome
     previous.line === current.line &&
     previous.column === current.column &&
     previous.status === current.status &&
-    previous.evidence === current.evidence
+    previous.evidence === current.evidence &&
+    previous.lineHash === current.lineHash &&
+    previous.contextHash === current.contextHash
+  );
+}
+
+// A report that captured the flagged line's hashes was judged against that code. When the line or its statement has
+// changed since, the decision describes code that is gone, so it is kept as evidence without an anchor and cannot hide
+// whatever now sits at that line.
+function currentAnchor(reviewed: ReviewOutcome, anchor: VerdictAnchor | undefined): VerdictAnchor | undefined {
+  if (!anchor) return;
+  const lineChanged = reviewed.lineHash !== undefined && reviewed.lineHash !== anchor.lineHash;
+  const contextChanged = reviewed.contextHash !== undefined && reviewed.contextHash !== anchor.contextHash;
+  if (!lineChanged && !contextChanged) return anchor;
+  console.error(
+    `Not remembering ${reviewed.checker}/${reviewed.id}: ${reviewed.file}:${reviewed.line} changed since the report was produced. Rescan and review it again.`,
   );
 }
 
@@ -549,12 +394,57 @@ function saveReviewOutcomes(project: string, outcomes: readonly ReviewOutcome[])
   if (!history) throw new Error('Initialize local review history with loadwise agent init before saving outcomes.');
   const previous = latestReviews(histories);
   const changed: ReviewOutcome[] = [];
-  for (const { id, checker, ruleId, file, line, column, status, evidence } of outcomes) {
-    const outcome = { id, checker, ruleId, file, line, column, status, evidence };
+  for (const reviewed of outcomes) {
+    const { id, checker, ruleId, file, line, column, status, evidence } = reviewed;
+    // The anchor lets a later scan recognize the same unchanged line; see remembered-verdicts.ts.
+    const anchor =
+      file === undefined ? undefined : verdictAnchor(history.root, path.resolve(project, file), line, column);
+    const outcome = { id, checker, ruleId, file, line, column, status, evidence, ...currentAnchor(reviewed, anchor) };
     if (!sameOutcome(previous.get(reviewKey(outcome)), outcome)) changed.push(outcome);
   }
   if (changed.length) writeRecord(history.directory, '.review.json', { outcomes: changed });
   return changed.length;
+}
+
+interface ForgetSelection {
+  rule?: string;
+  file?: string;
+  /** A finding id, as `agent verdicts list` prints it. */
+  id?: string;
+}
+
+// rootFile is the selected file relative to the store's root, the form remembered decisions are anchored by.
+function forgetsOutcome(
+  outcome: ReviewOutcome,
+  { rule, id }: Pick<ForgetSelection, 'rule' | 'id'>,
+  rootFile: string | undefined,
+): boolean {
+  if (!isRemembered(outcome)) return false;
+  if ((rule !== undefined && outcome.ruleId !== rule) || (id !== undefined && outcome.id !== id)) return false;
+  return rootFile === undefined || outcome.rootFile === rootFile;
+}
+
+// Removes remembered false-positive and intentional decisions so their findings return on the next scan. Other
+// decisions stay as review evidence. Returns how many decisions were removed.
+function forgetReviewOutcomes(project: string, selection: ForgetSelection): number {
+  // An empty selector is a mistake, never "everything": omit the option to widen the selection.
+  if (Object.values(selection).some((value) => value !== undefined && !value.trim()))
+    throw new CliUsageError('Selectors for forgetting verdicts cannot be empty.');
+  let removed = 0;
+  const selected = selection.file === undefined ? undefined : realTarget(path.resolve(project, selection.file));
+  for (const { root, directory } of readableHistory(project)) {
+    const rootFile = selected === undefined ? undefined : toPosixPath(path.relative(root, selected));
+    for (const name of fs.readdirSync(directory).filter((entry) => reviewFile.test(entry))) {
+      const receipt = readReceipt(directory, name);
+      const kept = (receipt.outcomes ?? []).filter((outcome) => !forgetsOutcome(outcome, selection, rootFile));
+      const dropped = (receipt.outcomes ?? []).length - kept.length;
+      if (!dropped) continue;
+      removed += dropped;
+      if (kept.length) publishRecord(path.join(directory, name), { ...receipt, outcomes: kept });
+      else fs.rmSync(path.join(directory, name), { force: true });
+    }
+  }
+  return removed;
 }
 
 function historyReport(project: string, args: readonly string[]): HistoryReport {
@@ -595,6 +485,7 @@ export {
   checkerHistory,
   historyReport,
   saveReviewOutcomes,
+  forgetReviewOutcomes,
   sourceHistoryProject,
   historyCandidates,
   pendingReviewStorage,

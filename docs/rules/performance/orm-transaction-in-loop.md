@@ -25,6 +25,8 @@ The helper can also keep the transaction's result in a local before returning it
 
 Not covered: a transaction opened directly in the loop body (only the helper shape is checked, as for TypeORM), and better-sqlite3, whose `db.transaction(fn)` runs in process without a network round trip.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Open one transaction around the loop, or process bounded chunks with one batched write per chunk. Keep per-item transactions where one failed row must not roll back the others; then cut the round trips inside each item instead (load the per-item reads in bulk before the loop).

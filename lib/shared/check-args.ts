@@ -46,11 +46,31 @@ function validateFilterFlags(values: ParsedCheckValues): void {
     throw new Error('--fail-on must be all or contract.');
   }
   parseMinImpact(values['min-impact']);
+  validateUnusedDismissalScope(values);
   if (values.uncommitted && (values.staged || values['changed-since'] !== undefined))
     throw new Error('Choose one of --uncommitted, --staged, or --changed-since.');
   if (values.staged && values['changed-since'] !== undefined) {
     throw new Error('Choose either --staged or --changed-since.');
   }
+}
+
+// Whether a comment or a baseline row is still needed is only known when the scan saw every file and every finding.
+function requireFullScan(values: ParsedCheckValues, purpose: string): void {
+  const narrowed =
+    values.staged ||
+    values.uncommitted ||
+    values['changed-since'] !== undefined ||
+    values.workspace.length > 0 ||
+    values['min-impact'] !== undefined ||
+    values.watch;
+  if (narrowed)
+    throw new CliUsageError(
+      `${purpose} needs a full scan. Remove --staged, --uncommitted, --changed-since, --workspace, --min-impact and --watch.`,
+    );
+}
+
+function validateUnusedDismissalScope(values: ParsedCheckValues): void {
+  if (values['report-unused-dismissals']) requireFullScan(values, '--report-unused-dismissals');
 }
 
 function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
@@ -137,4 +157,4 @@ function parseCheckArgs(args: readonly string[]) {
   return { values, format, directory, selected: selectCheckers(values, settings), settings, baselineOptions };
 }
 
-export { parseCheckArgs };
+export { parseCheckArgs, requireFullScan };

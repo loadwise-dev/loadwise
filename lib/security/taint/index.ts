@@ -137,8 +137,7 @@ function createTaint(program: ProgramAdapter): TaintApi {
       ts.isBinaryExpression(expression) && isPrunedType(expression, checker)
         ? undefined
         : resolveExpression(expression, state),
-    summaries.incompleteEvents,
-    summaries.summaryDepth,
+    summaries,
   );
   const { mappedCapture, resolvePropagation, returnedArgument } = createCallInputs(checker, maxHops, resolve);
   const shapes = createShapeFlows({ checker, summaries, resolve, step });

@@ -14,6 +14,8 @@ A `count()` and a page query with the same filter run one after the other. Cover
 
 Knex, Kysely, Objection, Drizzle and raw SQL drivers are not checked: proving that a separate count query and a page query use the same filter would mean comparing whole builder chains or SQL texts, which cannot be done reliably. A Sequelize page with `group` or `having`, a count whose filter calls a function or updates a value (so the two queries may filter differently), or a MikroORM page with options other than `limit`, `offset`, `orderBy`, `populate`, `fields` and `exclude`, is skipped because those can change which rows are counted.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Use `getManyAndCount()` or `findAndCount()` (TypeORM and MikroORM) or `findAndCountAll()` (Sequelize), or start both calls together with `Promise.all` outside an interactive transaction. The inline fix uses `Promise.all` for Prisma, Sequelize, Mongoose, MongoDB and MikroORM.

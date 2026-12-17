@@ -14,6 +14,8 @@ A `{#each}` block in a `.svelte` file keyed by its own index, such as `{#each to
 
 Rows without such state, blocks over a literal array or a range, and blocks whose item is named as unused (`{#each urls as _, i (i)}`, where the index is the only identity) are not reported. Only a key that is exactly the index name counts; a key such as ``(`${i}-${todo.id}`)`` is not reported.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Key the block by a stable identifier from the item, such as `(todo.id)`.

@@ -7,6 +7,12 @@ import { scan } from '../../lib/shared/node-scan.js';
 import type { ScanResult } from '../../types/scan.js';
 import { scanResponse } from '../../lib/shared/reporting/scan-response.js';
 import { tempProject } from './temp-project.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const reportOf = (result: ScanResult) => ('report' in result ? result.report : null);
 const incompleteOf = (result: ScanResult) => ('incompleteCheckers' in result ? result.incompleteCheckers : undefined);
@@ -39,7 +45,7 @@ test('incompleteCheckers lists each checker that did not complete with its cover
 });
 
 test('the Node scan applies the same option validation as the CLI', async (context) => {
-  const directory = tempProject(context, { 'package.json': '{}' });
+  const directory = optedInProject(context, { 'package.json': '{}' });
   const invalidOptions = [
     { checkers: ['performance'], skip: ['security'] },
     { minImpact: 'severe' },
@@ -62,7 +68,7 @@ test('the Node scan applies the same option validation as the CLI', async (conte
 });
 
 test('minImpact, ignore and skip reach the checker', async (context) => {
-  const directory = tempProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
+  const directory = optedInProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
   const baseline = await scan({ directory, checkers: ['performance'] });
   const ruleId = 'array-repeated-membership';
   assert.ok(reportOf(baseline)?.performance?.findings.some((finding) => finding.ruleId === ruleId));
@@ -78,7 +84,7 @@ test('minImpact, ignore and skip reach the checker', async (context) => {
 });
 
 test('a baseline file hides the findings it records', async (context) => {
-  const directory = tempProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
+  const directory = optedInProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
   const before = await scan({ directory, checkers: ['performance'] });
   const findings = reportOf(before)?.performance?.findings ?? [];
   assert.ok(findings.length > 0);
@@ -95,7 +101,7 @@ test('a baseline file hides the findings it records', async (context) => {
 });
 
 test('an abort signal settles the scan as incomplete with an aborted note', async (context) => {
-  const directory = tempProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
+  const directory = optedInProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
   const alreadyAborted = await scan({ directory, signal: AbortSignal.abort() });
   assert.deepEqual(alreadyAborted, { status: 'incomplete', exitCode: 2, report: null, notes: 'The scan was aborted.' });
   const controller = new AbortController();
@@ -105,7 +111,7 @@ test('an abort signal settles the scan as incomplete with an aborted note', asyn
 });
 
 test('aborting while the checker child runs settles the scan as aborted and releases the child', async (context) => {
-  const directory = tempProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
+  const directory = optedInProject(context, { 'package.json': '{}', 'entry.ts': slowSource() });
   const listenersBefore = process.listenerCount('exit');
   const controller = new AbortController();
   const running = scan({ directory, signal: controller.signal });
@@ -134,7 +140,7 @@ test('package exports expose the Node API, schemas, examples and package metadat
 });
 
 test('the Node scan reports the ignored loadwise.config.jsonc note once', async (context) => {
-  const directory = tempProject(context, {
+  const directory = optedInProject(context, {
     'package.json': '{}',
     'loadwise.config.json': '{}',
     'loadwise.config.jsonc': '{}',

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { listFiles } from '../maintainability/cli/inputs.js';
 import { projectConfigFile } from './config.js';
 import { isBuildOutputFolder } from './system/build-output.js';
+import { relativePosix } from './system/posix-path.js';
 import {
   coveringConfig,
   hasWorkspaceDeclaration,
@@ -32,7 +33,7 @@ function conventionalProjectGroups(root: string): { parent: string; projects: Wo
   });
 }
 
-function conventionalProjects(root: string, inventory: WorkspaceFileInventory = listFiles): WorkspacePackage[] {
+function groupedProjects(root: string, inventory: WorkspaceFileInventory): WorkspacePackage[] {
   return conventionalProjectGroups(root).flatMap(({ parent, projects }) => {
     const visible = new Set(
       inventory(parent)
@@ -45,4 +46,77 @@ function conventionalProjects(root: string, inventory: WorkspaceFileInventory = 
   });
 }
 
-export { conventionalProjectGroups, conventionalProjects };
+// Auto-discovery stops here so a repository of many small configs keeps a bounded scan.
+const maximumNestedProjects = 32;
+
+// Folders holding tests, samples, docs or third-party code, whose configs are not the repository's own projects.
+const nonProjectFolder =
+  /^(?:\..*|node_modules|__tests__|__mocks__|__fixtures__|__testfixtures__|tests?|specs?|e2e|[\w.-]+-(?:tests?|e2e)|fixtures?|examples?|samples?|docs?|documentation|vendors?|third[-_]party)$/i;
+
+interface NestedProjects {
+  projects: WorkspacePackage[];
+  // Nested projects found beyond the cap, which stay unchecked.
+  omitted: string[];
+}
+
+// The shallowest sub-folder with its own tsconfig.json or jsconfig.json above each visible source, outside the
+// apps and services groups. Each source belongs to at most one such folder, so their scans never overlap.
+function nestedProjects(root: string, inventory: WorkspaceFileInventory, grouped: readonly string[]): NestedProjects {
+  const groupedFolders = grouped.map((directory) => relativePosix(root, directory));
+  const kinds = new Map<string, 'project' | 'ignored' | 'plain'>();
+  const folderKind = (folder: string) => {
+    let kind = kinds.get(folder);
+    if (kind) return kind;
+    if (nonProjectFolder.test(path.posix.basename(folder)) || isBuildOutputFolder(root, folder)) kind = 'ignored';
+    else {
+      const config = projectConfig(path.join(root, folder));
+      kind = config && fs.lstatSync(config, { throwIfNoEntry: false })?.isFile() ? 'project' : 'plain';
+    }
+    kinds.set(folder, kind);
+    return kind;
+  };
+  const found = new Set<string>();
+  for (const file of inventory(root, groupedFolders)) {
+    if (!implementationSource.test(file)) continue;
+    const segments = file.split('/').slice(0, -1);
+    for (let depth = 1; depth <= segments.length; depth++) {
+      const folder = segments.slice(0, depth).join('/');
+      const kind = folderKind(folder);
+      if (kind === 'plain') continue;
+      if (kind === 'project') found.add(folder);
+      break;
+    }
+  }
+  // A folder whose config sits above a grouped app would scan that app twice.
+  const folders = [...found]
+    .filter((folder) => !groupedFolders.some((grouped) => grouped.startsWith(folder + '/')))
+    .sort((left, right) => left.localeCompare(right));
+  return {
+    projects: folders.slice(0, maximumNestedProjects).flatMap((folder) => {
+      const directory = path.join(root, folder);
+      const config = projectConfig(directory);
+      return config ? [{ directory, config, name: folder }] : [];
+    }),
+    omitted: folders.slice(maximumNestedProjects),
+  };
+}
+
+// Projects inferred under a root with no config of its own: immediate apps and services folders, then the
+// shallowest other sub-folders with their own config.
+function inferredProjects(root: string, inventory: WorkspaceFileInventory = listFiles): NestedProjects {
+  if (projectConfig(root) || projectConfigFile(root)) return { projects: [], omitted: [] };
+  if (hasWorkspaceDeclaration(root) || coveringConfig(root)) return { projects: [], omitted: [] };
+  const grouped = groupedProjects(root, inventory);
+  const nested = nestedProjects(
+    root,
+    inventory,
+    grouped.map(({ directory }) => directory),
+  );
+  return { projects: [...grouped, ...nested.projects], omitted: nested.omitted };
+}
+
+function conventionalProjects(root: string, inventory: WorkspaceFileInventory = listFiles): WorkspacePackage[] {
+  return inferredProjects(root, inventory).projects;
+}
+
+export { conventionalProjectGroups, conventionalProjects, inferredProjects, maximumNestedProjects };

@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
 import { isolateHistory } from '../history-test-state.js';
 import { tempDirectory } from '../temp-project.js';
+import { reviewFirstOptInConfig } from '../show-review-first.js';
 import { collidingFileIds, withFileId } from '../file-id-stats.js';
 import { findProjectRoot, initAgent as runInit } from '../../../lib/shared/agent/agent-init.js';
 
@@ -216,6 +217,8 @@ test('agent verify accounts for refused fixes in notApplied output', (context) =
     path.join(root, 'site.ts'),
     'export function labels(names: string[]) {\n  return names.reduce<string[]>((labels, name) => [...labels, name], []);\n}\n',
   );
+  // reduce-copy-accumulator is hidden by default; the fix needs it shown.
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const git = (...args: string[]) => assert.equal(spawnSync('git', args, { cwd: root }).status, 0);
   git('init', '--quiet');
   git('config', 'user.name', 'Test');

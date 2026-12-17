@@ -28,6 +28,7 @@ import type { PillarName } from '../types/pillar-name.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { extractBaselineFlags } from './baseline-flags.js';
 import { normalizedBaselineLines } from './baseline-lines.js';
+import { createContextFingerprintReader } from '../analysis/context-fingerprint.js';
 import { findingBaseIds } from '../../performance/cli/finding-ids.js';
 import { discoverWorkspaces } from '../workspaces.js';
 import { relativePosix } from '../system/posix-path.js';
@@ -121,6 +122,18 @@ function readDocument(baselineFile: string, target = baselineFile): BaselineDocu
   return parsed;
 }
 
+// The fallback fingerprint of each source line, read once per file for the whole findings list.
+function contextFingerprints(located: readonly { file?: unknown; line?: number }[]) {
+  const requested = new Map<string, Set<number>>();
+  for (const { file, line } of located) {
+    if (typeof file !== 'string' || !line) continue;
+    const lines = requested.get(file) ?? new Set<number>();
+    lines.add(line);
+    requested.set(file, lines);
+  }
+  return createContextFingerprintReader(requested);
+}
+
 const withoutSuffix = (id: string | undefined): string => (id ?? '').replace(/-\d+$/, '');
 
 // Baselines use normalized tokens for source lines, with exact-text aliases for existing entries.
@@ -148,6 +161,7 @@ function createFindingKeys(
     const fingerprints = baseIds(baseDirectory, normalizedBaselineLines(located));
     const exact = baseIds(baseDirectory);
     const legacy = legacyRoot === undefined ? exact : baseIds(legacyRoot);
+    const contexts = contextFingerprints(located);
     return findings.map((finding: Finding, index: number) => {
       const reportedId = withoutSuffix(finding.id);
       const sourceLine = typeof finding.file === 'string' && (finding.line ?? 0) > 0;
@@ -162,10 +176,46 @@ function createFindingKeys(
       const aliases = new Set(useReportedId ? [] : [exact[index], legacy[index]]);
       if (!sourceLine || idRoot === undefined) aliases.add(reportedId);
       aliases.delete(key.fingerprint);
-      return { key, legacyKeys: [...aliases].map((fingerprint) => ({ ...key, fingerprint })) };
+      const context = typeof file === 'string' ? contexts(file, finding.line, finding.column) : undefined;
+      return {
+        key,
+        legacyKeys: [...aliases].map((fingerprint) => ({ ...key, fingerprint })),
+        ...(context && { context }),
+      };
     });
   };
 }
+
+// Recorded entries that carry a context fingerprint, by rule, file and that fingerprint, as primary key texts.
+function entriesByContext(document: BaselineDocument, pillar: PillarName): Map<string, string[]> {
+  const index = new Map<string, string[]>();
+  for (const entry of recordedEntries(document, pillar)) {
+    for (const context of recordedContexts(entry)) {
+      const text = contextKeyText(entry, context);
+      index.set(text, [...(index.get(text) ?? []), keyText(entry)]);
+    }
+  }
+  return index;
+}
+
+// A kept row in the current shape: an older single `context` becomes the `contexts` list.
+function currentShape(entry: BaselineCount): BaselineCount {
+  const { context: _legacy, ...rest } = entry;
+  const contexts = recordedContexts(entry);
+  return contexts.length ? { ...rest, contexts: contexts.sort(compareText) } : rest;
+}
+
+// Older baselines recorded one context per row; newer ones one per distinct occurrence.
+function recordedContexts(entry: BaselineCount): string[] {
+  const contexts = Array.isArray(entry.contexts)
+    ? entry.contexts.filter((context): context is string => typeof context === 'string')
+    : [];
+  if (typeof entry.context === 'string' && !contexts.includes(entry.context)) contexts.push(entry.context);
+  return contexts;
+}
+
+const contextKeyText = ({ ruleId, file }: Pick<BaselineEntry, 'ruleId' | 'file'>, context: string): string =>
+  [ruleId, file, 'context', context].join('\0');
 
 const keyText = ({ ruleId, file, fingerprint }: BaselineEntry): string => [ruleId, file, fingerprint].join('\0');
 
@@ -268,18 +318,20 @@ function updatedPillarBaseline(
       `Cannot refresh the ${pillar} baseline because the scan skipped ${skippedFiles[0].file}. Resolve skipped files and retry.`,
     );
   const counts = new Map<string, BaselineCount>();
-  for (const { key } of findingKeys(findings)) {
+  for (const { key, context } of findingKeys(findings)) {
     const entry = counts.get(keyText(key)) ?? { ...key, count: 0 };
     entry.count++;
+    if (context && !entry.contexts?.includes(context))
+      entry.contexts = [...(entry.contexts ?? []), context].sort(compareText);
     counts.set(keyText(key), entry);
   }
   for (const entry of document ? recordedEntries(document, pillar, 'refresh') : []) {
-    if (isOutsideScan(entry) && !counts.has(keyText(entry))) counts.set(keyText(entry), entry);
+    if (isOutsideScan(entry) && !counts.has(keyText(entry))) counts.set(keyText(entry), currentShape(entry));
   }
   // Only the new owner can tell whether a moved entry was in scope for its refresh.
   for (const entry of document?.pillars[pillar]?.findings ?? []) {
     const owner = pillarOfRule(entry.ruleId);
-    if (owner && owner !== pillar) counts.set(keyText(entry), entry);
+    if (owner && owner !== pillar) counts.set(keyText(entry), currentShape(entry));
   }
   const entries = [...counts.values()].sort(compareEntries);
   const pillars: BaselineDocument['pillars'] = { ...document?.pillars, [pillar]: { findings: entries } };
@@ -314,6 +366,41 @@ function recordedEntries(
   return [...own, ...moved];
 }
 
+// Matches findings to a pillar's recorded entries: `fresh` holds the findings no entry accounts for, and `remaining`
+// the recorded copies per entry key that no finding claimed. Filtering and pruning both read it.
+function matchRecordedEntries(
+  document: BaselineDocument,
+  pillar: PillarName,
+  findings: Finding[],
+  findingKeys: FindingKeys,
+): { fresh: Finding[]; remaining: Map<string, number> } {
+  const remaining = new Map<string, number>();
+  for (const entry of recordedEntries(document, pillar)) {
+    if (!Number.isInteger(entry.count) || entry.count <= 0) continue;
+    const key = keyText(entry);
+    remaining.set(key, (remaining.get(key) ?? 0) + entry.count);
+  }
+  const keys = findingKeys(findings);
+  // Primary fingerprints claim their entries first so the context fallback never takes an entry another finding matches exactly.
+  const unmatched: number[] = [];
+  findings.forEach((_finding: Finding, index: number) => {
+    const { key, legacyKeys } = keys[index];
+    const matched = [key, ...legacyKeys].map(keyText).find((text) => (remaining.get(text) ?? 0) > 0);
+    if (matched) remaining.set(matched, (remaining.get(matched) ?? 0) - 1);
+    else unmatched.push(index);
+  });
+  const byContext = entriesByContext(document, pillar);
+  const fresh: Finding[] = [];
+  for (const index of unmatched) {
+    const { key, context } = keys[index];
+    const candidates = context === undefined ? undefined : byContext.get(contextKeyText(key, context));
+    const fallback = candidates?.find((text) => (remaining.get(text) ?? 0) > 0);
+    if (fallback) remaining.set(fallback, (remaining.get(fallback) ?? 0) - 1);
+    else fresh.push(findings[index]);
+  }
+  return { fresh, remaining };
+}
+
 // Removes findings the baseline accounts for. `stale` counts recorded findings that no longer
 // occur; they leave the file only on the next --write-baseline.
 function filterPillarBaseline(
@@ -325,22 +412,96 @@ function filterPillarBaseline(
 ): BaselineFiltered {
   const document = readDocument(baselineFile);
   if (!document) throw new Error(`Baseline not found: ${baselineFile}. Create it with --write-baseline.`);
-  const remaining = new Map<string, number>();
-  for (const entry of recordedEntries(document, pillar)) {
-    if (!Number.isInteger(entry.count) || entry.count <= 0) continue;
-    const key = keyText(entry);
-    remaining.set(key, (remaining.get(key) ?? 0) + entry.count);
-  }
-  const fresh: Finding[] = [];
-  const keys = findingKeys(findings);
-  findings.forEach((finding: Finding, index: number) => {
-    const { key, legacyKeys } = keys[index];
-    const matched = [key, ...legacyKeys].map(keyText).find((text) => (remaining.get(text) ?? 0) > 0);
-    if (matched) remaining.set(matched, (remaining.get(matched) ?? 0) - 1);
-    else fresh.push(finding);
-  });
+  const { fresh, remaining } = matchRecordedEntries(document, pillar, findings, findingKeys);
   const stale = partialScan ? null : [...remaining.values()].reduce((total, count) => total + count, 0);
   return { findings: fresh, hidden: findings.length - fresh.length, stale };
+}
+
+/** What pruning removed from one pillar's section. `findings` counts recorded copies; `entries` counts rows. */
+interface BaselinePruned {
+  entries: number;
+  findings: number;
+}
+
+// Keeps each recorded row only for as many findings as still match it, so a count of 3 with 1 remaining occurrence
+// becomes 1, like a fresh --write-baseline would record. Rows of rules that another pillar owns now are not this
+// scan's to judge and stay, and so do rows for files outside a scan of a narrower folder than the baseline's.
+function prunedPillarBaseline(
+  document: BaselineDocument,
+  pillar: PillarName,
+  findings: Finding[],
+  findingKeys: FindingKeys,
+  isOutsideScan: OutsideScan,
+): { document: BaselineDocument; pruned: BaselinePruned } {
+  const pruned: BaselinePruned = { entries: 0, findings: 0 };
+  const recorded = document.pillars[pillar]?.findings;
+  if (!recorded) return { document, pruned };
+  const { remaining } = matchRecordedEntries(document, pillar, findings, findingKeys);
+  const kept: BaselineCount[] = [];
+  for (const entry of recorded) {
+    if ((pillarOfRule(entry.ruleId) ?? pillar) !== pillar || isOutsideScan(entry)) {
+      kept.push(entry);
+      continue;
+    }
+    const text = keyText(entry);
+    const unclaimed = remaining.get(text) ?? 0;
+    // A malformed count never matches anything, so the whole row is stale.
+    const valid = Number.isInteger(entry.count) && entry.count > 0;
+    const removed = valid ? Math.min(entry.count, unclaimed) : Math.max(entry.count, 0);
+    remaining.set(text, unclaimed - (valid ? removed : 0));
+    if (removed === 0 && valid) {
+      kept.push(entry);
+      continue;
+    }
+    pruned.entries++;
+    pruned.findings += removed;
+    if (valid && removed < entry.count) kept.push({ ...entry, count: entry.count - removed });
+  }
+  const pillars = { ...document.pillars, [pillar]: { ...document.pillars[pillar], findings: kept } };
+  return { document: { ...document, pillars }, pruned };
+}
+
+interface PruneBaselineInput {
+  /** The explicit baseline file, or undefined for the project's default. */
+  file: string | undefined;
+  pillar: PillarName;
+  findings: Finding[];
+  skippedFiles?: readonly SkippedFile[];
+  projectRoot: string;
+  absoluteFileOf: (finding: Finding) => string;
+  idRoot: string;
+  /** The absolute folder the scan read; entries outside it are kept when it is narrower than the baseline's folder. */
+  scannedDirectory: string;
+  dryRun: boolean;
+}
+
+// Removes the recorded findings that a full scan no longer reports from one pillar's section; with `dryRun` the
+// file is left alone. The scan must have read every file, or a skipped file's entries would look stale.
+function pruneBaseline(input: PruneBaselineInput): BaselinePruned & { file: string } {
+  const { pillar, findings, skippedFiles = [], projectRoot, absoluteFileOf, idRoot, scannedDirectory, dryRun } = input;
+  const file = resolveBaselineFile(input.file === undefined ? {} : { file: input.file }, projectRoot);
+  if (skippedFiles.length)
+    throw new Error(
+      `Cannot prune the ${pillar} baseline because the scan skipped ${skippedFiles[0].file}. Resolve skipped files and retry.`,
+    );
+  const findingKeys = createFindingKeys(file, absoluteFileOf, idRoot);
+  const scope = { paths: [path.resolve(scannedDirectory)], workspaces: [], ignoredRules: [] };
+  const isOutsideScan = createOutsideScan(file, pillar, scope, projectRoot, undefined);
+  const prune = (document: BaselineDocument | undefined) => {
+    if (!document) throw new Error(`Baseline not found: ${file}. Create it with --write-baseline.`);
+    return prunedPillarBaseline(document, pillar, findings, findingKeys, isOutsideScan);
+  };
+  if (dryRun) {
+    const document = readDocument(file);
+    return { ...prune(document).pruned, file };
+  }
+  let pruned: BaselinePruned = { entries: 0, findings: 0 };
+  refreshBaseline(file, (document) => {
+    const result = prune(document);
+    pruned = result.pruned;
+    return result.document;
+  });
+  return { ...pruned, file };
 }
 
 // Returns undefined without baseline flags, { written, file } after --write-baseline, or the
@@ -408,4 +569,12 @@ function baselineNoteLines({ hidden, stale }: { hidden: number; stale: number | 
   return lines;
 }
 
-export { applyBaselineOptions, baselineForScan, baselineNoteLines, extractBaselineFlags, resolveBaselineFile };
+export {
+  applyBaselineOptions,
+  baselineForScan,
+  baselineNoteLines,
+  extractBaselineFlags,
+  pruneBaseline,
+  resolveBaselineFile,
+};
+export type { BaselinePruned };

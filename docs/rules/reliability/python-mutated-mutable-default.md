@@ -13,3 +13,5 @@ fixable: manual
 A default list, dictionary or set is allocated when Python defines the function. A direct mutation in the function body updates the same object for later calls that omit the argument. Use per-call initialization where appropriate. Review whether shared caching is intentional and preserve distinct behavior for an explicit None argument.
 
 A parameter named as a deliberate cache is not reported: `memo`, `_memo`, `cache`, `_cache`, or a name starting with `memo_` or ending in `_cache`, as in `def fib(n, memo={})`. Other names, such as `seen` or `visited`, are still reported.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).

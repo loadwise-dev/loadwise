@@ -23,6 +23,8 @@ A batch sent as one query (`BEGIN; ...; COMMIT`) runs on one connection and is n
 
 The checker interprets separators and ordinary comments outside quoted SQL text. If backslash escaping leaves an unterminated quote, it also tries the `NO_BACKSLASH_ESCAPES` interpretation. The checker skips multiple statements and executable comments embedded in a larger statement.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Check out one connection with `pool.getConnection()`, run every statement of the transaction or lock on it, and release it in `finally`. Roll back or release the lock before the connection goes back to the pool, and destroy it if that cleanup fails.

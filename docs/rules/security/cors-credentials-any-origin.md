@@ -24,6 +24,8 @@ Left out: Nuxt and Nitro auto-imported h3 helpers (no import to prove they are h
 
 An explicit `process.env.NODE_ENV === 'development'` check, written in the condition or in a local `const` flag such as `const isDev = process.env.NODE_ENV === 'development'`, can establish that a policy is for development. The rule still reports policies that can run when `NODE_ENV` is unset or unknown.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

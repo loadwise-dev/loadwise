@@ -23,9 +23,24 @@ const emitOnlyOptions = [
   'noEmitOnError',
 ] as const satisfies readonly (keyof CompilerOptions)[];
 
+// TypeScript 6 removed these TypeScript 5 options and stops the whole program over them, even under
+// `ignoreDeprecations`. They only silence errors or shape emit, so dropping them leaves the types the
+// rules read unchanged. `keyofStringsOnly` stays: it changes the type of `keyof`.
+const removedOptionsWithoutEffect = [
+  'importsNotUsedAsValues',
+  'preserveValueImports',
+  'suppressImplicitAnyIndexErrors',
+  'suppressExcessPropertyErrors',
+  'noStrictGenericChecks',
+  'noImplicitUseStrict',
+  'charset',
+  'out',
+];
+
 function withoutEmitOptions(options: CompilerOptions): CompilerOptions {
   const result = { ...options };
   for (const name of emitOnlyOptions) delete result[name];
+  for (const name of removedOptionsWithoutEffect) delete result[name];
   return result;
 }
 

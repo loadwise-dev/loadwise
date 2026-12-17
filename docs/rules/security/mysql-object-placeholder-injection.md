@@ -24,6 +24,8 @@ It stays quiet when:
 - the call is `execute()`, a prepared statement that binds an object as one value;
 - the connection was created with `stringifyObjects: true`, and the effective option stays enabled. Later computed keys and calls such as `Object.assign` can change it.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Pass `String(value)`, or validate the body with a schema that requires strings.

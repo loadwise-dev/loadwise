@@ -32,6 +32,8 @@ Test files are skipped, and so are calls on the non-production branch of an envi
 
 For AdonisJS, a local const options object can be inspected when its binding stays within the config call. Only exports of that binding make it externally mutable.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Pass a shared store such as connect-redis or connect-pg-simple.

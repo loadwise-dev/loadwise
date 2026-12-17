@@ -18,7 +18,9 @@ A MongoDB driver call on a collection named in `mongodbScopes` must pin the conf
 
 Collections reached through class properties or function parameters are not checked, and `bulkWrite` is not checked. The helper must return a scalar such as a string, so an `ObjectId` scope value is not verified.
 
-Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
+Contextual findings are excluded from the default security exit status. Use `--all-findings` to include them in the report and apply the configured failure threshold.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

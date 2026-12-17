@@ -14,4 +14,10 @@ export interface ReviewOutcome {
   column?: number;
   status: string;
   evidence: string;
+  /** The file relative to the review history root, so a later scan from another folder still matches. */
+  rootFile?: string;
+  /** Hash of the flagged line's whitespace-normalized text; a changed line no longer matches the decision. */
+  lineHash?: string;
+  /** Fallback hash of the enclosing declarations and the whole statement, for a line that was only reformatted. */
+  contextHash?: string;
 }

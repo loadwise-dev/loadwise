@@ -10,7 +10,9 @@ fixable: manual
 
 ## What it flags
 
-The top level of a Vue component's `<script setup>`, in a package that depends on `nuxt`, awaits a `useFetch` or `useAsyncData` call and then awaits another whose arguments read nothing declared between the two, so server rendering waits for the first round trip before starting the second. Calls with `lazy: true`, `server: false`, `immediate: false`, or dynamic values for those keys, options passed as a variable or with a spread, and calls separated by any other awaited step are skipped. `useFetch` and `useAsyncData` must be Nuxt's: imported from `#imports`, `#app` or `nuxt/app`, or auto-imported (an unresolved name, or one only declaration files declare), so the `useFetch` of `@vueuse/core` is not reported. The finding appears with `--include-contextual`.
+The top level of a Vue component's `<script setup>`, in a package that depends on `nuxt`, awaits a `useFetch` or `useAsyncData` call and then awaits another whose arguments read nothing declared between the two, so server rendering waits for the first round trip before starting the second. Calls with `lazy: true`, `server: false`, `immediate: false`, or dynamic values for those keys, options passed as a variable or with a spread, and calls separated by any other awaited step are skipped. `useFetch` and `useAsyncData` must be Nuxt's: imported from `#imports`, `#app` or `nuxt/app`, or auto-imported (an unresolved name, or one only declaration files declare), so the `useFetch` of `@vueuse/core` is not reported. The finding appears with `--all-findings`.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

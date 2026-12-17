@@ -34,6 +34,11 @@ interface StatementParts {
 let queryModule: LibpgQuery | null = null;
 let loading: Promise<void> | null = null;
 
+// Worker threads load the parser only when the thread that started them had it, so both parse alike.
+function isLoaded(): boolean {
+  return queryModule !== null;
+}
+
 async function ensureLoaded(): Promise<void> {
   if (queryModule) return;
   // The package is imported statically, but its WASM module is instantiated only for callers that
@@ -358,4 +363,4 @@ function parseExplainCandidate(sql: string): ExplainCandidate {
   };
 }
 
-export { ensureLoaded, parseStatements, parseExplainCandidate, splitStatements };
+export { ensureLoaded, isLoaded, parseStatements, parseExplainCandidate, splitStatements };

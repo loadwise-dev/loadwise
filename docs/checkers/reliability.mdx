@@ -9,7 +9,7 @@ description: "loadwise rel: runtime and concurrency failures, migration safety a
 
 Some rules moved here from the performance and maintainability checkers and kept their ids, so existing `// loadwise-reviewed` comments, `--ignore` flags and config `rules` entries keep working. `csharp-async-void` and the `python-`, `go-`, `java-`, `csharp-`, `kotlin-` and `rust-` rules come from `loadwise rel polyglot`, which needs the optional ast-grep executable.
 
-`crlf-unsafe-line-split` and `lossy-same-file-text-rewrite` are contextual. `parse-failure-resets-file` reports likely persistent settings resets by default. Other matches are contextual. Contextual findings are counted, listed only with `--include-contextual`, and never fail the run.
+`crlf-unsafe-line-split` and `lossy-same-file-text-rewrite` are contextual. `parse-failure-resets-file` reports likely persistent settings resets by default. Other matches are contextual. Contextual findings are counted, listed only with `--all-findings`, and never fail the run.
 
 Most source rules skip test files, generated files and copied code in `vendor/`, `vendors/`, `vendored/`, `third_party/`, `third-party/`, `assets/` and `compiled/` folders.
 
@@ -159,7 +159,7 @@ For SQL Server, use `--dialect sqlserver` to select the dialect explicitly. For 
 
 {/* loadwise:rules:end */}
 
-Only new migrations fail the run; older ones are contextual (counted, listed with `--include-contextual`, never exit 1). In CI, `--changed-since origin/main` enforces only migrations the branch adds or changes (plus untracked files) and needs a full-history checkout (`fetch-depth: 0`). For a project with existing migrations, accept them once:
+Only new migrations fail the run; older ones are contextual (counted, listed with `--all-findings`, never exit 1). In CI, `--changed-since origin/main` enforces only migrations the branch adds or changes (plus untracked files) and needs a full-history checkout (`fetch-depth: 0`). For a project with existing migrations, accept them once:
 
 ```sh
 npx loadwise rel migrations --write-baseline   # writes loadwise.migrations-baseline.json; commit it

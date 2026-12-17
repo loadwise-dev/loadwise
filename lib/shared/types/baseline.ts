@@ -40,6 +40,13 @@ export interface BaselineEntry {
 /** How many findings share one fingerprint; N recorded copies allow N findings. */
 export interface BaselineCount extends BaselineEntry {
   count: number;
+  /**
+   * Fallback fingerprints of the surrounding declarations and statement, one per distinct occurrence, used only when
+   * the primary one no longer matches. Repeated lines in different functions each keep their own.
+   */
+  contexts?: string[];
+  /** The single context fingerprint older baselines recorded; read, never written. */
+  context?: string;
 }
 
 export interface BaselineDocument {
@@ -51,6 +58,8 @@ export interface BaselineDocument {
 export interface FindingKey {
   key: BaselineEntry;
   legacyKeys: BaselineEntry[];
+  /** The finding's context fingerprint, when its source line has one. */
+  context?: string;
 }
 
 export interface BaselineWritten {

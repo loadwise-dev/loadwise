@@ -1,0 +1,212 @@
+---
+title: "False positives and known limitations"
+description: "What to do when a finding looks wrong, how to report it, and what Loadwise cannot see."
+---
+
+A finding is a claim that a piece of code has a cost or a risk. Loadwise can be wrong about it. This page shows how to deal with a finding you believe is wrong, how to report it, and where the checks are known to be weaker.
+
+## Check the finding first
+
+Before you dismiss a finding, read its reason and rule.
+
+```sh
+npx loadwise explain <rule-id>
+```
+
+The finding's `Why` line says what Loadwise saw. The rule page lists what the rule flags and what to check before changing the code. If the code is on a path that runs once, on a table that stays small, or behind a limit that Loadwise cannot see, the finding may be correct but not worth acting on. That is different from a false positive, and the options below handle both.
+
+## Default and contextual findings
+
+Loadwise splits its output in two.
+
+- **Default findings** are shown every time. They are the ones Loadwise expects you to act on.
+- **Contextual findings** are hidden. Loadwise saw the pattern but found a reason it may be harmless, or it could not confirm that it matters. The summary says how many are hidden, for example `Security: 2 lower-confidence findings hidden: add --all-findings to show them, or run loadwise agent triage to have them checked.`
+
+Show the hidden findings and their reasons with `--all-findings` (the older name `--include-contextual` still works). Text output lists them after the default findings, under a "Needs review (lower confidence)" heading.
+
+```sh
+npx loadwise check --all-findings
+```
+
+Hidden findings do not count toward the exit code. With `--all-findings`, a finding you dismissed in source also appears, with the reason you gave.
+
+## Rules hidden by default
+
+The performance, reliability and security checkers use a strict default. Their default output shows only:
+
+- findings of rules that labelled evidence has **admitted**,
+- dependency advisories whose affected versions hold the exact locked version, and
+- secrets in a known provider token format (for example `AKIA`, `ghp_`, `sk_live_`, `xox`, `AIza`, `npm_` or `sk-proj-`; a Twilio API key SID is an identifier and is reported but never confirmed) and private key blocks whose body decodes to a complete key under a name that is not a placeholder name, outside example, demo, sample, test and fixture paths.
+
+Rules you ask for by name are never hidden: the migration rules of `loadwise rel migrations`, the API contract rules of the contract scans, and the rules `--fail-on contract` gates. Neither are rules the config cannot name, such as rule packs and the database and trace rules, which report measured runtime evidence.
+
+Every other finding of these checkers is still detected but contextual: it appears with `--all-findings` (or `includeContextual: true` in the Node API, or `include-contextual` in the GitHub Action), and it never affects the exit code, even when listed. `npx loadwise agent triage --include-review-first` lists the findings hidden only by this default for review; a finding with its own contextual reason, such as one in a test file, is not listed there. A pull request or CI run therefore fails only on findings of admitted rules, the two exceptions above, or a rule you opted in.
+
+To show every rule as before the strict default, set `"showUnprovenRules": true` in `loadwise.config.json` (or `LOADWISE_SHOW_UNPROVEN_RULES=1` for one run or CI job). Unproven performance, reliability and security rules then show at their normal level and count toward the exit code; rules hidden because they are usually wrong without project context, such as `node-callback-api`, still need a `rules` entry.
+
+### How a rule is admitted
+
+A rule is admitted when labelled sites from projects Loadwise was not tuned on show that it is usually right there. The pool is every holdout project, the two blind sets under `bench/corpus/blind` and the untuned development projects listed in `bench/corpus/admission-pool.json`; only sites labelled true or false positive count. A rule needs all of:
+
+- at least 8 labelled sites, from at least 2 projects;
+- a precision of at least 60%;
+- a Wilson 95% lower bound on that precision of at least 35%.
+
+`npm run bench:rule-admission` recomputes the evidence into `bench/corpus/rule-admission.json`, and a test keeps that file, the label files and the allowlist in Loadwise equal. A rule joins the default output only when new labels admit it. Rules admitted today:
+
+| Checker     | Rule                                                                                              | Right / labelled sites | Projects |
+| ----------- | ------------------------------------------------------------------------------------------------- | ---------------------- | -------- |
+| Performance | [`index-redundant-prefix`](/rules/performance/index-redundant-prefix)                             | 32 / 32                | 13       |
+| Performance | [`react-component-defined-in-component`](/rules/performance/react-component-defined-in-component) | 12 / 16                | 9        |
+| Reliability | [`react-list-missing-key`](/rules/reliability/react-list-missing-key)                             | 12 / 17                | 11       |
+| Reliability | [`unreachable-code`](/rules/reliability/unreachable-code)                                         | 7 / 10                 | 4        |
+| Security    | [`github-actions-unpinned-action`](/rules/security/github-actions-unpinned-action)                | 90 / 105               | 32       |
+| Security    | [`secret-compared-non-constant-time`](/rules/security/secret-compared-non-constant-time)          | 21 / 28                | 14       |
+
+Accessibility and maintainability rules show by default, except [`node-callback-api`](/rules/maintainability/node-callback-api), which was right in fewer than 1 in 5 of at least 8 labelled sites on the same kind of projects and stays hidden.
+
+### Confirmed findings
+
+Some rules mark a site `confidence: "confirmed"` when they see the evidence that usually makes the finding worth acting on. Apart from the two exceptions above, a confirmation does not show a hidden rule: on two holdouts of projects Loadwise was not tuned on, confirmed findings of hidden rules were right in only 1 of 23 labelled sites. A confirmed finding keeps its label and reason, and `loadwise agent triage` lists it first.
+
+| Rule                                                                               | Confirmed when                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`hardcoded-secret`](/rules/security/hardcoded-secret)                             | The string is in a known provider token format and is not a placeholder, or holds a private key block whose body decodes to a complete key under a name that is not a placeholder name, outside example, demo, sample, test and fixture files (shown by default). |
+| [`committed-secret`](/rules/security/committed-secret)                             | The same, for a tracked file (shown by default).                                                                                                                                                                                                                  |
+| [`dependency-known-vulnerability`](/rules/security/dependency-known-vulnerability) | The advisory's own affected data lists the locked version, or has a release range that contains it (shown by default). An advisory whose versions or ranges cannot be resolved against the locked version is not confirmed.                                       |
+| [`auth-route-without-rate-limit`](/rules/security/auth-route-without-rate-limit)   | The route's handler checks a submitted password or one-time code: a bcrypt or argon2 check, scrypt or pbkdf2 compared with a stored hash, an OTP check, or passport's `local` strategy.                                                                           |
+| [`ssrf-request-url`](/rules/security/ssrf-request-url)                             | The request host comes from the request's URL, query, route parameters or body. A socket event payload or a stored setting is not confirmed.                                                                                                                      |
+| [`open-redirect`](/rules/security/open-redirect)                                   | Request data a link or cross-site form sets decides the redirect's site, not only a path after a stored value.                                                                                                                                                    |
+| [`unbounded-promise-all`](/rules/reliability/unbounded-promise-all)                | The input maps database rows or request input with no limit, and every item starts async work. Uploaded files are not confirmed, since the upload middleware caps them.                                                                                           |
+| [`node-sync-fs-in-async`](/rules/performance/node-sync-fs-in-async)                | The call runs inside a request handler or within a few calls of one.                                                                                                                                                                                              |
+| [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop)                  | The loop walks database rows or request input, outside operator tooling such as data migration scripts.                                                                                                                                                           |
+
+Text output adds a `Confirmed:` line with the evidence, JSON output has `confidence` and `confidenceReason`, and SARIF results carry `properties.confidence`. A review comment, saved verdict or other contextual reason, such as a test or fixture file, withdraws the confirmation.
+
+### Show a hidden rule
+
+To show a rule by default, set it to `"warn"` or `"error"` under `rules` in your Loadwise config. `"error"` also lets its findings fail the run.
+
+```json
+{
+  "rules": { "swallowed-error": "warn" }
+}
+```
+
+To see every hidden finding once, run `npx loadwise check --all-findings`. Coding agents can review them with project context: `npx loadwise agent triage --include-review-first` lists them with a decision checklist, and verdicts the agent saves are remembered. See [Agent triage](/agent-triage).
+
+## Dismiss one site with a review comment
+
+When the code is intentional, put a comment on its own line directly before the flagged line. Name one rule and give a reason.
+
+```ts
+// loadwise-reviewed auth-route-without-rate-limit -- The gateway limits login attempts per IP.
+app.post('/login', async (req, res, next) => {
+```
+
+The finding becomes contextual. It no longer appears in the default report or counts toward the exit code. Run with `--all-findings` and it shows your reason: `(Reviewed in source: The gateway limits login attempts per IP.)`.
+
+Keep these points in mind.
+
+- Use one rule ID per comment. The reason is required and should say why the code is safe, not just that it was reviewed.
+- The comment covers every eligible finding of that rule on the next line, including ones added to that line later.
+- For a whole-file finding such as `large-module`, put the comment on line 1.
+- Declared contracts cannot be lowered this way. These are the CI contract rules, `file-placement`, `folder-boundary`, `data-access-boundary`, `query-mutates-state` and configured row scopes. Change the contract in your config instead. Prisma transaction-client escapes and read-modify-write findings also cannot be dismissed with a comment.
+
+See [Commands](/commands#per-checker-fixes-and-dismissals) for the full rule.
+
+## Turn a rule off
+
+If a rule does not fit your project, set it to `off` in `loadwise.config.json`. Findings for that rule are dropped.
+
+```json
+{
+  "rules": { "express-missing-helmet": "off" }
+}
+```
+
+Other levels are `warn` (reported, never changes the exit code) and `error` (always counts). Use `overrides` to change a level for matching files only. To hide a rule for one run, pass `--ignore <rule-id>`. The flag can be repeated.
+
+```sh
+npx loadwise check --ignore express-missing-helmet
+```
+
+To leave paths out of scanning, use `ignore` in the same file.
+
+```json
+{
+  "ignore": ["generated/**", "scripts/**"]
+}
+```
+
+Globs are relative to the config file. See [Configuration](/configuration) for the full list of options, including `extends` for sharing one config across packages.
+
+## Adopt Loadwise on an existing project with a baseline
+
+If a project has many findings you do not plan to fix now, record them and report only new ones.
+
+```sh
+npx loadwise check --write-baseline
+npx loadwise check --baseline
+```
+
+The first command writes `loadwise-baseline.json`. The second hides the recorded findings and prints `N baseline findings hidden.` Pass a file name to either flag to use a different path. Commit the file so CI uses the same baseline. Entries match on rule, file and flagged code, so a recorded finding stays hidden after you edit other lines. `--write-baseline` needs a full scan, so do not combine it with `--staged`, `--uncommitted` or `--changed-since`. Refresh the file with the same scope and settings you used to write it.
+
+A baseline hides a finding without saying why. For code you have judged safe, prefer a review comment so the reason stays next to the code.
+
+## Report a false positive
+
+If a default finding is wrong and none of the options above is the right fix, report it. Generate a prefilled GitHub issue link.
+
+```sh
+npx loadwise report-fp --rule <rule-id>
+```
+
+The command prints a link. Add `--open` to open it in your browser. Nothing is sent until you submit the issue yourself. The link carries the rule ID, the command, the Loadwise version and your Node version. It does not carry your code.
+
+Before you submit, replace the placeholder with a minimal, anonymized repro of about five lines. Remove proprietary code, file paths and project names. Say why the pattern is safe or intentional. These details let a maintainer turn your report into a test.
+
+`report-fp` accepts `--command`, `--expected` and `--note` to prefill other fields. Run `npx loadwise report-fp --help` for the usage line.
+
+## Known limitations
+
+These come from the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md). The measurements cover 17 pinned open-source repositories. The sites reviewed are a selection, so they cannot estimate accuracy on code nobody reviewed. Your project can do better or worse.
+
+### Precision is high but not perfect
+
+On the reviewed sites, default-output precision in 0.12.3 was 94.58% for performance, 95.34% for reliability, 99.27% for maintainability, 93.12% for security and 99.24% for accessibility. In all, 43 reviewed warnings were false positives. Expect some wrong findings, and treat the ones you cannot explain as worth a second look.
+
+Eight rules fell below 80% precision on small samples. Counts are true positives out of reviewed default warnings.
+
+- Performance: `node-event-listener-leak` (3 of 6), `orm-cartesian-include` (0 of 2), `orm-deep-offset` (4 of 6), `unbounded-module-cache` (3 of 7).
+- Reliability: `async-promise-executor` (6 of 9).
+- Security: `database-error-in-response` (4 of 6), `path-traversal` (4 of 8), `plaintext-password-storage` (3 of 5).
+
+Read these findings with extra care before acting on them.
+
+### A few real problems are missed
+
+Recall was 98.88% to 100% across the five checkers on the reviewed sites. Three labelled positives were missing from default output. Loadwise does not prove that code is correct. A clean report means no known pattern matched.
+
+### Cross-file analysis has limits
+
+Loadwise loads the whole project with the TypeScript compiler and follows calls between files. That works best when the compiler can resolve your imports and types.
+
+- Install dependencies before you scan, and generate any ORM client, so types resolve. Rules for Prisma, TypeORM, Drizzle and other libraries recognize specific typed APIs. A custom method with the same name, a raw query or a wrapper often has different behavior, and the rule may skip it or misjudge it.
+- Static analysis cannot follow every call. A call resolved at run time, such as through a dependency-injection container or code generated at build time, may hide a cost or a risk from the checks.
+- Loadwise does not know your data size, traffic or infrastructure. A query in a loop over three configuration rows is reported the same way as one over a growing table. A rate limit at your gateway is invisible to the `auth-route-without-rate-limit` rule. Use a review comment to record such knowledge.
+
+### Framework coverage
+
+Rules exist for common Node and front-end frameworks: Express, Fastify, NestJS, Next.js, React, Vue and Angular, and for Prisma, TypeORM and Drizzle. Coverage is not equal. Some rules are written for one framework. Check the rule's page for the APIs it recognizes. A framework or a library version the rule does not know is not flagged. See the [framework guides](/guides/nextjs) for the rules that matter most for each stack.
+
+### Partial scans and skipped checkers
+
+Loadwise tells you when it did not scan everything. Read stderr and the coverage notes at the top of the output.
+
+- A JavaScript or TypeScript file that does not parse is skipped, and every other file is still reported. Skipped files are named on stderr and in the `skippedFiles` array of `--json` output.
+- A checker that cannot start is marked incomplete without changing the exit code. A project with no `tsconfig.json` or `jsconfig.json` is one example. The accessibility checker prints a note and is skipped when the project has no frontend sources.
+- The text total is labeled `partial` when the scan was incomplete. In `--json`, `_coverage` lists each incomplete or inapplicable checker with a `reason`.
+- Exit code 2 means invalid input, a checker that produced no result, or a skipped file. Exit code 1 means findings met the threshold. In the 0.12.3 corpus run, 82 of 85 checker runs completed in full. The rest skipped incomplete example snippets and malformed examples in projects such as Juice Shop and Medusa.
+
+In CI, the GitHub Action reports `coverage` as `complete` or `incomplete`, and `strict-coverage: true` fails the job when a selected checker returned no report. See [GitHub Action](/github-action). For causes and fixes, see [Troubleshooting](/troubleshooting).

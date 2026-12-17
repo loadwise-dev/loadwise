@@ -1,6 +1,7 @@
 import type { Finding, RulePolicy } from '../types.js';
 import type { DeclarativeImportRule } from '../declarative-rule-packs.js';
 import type { IgnorePattern } from '../system/glob.js';
+import type { SecurityModels } from '../project-models.js';
 
 export type RuleOptionValue = number | boolean | string | readonly string[];
 export type RuleOptions = Record<string, RuleOptionValue>;
@@ -23,6 +24,8 @@ export interface LoadwiseConfig {
   checkers?: string[];
   ignore?: IgnorePattern[];
   rules?: Record<string, RuleSetting>;
+  /** Shows performance, reliability and security rules that labelled evidence has not admitted yet. */
+  showUnprovenRules?: boolean;
   overrides?: ConfigOverride[];
   performance?: RulePolicy;
   maintainability?: RulePolicy;
@@ -46,6 +49,8 @@ export interface TrustedSecurityBinding {
 
 export interface SecurityPolicy {
   trustedBindings?: readonly TrustedSecurityBinding[];
+  /** Project functions declared as sanitizers, validators, rate limiters, CSRF protections or authentication checks. */
+  models?: SecurityModels;
 }
 
 export interface LoadedConfig {
@@ -85,7 +90,14 @@ export interface LoadwiseSettings {
   isRuleOffEverywhere(ruleId: string): boolean;
   /** Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level. */
   apply(findings: Finding[], fileBase: string): Finding[];
-  /** "warn" never counts, "error" always counts, and the rest count when isContract allows them. */
-  exitCount(findings: Finding[], isContract?: (finding: Finding) => boolean): number;
+  /**
+   * Contextual findings never count unless isShownWithoutContextual keeps them; of the rest, "warn" never counts,
+   * "error" always counts, and others count when isContract allows them.
+   */
+  exitCount(
+    findings: Finding[],
+    isContract?: (finding: Finding) => boolean,
+    isShownWithoutContextual?: (finding: Finding) => boolean,
+  ): number;
   warningNote(findings: Finding[]): string;
 }

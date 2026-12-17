@@ -16,6 +16,8 @@ Render supported deployment manifests before scanning when the source uses unres
 
 If a recognized workload needs rendering or cannot be parsed, the security scan prints a coverage note on stderr for that file. The note does not change the exit code, the security baseline or `sec --fix`. Templates and unparsable YAML for other resources, such as Services, ConfigMaps and Ingresses, are left alone without a note.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` or pass `--ignore kubernetes-privileged-container` to skip its YAML checks. File overrides can re-enable a rule disabled in the configuration. Files remain eligible for other security checks.

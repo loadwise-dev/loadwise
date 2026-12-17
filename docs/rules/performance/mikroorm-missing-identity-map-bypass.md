@@ -26,6 +26,8 @@ The rule stays quiet when:
 
 Calling the built-in `Object.assign` with only fresh object literals holding literal properties does not count as entity persistence.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Pass `disableIdentityMap: true` in the read's options. The entities are then not tracked: changes made to them are not saved by `em.flush()`, and reading the same row twice gives two different objects. Keep the identity map when the read refreshes managed entities or anything later in the request changes or compares these entities.

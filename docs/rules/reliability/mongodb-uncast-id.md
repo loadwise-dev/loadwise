@@ -21,6 +21,8 @@ The driver has no schema, so the rule reports only when the collection is known 
 
 String literals are left alone, since a collection can hold a few documents with fixed string ids.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Validate the string as a 24-character hex ID with `ObjectId.isValid`, then convert it with `new ObjectId(id)`. Convert each string operand in `$in` and `$nin` arrays. Mongoose casts `_id` in queries itself, except in `aggregate()`, which [`mongoose-aggregate-uncast-id`](mongoose-aggregate-uncast-id.md) covers.

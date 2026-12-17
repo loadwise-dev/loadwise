@@ -137,6 +137,8 @@ function scan(root: string, cacheRoot: string | undefined, ...flags: string[]) {
     env: {
       ...process.env,
       LOADWISE_AGENT: '0',
+      // The cache behaviour under test needs the fixture's perf findings, which the strict default hides.
+      LOADWISE_SHOW_UNPROVEN_RULES: '1',
       ...(cacheRoot
         ? { LOADWISE_SCAN_CACHE_ROOT: cacheRoot, LOADWISE_NO_CACHE: '0', LOADWISE_SCAN_CACHE_DEBUG: '1' }
         : { LOADWISE_NO_CACHE: '1' }),

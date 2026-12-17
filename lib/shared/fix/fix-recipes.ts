@@ -113,7 +113,7 @@ async function attachRecipeFixes(findings: Finding[], filename: string, director
       if (replacements == null) result.push(finding);
       else {
         const changes = recipeChanges(replacements, lines, file);
-        result.push({ ...finding, fixable: true, fix: { requiresReview: true, changes } });
+        result.push({ ...finding, fixable: true, fix: { requiresReview: true, safety: 'unsafe', changes } });
       }
     } catch (error) {
       throw new Error(`Fix recipe ${key} (#${finding.id}): ${errorMessage(error)}`, { cause: error });

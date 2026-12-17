@@ -340,14 +340,28 @@ function analyzesSchemaTooling(analyzers: readonly { pillar: string }[] | undefi
 function schemaToolingTracker(tracks: boolean, resolveKey: (file: string) => string) {
   const programsForFile: ProgramUses = new Map();
   let enabled = false;
+  // Decided in scan order, so a program scanned on a worker thread is recorded as the serial scan would record it.
+  function plan(usesReferences: boolean): { recordsFiles: boolean; enables: boolean } {
+    if (!tracks) return { recordsFiles: false, enables: false };
+    // References never turn off again, so once they arrive with no program enabled, none will be.
+    const recordsFiles = !usesReferences || enabled;
+    if (!usesReferences) enabled = true;
+    return { recordsFiles, enables: !usesReferences };
+  }
   return {
+    plan,
     record(program: ProgramAdapter, usesReferences: boolean): void {
-      if (!tracks) return;
-      // References never turn off again, so once they arrive with no program enabled, none will be.
-      if (!usesReferences || enabled) recordProgramFiles(program, programsForFile, resolveKey);
-      if (usesReferences) return;
-      enableSchemaTooling(program);
-      enabled = true;
+      const { recordsFiles, enables } = plan(usesReferences);
+      if (recordsFiles) recordProgramFiles(program, programsForFile, resolveKey);
+      if (enables) enableSchemaTooling(program);
+    },
+    /** Adds the uses a worker thread recorded for one program. */
+    addUses(uses: Iterable<readonly [string, Iterable<readonly [string, number]>]>): void {
+      for (const [file, names] of uses) {
+        const counts = programsForFile.get(file) ?? new Map<string, number>();
+        for (const [name, count] of names) counts.set(name, (counts.get(name) ?? 0) + count);
+        programsForFile.set(file, counts);
+      }
     },
     clear: (findings: Iterable<Finding>) => clearMultiProgramSchemaToolingReason(findings, programsForFile, resolveKey),
   };

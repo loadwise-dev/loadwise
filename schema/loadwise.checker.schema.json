@@ -293,6 +293,12 @@
             "requiresReview": {
               "type": "boolean"
             },
+            "safety": {
+              "enum": ["safe", "unsafe"]
+            },
+            "safetyReason": {
+              "type": "string"
+            },
             "note": {
               "type": "string"
             },

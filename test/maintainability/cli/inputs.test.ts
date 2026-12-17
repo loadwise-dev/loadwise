@@ -9,6 +9,7 @@ import type { TestContext } from 'node:test';
 import type { FileMap } from '../../types/project-files.js';
 import type { UnscannedLocation } from '../../../lib/maintainability/types/module-resolver.js';
 import { tempProject, temporaryRoot } from '../../shared/temp-project.js';
+import { workspaceGitEntries } from '../../../lib/shared/system/git-inventory.js';
 
 function fixture(context: TestContext, files: FileMap) {
   const root = tempProject(context, files, { isolate: false, prefix: 'maintainability-inputs-' });
@@ -19,7 +20,10 @@ function fixture(context: TestContext, files: FileMap) {
 function git(directory: string, ...args: string[]) {
   const result = spawnSync('git', ['-C', directory, ...args], { encoding: 'utf8', windowsHide: true });
   assert.equal(result.status, 0, result.error?.message || result.stderr);
+  return result.stdout;
 }
+
+const gitEntries = (entries: string[]) => () => ({ entries, links: new Set<string>() });
 
 test('Git inventory includes tracked and new files and drops missing, excluded, and generated files', (context) => {
   const root = fixture(context, {
@@ -48,16 +52,32 @@ test('Git inventory includes tracked and new files and drops missing, excluded, 
   assert.deepEqual(listFiles(path.join(root, 'src'), ['deep', 'exclude.ts']), ['deeper/other.py', 'new.go', 'user.ts']);
 });
 
+// Windows with core.symlinks=false checks a link out as a text file holding its target; Git still records mode 120000.
+test('Git inventory skips files Git records as symbolic links, as it skips links on disk', (context) => {
+  const root = fixture(context, { 'src/a.ts': '', 'static/mocha.js': '../node_modules/mocha/mocha.js' });
+  git(root, 'init', '-q');
+  git(root, 'add', '--', 'src/a.ts');
+  const blob = git(root, 'hash-object', '-w', '--', 'static/mocha.js').trim();
+  git(root, 'update-index', '--add', '--cacheinfo', `120000,${blob},static/mocha.js`);
+  const coverage = { skippedLink: false };
+  assert.deepEqual(listFiles(root, [], undefined, undefined, coverage), ['src/a.ts']);
+  assert.equal(coverage.skippedLink, true);
+  const shared = { skippedLink: false };
+  const files = listFiles(root, [], undefined, workspaceGitEntries(root), shared);
+  assert.deepEqual(files, ['src/a.ts']);
+  assert.equal(shared.skippedLink, true);
+});
+
 test('Git inventory limits sibling probes to tracked names and falls back when listing fails', (context) => {
   const root = fixture(context, { 'a.ts': '', 'b.ts': '', 'c.ts': '', 'unlisted.ts': '' });
-  const entries = () => ['a.ts', 'b.ts', 'missing.ts', 'c.ts'];
+  const entries = gitEntries(['a.ts', 'b.ts', 'missing.ts', 'c.ts']);
   const expected = ['a.ts', 'b.ts', 'c.ts'];
   const stats = context.mock.method(fs, 'lstatSync');
   assert.deepEqual(listFiles(root, [], undefined, entries), expected);
   if (process.platform === 'win32') {
     const queried = stats.mock.calls.map(({ arguments: args }) => args[0]);
     assert.ok(!queried.includes(path.join(root, 'b.ts')));
-    const caseVariant = () => ['a.ts', 'B.ts'];
+    const caseVariant = gitEntries(['a.ts', 'B.ts']);
     const expectedNames = fs.existsSync(path.join(root, 'B.ts')) ? ['B.ts', 'a.ts'] : ['a.ts'];
     assert.deepEqual(listFiles(root, [], undefined, caseVariant), expectedNames);
     const listing = context.mock.method(fs, 'opendirSync', () => {
@@ -78,7 +98,7 @@ test('Git inventory omits linked sibling files even if a link points to a regula
     throw error;
   }
   const coverage = { skippedLink: false };
-  const files = listFiles(root, [], undefined, () => ['a.ts', 'b.ts', 'c.ts'], coverage);
+  const files = listFiles(root, [], undefined, gitEntries(['a.ts', 'b.ts', 'c.ts']), coverage);
   assert.deepEqual(files, ['a.ts', 'c.ts']);
   assert.equal(coverage.skippedLink, true);
 });
@@ -94,7 +114,7 @@ test('Git inventory preserves coverage for links encountered between regular sib
     throw error;
   }
   const coverage = { skippedLink: false };
-  const files = listFiles(root, [], undefined, () => ['a.ts', 'b', 'c.ts', 'b/file.ts'], coverage);
+  const files = listFiles(root, [], undefined, gitEntries(['a.ts', 'b', 'c.ts', 'b/file.ts']), coverage);
   assert.deepEqual(files, ['a.ts', 'c.ts']);
   assert.equal(coverage.skippedLink, true);
 });

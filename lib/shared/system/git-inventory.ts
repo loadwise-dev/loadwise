@@ -4,10 +4,11 @@ import path from 'node:path';
 import { fileKey } from './file-key.js';
 import { runGit } from './git.js';
 import { toPosixPath } from './posix-path.js';
-import type { GitEntrySource } from '../types/git-entry-source.js';
+import type { GitEntries, GitEntrySource } from '../types/git-entry-source.js';
 
 interface RepositoryInventory {
   entries: string[];
+  links: string[];
   directoryCases: ReadonlyMap<string, string | null>;
 }
 
@@ -21,10 +22,35 @@ const gitLocationOverrides = [
   'GIT_IMPLICIT_WORK_TREE',
 ];
 
+const symbolicLinkMode = '120000';
+
+// `-s -v` gives each tracked entry its mode and tags untracked ones `? `.
 function listWorkingTree(directory: string) {
-  return runGit(directory, ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], {
+  return runGit(directory, ['ls-files', '-s', '-v', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], {
     maxBuffer: 128 * 1024 * 1024,
   });
+}
+
+// The paths of a listWorkingTree output, and which of them Git records as symbolic links. A checkout without
+// symlink support, such as Windows with core.symlinks=false, writes a link as a small text file holding its target,
+// so the recorded mode is what keeps it out of the scan just as a real link is.
+function workingTreeEntries(stdout: string): { entries: string[]; links: string[] } {
+  const entries: string[] = [];
+  const links: string[] = [];
+  for (const record of stdout.split('\0')) {
+    if (!record) continue;
+    if (record.startsWith('? ')) {
+      entries.push(record.slice(2));
+      continue;
+    }
+    // Tracked: "<tag> <mode> <object> <stage>\t<path>".
+    const separator = record.indexOf('\t');
+    if (separator < 0) continue;
+    const name = record.slice(separator + 1);
+    entries.push(name);
+    if (record.slice(2, 2 + symbolicLinkMode.length) === symbolicLinkMode) links.push(name);
+  }
+  return { entries, links };
 }
 
 // The on-disk spelling of a directory, or undefined when it resolves elsewhere through a link, which keeps its own
@@ -79,11 +105,11 @@ function repositoryEntries(root: string, scope: string): RepositoryInventory | u
   const result = listWorkingTree(scope);
   // A warning can mean one directory was unreadable. Keep the original per-directory behavior.
   if (result.status === 0 && !result.stderr && (!result.stdout || result.stdout.endsWith('\0'))) {
-    const entries = result.stdout
-      .split('\0')
-      .filter(Boolean)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    return { entries, directoryCases: directoryCases(entries) };
+    const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const { entries, links } = workingTreeEntries(result.stdout);
+    entries.sort(byName);
+    links.sort(byName);
+    return { entries, links, directoryCases: directoryCases(entries) };
   }
 }
 
@@ -119,13 +145,28 @@ function workspaceGitEntries(workspace: string): GitEntrySource {
       return;
     if (!repositories.has(root)) repositories.set(root, repositoryEntries(root, listingRoot));
     const inventory = repositories.get(root);
-    if (!inventory || !underListingRoot) return inventory?.entries;
+    if (!inventory) return;
+    if (!underListingRoot) return { entries: inventory.entries, links: new Set(inventory.links) };
     const prefix = toPosixPath(underListingRoot) + '/';
     const foundCase = inventory.directoryCases.get(foldedPrefix(prefix));
     // Git may spell a directory differently: old casing after a case-only rename, or another Unicode form.
     if (foundCase !== undefined && foundCase !== prefix) return;
-    return entriesUnder(inventory.entries, prefix);
+    return { entries: entriesUnder(inventory.entries, prefix), links: new Set(entriesUnder(inventory.links, prefix)) };
   };
 }
 
-export { listWorkingTree, workspaceGitEntries };
+function parsedWorkingTree(stdout: string): GitEntries {
+  const { entries, links } = workingTreeEntries(stdout);
+  return { entries, links: new Set(links) };
+}
+
+// Tracked and untracked, not ignored, files under a directory without the ones Git records as symbolic links, or
+// undefined when Git cannot list the directory.
+function listNonLinkFiles(directory: string): string[] | undefined {
+  const result = listWorkingTree(directory);
+  if (result.status !== 0) return;
+  const { entries, links } = parsedWorkingTree(result.stdout);
+  return entries.filter((entry) => !links.has(entry));
+}
+
+export { listNonLinkFiles, listWorkingTree, parsedWorkingTree, workspaceGitEntries };

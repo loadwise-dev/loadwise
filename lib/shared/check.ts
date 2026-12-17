@@ -14,7 +14,9 @@ import type { BaselineFlagOptions } from './types/baseline.js';
 import type { ChildRun, CheckerReport, PillarDefinition, PillarRunOptions } from './types/checker-run.js';
 import type { OutputFormat, ReportCoverage, ReportEntry } from './types/report-formats.js';
 import type { LoadwiseSettings } from './types/settings.js';
+import type { PillarName } from './types/pillar-name.js';
 import {
+  configlessCoverage,
   projectConfig,
   requireCompleteConfiglessSources,
   requireCompleteWorkspaceSources,
@@ -28,6 +30,8 @@ import { formatCheckText } from './reporting/check-text.js';
 import { explainFinding } from './reporting/confidence.js';
 import { hasRequiredFindingFields } from './reporting/scan-response.js';
 import { relativePosix } from './system/posix-path.js';
+import { findUnusedDismissals } from './reporting/unused-dismissals.js';
+import type { ReportedSite, UnusedDismissal } from './reporting/unused-dismissals.js';
 import { pillarOfRule } from './rule-registry.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
@@ -42,6 +46,7 @@ interface CheckValues {
   format?: string;
   online?: boolean;
   'include-contextual'?: boolean;
+  'report-unused-dismissals'?: boolean;
   staged?: boolean;
   'changed-since'?: string;
   'fail-on'?: string;
@@ -293,6 +298,17 @@ function requireFixCoverage(options: CheckOptions): void {
   }
 }
 
+// Why a successful scan still left sources unread: a workspace package or nested project without a config it can use.
+// Callers that judge absence (pruning a baseline, unused dismissals) refuse such a scan, as fixes do.
+function sourceCoverageGap({ selected, directory }: Pick<CheckOptions, 'selected' | 'directory'>): string | undefined {
+  if (!selected.some(({ name }) => name !== 'maint') || projectConfig(directory)) return;
+  const unchecked = uncheckedWorkspaces(directory);
+  if (unchecked.length)
+    return 'workspace packages are missing a source config: ' + unchecked.map(({ name }) => name).join(', ');
+  if (configlessCoverage(directory)?.skippedSources?.length)
+    return `no tsconfig.json or jsconfig.json in ${directory} covers the sources under nested project configs`;
+}
+
 function hasCompleteFixCoverage(options: CheckOptions): boolean {
   try {
     requireFixCoverage(options);
@@ -430,61 +446,98 @@ function checkCoverage(
   return 'complete';
 }
 
-async function runCheck(
-  args: readonly string[],
-  usage?: string,
-  formatReports: typeof renderReports = renderReports,
-  onCoverage?: (coverage: 'complete' | 'incomplete') => void,
-): Promise<number> {
-  const options = parseCheckArgs(args);
-  const { values, format, directory, selected } = options;
-  if (values.help) {
-    console.log(usage);
-    return 0;
+// A second scan that also returns the findings hidden as contextual and ignores the baseline, because a comment
+// dismisses a finding in either state. A checker with no report is left out, so its rules are not judged.
+// A checker that exited 2 can still print a partial report, and a file it did not analyse would look like it had
+// no findings. Callers that delete or judge things from absence refuse such a scan, like scanForFixes does.
+function requireCompleteRun(run: CheckRun, title: string, action: string): void {
+  if (run && !run.notApplicable && ![0, thresholdMetCode].includes(run.code))
+    throw new Error(`The ${title} scan did not complete (exit code ${run.code}). ${action}`);
+}
+
+async function scanUnusedDismissals(options: CheckOptions): Promise<UnusedDismissal[]> {
+  const { directory, selected, values } = options;
+  const gap = sourceCoverageGap(options);
+  if (gap) {
+    process.stderr.write(terminalSafe(`Unused dismissals were not checked: ${gap}.\n`));
+    return [];
   }
-  if (values.watch) {
-    const { watchCheck } = await import('./check-watch.js');
-    const endOfOptions = args.indexOf('--');
-    const scanArgs = args.filter(
-      (argument, index) => argument !== '--watch' || (endOfOptions !== -1 && index > endOfOptions),
-    );
-    const inputFiles = [
-      options.settings.filename ?? path.join(directory, configFileName),
-      options.baselineOptions.baseline && resolveBaselineFile(options.baselineOptions.baseline, directory),
-    ];
-    let validInheritedFiles: readonly string[] = [];
-    return watchCheck({
-      args: scanArgs,
-      directory,
-      format: format === 'json' || format === 'editor' ? format : 'text',
-      dependencyFiles: inputFiles.filter((item): item is string => typeof item === 'string'),
-      inheritedConfigFiles: () => {
-        const attempted: string[] = [];
-        try {
-          loadConfig({ directory, explicit: options.values.config, onParent: (filename) => attempted.push(filename) });
-          validInheritedFiles = attempted;
-          return attempted;
-        } catch {
-          // Preserve the last valid chain and keep watching new parents so their repair triggers a scan.
-          return [...validInheritedFiles, ...attempted];
-        }
-      },
-    });
-  }
-  if (format === 'text') printScanScope(options);
-  const checkStartedAt = Date.now();
-  const runs = await scanCheck(options);
-  const unreadable = new Set<number>();
-  const parsedReports =
-    format === 'text'
-      ? []
-      : runs.map((run, index) => {
-          // A successful baseline write sends its confirmation to stderr instead of printing a report.
-          if (options.baselineOptions.writeBaseline && run?.code === 0 && !run.stdout.trim()) return null;
-          return parsedReport(run, values.confidence, () => unreadable.add(index));
-        });
-  const exitCode = combinedExitCode(runs, unreadable.size > 0);
-  onCoverage?.(checkCoverage(runs, exitCode, options, parsedReports));
+  const runs = await scanCheck({
+    ...options,
+    format: 'json',
+    baselineOptions: {},
+    values: { ...values, 'include-contextual': true },
+  });
+  const selectedPillars: PillarName[] = [];
+  const sites: ReportedSite[] = [];
+  selected.forEach((pillar, index) => {
+    requireCompleteRun(runs[index], pillar.title, 'Unused dismissals were not checked.');
+    const report = parsedReport(runs[index]);
+    if (!report) {
+      process.stderr.write(`Unused dismissals of ${pillar.title} rules were not checked: no ${pillar.title} report.\n`);
+      return;
+    }
+    selectedPillars.push(pillar.jsonKey);
+    const root = pillar.findingRoot(directory);
+    for (const { ruleId, file, line } of report.findings) {
+      if (file !== undefined && line !== undefined) sites.push({ ruleId, file: path.resolve(root, file), line });
+    }
+  });
+  return findUnusedDismissals({
+    directory,
+    settings: options.settings,
+    selectedPillars,
+    ignoredRules: values.ignore,
+    sites,
+  });
+}
+
+function printUnusedDismissals(unused: readonly UnusedDismissal[], write: (line: string) => void): void {
+  write(styleSectionHeader('Unused dismissals'));
+  for (const { file, line, ruleId, message } of unused) write(terminalSafe(`${file}:${line}  ${ruleId}  ${message}`));
+}
+
+type ScanRuns = Awaited<ReturnType<typeof scanCheck>>;
+type ParsedReports = (CheckerReport | null)[];
+
+async function runWatchedCheck(args: readonly string[], options: CheckOptions): Promise<number> {
+  const { values, format, directory } = options;
+  const { watchCheck } = await import('./check-watch.js');
+  const endOfOptions = args.indexOf('--');
+  const scanArgs = args.filter(
+    (argument, index) => argument !== '--watch' || (endOfOptions !== -1 && index > endOfOptions),
+  );
+  const inputFiles = [
+    options.settings.filename ?? path.join(directory, configFileName),
+    options.baselineOptions.baseline && resolveBaselineFile(options.baselineOptions.baseline, directory),
+  ];
+  let validInheritedFiles: readonly string[] = [];
+  return watchCheck({
+    args: scanArgs,
+    directory,
+    format: format === 'json' || format === 'editor' ? format : 'text',
+    dependencyFiles: inputFiles.filter((item): item is string => typeof item === 'string'),
+    inheritedConfigFiles: () => {
+      const attempted: string[] = [];
+      try {
+        loadConfig({ directory, explicit: values.config, onParent: (filename) => attempted.push(filename) });
+        validInheritedFiles = attempted;
+        return attempted;
+      } catch {
+        // Preserve the last valid chain and keep watching new parents so their repair triggers a scan.
+        return [...validInheritedFiles, ...attempted];
+      }
+    },
+  });
+}
+
+function collectReports(
+  options: CheckOptions,
+  runs: ScanRuns,
+  parsedReports: ParsedReports,
+  unreadable: ReadonlySet<number>,
+): { reports: Record<string, ChildRun | CheckerReport | null>; coverage: Record<string, ReportCoverage> } {
+  const { format, selected } = options;
   const reports: Record<string, ChildRun | CheckerReport | null> = {};
   const coverage: Record<string, ReportCoverage> = {};
   selected.forEach(({ jsonKey }, index) => {
@@ -504,39 +557,98 @@ async function runCheck(
     if (format !== 'text' && (checkerFailed(run) || unreadable.has(index)))
       coverage[jsonKey] = { status: 'incomplete', exitCode: Math.max(run.code, invalidInputCode) };
   });
-  const report = Object.keys(coverage).length ? { ...reports, _coverage: coverage } : reports;
-  if (format === 'text') {
-    printCheckTextReport(options, runs, exitCode);
-  } else {
-    for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
-    noteMissingResults(selected, runs, parsedReports, unreadable);
-    if (format === 'json') {
-      console.log(JSON.stringify(report, null, 2));
-    } else {
-      const entries = selected.map((pillar, index): ReportEntry => ({
-        pillar: pillar.jsonKey,
-        root: pillar.findingRoot(directory),
-        repositoryDirectory: directory,
-        report: parsedReports[index],
-        coverage: coverage[pillar.jsonKey],
-      }));
-      const output = formatReports(format, entries);
-      if (output) console.log(output);
-    }
-  }
-  if (
-    process.stdout.isTTY &&
-    process.stderr.isTTY &&
+  return { reports, coverage };
+}
+
+function shouldOfferEditorSetup(): boolean {
+  return (
+    Boolean(process.stdout.isTTY) &&
+    Boolean(process.stderr.isTTY) &&
     !process.env.CI &&
     !isAgentSession() &&
     !isEditorScan() &&
     process.env[skipEditorRefreshVariable] !== '1'
-  ) {
-    const { editorSetupHint } = await import('../editor/check-setup-hint.js');
-    const showSetup = format === 'text' && exitCode !== invalidInputCode;
-    const hint = await editorSetupHint(directory, process.env, checkStartedAt, showSetup);
-    if (hint) console.error(hint);
+  );
+}
+
+async function printEditorSetupHint(options: CheckOptions, checkStartedAt: number, exitCode: number): Promise<void> {
+  if (!shouldOfferEditorSetup()) return;
+  const { editorSetupHint } = await import('../editor/check-setup-hint.js');
+  const showSetup = options.format === 'text' && exitCode !== invalidInputCode;
+  const hint = await editorSetupHint(options.directory, process.env, checkStartedAt, showSetup);
+  if (hint) console.error(hint);
+}
+
+function printStructuredReport(
+  options: CheckOptions,
+  formatReports: typeof renderReports,
+  report: object,
+  parsedReports: ParsedReports,
+  coverage: Record<string, ReportCoverage>,
+): void {
+  const { format, directory, selected } = options;
+  if (format === 'json') {
+    console.log(JSON.stringify(report, null, 2));
+    return;
   }
+  const entries = selected.map((pillar, index): ReportEntry => ({
+    pillar: pillar.jsonKey,
+    root: pillar.findingRoot(directory),
+    repositoryDirectory: directory,
+    report: parsedReports[index],
+    coverage: coverage[pillar.jsonKey],
+  }));
+  const output = formatReports(format, entries);
+  if (output) console.log(output);
+}
+
+async function runCheck(
+  args: readonly string[],
+  usage?: string,
+  formatReports: typeof renderReports = renderReports,
+  onCoverage?: (coverage: 'complete' | 'incomplete') => void,
+): Promise<number> {
+  const options = parseCheckArgs(args);
+  const { values, format, directory, selected } = options;
+  if (values.help) {
+    console.log(usage);
+    return 0;
+  }
+  if (values.watch) return runWatchedCheck(args, options);
+  if (format === 'text') printScanScope(options);
+  const checkStartedAt = Date.now();
+  const runs = await scanCheck(options);
+  const unreadable = new Set<number>();
+  const parsedReports =
+    format === 'text'
+      ? []
+      : runs.map((run, index) => {
+          // A successful baseline write sends its confirmation to stderr instead of printing a report.
+          if (options.baselineOptions.writeBaseline && run?.code === 0 && !run.stdout.trim()) return null;
+          return parsedReport(run, values.confidence, () => unreadable.add(index));
+        });
+  const unusedDismissals = values['report-unused-dismissals'] ? await scanUnusedDismissals(options) : [];
+  const scanExitCode = combinedExitCode(runs, unreadable.size > 0);
+  // A stale dismissal is a finding, so it meets the threshold like any other.
+  const exitCode = scanExitCode === 0 && unusedDismissals.length > 0 ? thresholdMetCode : scanExitCode;
+  onCoverage?.(checkCoverage(runs, exitCode, options, parsedReports));
+  const { reports, coverage } = collectReports(options, runs, parsedReports, unreadable);
+  const withDismissals = values['report-unused-dismissals'] ? { ...reports, unusedDismissals } : reports;
+  const report = Object.keys(coverage).length ? { ...withDismissals, _coverage: coverage } : withDismissals;
+  if (format === 'text') {
+    printCheckTextReport(options, runs, exitCode);
+    if (unusedDismissals.length) {
+      console.log();
+      printUnusedDismissals(unusedDismissals, (line) => console.log(line));
+    }
+  } else {
+    if (unusedDismissals.length && format !== 'json')
+      printUnusedDismissals(unusedDismissals, (line) => console.error(line));
+    for (const run of runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
+    noteMissingResults(selected, runs, parsedReports, unreadable);
+    printStructuredReport(options, formatReports, report, parsedReports, coverage);
+  }
+  await printEditorSetupHint(options, checkStartedAt, exitCode);
   if (values.review)
     await writeReviewHandoff(directory, 'check', {
       format: 'json',
@@ -548,4 +660,4 @@ async function runCheck(
   return exitCode;
 }
 
-export { parseCheckArgs, parsedReport, runCheck, scanForFixes };
+export { parseCheckArgs, parsedReport, requireCompleteRun, runCheck, scanCheck, scanForFixes, sourceCoverageGap };

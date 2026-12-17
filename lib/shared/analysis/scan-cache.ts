@@ -10,14 +10,24 @@ import { defaultCacheDirectory } from '../../security/deps/osv.js';
 import { lockfileNames } from '../../security/deps/lockfiles.js';
 import type { ChildRun } from '../types/checker-run.js';
 import { declaredWorkspaceDirectories } from '../workspaces.js';
-import { conventionalProjectGroups } from '../conventional-projects.js';
+import { conventionalProjectGroups, conventionalProjects } from '../conventional-projects.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { git, gitFileListing, unmodifiedBlobIds } from './scan-cache-git.js';
-import { configFileName, jsoncConfigFileName, loadConfig } from '../config.js';
+import { loadConfig } from '../config.js';
 import { noteOnce } from '../reporting/coverage-notes.js';
 import { parseMaintainabilityArguments } from '../../maintainability/cli/scan-arguments.js';
 import { rulePackFingerprint } from '../reporting/rule-pack-fingerprint.js';
-import { normalizeSlashes, relativePosix, toPosixPath } from '../system/posix-path.js';
+import { verdictsFingerprint } from '../agent/remembered-verdicts.js';
+import { relativePosix, toPosixPath } from '../system/posix-path.js';
+import {
+  configFileEntry,
+  directoryConfigFingerprint,
+  fileHash,
+  loadwiseConfigNames,
+  projectConfigReader,
+  recordingReader,
+  type ProjectConfigReader,
+} from './scan-cache-file-hashes.js';
 import {
   addAncestorDirectories,
   hashIgnoredProjectConfigs,
@@ -45,6 +55,8 @@ const cacheEnvironment = new Set([
   'LOADWISE_SCAN_CACHE_DEBUG',
   'LOADWISE_SCAN_CACHE_ROOT',
   'LOADWISE_SCAN_CACHE_MAX_ENTRIES',
+  // A parent's share of cores and free memory changes every run and only sets how many workers scan.
+  'LOADWISE_CONCURRENCY_BUDGET',
 ]);
 const cacheableCommands = new Set(['check', 'perf', 'rel', 'maint', 'sec', 'a11y']);
 // Subcommands that read live state (databases, advisories) or write files.
@@ -63,12 +75,6 @@ const uncachedFlags = new Set([
   // A full-project fingerprint would read outside the selected workspace scope.
   '--workspace',
 ]);
-// No checker reads these, so they are listed by size alone instead of being read.
-const binaryExtensions = new Set(
-  '.png .jpg .jpeg .gif .webp .ico .bmp .pdf .zip .gz .tgz .7z .woff .woff2 .ttf .eot .otf .mp3 .mp4 .mov .webm .wasm'.split(
-    ' ',
-  ),
-);
 
 // Exit 2 covers invalid input, crashes and scans that skipped files; none of them is a finished
 // report to replay.
@@ -76,7 +82,6 @@ const cacheableExitCodes = new Set([0, 1]);
 
 const stats = { hits: 0, misses: 0, bypasses: 0 };
 let toolFingerprint: string | undefined;
-type ProjectConfigReader = (filename: string) => string | undefined;
 type InputSnapshot = {
   topLevel: string;
   listed: ReadonlySet<string>;
@@ -96,10 +101,6 @@ export function withSharedInputFingerprint<Result>(launch: () => Result): Result
     // Only the synchronous launch shares a snapshot. Later checkers should observe newer edits.
     launchFingerprints = previous;
   }
-}
-
-function sha256(content: string | Buffer): string {
-  return crypto.createHash('sha256').update(content).digest('hex');
 }
 
 // Editing loadwise itself must invalidate every entry; sizes and mtimes of its sources are enough
@@ -143,8 +144,6 @@ function isCacheable(args: readonly string[]): boolean {
   return !args.some((arg) => uncachedFlags.has(arg.split('=')[0]));
 }
 
-const baselineName = 'loadwise-baseline.json';
-const loadwiseConfigNames = [baselineName, configFileName, jsoncConfigFileName];
 // The dependency checks look for a lockfile in every folder up from the project, so each name counts there too.
 const ancestorManifests = [
   'package.json',
@@ -216,6 +215,9 @@ function workspaceInstalls(topLevel: string, names: ReadonlySet<string>): InputS
         const projects = conventionalProjectGroups(canonical).flatMap(({ projects }) =>
           projects.map(({ directory }) => directory),
         );
+        // Other nested projects resolve packages from their own installs too.
+        for (const { directory: nested } of conventionalProjects(canonical))
+          if (!projects.includes(nested)) projects.push(nested);
         if (covered && projects.every(coveredByRepository))
           fingerprint = hashInstallMarkers(topLevel, [canonical, ...workspaces, ...projects]);
       }
@@ -295,6 +297,8 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
     );
     hashAncestorInputs(hash, topLevel, configFiles);
     hashListedFolderInstalls(hash, topLevel, names);
+    // Remembered agent verdicts change which findings are contextual, so a new or forgotten verdict needs a rescan.
+    hash.update(`\0verdicts\0${verdictsFingerprint(path.resolve(cwd))}`);
   } catch {
     // Unreadable or concurrently removed package inputs cannot identify a reusable report.
     return;
@@ -308,137 +312,6 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
     readProjectConfig,
     configFiles,
   };
-}
-
-// Every config file TypeScript read for a fingerprint is keyed by its contents, so a checker may read it freely.
-function recordingReader(read: ProjectConfigReader, files: Set<string>): ProjectConfigReader {
-  return (filename) => {
-    files.add(filename);
-    return read(filename);
-  };
-}
-
-const maxHashedFileBytes = 16 * 1024 * 1024;
-const maxRememberedProjectConfigs = 128;
-const maxRememberedConfigBytes = 1024 * 1024;
-
-function projectConfigReader(): ProjectConfigReader {
-  const contents = new Map<string, string>();
-  let remaining = maxRememberedConfigBytes;
-  return (filename) => {
-    // TypeScript uses slash-separated drive paths even when Git and Node used backslashes.
-    const key = process.platform === 'win32' && /^[a-z]:[\\/]/i.test(filename) ? normalizeSlashes(filename) : filename;
-    const cached = contents.get(key);
-    if (cached !== undefined) return cached;
-    const text = ts.sys.readFile(filename);
-    if (text !== undefined && contents.size < maxRememberedProjectConfigs) {
-      const bytes = Buffer.byteLength(text);
-      if (bytes <= remaining) {
-        contents.set(key, text);
-        remaining -= bytes;
-      }
-    }
-    return text;
-  };
-}
-
-// Use TypeScript's resolver for JSONC, arrays of bases and package-based inheritance. The
-// repository snapshot covers source files already, so resolving configs must not glob the project.
-function projectFingerprint(absolute: string, readProjectConfig: ProjectConfigReader): string {
-  const hash = crypto.createHash('sha256');
-  const readFile = (filename: string): string | undefined => {
-    const text = readProjectConfig(filename);
-    hash.update(JSON.stringify([filename, text ?? null]));
-    return text;
-  };
-  const config = ts.readJsonConfigFile(absolute, readFile);
-  ts.parseJsonSourceFileConfigFileContent(
-    config,
-    { ...ts.sys, readFile, readDirectory: () => [] },
-    path.dirname(absolute),
-    {},
-    absolute,
-  );
-  return hash.digest('hex');
-}
-
-function fileHash(
-  absolute: string,
-  existingStat?: fs.Stats,
-  namedConfig = false,
-  readProjectConfig = ts.sys.readFile,
-): string | undefined {
-  try {
-    const stat = existingStat ?? fs.lstatSync(absolute);
-    if (
-      (namedConfig || /^[jt]sconfig(?:\..+)?\.json$/i.test(path.basename(absolute))) &&
-      (stat.isFile() || stat.isSymbolicLink())
-    ) {
-      return projectFingerprint(absolute, readProjectConfig);
-    }
-    if (stat.isSymbolicLink()) return linkHash(absolute);
-    if (stat.isDirectory()) return undefined;
-    if (!stat.isFile()) return `special:${stat.mode}`;
-    if (binaryExtensions.has(path.extname(absolute).toLowerCase()) || stat.size > maxHashedFileBytes) {
-      return `size:${stat.size}:${stat.mtimeMs}`;
-    }
-    return sha256(fs.readFileSync(absolute));
-  } catch {
-    // Deleted tracked files and unreadable entries still count as distinct states.
-    return 'missing';
-  }
-}
-
-// Checkers read through a link, so a linked file is keyed by its contents as well as by where it points.
-function linkHash(absolute: string): string {
-  const link = `symlink:${sha256(fs.readlinkSync(absolute))}`;
-  const target = fs.statSync(absolute, { throwIfNoEntry: false });
-  return target?.isFile() ? `${link}:${fileHash(absolute, target)}` : link;
-}
-
-type ConfigEntry = { entry?: string; unfingerprintable?: true };
-
-// Every caller that relies on the default passes one of loadwiseConfigNames.
-function configFileEntry(candidate: string, loadwiseConfig = path.basename(candidate) !== baselineName): ConfigEntry {
-  let stat: fs.Stats | undefined;
-  try {
-    stat = fs.statSync(candidate, { throwIfNoEntry: false });
-  } catch {
-    // An inaccessible config cannot be fingerprinted, so bypass the cache.
-    return { unfingerprintable: true };
-  }
-  if (!stat?.isFile()) return {};
-  // Pass the statSync result (which follows symlinks) so symlinked configs hash target contents.
-  let hash: string | undefined;
-  if (loadwiseConfig) {
-    try {
-      hash = sha256(JSON.stringify(loadConfig({ directory: path.dirname(candidate), explicit: candidate })));
-    } catch {
-      return { unfingerprintable: true };
-    }
-  } else {
-    hash = fileHash(candidate, stat);
-  }
-  if (!hash || hash === 'missing') return { unfingerprintable: true };
-  return { entry: `${candidate}\0${hash}` };
-}
-
-function directoryConfigFingerprint(directory: string, stopAt: string): string | undefined {
-  const entries: string[] = [];
-  let current = path.resolve(directory);
-  const boundary = path.resolve(stopAt);
-  while (true) {
-    for (const configName of loadwiseConfigNames) {
-      const result = configFileEntry(path.join(current, configName));
-      if (result.unfingerprintable) return undefined;
-      if (result.entry) entries.push(result.entry);
-    }
-    if (current === boundary) break;
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return entries.join('\0');
 }
 
 // Returns the fingerprint entries for one argument, or undefined when the cache must be bypassed.

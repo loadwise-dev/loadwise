@@ -1,3 +1,4 @@
+import { isDefaultHidingReason } from '../review-first-rules.js';
 import type { Finding } from '../types.js';
 
 // Confidence describes the reported fact. Severity, fix safety and estimated impact are independent.
@@ -42,7 +43,8 @@ const checks = new Map<string, string>([
   ['a11y-clickable-non-interactive', 'Use the keyboard to verify that the same action is available without a pointer.'],
 ]);
 
-function verification(finding: Finding): string {
+// Also the first item of the checklist `agent triage` gives an agent for each finding.
+export function verification(finding: Pick<Finding, 'ruleId' | 'file' | 'trace'>): string {
   const rule = finding.ruleId;
   if (rule === 'unused-export' && /\.mock\.[cm]?[jt]sx?$/i.test(finding.file ?? ''))
     return 'Check whether this specific fixture is part of a test contract or loaded dynamically. Other exports in the same mock module may be obsolete.';
@@ -56,8 +58,23 @@ function verification(finding: Finding): string {
   );
 }
 
+// A rule's confirmation does not outrank a contextual reason: the finding stays contextual and is no longer confirmed.
+// Default hiding says only that the rule is unproven, not that this site is doubtful, so triage keeps the label.
+export function withdrawConfirmation(finding: Finding): void {
+  if (finding.confidence !== 'confirmed' || isDefaultHidingReason(finding.contextualReason)) return;
+  delete finding.confidence;
+  delete finding.confidenceReason;
+}
+
 export function explainFinding(finding: Finding): void {
-  if (finding.contextualReason) {
+  const keptConfirmation =
+    finding.confidence === 'confirmed' &&
+    finding.confidenceReason &&
+    (!finding.contextualReason || isDefaultHidingReason(finding.contextualReason));
+  if (keptConfirmation) {
+    // The rule proved its strong-evidence condition at this site, so its own reason stays; default hiding only
+    // says the rule as a whole is unproven.
+  } else if (finding.contextualReason) {
     finding.confidence = 'possible';
     finding.confidenceReason = finding.contextualReason;
   } else if (countedRules.has(finding.ruleId)) {

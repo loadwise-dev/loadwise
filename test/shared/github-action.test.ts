@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
+import { reviewFirstOptInConfig } from './show-review-first.js';
 
 interface SarifResult {
   locations: { physicalLocation: { artifactLocation: { uri: string } } }[];
@@ -33,7 +34,9 @@ function runNode(script: string, args: readonly string[], options: Partial<Spawn
   return result;
 }
 
-function fixture(context: TestContext) {
+// The sample's rules are hidden by default; the fixture shows them at their normal level unless a test needs the
+// default visibility.
+function fixture(context: TestContext, { showHiddenRules = true } = {}) {
   const directory = tempDirectory(context, 'loadwise-action-');
   const project = path.join(directory, 'example app');
   const invocationLog = path.join(directory, 'invocations');
@@ -54,6 +57,7 @@ function fixture(context: TestContext) {
   );
   fs.copyFileSync(path.join(repository, 'examples/slow.ts'), path.join(project, 'slow.ts'));
   fs.writeFileSync(path.join(project, 'tsconfig.json'), '{"include":["*.ts"]}');
+  if (showHiddenRules) fs.writeFileSync(path.join(project, 'loadwise.config.json'), reviewFirstOptInConfig);
   return {
     directory,
     project,
@@ -120,6 +124,35 @@ test('the Action wires a pull request base and falls back to a full scan from a 
   const pullRequest = fixtureRun.run({ ...changedOnly, GITHUB_EVENT_NAME: 'pull_request' });
   assert.equal(pullRequest.outputs['exit-code'], '0', pullRequest.stderr);
   assert.doesNotMatch(pullRequest.stderr, /running a full scan/);
+  assert.match(pullRequest.stdout, /Findings outside the changed lines are not checked in this run/);
+  assert.doesNotMatch(pullRequest.stdout, /\d+ existing findings?/);
+  assert.match(
+    pullRequest.stdout,
+    /Gating on changed lines only \(scope: changed\)\. Set `scope: all` to gate on every finding\./,
+  );
+
+  const defaulted = fixtureRun.run({
+    ...changedOnly,
+    LOADWISE_CHANGED_ONLY: '',
+    GITHUB_EVENT_NAME: 'pull_request',
+  });
+  assert.equal(defaulted.outputs['exit-code'], '0', defaulted.stderr);
+  assert.match(defaulted.stdout, /Findings outside the changed lines are not checked/);
+  assert.match(defaulted.stdout, /Gating on changed lines only \(scope: auto\)\./);
+  const counted = fixtureRun.run({
+    ...changedOnly,
+    LOADWISE_COUNT_EXISTING: 'true',
+    GITHUB_EVENT_NAME: 'pull_request',
+  });
+  assert.match(counted.stdout, /\d+ existing findings? outside the changed lines (?:is|are) not shown/);
+  const everything = fixtureRun.run({
+    ...changedOnly,
+    LOADWISE_CHANGED_ONLY: '',
+    LOADWISE_SCOPE: 'all',
+    GITHUB_EVENT_NAME: 'pull_request',
+  });
+  assert.equal(everything.outputs['exit-code'], '1', everything.stderr);
+  assert.doesNotMatch(everything.stdout, /outside the changed lines/);
 
   const shallow = path.join(fixtureRun.directory, 'shallow checkout');
   git('clone', '-q', '--depth=1', pathToFileURL(fixtureRun.project).href, shallow);
@@ -127,7 +160,18 @@ test('the Action wires a pull request base and falls back to a full scan from a 
   fs.writeFileSync(filename, JSON.stringify({ before: base }));
   const push = fixtureRun.run({ ...changedOnly, GITHUB_EVENT_NAME: 'push', LOADWISE_PATH: shallow });
   assert.equal(push.outputs['exit-code'], '1', push.stderr);
-  assert.match(push.stderr, /no usable base commit; running a full scan/);
+  assert.match(push.stderr, /(?:no usable base commit|checkout is shallow).*running a full scan/);
+
+  fs.writeFileSync(filename, JSON.stringify({ pull_request: { base: { sha: base } } }));
+  const shallowPullRequest = fixtureRun.run({
+    ...changedOnly,
+    LOADWISE_CHANGED_ONLY: '',
+    GITHUB_EVENT_NAME: 'pull_request',
+    LOADWISE_PATH: shallow,
+  });
+  // The default scope never passes silently: a shallow checkout gates on every finding and says why.
+  assert.equal(shallowPullRequest.outputs['exit-code'], '1', shallowPullRequest.stderr);
+  assert.match(shallowPullRequest.stderr, /checkout is shallow.*fetch-depth: 0/);
 
   fs.writeFileSync(filename, JSON.stringify({ before: '0'.repeat(40) }));
   const firstPush = fixtureRun.run({
@@ -187,7 +231,7 @@ test('rollback and divergent pushes fall back instead of comparing an earlier co
 });
 
 test('changed-only contract gating reports an incomplete comparison when the base cannot be used', (context) => {
-  const actionRun = fixture(context);
+  const actionRun = fixture(context, { showHiddenRules: false });
   const git = (...args: string[]) => fixtureGit(actionRun.project, ...args);
   const apiFile = path.join(actionRun.project, 'openapi.json');
   const api = (paths: object) => JSON.stringify({ openapi: '3.0.0', info: { title: 'Demo', version: '1.0.0' }, paths });
@@ -283,7 +327,7 @@ test('one report produces SARIF and annotations while preserving a findings exit
 });
 
 test('the action respects text-only output and the contract threshold', (context) => {
-  const { stdout, outputs, invocations } = fixture(context).run({
+  const { stdout, outputs, invocations } = fixture(context, { showHiddenRules: false }).run({
     LOADWISE_UPLOAD_SARIF: 'false',
     LOADWISE_ANNOTATIONS: 'false',
     LOADWISE_FAIL_ON: 'contract',
@@ -309,6 +353,20 @@ test('the Action validates leading-dash checker and threshold inputs as values',
   const threshold = actionRun.run({ LOADWISE_FAIL_ON: '--fix' });
   assert.match(threshold.stderr, /--fail-on must be all or contract/);
   assert.deepEqual(threshold.invocations, []);
+});
+
+test('the Action rejects an unknown scope and a scope that contradicts changed-only before scanning', (context) => {
+  const cases: [Record<string, string>, RegExp][] = [
+    [{ LOADWISE_SCOPE: 'everything' }, /scope must be auto, changed or all/],
+    [{ LOADWISE_SCOPE: 'all', LOADWISE_CHANGED_ONLY: 'true' }, /scope: all contradicts changed-only: true/],
+    [{ LOADWISE_SCOPE: 'changed', LOADWISE_CHANGED_ONLY: 'false' }, /scope: changed contradicts changed-only: false/],
+  ];
+  for (const [overrides, message] of cases) {
+    const { stderr, outputs, invocations } = fixture(context).run(overrides);
+    assert.match(stderr, message);
+    assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+    assert.deepEqual(invocations, []);
+  }
 });
 
 test('the Action rejects mistyped boolean inputs before scanning', (context) => {

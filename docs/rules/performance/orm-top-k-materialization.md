@@ -17,6 +17,8 @@ It covers the same list reads as [`orm-first-materialization`](orm-first-materia
 
 Known text fields are skipped because subtraction coerces strings to numbers, while database ordering can sort them lexically. The rule skips joins and populated relations, which can change the field value or the number of loaded rows. The rule does not cover better-sqlite3 or mysql2, whose order lives in SQL text.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Sort and limit in the query (`order`/`take`, `order`/`limit`, `orderBy`/`limit`, or `.sort().limit()`) in the comparator's direction. Use ascending order for `a.field - b.field` and descending order for `b.field - a.field`. Retain the original query's ordering columns and directions as tie-break keys so equal values keep their order at the cutoff. Preserve NULL ordering.

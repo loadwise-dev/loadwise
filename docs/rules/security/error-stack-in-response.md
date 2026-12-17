@@ -26,7 +26,9 @@ An object a `'use server'` action or an h3 handler returns through local `const`
 
 Left out: values returned through a call that builds the payload, a formatter stack stored in a local variable or passed to a helper, and Hono handler bindings imported from another file or passed through an alias; Apollo Server 3's `debug: true` (Apollo Server 3 is end-of-life), and Hono error handlers whose `err` has no type, since the error is recognized from its type.
 
-A response that uses an imported `IS_PRODUCTION` flag to replace a stack with `undefined` appears with `--include-contextual`. Verify that the deployment sets the flag correctly and that the production response omits the stack.
+A response that uses an imported `IS_PRODUCTION` flag to replace a stack with `undefined` appears with `--all-findings`. Verify that the deployment sets the flag correctly and that the production response omits the stack.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

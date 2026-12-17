@@ -31,6 +31,8 @@ Prisma and TypeORM have their own rules, [`prisma-transaction-client-escape`](pr
 
 A named local helper needs a reference outside its own body to supply a transaction context for the callback it passes.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Run the write through the transaction: `trx(table)` or `.transacting(trx)` in Knex, `Model.query(trx)` in Objection, the callback's `tx` or `trx` in Drizzle, Kysely and postgres.js, `{ transaction: t }` in Sequelize, `{ session }` in Mongoose and the MongoDB driver, and the client or connection that began the transaction in pg and mysql2. If the write must survive a rollback (an audit row, for example), move it after the transaction commits.

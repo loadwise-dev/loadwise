@@ -1,0 +1,87 @@
+---
+title: "Express and Fastify"
+description: "Run Loadwise on an Express or Fastify service and read the rules that matter most for it."
+---
+
+## Install and first check
+
+Use Node.js 22.24.0 or later. Install your dependencies so the compiler can resolve `express` or `fastify` types, then run Loadwise from the project root.
+
+```sh
+npm install --save-dev loadwise
+npx loadwise check
+```
+
+A plain JavaScript service needs a `jsconfig.json`. Without a `tsconfig.json` or `jsconfig.json` the source checkers are reported as incomplete. See [Troubleshooting](/troubleshooting).
+
+To see the most important problems first:
+
+```sh
+npx loadwise check --only sec,rel --min-impact high
+```
+
+## Rules that matter most
+
+| Rule                                                                                    | Checker     | What it catches                                                                                                        |
+| --------------------------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [`async-route-unhandled-rejection`](/rules/reliability/async-route-unhandled-rejection) | Reliability | An async Express 4 handler with no `try`/`catch` and no `next`. A failure hangs the request.                           |
+| [`auth-route-without-rate-limit`](/rules/security/auth-route-without-rate-limit)        | Security    | A login or credential route with no limiter. `express-rate-limit` and `@fastify/rate-limit` count.                     |
+| [`express-missing-helmet`](/rules/security/express-missing-helmet)                      | Security    | A server that starts without security headers. Contextual, because a proxy may set them.                               |
+| [`cors-credentials-any-origin`](/rules/security/cors-credentials-any-origin)            | Security    | CORS that allows credentials from any origin.                                                                          |
+| [`express-cookie-auth-missing-csrf`](/rules/security/express-cookie-auth-missing-csrf)  | Security    | Cookie authentication with no CSRF protection.                                                                         |
+| [`database-error-in-response`](/rules/security/database-error-in-response)              | Security    | A database error sent to the client. Below 80% precision on a small sample in the 0.12.3 review, so read it carefully. |
+| [`unbounded-list-query`](/rules/performance/unbounded-list-query)                       | Performance | A list endpoint that loads rows with no limit.                                                                         |
+| [`express-missing-compression`](/rules/performance/express-missing-compression)         | Performance | A Node server with no response compression. Low impact.                                                                |
+
+Some of these rules name Express, Fastify, NestJS, Koa and Hono together. Read each rule page for the exact APIs it recognizes before you assume it covers your framework.
+
+## Example finding and fix
+
+An async route on Express 4:
+
+```ts
+app.get('/orders/:userId', async (req, res) => {
+  const orders = await findOrders(req.params.userId);
+  res.json(orders);
+});
+```
+
+Loadwise reports it:
+
+```text
+[async-route-unhandled-rejection] high (2 findings)
+  Why: This async Express route handler has no try/catch around its awaits and no `next`, so on
+       Express 4 a rejection never reaches the error middleware: the request hangs until it times
+       out and Node logs an unhandled rejection. ...
+  src/server.ts:8:28 #92be11877515
+```
+
+Pass the error on to Express.
+
+```ts
+app.get('/orders/:userId', async (req, res, next) => {
+  try {
+    const orders = await findOrders(req.params.userId);
+    res.json(orders);
+  } catch (error) {
+    next(error);
+  }
+});
+```
+
+Express 5 forwards rejected promises by itself. A wrapper such as `express-async-handler` is another option. Preview the generated edit with `npx loadwise fix --id <finding-id> --dry-run`. See [Fix examples](/fix-examples).
+
+## Monorepos
+
+When the root has no `tsconfig.json`, Loadwise finds workspace packages from `workspaces`, `pnpm-workspace.yaml` or `lerna.json` and checks each one. Scope a run to one service:
+
+```sh
+npx loadwise check --workspace @acme/api
+```
+
+Findings in a workspace package show paths from the repository root, for example `packages/api/src/server.ts`.
+
+## Next steps
+
+- Dismiss a gateway-level control with a [review comment](/false-positives#dismiss-one-site-with-a-review-comment).
+- Run Loadwise on every pull request with the [GitHub Action](/github-action).

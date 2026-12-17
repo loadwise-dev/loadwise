@@ -27,6 +27,7 @@ import {
 } from '../../../lib/shared/analysis/scan-cache-loadwise-packages.js';
 import { executable } from '../../../lib/performance/engine/native-runtime.js';
 import { isPathInsideOrEqual } from '../../../lib/shared/system/path-inside.js';
+import { reviewFirstOptInConfig } from '../show-review-first.js';
 
 // manual-session.cjs turns the cache off for every other test.
 delete process.env.LOADWISE_NO_CACHE;
@@ -224,6 +225,7 @@ test('missing module probes share parent resolution but check every candidate on
 test('ignored modules invalidate cached callers on creation, change, deletion and resolution', async (context) => {
   isolateCache(context);
   const root = project(context);
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.writeFileSync(path.join(root, '.gitignore'), 'generated/\n');
   fs.writeFileSync(
     path.join(root, 'tsconfig.json'),
@@ -346,7 +348,8 @@ test('editing only a re-exported webhook handler refreshes the cached route find
   const scan = () => runChecker(['rel', route, '--json', '--engine', 'js', '--include-contextual'], root);
   const before = counts();
   const initial = await scan();
-  assert.equal(initial.code, 1, initial.stdout + initial.stderr);
+  // The webhook finding is contextual, so listing it does not fail the run.
+  assert.equal(initial.code, 0, initial.stdout + initial.stderr);
   const { findings } = JSON.parse(initial.stdout);
   assert.ok(
     findings.some(
@@ -473,6 +476,7 @@ test('reused TypeScript base config contents are read once per cache attempt', a
 test('cached text checker runs retain automatic fix availability outside stdout', async (context) => {
   isolateCache(context);
   const root = project(context);
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.copyFileSync(packagePath('examples/slow.ts'), path.join(root, 'math.ts'));
   const before = counts();
   const first = await runChecker(['perf', '-p', '.'], root);
@@ -614,7 +618,8 @@ test('package-local installs refresh workspace findings that depend on installed
 
   for (const scan of scans) {
     const updated = await scan();
-    assert.equal(updated.code, 1, updated.stdout + updated.stderr);
+    // The finding is contextual (array size unknown), so listing it does not fail the run.
+    assert.equal(updated.code, 0, updated.stdout + updated.stderr);
     assert.match(updated.stdout, /"ruleId":\s*"array-repeated-membership"/);
     assert.deepEqual(await scan(), updated);
   }
@@ -840,7 +845,8 @@ test('parent invocations refresh a selected subproject when its ignored Loadwise
 test('an outer scan bypasses the cache when Git lists an embedded repository', async (context) => {
   isolateCache(context);
   const root = project(context);
-  const nested = path.join(root, 'embedded');
+  // An examples folder is never inferred as a nested project, so its config leaves its sources unchecked.
+  const nested = path.join(root, 'examples');
   const config = path.join(nested, 'tsconfig.json');
   fs.mkdirSync(nested);
   const setupGit = (cwd: string, args: string[]) => {
@@ -851,7 +857,7 @@ test('an outer scan bypasses the cache when Git lists an embedded repository', a
   setupGit(nested, ['init', '-q']);
   fs.writeFileSync(path.join(nested, '.gitignore'), 'tsconfig.json\n');
   fs.writeFileSync(path.join(nested, 'read.ts'), 'export const value = 1;\n');
-  assert.ok(setupGit(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').includes('embedded/'));
+  assert.ok(setupGit(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').includes('examples/'));
 
   const scan = () => runChecker(['perf', '-p', '.', '--json', '--engine', 'js'], root);
   const before = counts();
@@ -942,12 +948,18 @@ for (const configName of ['tsconfig.json', 'jsconfig.json']) {
   test(`adding or removing a gitignored nested ${configName} invalidates configless coverage`, async (context) => {
     isolateCache(context);
     const root = project(context);
-    const nestedConfig = path.join(root, 'src', configName);
+    // An examples folder is never inferred as a nested project, so its config leaves its sources unchecked.
+    const nestedConfig = path.join(root, 'examples', configName);
     fs.writeFileSync(path.join(root, 'math.ts'), 'export {};\n');
-    fs.writeFileSync(path.join(root, '.gitignore'), `src/${configName}\n`);
-    fs.mkdirSync(path.join(root, 'src'));
+    // node-sync-fs-in-async is hidden by default; the test is about configless coverage.
     fs.writeFileSync(
-      path.join(root, 'src', 'read.ts'),
+      path.join(root, 'loadwise.config.json'),
+      JSON.stringify({ rules: { 'node-sync-fs-in-async': 'error' } }),
+    );
+    fs.writeFileSync(path.join(root, '.gitignore'), `examples/${configName}\n`);
+    fs.mkdirSync(path.join(root, 'examples'));
+    fs.writeFileSync(
+      path.join(root, 'examples', 'read.ts'),
       "import fs from 'node:fs'; export async function load(file: string) { return fs.readFileSync(file); }\n",
     );
     fs.writeFileSync(nestedConfig, '{}');
@@ -963,7 +975,9 @@ for (const configName of ['tsconfig.json', 'jsconfig.json']) {
     const unconfigured = await scan();
     assert.equal(JSON.parse(unconfigured.stdout).scannedFiles, 2);
     assert.equal(unconfigured.code, 1, unconfigured.stdout + unconfigured.stderr);
-    assert.ok(JSON.parse(unconfigured.stdout).findings.some(({ file }: { file: string }) => file === 'src/read.ts'));
+    assert.ok(
+      JSON.parse(unconfigured.stdout).findings.some(({ file }: { file: string }) => file === 'examples/read.ts'),
+    );
     assert.deepEqual(await scan(), unconfigured);
 
     fs.writeFileSync(nestedConfig, '{}');

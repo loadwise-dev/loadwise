@@ -32,6 +32,7 @@ Use a `.jsonc` file, as the project config or selected as a `--policy` or `maint
 - `ignore` excludes paths from scanning, reporting and project-wide checks such as duplicate detection. Globs are relative to the config file. `*` matches within a folder, `**` any depth, `?` one character and `{a,b}` alternatives. A folder pattern also covers its descendants. The last matching entry wins, so `["generated", { "include": "generated/reviewed" }]` keeps the reviewed subtree. A leading `!` in a string pattern matches a literal `!`. Git and built-in exclusions still apply.
 - `rules` sets each rule to `"off"` (its findings are dropped), `"warn"` (reported, but never changes the exit code) or `"error"` (reported findings always count, even under `--fail-on contract`). A hidden contextual finding is not reported, so it never counts. The object form `{ "level": "warn", "options": { ... } }` sets thresholds for rules that take them, such as `maxDepth` or `maxComplexity`; the [config schema](https://github.com/loadwise-dev/loadwise/blob/main/schema/loadwise.config.schema.json) lists each rule's options, and an unknown option exits with code 2.
 - `overrides` apply `rules` to the files matching `files`; a later override wins over an earlier one and over `rules`.
+- `showUnprovenRules: true` turns off the strict default for performance, reliability and security: rules that labelled evidence has not admitted yet show at their normal level and count toward the exit code, as in 0.12.3. The nearest config that sets it applies, and `LOADWISE_SHOW_UNPROVEN_RULES=1` turns it on for one run or CI job. Rules usually wrong without project context, such as `node-callback-api`, stay hidden until `rules` names them. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 - Standalone `perf polyglot`, `rel polyglot`, and `sec polyglot` accept their reported rule IDs in `rules` and `overrides`.
 - For JavaScript and TypeScript maintainability checks, `maxDepth`, `maxComplexity`, `maxParams`, `large-module.maxLines`, and `large-class.maxMethods` / `maxLines` are inclusive maxima. A value above the configured maximum triggers the rule. Module and class line limits count lines containing code. Matching file overrides take precedence over top-level rule options, then the legacy `maintainability.limits` settings and built-in defaults apply. With no new options, deep control flow starts at four nested levels, high branch complexity at a weighted score of 15, and class length in lines is unrestricted.
 - `performance` holds the query policy (see [Project-defined access policy](/checkers/performance#project-defined-access-policy)), and `maintainability` holds the maintainability policy (see [Project rules](/checkers/maintainability#project-rules)). `perf --policy file.json` and `maint --config file.json` override their respective policy sections for one run.
@@ -107,6 +108,26 @@ Register organization-specific imports under `security.trustedBindings`. The sec
 Each match adds the import identity and a verification prompt to the existing finding. Finding visibility, severity and exit behavior are unchanged by the registration. Review what the imported code does and whether it provides the expected protection.
 
 Enable `security.trustedBindings` after upgrading every Loadwise CLI that reads the shared config, including CI and editor integrations. Older CLIs reject the top-level `security` section before running any checker. Before rolling back, restore a config without that section for the older CLI. For a one-off run, select a compatible file with `loadwise check --config <file>` or pass `--loadwise-config <file>` to a direct checker command.
+
+## Project security models
+
+Declare your own sanitizers, validators, rate limiters, CSRF protections and authentication checks under `security.models`, so that findings they cover stop repeating. Each entry names a function by `module` and `export`, with an optional `method` of a class or object. `module` is a path from the config file starting with `./`, or a module specifier as your imports write it.
+
+```json
+{
+  "security": {
+    "models": {
+      "sanitizers": [{ "module": "./src/lib/urls", "export": "toTenantPath", "kinds": ["redirect"] }],
+      "validators": [{ "module": "./src/lib/urls", "export": "isTenantHost", "kinds": ["url"], "safeWhen": true }],
+      "rateLimiters": [{ "module": "./src/middleware/attempts", "export": "attemptsGuard" }],
+      "csrfProtections": [{ "module": "./src/middleware/origin", "export": "originCheck" }],
+      "authChecks": [{ "module": "./src/session", "export": "loadViewer" }]
+    }
+  }
+}
+```
+
+A declaration can only hide a finding, never add one. A covered finding becomes contextual with a reason that names the declaration, so it leaves the default output and the exit code and stays listed with `--all-findings`. Uses are matched through the type checker (import aliases, namespace imports and re-exports), not by name. An unknown sink kind or a malformed entry is a config error. See [Project security models](/project-models) for the sink kinds, what counts as covered, and the limits.
 
 ## Impact levels
 

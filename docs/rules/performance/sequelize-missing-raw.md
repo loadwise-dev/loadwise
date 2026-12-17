@@ -22,6 +22,8 @@ The rule follows an indexed element on the left of a `??` expression through out
 
 Other forms, such as class expressions, namespace-qualified decorators, `scope(...)` receivers and models reached through aliases, stay quiet.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Add `raw: true` to the options when callers only need the column values. Raw rows skip getters, virtual attributes, instance methods and the model's `toJSON`, so check that nothing reading the result relies on them before changing the query.

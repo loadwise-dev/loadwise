@@ -1,0 +1,169 @@
+---
+title: "Project security models"
+description: "Tell Loadwise which of your own functions sanitize, validate, rate limit, check CSRF or authenticate, so findings they cover stop repeating."
+---
+
+Loadwise knows the sanitizers, validators, rate limiters and CSRF middleware of common packages. It does not know yours. When a security finding keeps coming back because the value went through a helper your team wrote, declare that helper once under `security.models` in `loadwise.config.json`.
+
+A declaration can only hide a finding. The rules run exactly as they do without it, and a finding that a declared function covers gets a contextual reason that names the declaration. It leaves the default output and the exit code, and `--all-findings` still lists it. A declaration never adds a finding, and a config with no declarations gives the same report as a config without the section.
+
+```json
+{
+  "security": {
+    "models": {
+      "sanitizers": [
+        { "module": "./src/lib/urls", "export": "toTenantPath", "kinds": ["redirect"] },
+        { "module": "@team/sql", "export": "Statement", "method": "quote", "kinds": ["sql"] }
+      ],
+      "validators": [
+        { "module": "./src/lib/urls", "export": "isTenantHost", "kinds": ["url", "redirect"] },
+        { "module": "./src/lib/urls", "export": "expectTenantHost", "kinds": ["url"], "safeWhen": "returns" }
+      ],
+      "rateLimiters": [{ "module": "./src/middleware/attempts", "export": "attemptsGuard" }],
+      "csrfProtections": [{ "module": "./src/middleware/origin", "export": "originCheck" }],
+      "authChecks": [{ "module": "./src/session", "export": "loadViewer" }]
+    }
+  }
+}
+```
+
+## Naming a function
+
+Each declaration names a function by where it lives.
+
+- `module` is either a path from the folder of the config file, starting with `./`, or a module specifier exactly as your imports write it (`@team/sql`, `@/lib/urls`, `~/utils/paths`). The file extension and a trailing `/index` are optional in a path.
+- `export` is the exported name, or `default` for a default export.
+- `method` is optional. With it, `export` names the class, interface or `const` object that declares the method: `{ "export": "Statement", "method": "quote" }` matches `statement.quote(value)` and `Statement.quote(value)`.
+
+Loadwise matches a use through the type checker, never by its name alone. A function declared by path matches every use that resolves to that declaration: an import under another name, a namespace import, an import through a barrel file, and a call inside the declaring file. A declaration may also name the barrel that re-exports the function. A function that only shares the declared name does not match.
+
+A module specifier matches imports that write the same specifier, and uses that resolve to that installed package. Prefer a `./` path for your own code: it does not depend on how each file spells the import.
+
+## What each declaration covers
+
+| Section           | The function                                                                      | Rules                                                                  |
+| ----------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `sanitizers`      | Returns a value that is safe for the sink kinds in `kinds`.                       | Rules that trace request data to a sink, by kind. See the table below. |
+| `validators`      | Tells whether one argument is safe for the sink kinds in `kinds`.                 | The same rules.                                                        |
+| `rateLimiters`    | Limits attempts on a route: middleware, a guard, or a function the handler calls. | `auth-route-without-rate-limit`                                        |
+| `csrfProtections` | Rejects cross-site requests: middleware or a function the handler calls.          | `express-cookie-auth-missing-csrf`                                     |
+| `authChecks`      | Rejects a request that has no signed-in user.                                     | `server-action-missing-auth`                                           |
+
+### Sanitizers and validators
+
+A finding is covered when every traced part of the sink value passes a declared function. In `redirect(toTenantPath(a) + b)` the part `b` goes around the sanitizer, so the finding stays.
+
+A validator covers a value where the code only reaches the sink after the check accepted it:
+
+```ts
+if (!isTenantHost(target)) return res.sendStatus(400);
+res.redirect(target); // covered
+
+expectTenantHost(url); // "safeWhen": "returns"
+await fetch(url); // covered
+```
+
+- `safeWhen` is `true` by default: the function returns true for a safe value. Use `false` for a function that returns true for an unsafe value (`isBlocked`), and `"returns"` for a function that throws on an unsafe value.
+- `argument` is the zero-based position of the checked argument. It is the first argument by default.
+- A validator that returns a promise counts only where it is awaited: `if (await isListed(target))`. Without `await` the promise is always truthy and a rejection comes too late.
+- The validated value must reach the sink as it was checked. It must not be assigned again, and unless its type is a string or another primitive, it must not be changed or passed to another function between the check and the sink.
+
+Loadwise follows the value through `const` variables, string building, object and array literals with their fields, and up to three calls back to the callers of the function that holds the sink. It stops at anything else, and the finding then stays:
+
+- **A call after the declared function.** `decodeURIComponent(toTenantPath(a))` is not covered, and neither is a value that is decoded, parsed, replaced or turned into a `URL` after a validator accepted it. Only `String(value)`, `toString()`, `join` with a fixed separator and `concat` keep the cover. Call the declared function last.
+- **An object or array that is changed.** `const parts = [toTenantPath(a)]` is covered until the code writes to `parts`, calls a method that changes it, copies it or passes it to another function.
+- **A field of a sanitizer's result.** The declaration covers the returned value, not `result.original`.
+- **A project function that wraps a sanitizer.** Declare the wrapper too.
+
+`kinds` uses the sink kinds of the taint engine:
+
+| Kind                | Rules                                                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `redirect`          | `open-redirect`                                                                                                                                                                              |
+| `url`               | `ssrf-request-url`, `ssrf-redirect-bypass`                                                                                                                                                   |
+| `path`              | `path-traversal`                                                                                                                                                                             |
+| `archive-path`      | `zip-slip-extraction`                                                                                                                                                                        |
+| `sql`               | SQL rules that trace request data, such as `mysql-dynamic-query-text`, `sequelize-dynamic-query-text`, `typeorm-dynamic-query-text`, `knex-raw-dynamic-text` and `prisma-raw-unsafe-dynamic` |
+| `nosql`             | `nosql-operator-injection`                                                                                                                                                                   |
+| `shell`             | `command-injection`                                                                                                                                                                          |
+| `executable`        | `request-selected-executable`                                                                                                                                                                |
+| `code`              | `code-injection`, `vm-sandbox-escape`                                                                                                                                                        |
+| `template`          | `template-injection`                                                                                                                                                                         |
+| `ldap`              | `ldap-filter-injection`                                                                                                                                                                      |
+| `xpath`             | `xpath-injection`                                                                                                                                                                            |
+| `regex`             | `regex-from-input`                                                                                                                                                                           |
+| `regex-subject`     | `regex-catastrophic-backtracking`                                                                                                                                                            |
+| `html`              | `reflected-xss-response`                                                                                                                                                                     |
+| `header`            | `raw-content-disposition-filename`                                                                                                                                                           |
+| `proto-key`         | `prototype-pollution`                                                                                                                                                                        |
+| `mass-assignment`   | `mass-assignment`                                                                                                                                                                            |
+| `trust-boundary`    | `trust-boundary-violation`                                                                                                                                                                   |
+| `secret-comparison` | `secret-compared-non-constant-time`                                                                                                                                                          |
+
+A sanitizer declared for one kind does not cover another. A function that makes a URL safe to redirect to is not, by that declaration, safe to fetch: list both kinds if it is.
+
+### Rate limiters, CSRF protections and authentication checks
+
+A route is covered when a declared function runs before the route's own work on every request:
+
+- **Ahead of the handler.** Middleware passed before the handler (`app.post('/login', attemptsGuard, handler)`), a mount earlier in the same chain, `@UseGuards`, `@UseInterceptors` or a declared decorator on a Nest handler or its controller, or a call that wraps the handler (`export const action = withViewer(handler)`). Middleware listed after the handler does not count.
+- **First in the handler.** A call the handler, or the function the route names as its handler, makes on every path before anything other than reading and parsing the request. A call inside a branch, a loop or a `try` whose `catch` carries on does not count, and neither does one that comes after other calls. A mention that is not a call never counts, and a check that returns a promise, or may return one, counts only when it is awaited, or returned with the rest of the work chained onto it with `then`. Work chained with `finally` runs even when the check rejects, so it does not count.
+- **Mounted for every route.** `use`, `register`, `addHook`, `middleware` or `useGlobalGuards` on an app or router, Nest `apply(...).forRoutes('*')`, a Nest `APP_GUARD` or `APP_INTERCEPTOR` provider, or what the framework's middleware file exports (Next `middleware.ts`, SvelteKit `hooks.server.ts`, Nuxt `server/middleware`, Adonis `start/kernel.ts`).
+
+```ts
+export async function action({ request, params }) {
+  const form = await request.formData(); // reading the request
+  await requireViewer(request); // covered: runs first, on every path
+  await db.note.delete({ where: { id: params.id } });
+}
+
+export async function action({ request, params }) {
+  if (params.preview) await requireViewer(request); // not covered: only some requests
+  await db.note.delete({ where: { id: params.id } });
+}
+```
+
+A mount counts from any file, because Loadwise cannot always tell which router a mount reaches. The reason then gives the mount's location and asks you to confirm that it runs before the route. Three mounts never count: one limited to a path (`app.use('/admin', guard)`, a `prefix` option, `forRoutes('admin')`), or that may be because its first argument or its options are computed (`app.use(adminPrefix(), guard)`, `register(guard, options)`), one the route's own file registers after the route, and framework middleware that exports a `matcher`.
+
+## Reading the result
+
+Run with `--all-findings` to see what a declaration covered. Each covered finding names the declaration, its position in the config and the place it applies:
+
+```text
+The value passes through ./src/lib/urls#toTenantPath at src/routes/exit.ts:14, which security.models.sanitizers[0] declares safe for `redirect` sinks.
+```
+
+A finding that stays visible after you declared a helper means some part of the value, or the route, is not covered by it. Check the trace of the finding for the part that goes around the helper.
+
+## Review declarations like code
+
+A declaration is a claim that a function is safe, and Loadwise does not check the claim. A sanitizer that misses a case hides every finding it covers. Keep the list short, declare a function only for the sink kinds it was written for, and review changes to `security.models` as you review changes to the functions themselves.
+
+An invalid declaration stops the scan with a config error that names the entry, for example an unknown sink kind or a `module` path outside the project. A declaration whose module or export matches nothing has no effect, and the scan says so once on stderr:
+
+```text
+security.models.sanitizers[0] (./src/lib/urls#toTenantPath) matched nothing in this scan; check the module path and export name.
+```
+
+A project path that no scanned file matches, or an export the file never defines, is always reported. A declaration that resolves but is used by no code is reported only on a full scan, because `--staged`, `--changed-since`, `--workspace` and scans of named files see only part of the project.
+
+## Let Loadwise suggest a declaration
+
+When you have dismissed the same finding several times as a false positive, the cause is often one project helper. If at least three saved false-positive verdicts for a rule that models cover go through the same helper defined inside the project (not in `node_modules`), `loadwise agent triage` and `loadwise agent verdicts stats` print a ready-to-paste entry, labelled as a suggestion to review:
+
+```text
+Suggested security.models entry (a suggestion to review; Loadwise never applies it): 3 false-positive verdicts for open-redirect go through toTenantPath in ./src/lib/urls.
+  {
+    "security": { "models": { "sanitizers": [ { "module": "./src/lib/urls", "export": "toTenantPath", "kinds": ["redirect"] } ] } }
+  }
+```
+
+Loadwise never edits your config. Verdicts only show that the helper appeared in the flagged code, not that it neutralises every value, so add the entry only after you have read the helper. See [Agent triage](/agent-triage).
+
+`security.models` needs a Loadwise CLI that knows the section. Older CLIs reject the config before running, so upgrade CI and editor integrations first.
+
+## Other ways to handle a finding
+
+- [`security.trustedBindings`](/configuration#security-review-guidance) adds a verification prompt to a finding and leaves it visible.
+- `rules` and `overrides` in the [configuration](/configuration) turn a rule off or change its level.
+- [False positives](/false-positives) covers dismissing a single finding and reporting a wrong one.
