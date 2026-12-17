@@ -5,44 +5,40 @@
 // makes the finding default. Assembled text with no traced part is
 // contextual: it is usually an internal identifier or a placeholder list, and only a reader can
 // tell.
-import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
-import { analyzeFragment } from '../../performance/datastores/pg-fragments.js';
-import { operandsOf, isFixedMapLookup, isValidatedIdentifier } from '../pg-identifier-guards.js';
-import { declaredPropertyTypeImport } from '../bindings.js';
-import { isPrunedType } from '../taint/sanitizers.js';
-import { assignmentsTo } from '../taint/guards.js';
+import { ts } from '../../shared/analysis/compiler.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { staticPropertyName } from '../../shared/analysis/ast-semantics.js';
+import { declaredPropertyTypeImport, importedFrom } from '../bindings.js';
 import { sourceSuffix, reportTraced, methodName, calledExport, createdBy } from './shared.js';
 import { libraryMessages, librarySqlMethods, libraryTextTargets } from './sql-libraries.js';
 import type { SqlTextTarget } from './sql-libraries.js';
-import { isMysqlEscape, isMysqlFactory, isMysqlModule } from './mysql-clients.js';
+import { isMysqlFactory, isMysqlModule } from './mysql-clients.js';
+import {
+  hasModule,
+  isBuiltInArrayReceiver,
+  isPlaceholderList,
+  isSequelizeInstance,
+  localValues,
+  maxVariableDepth,
+  receiverOf,
+  sequelizeModules,
+  unresolvedParts,
+} from './sql-fixed-text.js';
 import type {
-  BinaryExpression,
+  Block,
   CallExpression,
   Expression,
-  Identifier,
   NewExpression,
   Node,
-  PropertyDeclaration,
+  ParameterDeclaration,
+  VariableDeclaration,
 } from 'typescript';
-import type {
-  CheckerAdapter,
-  LibraryCall,
-  RuleContext,
-  SecurityRuleContext,
-  SymbolAdapter,
-  Trace,
-} from '../../shared/types.js';
-
-type PlaceholderContext = Pick<RuleContext, 'checker'> & {
-  libraryCall?: SecurityRuleContext['libraryCall'];
-};
+import type { LibraryCall, SecurityRuleContext, Trace } from '../../shared/types.js';
 
 const untracedReason =
   'No request value was traced into this SQL text; confirm every runtime part is a fixed or allowlisted fragment.';
-const maxVariableDepth = 4;
-// Private fields whose writes are being checked, so `this.x = this.x + 'a'` does not recurse
-// forever.
-const fieldsInProgress = new Set<SymbolAdapter>();
+const inlinedBindingsReason =
+  "A Knex builder's `toQuery()` or `toString()` inlines its bound values into this SQL text and no request value was traced into them; confirm they are fixed, or pass `toSQL()`'s sql and bindings separately.";
 
 const prismaUnsafeMethods = new Set(['$queryRawUnsafe', '$executeRawUnsafe']);
 const typeormBuilderMethods = new Set([
@@ -81,7 +77,6 @@ const knexRawMethods = new Set([
   'joinRaw',
   'fromRaw',
 ]);
-const sequelizeModules = new Set(['sequelize', 'sequelize-typescript']);
 const allSqlMethods = new Set([
   ...prismaUnsafeMethods,
   'raw',
@@ -110,323 +105,6 @@ const messages: Record<string, (suffix: string) => string> = {
   ...libraryMessages,
 };
 
-function hasModule(modules: ReadonlySet<string>, module: string | undefined) {
-  return module !== undefined && modules.has(module);
-}
-
-function isAssembled(node: Node) {
-  return (
-    ts.isTemplateExpression(node) ||
-    (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)
-  );
-}
-
-function isFixedPart(part: Expression, call: CallExpression, context: PlaceholderContext): boolean {
-  const { checker } = context;
-  if (analyzeFragment(part, checker) !== undefined || isPrunedType(part, checker)) return true;
-  if (isPlaceholderList(part, call, context) || isSequelizeEscape(part, context) || isMysqlEscape(part, context))
-    return true;
-  if (ts.isIdentifier(part) && isLiteralLoopElement(part, checker)) return true;
-  if (isFixedPrivateField(part, call, context) || isFixedMapLookup(part, checker)) return true;
-  return ts.isIdentifier(part) && isValidatedIdentifier(part, call, checker);
-}
-
-// Fixed text, or text assembled only from fixed parts.
-function isFixedText(value: Expression, call: CallExpression, context: PlaceholderContext, depth: number) {
-  return isFixedPart(value, call, context) || unresolvedParts(value, call, context, depth + 1)?.length === 0;
-}
-
-function isFixedPlaceholderCallback(
-  callbackNode: Expression,
-  call: CallExpression,
-  context: PlaceholderContext,
-): boolean {
-  const callback = ts.skipOuterExpressions(callbackNode);
-  if (!(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return false;
-  const body = ts.isBlock(callback.body)
-    ? callback.body.statements.length === 1 && ts.isReturnStatement(callback.body.statements[0])
-      ? callback.body.statements[0].expression
-      : undefined
-    : callback.body;
-  if (!body) return false;
-  const [element] = callback.parameters;
-  if (element && !(ts.isIdentifier(element.name) && !isNameUsedIn(element.name, body))) return false;
-  if (isFixedPart(body, call, context)) return true;
-  // The second parameter is the element's index, a number even when the array is typed `any`.
-  const index = callback.parameters[1];
-  const isIndex = (part: Expression) =>
-    !!index && ts.isIdentifier(part) && context.checker.getSymbolAtLocation(part)?.valueDeclaration === index;
-  return unresolvedParts(body, call, context, maxVariableDepth - 1)?.every(isIndex) ?? false;
-}
-
-// `ids.map(() => '?').join(', ')`, `Array(n).fill('?').join(', ')`,
-// `Array.from({ length: n }, () => '?').join(', ')`, or `ids.map((_, i) => '$' + (i + 1))`:
-// one placeholder per value, built without reading dynamic element values.
-function isPlaceholderList(node: Expression, call: CallExpression, context: PlaceholderContext) {
-  let list = ts.skipOuterExpressions(node);
-  if (ts.isCallExpression(list) && methodName(list) === 'join') {
-    const [separator] = list.arguments;
-    if (separator && !isFixedPart(separator, call, context)) return false;
-    const joined = receiverOf(list);
-    if (!joined) return false;
-    list = ts.skipOuterExpressions(joined);
-  }
-  if (!ts.isCallExpression(list)) return false;
-  const method = methodName(list);
-  if ((method === 'fill' || method === 'map') && !isBuiltInArrayReceiver(list, context)) return false;
-  if (method === 'fill' && list.arguments.length === 1) {
-    return isFixedPart(list.arguments[0], call, context);
-  }
-  if (method === 'from' && list.arguments.length === 2) {
-    const receiver = receiverOf(list);
-    const root = receiver && ts.skipOuterExpressions(receiver);
-    if (root && ts.isIdentifier(root) && root.text === 'Array' && isBuiltInArrayFrom(list, root, context)) {
-      return isFixedPlaceholderCallback(list.arguments[1], call, context);
-    }
-  }
-  if (method !== 'map' || list.arguments.length !== 1) return false;
-  return isFixedPlaceholderCallback(list.arguments[0], call, context);
-}
-
-// A custom `map` or `fill` can return runtime text without calling its callback, so a method the
-// project or a package declares loses the placeholder-list exemption; the language's own array
-// methods and an unresolved call (plain JavaScript, loose request types) keep it.
-function isBuiltInArrayReceiver(list: CallExpression, context: PlaceholderContext) {
-  const callee = ts.skipOuterExpressions(list.expression);
-  if (!ts.isPropertyAccessExpression(callee)) return false;
-  const method = context.checker.getSymbolAtLocation(callee.name);
-  return !method?.declarations?.some((declaration) => !isDefaultLibrary(context.checker, declaration.getSourceFile()));
-}
-
-// A project-declared `Array` or `from` can return runtime text without calling its callback.
-function isBuiltInArrayFrom(list: CallExpression, array: Identifier, context: PlaceholderContext) {
-  const isProjectDeclared = (symbol: ReturnType<PlaceholderContext['checker']['getSymbolAtLocation']>) =>
-    symbol?.declarations?.some((declaration) => !declaration.getSourceFile().isDeclarationFile);
-  return !isProjectDeclared(context.checker.getSymbolAtLocation(array)) && isBuiltInArrayReceiver(list, context);
-}
-
-// Any identifier with the same text counts as a use, shadowed or not, so the answer errs towards
-// "used".
-function isNameUsedIn(name: Identifier, body: Node) {
-  return Boolean(
-    (function visit(node: Node): boolean | undefined {
-      return (ts.isIdentifier(node) && node.text === name.text) || ts.forEachChild(node, visit);
-    })(body),
-  );
-}
-
-// `sequelize.escape(value)` quotes the value as an SQL literal.
-function isSequelizeEscape(node: Expression, context: PlaceholderContext) {
-  if (!context.libraryCall) return false;
-  const escape = ts.skipOuterExpressions(node);
-  return (
-    ts.isCallExpression(escape) &&
-    methodName(escape) === 'escape' &&
-    isSequelizeInstance(receiverOf(escape), context.libraryCall(escape), context)
-  );
-}
-
-// An array literal of string and number literals, or of tuples of them.
-function isLiteralArray(node: Node | undefined): boolean {
-  const array = node && ts.skipOuterExpressions(node);
-  return (
-    !!array &&
-    ts.isArrayLiteralExpression(array) &&
-    array.elements.every((element) => {
-      const value = ts.skipOuterExpressions(element);
-      return ts.isStringLiteralLike(value) || ts.isNumericLiteral(value) || isLiteralArray(value);
-    })
-  );
-}
-
-// The array a `for...of` iterates: an array literal, a `const` bound to one, or a `readonly` field
-// initialised with one.
-function iteratedArray(expression: Expression, checker: CheckerAdapter): Expression | undefined {
-  const iterated = ts.skipOuterExpressions(expression);
-  if (ts.isArrayLiteralExpression(iterated)) return iterated;
-  const isField = ts.isPropertyAccessExpression(iterated) && iterated.expression.kind === ts.SyntaxKind.ThisKeyword;
-  if (!ts.isIdentifier(iterated) && !isField) return;
-  const declaration = checker.getSymbolAtLocation(isField ? iterated.name : iterated)?.valueDeclaration;
-  if (!declaration) return;
-  const symbol = checker.getSymbolAtLocation(isField ? iterated.name : iterated);
-  if (ts.isVariableDeclaration(declaration) && declaration.parent.flags & ts.NodeFlags.Const)
-    return symbol && hasElementWrites(declaration, symbol, checker) ? undefined : declaration.initializer;
-  if (!ts.isPropertyDeclaration(declaration)) return;
-  const readonly = declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword);
-  if (!readonly || (symbol && hasElementWrites(declaration, symbol, checker))) return;
-  return declaration.initializer;
-}
-
-// The methods that can put a new value into the array; `pop`, `sort` and the like only remove or
-// reorder its literal elements.
-const arrayMutatingMethods = new Set(['push', 'unshift', 'splice', 'fill']);
-
-function mutatingMethodName(access: Node): string | undefined {
-  if (ts.isPropertyAccessExpression(access)) return access.name.text;
-  if (!ts.isElementAccessExpression(access)) return;
-  const key = ts.skipOuterExpressions(access.argumentExpression);
-  return ts.isStringLiteralLike(key) ? key.text : undefined;
-}
-
-// `const` and `readonly` only pin the binding: `TABLES[0] = x`, `TABLES.push(x)` or
-// `TABLES['push'](x)` still changes the elements, as does a write through `const alias = TABLES`, so
-// an alias counts as a write. Passing the array to another function is not tracked.
-function hasElementWrites(declaration: Node, symbol: SymbolAdapter, checker: CheckerAdapter) {
-  const refersToSymbol = (node: Expression) => {
-    const target = ts.skipOuterExpressions(node);
-    const named =
-      ts.isPropertyAccessExpression(target) && target.expression.kind === ts.SyntaxKind.ThisKeyword
-        ? target.name
-        : target;
-    return checker.getSymbolAtLocation(named) === symbol;
-  };
-  return Boolean(
-    (function visit(node: Node): boolean | undefined {
-      if (ts.isElementAccessExpression(node) && ts.isAssignmentTarget(node) && refersToSymbol(node.expression))
-        return true;
-      const method = mutatingMethodName(node);
-      if (
-        (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-        method !== undefined &&
-        arrayMutatingMethods.has(method) &&
-        refersToSymbol(node.expression)
-      )
-        return true;
-      if (isAliasing(node) && refersToSymbol(node)) return true;
-      return ts.forEachChild(node, visit);
-    })(declaration.getSourceFile()),
-  );
-}
-
-// `const alias = value` or `alias = value`: the value gets a second name that can be mutated.
-function isAliasing(node: Node): node is Expression {
-  if (!(ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))) return false;
-  // `const alias = (TABLES)` and `TABLES as string[]` still alias the array.
-  let aliased: Node = node;
-  while (aliased.parent && isTransparentWrapper(aliased.parent)) aliased = aliased.parent;
-  const parent = aliased.parent;
-  if (!parent) return false;
-  if (ts.isVariableDeclaration(parent)) return parent.initializer === aliased;
-  return (
-    ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === aliased
-  );
-}
-
-function isTransparentWrapper(node: Node) {
-  return (
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isTypeAssertionExpression(node)
-  );
-}
-
-// `for (const table of ['a', 'b'])` and `for (const [table, policy] of POLICIES)`: each value is a
-// literal.
-function isLiteralLoopElement(identifier: Identifier, checker: CheckerAdapter) {
-  let declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  while (declaration && ts.isBindingElement(declaration)) declaration = declaration.parent.parent;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const))
-    return false;
-  const loop = declaration.parent.parent;
-  return ts.isForOfStatement(loop) && isLiteralArray(iteratedArray(loop.expression, checker));
-}
-
-// `this.table` for a private field whose initializer and every `=` or `+=` in its class are fixed
-// text. Any other write (`++`, destructuring) leaves it unresolved.
-function isFixedPrivateField(node: Expression, call: CallExpression, context: PlaceholderContext) {
-  const access = ts.skipOuterExpressions(node);
-  if (!ts.isPropertyAccessExpression(access) || access.expression.kind !== ts.SyntaxKind.ThisKeyword) return false;
-  const { checker } = context;
-  const symbol = checker.getSymbolAtLocation(access.name);
-  const declaration = symbol?.valueDeclaration;
-  if (!declaration || !ts.isPropertyDeclaration(declaration)) return false;
-  const isPrivate =
-    ts.isPrivateIdentifier(declaration.name) ||
-    declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.PrivateKeyword);
-  if (!symbol || !isPrivate || fieldsInProgress.has(symbol)) return false;
-  fieldsInProgress.add(symbol);
-  try {
-    return fieldValuesAreFixed(declaration, symbol, call, context);
-  } finally {
-    fieldsInProgress.delete(symbol);
-  }
-}
-
-function fieldValuesAreFixed(
-  declaration: PropertyDeclaration,
-  symbol: SymbolAdapter,
-  call: CallExpression,
-  context: PlaceholderContext,
-) {
-  const { checker } = context;
-  const values: Expression[] = declaration.initializer ? [declaration.initializer] : [];
-  let otherWrite = false;
-  (function visit(child: Node): void {
-    if (ts.isPropertyAccessExpression(child) && checker.getSymbolAtLocation(child.name) === symbol) {
-      if (ts.isAssignmentTarget(child)) {
-        const assignment = child.parent;
-        if (ts.isBinaryExpression(assignment) && assignment.left === child && isPlainOrAppend(assignment))
-          values.push(assignment.right);
-        else otherWrite = true;
-      }
-    }
-    // `this['table'] = x` writes the field without a property access; a computed key may name any field.
-    if (ts.isElementAccessExpression(child) && child.expression.kind === ts.SyntaxKind.ThisKeyword) {
-      const key = child.argumentExpression;
-      const namesOtherField = ts.isStringLiteralLike(key) && key.text !== symbol.name;
-      // A computed key cannot name an ECMAScript `#private` field.
-      const canWriteField = !ts.isPrivateIdentifier(declaration.name) && !namesOtherField;
-      if (ts.isAssignmentTarget(child) && canWriteField) otherWrite = true;
-    }
-    ts.forEachChild(child, visit);
-  })(declaration.parent);
-  return !otherWrite && values.length > 0 && values.every((value) => isFixedText(value, call, context, 0));
-}
-
-function isPlainOrAppend(assignment: BinaryExpression) {
-  const kind = assignment.operatorToken.kind;
-  return kind === ts.SyntaxKind.EqualsToken || kind === ts.SyntaxKind.PlusEqualsToken;
-}
-
-// Every value a local variable can hold: its initializer and, for `let` and `var`, each `=` and
-// `+=` in its scope.
-function localValues(identifier: Identifier, checker: CheckerAdapter): Expression[] | undefined {
-  const declaration = checker.getSymbolAtLocation(identifier)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return;
-  const values: Expression[] = declaration.initializer ? [declaration.initializer] : [];
-  if (declaration.parent.flags & ts.NodeFlags.Const) return values;
-  const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
-  if (!scope) return values;
-  for (const assignment of assignmentsTo(declaration, scope, checker)) values.push(assignment.right);
-  return values;
-}
-
-// The runtime parts of SQL text that are not provably fixed, or undefined when the text is not
-// assembled here.
-function unresolvedParts(
-  node: Expression,
-  call: CallExpression,
-  context: PlaceholderContext,
-  depth = 0,
-): Expression[] | undefined {
-  const text = ts.skipOuterExpressions(node);
-  if (isAssembled(text))
-    return operandsOf(text).flatMap((part) =>
-      isFixedPart(part, call, context) ? [] : (unresolvedParts(part, call, context, depth + 1) ?? [part]),
-    );
-  if (!ts.isIdentifier(text) || depth >= maxVariableDepth) return;
-  const values = localValues(text, context.checker);
-  // `let scope = 'SELECT ...'; scope += ' OR ...'`: every value the variable can hold is fixed.
-  if (values?.length && values.every((value) => isFixedPart(value, call, context))) return [];
-  if (!values?.some((value) => isAssembled(ts.skipOuterExpressions(value)))) return;
-  if (isFixedPart(text, call, context)) return [];
-  return values.flatMap((value) =>
-    isFixedPart(value, call, context) ? [] : (unresolvedParts(value, call, context, depth + 1) ?? [value]),
-  );
-}
-
 // Bounded fill can leave original entries in the joined text, even with a fixed replacement.
 function partialFillTrace(part: Expression, context: SecurityRuleContext) {
   const value = ts.skipOuterExpressions(part);
@@ -437,24 +115,289 @@ function partialFillTrace(part: Expression, context: SecurityRuleContext) {
   if (input && isBuiltInArrayReceiver(fill, context)) return context.taint.trace(input, 'sql');
 }
 
+// A Knex instance: built by the `knex(...)` factory, a property typed `Knex`, or an untyped `<base>.knex`.
+function isKnexInstance(receiver: Expression, context: SecurityRuleContext): boolean {
+  if (createdBy(receiver, (created) => isKnexFactory(created, context), context.checker)) return true;
+  const declared = declaredPropertyTypeImport(receiver, context.checker);
+  return (declared?.module === 'knex' && declared.exported === 'Knex') || isUntypedKnexMember(receiver, context);
+}
+
+// What a Knex builder expression is known to carry. `arguments` are the values its calls bind, which
+// `toQuery()` inlines. `fromKnex` records that some value reaching it started at Knex; `everyValueKnex`
+// that every value reaching it did, which is what makes its compiled `toSQL()` text trustworthy.
+interface KnexBuilderEvidence {
+  arguments: Expression[];
+  fromKnex: boolean;
+  everyValueKnex: boolean;
+}
+
+const knexEvidenceCache = new WeakMap<Node, KnexBuilderEvidence | undefined>();
+const knexMutationCache = new WeakMap<Node, Expression[]>();
+
+// The arguments of every call chained onto a use of `declaration`, as in a standalone
+// `query.where('id', id)`: Knex builders mutate in place, so such a call binds values without a
+// reassignment. A `clone()` starts a separate builder, so the calls after it are not collected.
+function knexMutationArguments(declaration: VariableDeclaration, context: SecurityRuleContext): Expression[] {
+  const cached = knexMutationCache.get(declaration);
+  if (cached) return cached;
+  const symbol = context.checker.getSymbolAtLocation(declaration.name);
+  const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  const collected: Expression[] = [];
+  const collectChainedCalls = (reference: Node) => {
+    let access = reference.parent;
+    while (ts.isPropertyAccessExpression(access) && access.expression === reference) {
+      const call = access.parent;
+      if (!ts.isCallExpression(call) || call.expression !== access || access.name.text === 'clone') return;
+      collected.push(...call.arguments);
+      reference = call;
+      access = call.parent;
+    }
+  };
+  const visit = (node: Node): void => {
+    if (
+      ts.isIdentifier(node) &&
+      node !== declaration.name &&
+      symbol &&
+      context.checker.getSymbolAtLocation(node) === symbol
+    )
+      collectChainedCalls(node);
+    ts.forEachChild(node, visit);
+  };
+  if (scope && symbol) visit(scope);
+  knexMutationCache.set(declaration, collected);
+  return collected;
+}
+
+// The builder a Knex chain (`db('t').where('id', id)`) builds, following a local builder variable
+// through its initializer, reassignments and in-place calls; undefined when no value reaching it
+// starts at Knex. `resolving` holds the variables being resolved: a write such as
+// `query = query.where(...)` extends that same builder, so it is not resolved again.
+function knexBuilderEvidence(
+  expression: Expression,
+  context: SecurityRuleContext,
+  resolving: Set<Node>,
+): KnexBuilderEvidence | undefined {
+  const returnedBuilder = projectReturnedBuilder(expression, context, resolving);
+  if (returnedBuilder) return returnedBuilder;
+  const collected: Expression[] = [];
+  let node = ts.skipOuterExpressions(expression);
+  let isKnex = false;
+  while (ts.isCallExpression(node) || ts.isPropertyAccessExpression(node)) {
+    if (ts.isCallExpression(node)) {
+      collected.push(...node.arguments);
+      isKnex ||= context.libraryCall(node)?.module === 'knex';
+    } else isKnex ||= isKnexInstance(node, context);
+    node = ts.skipOuterExpressions(node.expression);
+  }
+  const declaration = ts.isIdentifier(node) ? context.checker.getSymbolAtLocation(node)?.valueDeclaration : undefined;
+  if (declaration && resolving.has(declaration))
+    return { arguments: collected, fromKnex: isKnex, everyValueKnex: true };
+  // A local builder variable is followed first: its initializer holds the bindings, and a typed
+  // builder variable would otherwise already count as a Knex instance with none.
+  const values =
+    ts.isIdentifier(node) && resolving.size < maxVariableDepth ? localValues(node, context.checker) : undefined;
+  if (values && declaration && ts.isVariableDeclaration(declaration)) {
+    resolving.add(declaration);
+    const alternatives = values.map((value) => knexBuilderEvidence(value, context, resolving));
+    resolving.delete(declaration);
+    // A value the variable takes from elsewhere does not clear the bindings a Knex-built value carries.
+    const built = alternatives.filter((evidence): evidence is KnexBuilderEvidence => evidence !== undefined);
+    if (built.some((evidence) => evidence.fromKnex))
+      return {
+        arguments: [
+          ...collected,
+          ...built.flatMap((evidence) => evidence.arguments),
+          ...knexMutationArguments(declaration, context),
+        ],
+        fromKnex: true,
+        everyValueKnex: built.length === alternatives.length && built.every((evidence) => evidence.everyValueKnex),
+      };
+  }
+  if (isKnex || isKnexInstance(node, context) || isAnnotatedKnexBuilder(node, context))
+    return { arguments: collected, fromKnex: true, everyValueKnex: true };
+}
+
+// A parameter or variable annotated `Knex.QueryBuilder` with `Knex` imported from `knex`: the
+// annotation names the builder even when the package types are not installed. An initializer or a
+// write can still put any value behind the annotation (`= {...} as any`), so only a binding that
+// takes its value from its caller, unchanged, is trusted.
+function isAnnotatedKnexBuilder(node: Expression, context: SecurityRuleContext): boolean {
+  if (!ts.isIdentifier(node)) return false;
+  const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
+  if (!declaration || !(ts.isParameter(declaration) || ts.isVariableDeclaration(declaration))) return false;
+  if (declaration.initializer || !ts.isIdentifier(declaration.name) || isWritten(declaration, context)) return false;
+  const type = declaration.type;
+  if (!type || !ts.isTypeReferenceNode(type) || !ts.isQualifiedName(type.typeName)) return false;
+  const { left, right } = type.typeName;
+  const namespace = importedFrom(left, context.checker);
+  return namespace?.module === 'knex' && namespace.exported === 'Knex' && right.text === 'QueryBuilder';
+}
+
+// Whether any assignment, destructuring or update in the binding's scope writes to it.
+function isWritten(declaration: ParameterDeclaration | VariableDeclaration, context: SecurityRuleContext): boolean {
+  const symbol = context.checker.getSymbolAtLocation(declaration.name);
+  const scope = ts.findAncestor(declaration, (node: Node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  if (!symbol || !scope) return true;
+  const writes = (node: Node): boolean =>
+    (ts.isIdentifier(node) && ts.isAssignmentTarget(node) && context.checker.getSymbolAtLocation(node) === symbol) ||
+    (ts.forEachChild(node, (child) => writes(child) || undefined) ?? false);
+  return writes(scope);
+}
+
+// `applyFilter(knex, query).query`: a project function every return of which hands back a Knex
+// builder in that property, as a filter helper returning `{ query: rootQuery }` does.
+function projectReturnedBuilder(
+  expression: Expression,
+  context: SecurityRuleContext,
+  resolving: Set<Node>,
+): KnexBuilderEvidence | undefined {
+  const member = ts.skipOuterExpressions(expression);
+  if (!ts.isPropertyAccessExpression(member)) return;
+  const call = ts.skipOuterExpressions(member.expression);
+  const fn = ts.isCallExpression(call) ? projectFunctionBody(call.expression, context) : undefined;
+  if (!fn || resolving.has(fn) || resolving.size >= maxVariableDepth) return;
+  const builders = returnedExpressions(fn).map((returned) => returnedProperty(returned, member.name.text));
+  if (!builders.length || builders.some((builder) => builder === undefined)) return;
+  resolving.add(fn);
+  const evidence = builders.map((builder) => builder && knexBuilderEvidence(builder, context, resolving));
+  resolving.delete(fn);
+  if (!evidence.every((entry) => entry?.fromKnex && entry.everyValueKnex)) return;
+  return { arguments: evidence.flatMap((entry) => entry?.arguments ?? []), fromKnex: true, everyValueKnex: true };
+}
+
+// The block body of the project function a callee names, followed through an import.
+function projectFunctionBody(callee: Expression, context: SecurityRuleContext): Block | undefined {
+  const name = ts.skipOuterExpressions(callee);
+  if (!ts.isIdentifier(name)) return;
+  let symbol = context.checker.getSymbolAtLocation(name);
+  if (symbol && hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) symbol = context.checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration || declaration.getSourceFile().isDeclarationFile) return;
+  return ts.isFunctionDeclaration(declaration) && !declaration.asteriskToken ? declaration.body : undefined;
+}
+
+// The values a function body returns, skipping the returns of functions nested inside it.
+function returnedExpressions(body: Block): (Expression | undefined)[] {
+  const values: (Expression | undefined)[] = [];
+  const visit = (node: Node): void => {
+    if (ts.isFunctionLike(node) || ts.isClassLike(node)) return;
+    if (ts.isReturnStatement(node)) values.push(node.expression);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return values;
+}
+
+// `query` in `return { query: rootQuery, hasJoins }`; undefined for any other returned shape, including
+// a literal whose spread or dynamic key could supply another `query`. A second static key such as
+// `['query']` or `'query'` makes the match ambiguous.
+function returnedProperty(returned: Expression | undefined, name: string): Expression | undefined {
+  const value = returned && ts.skipOuterExpressions(returned);
+  if (!value || !ts.isObjectLiteralExpression(value)) return;
+  const canHideName = value.properties.some(
+    (property) =>
+      ts.isSpreadAssignment(property) ||
+      (property.name && ts.isComputedPropertyName(property.name) && staticPropertyName(property.name) === undefined),
+  );
+  if (canHideName) return;
+  const matches = value.properties.filter((property) => property.name && staticPropertyName(property.name) === name);
+  const [property] = matches;
+  return matches.length === 1 && ts.isPropertyAssignment(property) ? property.initializer : undefined;
+}
+
+// The evidence for one builder expression, computed once: the tracer and the contextual reason both
+// ask for the same builder.
+function knexBuilder(expression: Expression, context: SecurityRuleContext): KnexBuilderEvidence | undefined {
+  if (knexEvidenceCache.has(expression)) return knexEvidenceCache.get(expression);
+  const evidence = knexBuilderEvidence(expression, context, new Set());
+  const result = evidence && { ...evidence, arguments: [...new Set(evidence.arguments)] };
+  knexEvidenceCache.set(expression, result);
+  return result;
+}
+
+// `builder.toQuery()` and `builder.toString()` inline the builder's bound values into SQL text, so a
+// request value bound with `where('id', value)` reaches the raw text unparameterized.
+// The values a Knex builder inlines here, or undefined when the part is not `toQuery()` / `toString()`
+// on a Knex builder.
+function inlinedBuilderArguments(part: Expression, context: SecurityRuleContext): Expression[] | undefined {
+  const value = ts.skipOuterExpressions(part);
+  if (!ts.isCallExpression(value) || value.arguments.length) return;
+  const method = methodName(value);
+  if (method !== 'toQuery' && method !== 'toString') return;
+  const builder = receiverOf(value);
+  return builder && knexBuilder(builder, context)?.arguments;
+}
+
+// `builder.toSQL()` on a Knex builder, the call that compiles it into placeholder text, read directly
+// or through a `const compiled = builder.toSQL()` binding. Every value that can reach the builder must
+// start at Knex: a single foreign value could supply its own `toSQL()`.
+function compiledKnexBuilder(node: Expression | undefined, context: SecurityRuleContext, depth = 0): boolean {
+  const value = node && ts.skipOuterExpressions(node);
+  if (value && ts.isIdentifier(value) && depth < maxVariableDepth) {
+    const declaration = context.checker.getSymbolAtLocation(value)?.valueDeclaration;
+    const isStable =
+      declaration && ts.isVariableDeclaration(declaration) && hasBitFlag(declaration.parent.flags, ts.NodeFlags.Const);
+    return !!isStable && compiledKnexBuilder(declaration.initializer, context, depth + 1);
+  }
+  if (!value || !ts.isCallExpression(value) || value.arguments.length || methodName(value) !== 'toSQL') return false;
+  const builder = receiverOf(value);
+  return builder !== undefined && knexBuilder(builder, context)?.everyValueKnex === true;
+}
+
+// `const { sql } = builder.toSQL()` or `builder.toSQL().sql`: Knex compiles the builder into text with
+// `?` placeholders and returns the bound values separately, so the text itself holds no request value.
+function isCompiledBuilderSql(part: Expression, context: SecurityRuleContext): boolean {
+  const value = ts.skipOuterExpressions(part);
+  if (ts.isPropertyAccessExpression(value))
+    return value.name.text === 'sql' && compiledKnexBuilder(value.expression, context);
+  if (!ts.isIdentifier(value)) return false;
+  const declaration = context.checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (!declaration || !ts.isBindingElement(declaration) || !ts.isObjectBindingPattern(declaration.parent)) return false;
+  const key = declaration.propertyName ?? declaration.name;
+  const variable = declaration.parent.parent;
+  return (
+    ts.isIdentifier(key) &&
+    key.text === 'sql' &&
+    ts.isVariableDeclaration(variable) &&
+    hasBitFlag(variable.parent.flags, ts.NodeFlags.Const) &&
+    compiledKnexBuilder(variable.initializer, context)
+  );
+}
+
+function inlinedBindingTrace(part: Expression, context: SecurityRuleContext): Trace | undefined {
+  for (const argument of inlinedBuilderArguments(part, context) ?? []) {
+    if (ts.isSpreadElement(argument)) continue;
+    const trace = context.taint.trace(argument, 'sql');
+    if (trace) return trace;
+  }
+}
+
+function partTrace(part: Expression, context: SecurityRuleContext): Trace | undefined {
+  return context.taint.trace(part, 'sql') ?? partialFillTrace(part, context) ?? inlinedBindingTrace(part, context);
+}
+
 // { trace } when the SQL text argument is dynamic (trace undefined when no part reaches the
-// request), else undefined.
+// request), else undefined. `inlinesBindings` marks untraced text that holds a Knex builder's
+// inlined values, which the reviewer should check rather than the literal fragments.
 function dynamicText(
   argument: Expression,
   call: CallExpression,
   context: SecurityRuleContext,
-): { trace: Trace | undefined } | undefined {
-  const parts = unresolvedParts(argument, call, context);
-  if (parts === undefined) {
-    const trace = context.taint.trace(argument, 'sql') ?? partialFillTrace(argument, context);
-    return trace && { trace };
+): { trace: Trace | undefined; inlinesBindings?: boolean } | undefined {
+  const assembledParts = unresolvedParts(argument, call, context);
+  if (assembledParts === undefined) {
+    if (isCompiledBuilderSql(argument, context)) return;
+    const trace = partTrace(argument, context);
+    if (trace) return { trace };
+    return inlinedBuilderArguments(argument, context) ? { trace: undefined, inlinesBindings: true } : undefined;
   }
+  const parts = assembledParts.filter((part) => !isCompiledBuilderSql(part, context));
   if (!parts.length) return;
   for (const part of parts) {
-    const trace = context.taint.trace(part, 'sql') ?? partialFillTrace(part, context);
+    const trace = partTrace(part, context);
     if (trace) return { trace };
   }
-  return { trace: undefined };
+  return { trace: undefined, inlinesBindings: parts.some((part) => inlinedBuilderArguments(part, context)) };
 }
 
 function checkText(
@@ -474,20 +417,15 @@ function checkTarget(
   if (!argument || ts.isSpreadElement(argument)) return;
   const dynamic = dynamicText(argument, call, context);
   if (!dynamic || (tracedOnly && !dynamic.trace)) return;
-  const { trace } = dynamic;
+  const { trace, inlinesBindings } = dynamic;
   reportTraced(
     context,
     argument,
     ruleId,
     messages[ruleId](sourceSuffix(trace)),
     trace,
-    trace ? undefined : untracedReason,
+    trace ? undefined : inlinesBindings ? inlinedBindingsReason : untracedReason,
   );
-}
-
-function receiverOf(call: CallExpression): Expression | undefined {
-  const callee = ts.skipOuterExpressions(call.expression);
-  return ts.isPropertyAccessExpression(callee) ? callee.expression : undefined;
 }
 
 function prismaText(call: CallExpression, method: string): Expression | undefined {
@@ -628,25 +566,6 @@ function mysqlText(
     isMysqlModule(library?.module) ||
     createdBy(receiverOf(call), (created) => isMysqlFactory(created, context.libraryCall), context.checker);
   return recognised ? call.arguments[0] : undefined;
-}
-
-// `sequelize.query(...)`: the receiver is named `sequelize`, is typed or imported from Sequelize,
-// or was created with `new Sequelize(...)`.
-function isSequelizeInstance(
-  receiver: Expression | undefined,
-  library: LibraryCall | undefined,
-  context: PlaceholderContext,
-): boolean {
-  if (hasModule(sequelizeModules, library?.module)) return true;
-  if (!receiver) return false;
-  const node = ts.skipOuterExpressions(receiver);
-  const name = ts.isIdentifier(node) ? node.text : ts.isPropertyAccessExpression(node) ? node.name.text : undefined;
-  if (name === 'sequelize') return true;
-  return createdBy(
-    node,
-    (created) => ts.isNewExpression(created) && hasModule(sequelizeModules, context.libraryCall?.(created)?.module),
-    context.checker,
-  );
 }
 
 function sequelizeText(

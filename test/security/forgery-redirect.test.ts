@@ -129,3 +129,15 @@ test('open-redirect keeps host-allowlisted URL.href and URL.toString() quiet but
     [15],
   );
 });
+
+test('request data after a stored value in the target does not confirm the redirect', () => {
+  const preamble = 'declare const db: { getDoc(id: string): Promise<{ urlId: string; id: string }> };';
+  const stored = expressRoute(
+    'const doc = await db.getDoc(req.params.urlId); const preferred = doc.urlId || doc.id; ' +
+      'const target = `/${preferred}${req.params.remainder}`; res.redirect(target);',
+    preamble,
+  ).replace('(req, res) =>', 'async (req, res) =>');
+  for (const finding of findings(stored)) assert.equal(finding.confidence, undefined);
+  const [leading] = findings(expressRoute('res.redirect(`/${req.query.next}`);'));
+  assert.equal(leading.confidence, 'confirmed');
+});

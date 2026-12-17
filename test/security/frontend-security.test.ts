@@ -144,6 +144,74 @@ test('dom-xss-sink: constants, numbers, escaped and sanitized values are clean',
   }
 });
 
+test('dom-xss-sink: a translation call is clean unless it turns interpolation escaping off', () => {
+  const files = {
+    'node_modules/react-i18next/index.d.ts':
+      'export declare function useTranslation(): { t(key: string, options?: object): string };',
+  };
+  const header =
+    "import { useTranslation } from 'react-i18next';\ndeclare const el: HTMLElement;\nconst { t } = useTranslation();\n";
+  const clean = [
+    "el.innerHTML = t('k', { name: location.hash });",
+    "el.innerHTML = t('k', { name: location.hash, interpolation: { escapeValue: true } });",
+    "el.innerHTML = t('k', { interpolation: { escapeValue: false } });",
+  ];
+  for (const body of clean) assert.equal(findingsOf('dom-xss-sink', header + body, files).length, 0, body);
+  const unescaped = "el.innerHTML = t('k', { name: location.hash, interpolation: { escapeValue: false } });";
+  assert.equal(findingsOf('dom-xss-sink', header + unescaped, files).length, 1);
+});
+
+test('dom-xss-sink: a translation key and shorthand interpolation values are assessed', () => {
+  const files = {
+    'node_modules/react-i18next/index.d.ts':
+      'export declare function useTranslation(): { t(key: string, options?: object): string };',
+  };
+  const header =
+    "import { useTranslation } from 'react-i18next';\ndeclare const el: HTMLElement;\nconst { t } = useTranslation();\nconst name = location.hash;\n";
+  const reported = [
+    'el.innerHTML = t(location.hash);',
+    "el.innerHTML = t('k', { name, interpolation: { escapeValue: false } });",
+  ];
+  for (const body of reported) assert.equal(findingsOf('dom-xss-sink', header + body, files).length, 1, body);
+  assert.equal(findingsOf('dom-xss-sink', header + "el.innerHTML = t('k', { name });", files).length, 0);
+});
+
+test('dom-xss-sink: Angular sanitize is safe only with a SecurityContext other than NONE', () => {
+  const files = {
+    'node_modules/@angular/platform-browser/index.d.ts':
+      'export declare enum SecurityContext { NONE = 0, HTML = 1 }\nexport declare class DomSanitizer { sanitize(context: SecurityContext, value: string): string | null }',
+  };
+  const header =
+    "import { DomSanitizer, SecurityContext } from '@angular/platform-browser';\ndeclare const el: HTMLElement;\nclass View { constructor(private sanitizer: DomSanitizer) {} render() {\n";
+  const render = (body: string) => `${header}${body}\n} }`;
+  assert.equal(
+    findingsOf(
+      'dom-xss-sink',
+      render('el.innerHTML = this.sanitizer.sanitize(SecurityContext.HTML, location.hash)!;'),
+      files,
+    ).length,
+    0,
+  );
+  assert.equal(
+    findingsOf(
+      'dom-xss-sink',
+      render('el.innerHTML = this.sanitizer.sanitize(SecurityContext.NONE, location.hash)!;'),
+      files,
+    ).length,
+    1,
+  );
+});
+
+test('dom-xss-sink: a project type named MessageEvent is not a postMessage payload', () => {
+  const source = `declare const element: HTMLElement;
+    function render() {
+      interface MessageEvent { data: string }
+      const model: MessageEvent = { data: 'ready' };
+      element.innerHTML = model.data;
+    }`;
+  assert.equal(defaultFindingsOf('dom-xss-sink', source).length, 0);
+});
+
 test('dom-xss-sink: a sanitizer called through a literal member name is clean, a computed one is not', () => {
   const header =
     "import DOMPurify from 'dompurify';\nimport _ from 'lodash';\ndeclare const el: HTMLElement; declare const method: 'sanitize';\n";
@@ -234,6 +302,118 @@ test('react-dangerously-set-inner-html: a destructured prop of an arrow componen
     assert.equal(found.length, 1, view);
     assert.ok(found[0].contextualReason, view);
   }
+});
+
+test('react-dangerously-set-inner-html: a project wrapper that only returns sanitized or constant HTML is clean', () => {
+  const sanitizer = [
+    "import DOMPurify from 'dompurify';",
+    "export function sanitizeHtml(html: string) { if (!html) return ''; return DOMPurify.sanitize(html); }",
+    'export const cleanHtml = (html: string) => DOMPurify.sanitize(html);',
+    'export function passThrough(html: string) { return html; }',
+    'export function sometimesRaw(html: string, trusted: boolean) { if (trusted) return html; return DOMPurify.sanitize(html); }',
+    'export function nestedReturn(html: string) { const clean = () => DOMPurify.sanitize(html); clean(); return html; }',
+  ].join('\n');
+  const files = { ...stubs.react, ...stubs.dompurify, 'sanitize.ts': sanitizer };
+  const header =
+    "import * as React from 'react';\nimport * as wrappers from './sanitize';\nimport { sanitizeHtml, cleanHtml, passThrough, sometimesRaw, nestedReturn } from './sanitize';\n";
+  const view = (value: string) =>
+    `${header}export const V = (props: { html: string }) => <div dangerouslySetInnerHTML={{ __html: ${value} }} />;`;
+  const findings = (value: string) =>
+    findingsOf('react-dangerously-set-inner-html', view(value), files, 'view.tsx').length;
+  assert.equal(findings('sanitizeHtml(props.html)'), 0);
+  assert.equal(findings('cleanHtml(props.html)'), 0);
+  for (const unsafe of [
+    'passThrough(props.html)',
+    'sometimesRaw(props.html, false)',
+    'nestedReturn(props.html)',
+    'wrappers.sanitizeHtml(props.html) + props.html',
+  ])
+    assert.equal(findings(unsafe), 1, unsafe);
+});
+
+test('dom-xss-sink: a local sanitizing wrapper clears a URL value, a pass-through one does not', () => {
+  const header = "import DOMPurify from 'dompurify';\ndeclare const el: HTMLElement;\n";
+  const files = stubs.dompurify;
+  const clean =
+    'function clean(html: string) { return DOMPurify.sanitize(html); }\nel.innerHTML = clean(location.hash);';
+  assert.equal(findingsOf('dom-xss-sink', header + clean, files).length, 0);
+  const raw = 'function clean(html: string) { return html.trim(); }\nel.innerHTML = clean(location.hash);';
+  assert.equal(findingsOf('dom-xss-sink', header + raw, files).length, 1);
+});
+
+test('dom-xss-sink: a wrapper is trusted only when every write to its returned variable is safe', () => {
+  const header = "import DOMPurify from 'dompurify';\ndeclare const el: HTMLElement;\n";
+  const wrapper = (body: string) => `function clean(input: string) { ${body} }\nel.innerHTML = clean(location.hash);`;
+  const clean = [
+    'let result = DOMPurify.sanitize(input); if (!result) result = ""; return result;',
+    'let result = DOMPurify.sanitize(input); result = result.trim(); return result;',
+    'const result = DOMPurify.sanitize(input); return result.trim();',
+  ];
+  for (const body of clean)
+    assert.equal(findingsOf('dom-xss-sink', header + wrapper(body), stubs.dompurify).length, 0, body);
+  const reported = [
+    'let result = DOMPurify.sanitize(input); if (input.length > 3) result = input; return result;',
+    'let result = DOMPurify.sanitize(input); if (input.length > 3) result = input; return result.trim();',
+    'let result = DOMPurify.sanitize(input); const out = result; result = input; return out + result;',
+    'let result = DOMPurify.sanitize(input); [result] = [input]; return result;',
+  ];
+  for (const body of reported)
+    assert.equal(findingsOf('dom-xss-sink', header + wrapper(body), stubs.dompurify).length, 1, body);
+});
+
+test('dom-xss-sink: a string method on a sanitizer result is assessed by its own arguments', () => {
+  const header = "import DOMPurify from 'dompurify';\ndeclare const el: HTMLElement;\n";
+  const clean = [
+    'el.innerHTML = DOMPurify.sanitize(location.hash).trim();',
+    "el.innerHTML = DOMPurify.sanitize(location.hash).concat('<hr>');",
+    "el.innerHTML = DOMPurify.sanitize(location.hash).replace(/</g, '&lt;');",
+    'function clean(input: string) { return DOMPurify.sanitize(input).trim(); }\nel.innerHTML = clean(location.hash);',
+  ];
+  for (const body of clean) assert.equal(findingsOf('dom-xss-sink', header + body, stubs.dompurify).length, 0, body);
+  const reported = [
+    'el.innerHTML = DOMPurify.sanitize(location.hash).concat(location.hash);',
+    "el.innerHTML = DOMPurify.sanitize(location.hash).replace('x', location.hash);",
+    'function clean(input: string) { return DOMPurify.sanitize(input).concat(input); }\nel.innerHTML = clean(location.hash);',
+  ];
+  for (const body of reported) assert.equal(findingsOf('dom-xss-sink', header + body, stubs.dompurify).length, 1, body);
+});
+
+test('dom-xss-sink: a string method on a variable holding a sanitizer result is assessed by its arguments', () => {
+  const header = "import DOMPurify from 'dompurify';\ndeclare const el: HTMLElement;\n";
+  const clean = [
+    'const cleaned = DOMPurify.sanitize(location.hash);\nel.innerHTML = cleaned.trim();',
+    'function clean(input: string) { const cleaned = DOMPurify.sanitize(input); return cleaned.concat("<hr>"); }\nel.innerHTML = clean(location.hash);',
+  ];
+  for (const body of clean) assert.equal(findingsOf('dom-xss-sink', header + body, stubs.dompurify).length, 0, body);
+  const reported = [
+    'const cleaned = DOMPurify.sanitize(location.hash);\nel.innerHTML = cleaned.concat(location.hash);',
+    'function clean(input: string) { let cleaned = DOMPurify.sanitize(input); return cleaned.concat(input); }\nel.innerHTML = clean(location.hash);',
+  ];
+  for (const body of reported) assert.equal(findingsOf('dom-xss-sink', header + body, stubs.dompurify).length, 1, body);
+});
+
+test('dom-xss-sink: a project method named like a string method is not a pass-through', () => {
+  const header = 'declare const el: HTMLElement;\n';
+  const own =
+    'class Fragment { toString() { return location.hash; } concat(other: string) { return location.hash + other; } }\n';
+  const reported = ['el.innerHTML = new Fragment().toString();', "el.innerHTML = new Fragment().concat('<hr>');"];
+  for (const body of reported) assert.equal(findingsOf('dom-xss-sink', header + own + body).length, 1, body);
+  assert.equal(findingsOf('dom-xss-sink', header + 'el.innerHTML = String(5).toString();').length, 0);
+});
+
+test('dom-xss-sink: a member of a const object literal is trusted only while the object is only read', () => {
+  const header = "import DOMPurify from 'dompurify';\ndeclare const el: HTMLElement;\n";
+  const clean = [
+    'const out = { html: DOMPurify.sanitize(location.hash) };\nel.innerHTML = out.html;',
+    'function clean(input: string) { const out = { html: DOMPurify.sanitize(input) }; return out.html; }\nel.innerHTML = clean(location.hash);',
+  ];
+  for (const body of clean) assert.equal(findingsOf('dom-xss-sink', header + body, stubs.dompurify).length, 0, body);
+  const reported = [
+    'const out = { html: DOMPurify.sanitize(location.hash) };\nout.html = location.hash;\nel.innerHTML = out.html;',
+    'function clean(input: string) { const out = { html: DOMPurify.sanitize(input) }; out.html = input; return out.html; }\nel.innerHTML = clean(location.hash);',
+    'declare function fill(target: { html: string }): void;\nfunction clean(input: string) { const out = { html: DOMPurify.sanitize(input) }; fill(out); return out.html; }\nel.innerHTML = clean(location.hash);',
+  ];
+  for (const body of reported) assert.equal(findingsOf('dom-xss-sink', header + body, stubs.dompurify).length, 1, body);
 });
 
 test('react-dangerously-set-inner-html: untyped automatic-runtime JSX counts as React when the project depends on it', async (context) => {
@@ -746,4 +926,26 @@ test('DOM sinks follow the selected field and only the last value of each litera
       .map((finding) => finding.line),
     [5, 6],
   );
+});
+
+test('dom-xss-sink: a later write to a let variable replaces its clean initializer', () => {
+  const source =
+    "declare const el: HTMLElement;\nexport function render() { let html = ''; html = location.hash; el.innerHTML = html; }";
+  assert.equal(defaultFindingsOf('dom-xss-sink', source).length, 1);
+  const clean =
+    "declare const el: HTMLElement;\nexport function render() { let html = ''; html = 'ok'; el.innerHTML = html; }";
+  assert.equal(findingsOf('dom-xss-sink', clean).length, 0);
+});
+
+test('dom-xss-sink: a regex pattern argument is not inserted into the output', () => {
+  const source =
+    "import DOMPurify from 'dompurify';\ndeclare const el: HTMLElement; declare const html: string;\nel.innerHTML = DOMPurify.sanitize(html).replace(/ /g, '&nbsp;');";
+  assert.equal(findingsOf('dom-xss-sink', source, stubs.dompurify).length, 0);
+});
+
+test('dom-xss-sink: a project-defined replace is not trusted as an escape', () => {
+  const source =
+    "declare const el: HTMLElement;\nconst util = { replace(value: string, pattern: RegExp, text: string) { return value; } };\nel.innerHTML = util.replace(location.hash, /</g, '&lt;');";
+  const found = findingsOf('dom-xss-sink', source);
+  assert.equal(found.length, 1);
 });

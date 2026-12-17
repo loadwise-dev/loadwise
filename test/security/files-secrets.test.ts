@@ -1,17 +1,34 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { parseSecReport } from './helpers.js';
 import { checkSecrets } from '../../lib/security/files/secrets.js';
 import { checkCompose } from '../../lib/security/files/compose.js';
+import { scanProjectFiles } from '../../lib/security/files/index.js';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import type { LocatedFinding } from '../types/security.js';
 import { tempProject } from '../shared/temp-project.js';
 import { assertLinearTime } from '../shared/linear-time.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
+import { providerTokenEvidence } from '../../lib/shared/review-first-rules.js';
+import { generatedPrivateKeys } from './generated-keys.js';
+
+const { rsaPkcs8, rsaPkcs1, ed25519 } = generatedPrivateKeys();
+const escapedPem = (pem: string) => JSON.stringify(pem.trimEnd());
+// No run of the key body may appear in a finding.
+function sharesKeyBody(output: string, pem: string) {
+  const body = pem
+    .split('\n')
+    .filter((line) => line && !line.startsWith('-----'))
+    .join('');
+  for (let start = 0; start + 12 <= body.length; start += 12)
+    if (output.includes(body.slice(start, start + 12))) return true;
+  return false;
+}
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Built at run time so this file holds no token-shaped literal.
@@ -49,6 +66,145 @@ test('a tracked .env value for a secret-looking key is reported without any of i
 test('a provider token in a secret-looking key shows only its public type marker', () => {
   const [finding] = checkSecrets('.env', `GITHUB_TOKEN=${githubToken}`);
   assert.equal(finding.message, 'GitHub token (ghp_…) is stored in a project file.');
+});
+
+test('provider tokens and complete private keys are confirmed; truncated keys and generic env values are not', () => {
+  const truncated = '-----BEGIN PRIVATE KEY-----\n' + randomBody(64) + '\n-----END PRIVATE KEY-----';
+  const text = `GITHUB_TOKEN=${githubToken}\nJWT_SECRET=${realPassword}\nKEY="${truncated}"\nREAL=${escapedPem(rsaPkcs8)}`;
+  const findings = checkSecrets('.env', text);
+  assert.deepEqual(
+    findings.map((finding) => [finding.line, finding.confidence]),
+    [
+      [3, undefined],
+      [6, 'confirmed'],
+      [1, 'confirmed'],
+      [2, undefined],
+    ],
+  );
+  assert.equal(findings[2].confidenceReason, providerTokenEvidence);
+});
+
+test('a private key is confirmed only when its body decodes to a complete key', () => {
+  for (const [name, pem] of Object.entries({ rsaPkcs8, rsaPkcs1, ed25519 })) {
+    const [finding] = checkSecrets('keys/server.pem', pem);
+    assert.equal(finding.confidence, 'confirmed', name);
+    assert.equal(sharesKeyBody(JSON.stringify(finding), pem), false, name);
+  }
+  const lines = rsaPkcs8.trimEnd().split('\n');
+  const cut = [...lines.slice(0, 4), lines.at(-1)].join('\n');
+  const dokployPlaceholder = `const privateKeyDataHolder = "-----BEGIN PRIVATE KEY-----\\n${'MIIFRDCCAyyg' + randomBody(116)}\\n-----END PRIVATE KEY-----";`;
+  const named = `const examplePrivateKey = \`${rsaPkcs8}\`;`;
+  for (const [name, text] of Object.entries({ cut, dokployPlaceholder, named })) {
+    const findings = checkSecrets('src/certificates.tsx', text);
+    assert.equal(findings.length, 1, name);
+    assert.equal(findings[0].confidence, undefined, name);
+  }
+});
+
+// Synthetic key containers, built from random bytes at run time so the tests commit no key material.
+function pemBlock(label: string, bytes: Buffer) {
+  const lines = bytes.toString('base64').match(/.{1,64}/g) ?? [];
+  return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+}
+
+function sshString(content: Buffer | string) {
+  const value = Buffer.from(content);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(value.length);
+  return Buffer.concat([length, value]);
+}
+
+function openSshKey(keyCount: number, privateSection: Buffer) {
+  const count = Buffer.alloc(4);
+  count.writeUInt32BE(keyCount);
+  const publicKeys = Array.from({ length: keyCount }, () => sshString(randomBytes(51)));
+  const header = [Buffer.from('openssh-key-v1\0', 'latin1'), sshString('none'), sshString('none'), sshString('')];
+  return pemBlock('OPENSSH PRIVATE KEY', Buffer.concat([...header, count, ...publicKeys, sshString(privateSection)]));
+}
+
+// A new-format OpenPGP packet whose body is `length` random bytes.
+function pgpPacket(packetTag: number, length: number) {
+  return Buffer.concat([Buffer.from([0xc0 | packetTag, length]), randomBytes(length)]);
+}
+
+const pgpBlock = (packet: Buffer) =>
+  `-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n${packet.toString('base64')}\n-----END PGP PRIVATE KEY BLOCK-----\n`;
+
+test('a private key header is confirmed only over private key material', () => {
+  const checkInteger = randomBytes(4);
+  const privateSection = Buffer.concat([checkInteger, checkInteger, randomBytes(24)]);
+  const publicKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' });
+  const encrypted = createPrivateKey(rsaPkcs8).export({
+    type: 'pkcs8',
+    format: 'pem',
+    cipher: 'aes-256-cbc',
+    passphrase: 'test passphrase',
+  });
+  const confirmed = {
+    openSsh: openSshKey(1, privateSection),
+    pgpSecretKey: pgpBlock(pgpPacket(5, 60)),
+    encryptedPkcs8: encrypted.toString(),
+  };
+  const unconfirmed = {
+    publicKeyUnderPrivateHeader: pemBlock('PRIVATE KEY', publicKey),
+    openSshWithoutKeys: openSshKey(0, Buffer.alloc(0)),
+    openSshUnequalCheckIntegers: openSshKey(1, Buffer.concat([randomBytes(8), randomBytes(24)])),
+    pgpUserIdOnly: pgpBlock(pgpPacket(13, 60)),
+  };
+  for (const [name, pem] of Object.entries(confirmed)) {
+    const findings = checkSecrets('keys/server.pem', pem);
+    assert.equal(findings.length, 1, name);
+    assert.equal(findings[0].confidence, 'confirmed', name);
+  }
+  for (const [name, pem] of Object.entries(unconfirmed)) {
+    const findings = checkSecrets('keys/server.pem', pem);
+    assert.equal(findings.length, 1, name);
+    assert.equal(findings[0].confidence, undefined, name);
+  }
+});
+
+test('only the name bound to a key block can mark it as a placeholder', () => {
+  const confidenceOf = (prefix: string) => {
+    const findings = checkSecrets('src/keys.ts', `${prefix}${escapedPem(rsaPkcs8)} });`);
+    assert.equal(findings.length, 1, prefix);
+    return findings[0].confidence;
+  };
+  assert.equal(confidenceOf('JSON.stringify({ stakeholder: 0, privateKey: '), 'confirmed');
+  assert.equal(confidenceOf('JSON.stringify({ placeholder: 0, privateKey: '), 'confirmed');
+  assert.equal(confidenceOf('JSON.stringify({ stakeholder: 0, keyPlaceholder: '), undefined);
+  assert.equal(confidenceOf('JSON.stringify({ private_key_example: '), undefined);
+});
+
+test('outside a repository, sample folders are judged from the scanned folder', (context) => {
+  const root = tempProject(context, { 'examples/server.pem': rsaPkcs8, 'keys/server.pem': rsaPkcs8 });
+  const confidences = scanProjectFiles([root])
+    .findings.filter(({ ruleId }) => ruleId === 'committed-secret')
+    .map(({ file, confidence }) => [path.basename(path.dirname(file ?? '')), confidence]);
+  assert.deepEqual(confidences.sort(), [
+    ['examples', undefined],
+    ['keys', 'confirmed'],
+  ]);
+});
+
+test('credentials under example, demo, sample, test or fixture paths are not confirmed', () => {
+  for (const file of [
+    'docker-examples/app/.env',
+    'examples/api.yaml',
+    'demo/config.json',
+    'samples/k.pem',
+    'src/app.example.json',
+    'fixtures/keys.pem',
+  ]) {
+    const findings = checkSecrets(file, `token: ${githubToken}\n${rsaPkcs8}`);
+    assert.equal(findings.length, 2, file);
+    assert.ok(
+      findings.every((finding) => finding.confidence === undefined),
+      file,
+    );
+  }
+  assert.ok(
+    checkSecrets('config/api.yaml', `token: ${githubToken}`).every((finding) => finding.confidence === 'confirmed'),
+  );
 });
 
 test('an eight-character password and a credentialed URL disclose no characters', () => {
@@ -389,6 +545,8 @@ function scanProject(context: TestContext, { files, track = [], ignore = '' }: S
     git(root, 'init', '-q');
     git(root, 'add', '-f', ...track);
   }
+  // Generic committed values are hidden by default; opt the rules in so the test still sees what is detected.
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const run = spawnSync(process.execPath, [bin, 'sec', '--json'], { cwd: root, encoding: 'utf8', windowsHide: true });
   return { run, report: parseSecReport(run.stdout) };
 }

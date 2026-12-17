@@ -14,7 +14,7 @@ import type * as TypeScript from 'typescript';
 import { yarnPackages } from './yarn-lock.js';
 import { parseCargoLock } from './cargo-lock.js';
 import { parseJsonFile } from '../../shared/system/read-json.js';
-import { relativePosix } from '../../shared/system/posix-path.js';
+import { normalizeSlashes, relativePosix } from '../../shared/system/posix-path.js';
 
 /** The dependency groups a manifest or a lockfile entry lists by name. */
 interface DependencyFields {
@@ -580,7 +580,7 @@ function parseBunLock(text: string, { root, filename, onSkipped }: ParseContext)
   // This parser understands JSON with comments while keeping TypeScript off the ordinary lookup path.
   const loadPackage = createRequire(import.meta.url);
   const compiler: Pick<typeof TypeScript, 'parseConfigFileTextToJson'> = loadPackage('typescript');
-  const { config, error } = compiler.parseConfigFileTextToJson(filename, text);
+  const { config, error } = compiler.parseConfigFileTextToJson(normalizeSlashes(filename), text);
   const lock: unknown = config;
   if (error) throw new Error('bun.lock could not be parsed as text JSON with comments.');
   if (!isRecord(lock) || typeof lock.lockfileVersion !== 'number' || ![0, 1, 2, 3].includes(lock.lockfileVersion)) {

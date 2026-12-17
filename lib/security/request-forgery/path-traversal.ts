@@ -10,6 +10,9 @@ import {
 import { isReassigned } from '../taint/guards.js';
 import { strip, isResponseReceiver, hopReason, isContainedPath, isProjectValidated } from './shared.js';
 import { checkedHelperReason, isContainedByHelper } from './contained-helper.js';
+import { isRelativelyContained } from './relative-containment.js';
+import { isMembershipGated, membershipGateReason } from './membership-gate.js';
+import { collectionGateReason, isCollectionGated } from './collection-gate.js';
 import { directoryListingReason } from './directory-listing.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
@@ -216,6 +219,7 @@ function uncontainedPathTrace(call: CallExpression, context: SecurityRuleContext
     if (
       isContainedPath(call, containmentTarget, context) ||
       isContainedByHelper(call, argument, context) ||
+      isRelativelyContained(call, containmentTarget, context) ||
       isProjectValidated(call, argument, validatedKinds, context)
     )
       continue;
@@ -232,6 +236,8 @@ function checkFilePath(call: CallExpression, context: SecurityRuleContext) {
     (runtime === 'cli-tooling' ? 'Runs in CLI or developer tooling rather than a server request path.' : undefined) ??
     hopReason(trace) ??
     (paths.length === 1 ? checkedHelperReason(call, paths[0], context) : undefined) ??
+    (paths.length === 1 && isCollectionGated(call, paths[0], context) ? collectionGateReason : undefined) ??
+    (paths.length === 1 && isMembershipGated(call, paths[0], context) ? membershipGateReason : undefined) ??
     (paths.length === 1 ? directoryListingReason(call, paths[0], trace, context) : undefined) ??
     (uploadNameLabel.test(trace.label) ? uploadNameReason : undefined);
   context.report(call, ruleId, message(trace.label), reason, { taint: trace });

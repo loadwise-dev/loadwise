@@ -431,3 +431,41 @@ test('long RUN commands do not make the npm install scan quadratic', () => {
     }, label);
   }
 });
+
+test('a final stage selected by a build-argument name is root only when a candidate stage is', () => {
+  const stages = ['FROM node:22 AS base', 'USER node', 'FROM base AS release-viewer', 'FROM base AS release-builder'];
+  assert.deepEqual(rules([...stages, 'ARG SCOPE', 'FROM release-${SCOPE} AS release'].join('\n')), []);
+  const withRootStage = [...stages, 'FROM node:22 AS release-worker', 'FROM release-${SCOPE} AS release'];
+  assert.deepEqual(rules(withRootStage.join('\n')), ['dockerfile-runs-as-root:6']);
+  assert.deepEqual(rules('FROM ${BASE} AS release\nCMD x'), ['dockerfile-runs-as-root:1']);
+});
+
+test('official privilege-dropping and Gitpod base images are contextual, other inherited users are not', () => {
+  for (const image of ['postgres:14', 'gitpod/workspace-postgres:1']) {
+    const [finding] = checkDockerfile('Dockerfile', `FROM ${image}\nCMD x`);
+    assert.equal(finding.ruleId, 'dockerfile-runs-as-root', image);
+    assert.ok(finding.contextualReason, image);
+  }
+  // The nginx master process stays root, so only nginx-unprivileged avoids the finding.
+  for (const image of ['caddy:2', 'nginx:alpine']) {
+    const [finding] = checkDockerfile('Dockerfile', `FROM ${image}\nCMD x`);
+    assert.equal(finding.contextualReason, undefined, image);
+  }
+});
+
+test('a final USER root with gosu and an ENTRYPOINT is contextual, without them it is not', () => {
+  const dropping = 'FROM node:22\nRUN apt install -y gosu\nUSER root\nENTRYPOINT ["/entry.sh"]';
+  assert.ok(checkDockerfile('Dockerfile', dropping)[0].contextualReason);
+  const plain = 'FROM node:22\nUSER root\nENTRYPOINT ["/entry.sh"]';
+  assert.equal(checkDockerfile('Dockerfile', plain)[0].contextualReason, undefined);
+});
+
+test('a final stage named only by a build argument resolves its default instead of matching every stage', () => {
+  const build = ['FROM node:20 AS build', 'USER node'];
+  const external = [...build, 'ARG RUNTIME=node:20-slim', 'FROM ${RUNTIME}', 'CMD x'];
+  assert.deepEqual(rules(external.join('\n')), ['dockerfile-runs-as-root:4']);
+  const unresolved = [...build, 'ARG RUNTIME', 'FROM ${RUNTIME}', 'CMD x'];
+  assert.deepEqual(rules(unresolved.join('\n')), ['dockerfile-runs-as-root:4']);
+  const ownStage = ['ARG RUNTIME=build', ...build, 'FROM ${RUNTIME}', 'CMD x'];
+  assert.deepEqual(rules(ownStage.join('\n')), []);
+});

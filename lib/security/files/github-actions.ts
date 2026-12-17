@@ -5,6 +5,7 @@ import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, Scalar } f
 import type { Document, YAMLMap } from 'yaml';
 import type { FileFinding } from '../types/file-finding.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import type { WorkflowRepository } from './workflow-repository.js';
 
 const workflowPath = /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i;
 const actionMetadataName = /(?:^|\/)action\.ya?ml$/i;
@@ -88,6 +89,12 @@ const firstPartyReason =
 // The SLSA generator verifies its own tag and fails when called by SHA, so it is pinned by tag by design.
 const tagPinnedWorkflow = /^slsa-framework\/slsa-github-generator\/\.github\/workflows\//i;
 const tagPinnedReason = 'The SLSA generator must be called by its release tag to verify its own provenance.';
+const notRunReason = "GitHub runs only workflows in the repository root's .github/workflows; this file never executes.";
+const lockedReason =
+  'The ref is recorded with its commit SHA in .github/workflows/actions.lock, which `gh actions-lock --verify` checks.';
+const sameOwnerReason = "The action is maintained by the repository's own owner.";
+// Without a known repository the workflow is taken to run and nothing is locked or first-party.
+const unknownRepository: WorkflowRepository = { runsWorkflows: true, lockedRefs: new Set(), owner: undefined };
 // Parse errors that still leave a usable document tree.
 const tolerableErrors = new Set(['DUPLICATE_KEY', 'KEY_OVER_1024_CHARS', 'TAG_RESOLVE_FAILED']);
 
@@ -517,7 +524,7 @@ function reportPullRequestCheckout(
 }
 
 // Whoever controls a tag or branch can point it at new code that runs with the workflow's token and secrets.
-function reportUnpinnedUse(uses: string, offset: number, report: Report): void {
+function reportUnpinnedUse(uses: string, offset: number, report: Report, repository: WorkflowRepository): void {
   if (uses.startsWith('./') || uses.includes('${{')) return;
   if (/^docker:\/\//i.test(uses)) {
     if (imageDigest.test(uses)) return;
@@ -540,8 +547,15 @@ function reportUnpinnedUse(uses: string, offset: number, report: Report): void {
     'github-actions-unpinned-action',
     offset,
     `${kind} "${uses}" runs from the mutable ${onTag ? 'tag' : 'branch'} "${ref}", so whoever controls ${owner} can change the code it runs. Pin it to a full commit SHA and keep the version in a comment.`,
-    onTag ? tagReason(name, owner) : undefined,
+    acceptedRefReason(uses, owner, repository) ?? (onTag ? tagReason(name, owner) : undefined),
   );
+}
+
+// A ref the repository pins through its lock file, or an action its own owner maintains.
+function acceptedRefReason(uses: string, owner: string, repository: WorkflowRepository): string | undefined {
+  if (repository.lockedRefs.has(uses)) return lockedReason;
+  if (repository.owner === owner) return sameOwnerReason;
+  return undefined;
 }
 
 // Release tags that are an accepted risk; a branch is always a normal finding.
@@ -551,7 +565,11 @@ function tagReason(name: string, owner: string): string | undefined {
   return undefined;
 }
 
-function checkGithubActions(file: string, text: string): FileFinding[] {
+function checkGithubActions(
+  file: string,
+  text: string,
+  repository: WorkflowRepository = unknownRepository,
+): FileFinding[] {
   if (!isGithubActionsFile(file)) return [];
   const lineCounter = new LineCounter();
   // Read only the parse tree; custom tags are not expanded, and aliases are resolved only for
@@ -560,8 +578,9 @@ function checkGithubActions(file: string, text: string): FileFinding[] {
   if (document.errors.some(({ code }) => !tolerableErrors.has(code)) || !isMap(document.contents)) return [];
   const root = document.contents;
   const findings: FileFinding[] = [];
-  function report(ruleId: string, offset: number, message: string, contextualReason?: string) {
+  function report(ruleId: string, offset: number, message: string, ruleReason?: string) {
     const { line, col } = lineCounter.linePos(offset);
+    const contextualReason = repository.runsWorkflows ? ruleReason : notRunReason;
     findings.push({ ruleId, line, column: col, message, ...(contextualReason && { contextualReason }) });
   }
   const on = root.get('on', true);
@@ -583,7 +602,7 @@ function checkGithubActions(file: string, text: string): FileFinding[] {
   const steps = groups.flatMap((group) => group.steps);
   for (const node of [...steps.map((step) => step.get('uses', true)), ...jobUses(root)]) {
     const uses = stringAt(node, document);
-    if (uses) reportUnpinnedUse(uses.scalar.value.trim(), offsetOf(uses), report);
+    if (uses) reportUnpinnedUse(uses.scalar.value.trim(), offsetOf(uses), report, repository);
   }
   return findings.sort((first, second) => first.line - second.line || (first.column ?? 0) - (second.column ?? 0));
 }

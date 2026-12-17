@@ -479,3 +479,18 @@ test('an element callback parameter of a request array reaches the request URL',
   assert.equal(findings(expressRoute('req.body.urls.forEach((url: string) => fetch(url));')).length, 1);
   assert.equal(findings(expressRoute("['https://a.example.com'].forEach((url) => fetch(url));")).length, 0);
 });
+
+test('a socket event payload reaching a request URL is reported but not confirmed', () => {
+  const source = [
+    "import axios from 'axios';",
+    'declare const socket: { on(event: string, listener: (...args: any[]) => void): void };',
+    "socket.on('testDockerHost', async (dockerHost: { dockerDaemon: string }) => {",
+    '  await axios.request({ baseURL: dockerHost.dockerDaemon, url: "/containers/json" });',
+    '});',
+  ].join('\n');
+  const [finding] = findings(source);
+  assert.ok(finding);
+  assert.equal(finding.confidence, undefined);
+  const [fromQuery] = findings(expressRoute('await axios.request({ baseURL: req.query.host as string, url: "/x" });'));
+  assert.equal(fromQuery.confidence, 'confirmed');
+});

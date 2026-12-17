@@ -17,6 +17,7 @@ import type { OsvRecord, VulnerabilityLookupOptions } from '../../lib/security/t
 import type { Finding } from '../../lib/shared/types.js';
 import type { FakeOsvCall } from '../types/osv-fake.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const dayMs = 24 * 60 * 60 * 1000;
@@ -139,8 +140,11 @@ const yarnBerryLock = `__metadata:
   version: 2.0.0
 `;
 
+// Dependency advisories are hidden by default until evidence admits the rule; these fixtures opt in to see them.
 function project(context: TestContext, files: Record<string, string>) {
-  return tempProject(context, { 'package.json': manifest, ...files }, { prefix: 'loadwise-deps-' });
+  return tempProject(context, withReviewFirstOptIn({ 'package.json': manifest, ...files }), {
+    prefix: 'loadwise-deps-',
+  });
 }
 
 // The finding of a dependency scan for one package; `package` is detail the scan attaches to its
@@ -1038,6 +1042,91 @@ test('a vulnerable direct dependency is one finding at its package.json line wit
     /alpha@1\.0\.0 has 2 known vulnerabilities \(GHSA-aaaa-bbbb-cccc, GHSA-dddd-eeee-ffff\)/,
   );
   assert.match(finding.message, /Fix: npm install alpha@1\.0\.5/);
+});
+
+async function defaultDependencyRun(context: TestContext, advisory: OsvRecord) {
+  // No opt-in config: the strict default decides what is shown.
+  const root = tempProject(
+    context,
+    { 'package.json': manifest, 'package-lock.json': npmLock },
+    {
+      prefix: 'loadwise-deps-default-',
+    },
+  );
+  const result = await captured(() =>
+    depsMain(['--online', '--json', root], scanOptionsFor(context, { 'alpha@1.0.0': [advisory] })),
+  );
+  const findings: Finding[] = JSON.parse(result.lines[0]).findings;
+  return { code: result.code, findings };
+}
+
+test('an advisory whose affected range holds the locked version is confirmed, shown by default and fails', async (context) => {
+  for (const advisory of [
+    vulnerability('GHSA-rang-ehol-dsit'),
+    vulnerability('GHSA-list-edve-rsio', {
+      affected: [{ package: { ecosystem: 'npm', name: 'alpha' }, versions: ['1.0.0'], ranges: [] }],
+    }),
+  ]) {
+    const { code, findings } = await defaultDependencyRun(context, advisory);
+    assert.equal(code, 1, advisory.id);
+    assert.equal(findings.length, 1, advisory.id);
+    assert.equal(findings[0].confidence, 'confirmed');
+    assert.match(findings[0].confidenceReason ?? '', /locked version 1\.0\.0/);
+  }
+});
+
+test('a confirmed finding takes its severity and impact only from the advisories that hold the locked version', async (context) => {
+  const root = project(context, { 'package-lock.json': npmLock });
+  const affecting = (version: string) => ({
+    affected: [{ package: { ecosystem: 'npm', name: 'alpha' }, versions: [version], ranges: [] }],
+  });
+  const options = scanOptionsFor(context, {
+    'alpha@1.0.0': [
+      vulnerability('GHSA-loca-lmat-chlo', { database_specific: { severity: 'LOW' }, ...affecting('1.0.0') }),
+      vulnerability('GHSA-othe-rver-sion', { database_specific: { severity: 'CRITICAL' }, ...affecting('2.0.0') }),
+    ],
+  });
+  const { findings } = await scanDependencies(root, options);
+  assert.equal(findings.length, 1);
+  const [finding] = findings;
+  assert.equal(finding.confidence, 'confirmed');
+  assert.equal(finding.severity, 'low');
+  assert.equal(finding.impactLevel, 'low');
+  assert.match(finding.message, /has 2 known vulnerabilities .*highest confirmed severity low/);
+  assert.match(finding.confidenceReason ?? '', /GHSA-loca-lmat-chlo; the other advisories/);
+  const advisories: { id: string; severity: string }[] = JSON.parse(JSON.stringify(finding.advisories));
+  assert.deepEqual(
+    advisories.map(({ id, severity }) => [id, severity]),
+    [
+      ['GHSA-loca-lmat-chlo', 'low'],
+      ['GHSA-othe-rver-sion', 'critical'],
+    ],
+  );
+});
+
+test('an advisory whose affected data does not resolve the locked version stays hidden by default', async (context) => {
+  for (const advisory of [
+    vulnerability('GHSA-outs-ider-ange', {
+      affected: [
+        {
+          package: { ecosystem: 'npm', name: 'alpha' },
+          ranges: [{ type: 'SEMVER', events: [{ introduced: '2.0.0' }, { fixed: '2.0.1' }] }],
+        },
+      ],
+    }),
+    vulnerability('GHSA-gito-nlyr-ange', {
+      affected: [
+        {
+          package: { ecosystem: 'npm', name: 'alpha' },
+          ranges: [{ type: 'GIT', events: [{ introduced: '0' }] }],
+        },
+      ],
+    }),
+  ]) {
+    const { code, findings } = await defaultDependencyRun(context, advisory);
+    assert.equal(code, 0, advisory.id);
+    assert.deepEqual(findings, [], advisory.id);
+  }
 });
 
 function projectWithNpmAdvisoryPaths(context: TestContext) {

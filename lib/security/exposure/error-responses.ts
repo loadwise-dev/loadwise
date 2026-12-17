@@ -14,6 +14,7 @@ import {
   methodName,
 } from './literals.js';
 import { projectOrWorkspaceDeclares } from './package-manifest.js';
+import { isProjectSource } from '../taint/summaries.js';
 import type {
   BinaryExpression,
   CallExpression,
@@ -25,10 +26,11 @@ import type {
   ParameterDeclaration,
   PropertyAccessExpression,
   ShorthandPropertyAssignment,
+  SourceFile,
   TypeNode,
   VariableDeclaration,
 } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext, TypeAdapter } from '../../shared/types.js';
 import type { InspectableType } from '../types/inspectable-type.js';
 
 const ruleId = 'error-stack-in-response';
@@ -502,14 +504,79 @@ function findDatabaseErrorUses(expression: Node, found: DatabaseErrorUse[] = [])
   return found;
 }
 
-function checkDatabaseBody(body: Expression, context: SecurityRuleContext) {
+const serverExceptionName = 'InternalServerErrorException';
+const globalFilterReason =
+  'A globally registered exception filter excludes InternalServerErrorException from its pass-through, so its message may be replaced before it reaches the client; confirm the filter hides it.';
+const globalFilterCache = new WeakMap<ProgramAdapter, boolean>();
+
+// `!(exception instanceof InternalServerErrorException)` inside a class that has a `catch` method.
+function excludesServerException(node: Node): boolean {
+  if (
+    ts.isPrefixUnaryExpression(node) &&
+    node.operator === ts.SyntaxKind.ExclamationToken &&
+    ts.isParenthesizedExpression(node.operand) &&
+    ts.isBinaryExpression(node.operand.expression) &&
+    node.operand.expression.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
+    node.operand.expression.right.getText() === serverExceptionName
+  )
+    return true;
+  return !!ts.forEachChild(node, excludesServerException);
+}
+
+function filterClassNames(source: SourceFile) {
+  const names: string[] = [];
+  (function visit(node: Node): void {
+    if (
+      ts.isClassDeclaration(node) &&
+      node.name &&
+      node.members.some((member) => ts.isMethodDeclaration(member) && member.name.getText() === 'catch') &&
+      excludesServerException(node)
+    )
+      names.push(node.name.text);
+    ts.forEachChild(node, visit);
+  })(source);
+  return names;
+}
+
+// Registered app-wide: `app.useGlobalFilters(new Filter(...))` or `{ provide: APP_FILTER, useClass: Filter }`.
+function registeredGlobally(text: string, name: string) {
+  return (
+    new RegExp(`useGlobalFilters\\([^;]*new\\s+${name}\\b`).test(text) ||
+    new RegExp(`APP_FILTER[^}]*useClass:\\s*${name}\\b`).test(text)
+  );
+}
+
+function hasGlobalServerErrorFilter(context: SecurityRuleContext) {
+  const cached = globalFilterCache.get(context.program);
+  if (cached !== undefined) return cached;
+  const sources = (context.program.getSourceFiles?.() ?? context.program.getToolingSourceFiles?.() ?? []).filter(
+    isProjectSource,
+  );
+  const names = sources.filter((source) => source.text.includes('catch')).flatMap(filterClassNames);
+  const found =
+    names.length > 0 &&
+    sources.some(
+      (source) =>
+        /useGlobalFilters|APP_FILTER/.test(source.text) && names.some((name) => registeredGlobally(source.text, name)),
+    );
+  globalFilterCache.set(context.program, found);
+  return found;
+}
+
+function checkDatabaseBody(body: Expression, context: SecurityRuleContext, throwsServerException = false) {
   if (underNonProductionGuard(body)) return;
   const value = unwrap(body);
   const uses = ts.isIdentifier(value) ? [{ report: value, identifier: value }] : findDatabaseErrorUses(value);
   for (const { report, identifier } of uses) {
     const confidence = databaseErrorConfidence(identifier, context);
     if (!confidence || isHandledBranch(report, identifier.text) || underNonProductionGuard(report)) continue;
-    context.report(report, databaseRuleId, databaseMessage, confidence === 'contextual' ? middlewareReason : undefined);
+    const reason =
+      confidence === 'contextual'
+        ? middlewareReason
+        : throwsServerException && hasGlobalServerErrorFilter(context)
+          ? globalFilterReason
+          : undefined;
+    context.report(report, databaseRuleId, databaseMessage, reason);
   }
 }
 
@@ -566,7 +633,8 @@ function checkNew(node: NewExpression, context: SecurityRuleContext) {
   checkBody(body, context);
   if (isResponse || callee.text === 'HttpException') {
     if (isServerErrorOrUnset(status)) checkDatabaseBody(body, context);
-  } else if (nestServerExceptions.has(callee.text)) checkDatabaseBody(body, context);
+  } else if (nestServerExceptions.has(callee.text))
+    checkDatabaseBody(body, context, callee.text === serverExceptionName);
 }
 
 // `ctx.body = { stack: err.stack }`

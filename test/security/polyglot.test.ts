@@ -10,9 +10,15 @@ import type { FileMap } from '../types/project-files.js';
 import { nativeOnly } from '../shared/optional-ast-grep.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 function fixture(context: TestContext, files: FileMap): string {
-  return tempProject(context, files, { isolate: false, prefix: 'loadwise sec polyglot ' });
+  return optedInProject(context, files, { isolate: false, prefix: 'loadwise sec polyglot ' });
 }
 
 const securityRuleRoot = packagePath('polyglot/security');
@@ -763,6 +769,7 @@ pickle.loads(payload)
   });
   const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
   const child = spawnSync(process.execPath, [bin, 'sec', 'polyglot', directory, '--json'], {
+    cwd: directory,
     encoding: 'utf8',
   });
   assert.equal(child.status, 1);

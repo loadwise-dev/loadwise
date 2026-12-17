@@ -5,58 +5,41 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';
 import { trustedBindingAt, withBindingGuidance } from '../trusted-bindings.js';
 import { unwrap, methodName, effectiveDataProperty, isTrue } from '../exposure/literals.js';
-import { isProjectSource } from '../taint/summaries.js';
-import type {
-  CallExpression,
-  Decorator,
-  MethodDeclaration,
-  Expression,
-  Node,
-  ObjectLiteralElementLike,
-  ObjectLiteralExpression,
-  ResolutionMode,
-  SourceFile,
-} from 'typescript';
-import type { CheckerAdapter, ProgramAdapter, SecurityRuleContext } from '../../shared/types.js';
+
+import type { CallExpression, Decorator, MethodDeclaration, Expression, Node, SourceFile } from 'typescript';
+import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { frameworkMiddlewareLimited } from './rate-limit-middleware.js';
-import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import { credentialVerifier } from './credential-verification.js';
+
+import {
+  appliedInFile,
+  chainAppliesLimiter,
+  isLimiter,
+  limiterIsConnected,
+  limitedReceiver,
+  receiverDeclaration,
+  summarizeProgram,
+} from './rate-limit-coverage.js';
+import type { CheckerHolder } from './rate-limit-coverage.js';
 
 const ruleId = 'auth-route-without-rate-limit';
 const message =
   'This login or credential endpoint has no rate limit, so attackers can try passwords and one-time codes without end (brute force, credential stuffing). Limit attempts per IP and per account with express-rate-limit, @nestjs/throttler, @fastify/rate-limit, @upstash/ratelimit or @adonisjs/limiter. A limit enforced by a gateway, proxy or edge firewall is fine: dismiss this with a review comment.';
 const elsewhereReason =
   'A rate-limit package is used in a module this route is connected to by imports; confirm it covers this route (a gateway or proxy limit is also fine).';
+const setupRegistrationReason =
+  'A public setup registration is normally closed by the application guard once the first account exists; confirm the guard does so.';
+const conditionalLimiterReason =
+  'A rate limiter covers this route only when a condition holds; confirm it is installed wherever the route is served (a gateway or proxy limit is also fine).';
+const uncoveredLimiterReason =
+  'A rate limiter is applied on the way to this route, but after the route or its router is registered, or on another path; confirm the route passes through a limiter (a gateway or proxy limit is also fine).';
 const otherReceiverReason =
   'A rate limiter is applied to another app or router in this file; confirm this route passes through it (a gateway or proxy limit is also fine).';
 
-const limiterPackages = [
-  'express-rate-limit',
-  'rate-limiter-flexible',
-  'express-slow-down',
-  '@fastify/rate-limit',
-  'fastify-rate-limit',
-  'hono-rate-limiter',
-  '@nestjs/throttler',
-  '@upstash/ratelimit',
-  '@adonisjs/limiter',
-  'sveltekit-rate-limiter',
-];
-const limiterModules = new Set(limiterPackages);
-const limiterImport = new RegExp(`['"](?:${limiterPackages.map((name) => name.replace('/', '\\/')).join('|')})['"]`);
-const limiterName = /rate-?limit|limiter|slow-?down|throttl/i;
-// Only a limiter mounted at the application root can cover every route in a file
-// that imports a limiter.
-const globalUse =
-  /\.(?:use|register)\(\s*(?:['"`](?:\/|\*|\/\*)['"`]\s*,\s*)?(?:await\s+)?[\w.]*(?:ratelimit|limiter|slowdown|throttl)/i;
-const nestApplicationType = /Nest\w*Application/;
-const nestGlobalGuard = /APP_GUARD[\s\S]{0,120}Throttler|Throttler[\s\S]{0,120}APP_GUARD/;
-const middlewareCall = /\.(?:use|register)\s*\(/;
-const middlewareMethods = new Set(['use', 'register']);
 // Adonis applies route and group middleware by chaining: `router.post(...).use(throttle)`.
 const chainedMiddlewareMethods = new Set(['use', 'middleware']);
 // Router mounts followed upwards from a route's router to an app that applies a limiter.
-const maxMountDepth = 4;
 
 const credentialPath =
   /(?<![a-z])(?:login|sign-?in|auth\/token|token|register|sign-?up|forgot-?password|reset-?password|password\/reset|verify-otp|otp|2fa|mfa)(?![a-z])/i;
@@ -71,280 +54,6 @@ const clientReceiver =
 const dataArgument = /^(?:body|data|payload|credentials|creds|params|form|user|dto)$/i;
 const registeredTestSource = /(?:\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)__tests__\/)/;
 const nestGuardDecorator = /^@(?:Throttle\b|UseGuards\([^)]*(?:Throttl|RateLimit|Limiter))/;
-
-// Files that import each other, by file name.
-interface ImportGraph {
-  imports: Map<string, Set<string>>;
-  importedBy: Map<string, Set<string>>;
-}
-
-// Where limiters are applied, keyed by the declaration of the app or router, and how routers are
-// mounted on apps.
-interface MiddlewareUses {
-  limited: Map<Node, Set<string>>;
-  mounts: Map<Node, Set<Node>>;
-}
-
-interface ProgramSummary extends MiddlewareUses {
-  nestAppLimited: boolean;
-  limiterFiles: Set<string>;
-  appliedFiles: Set<string>;
-  graph: ImportGraph | undefined;
-}
-
-// What the checks need of a rule context when they run outside the analyzer's per-file walk.
-interface CheckerHolder {
-  checker: CheckerAdapter;
-}
-
-// The TypeScript 6 program resolves modules itself; the native adapter does not.
-interface ModuleResolvingProgram extends ProgramAdapter {
-  getResolvedModule?(
-    file: SourceFile,
-    moduleName: string,
-    mode: ResolutionMode,
-  ): { resolvedModule?: { resolvedFileName: string } } | undefined;
-}
-
-const programSummaries = new WeakMap<ProgramAdapter, ProgramSummary>();
-const registeredTestFiles = new WeakMap<SecurityRuleContext, boolean>();
-
-function setFor<Key, Item>(map: Map<Key, Set<Item>>, key: Key): Set<Item> {
-  let items = map.get(key);
-  if (!items) map.set(key, (items = new Set<Item>()));
-  return items;
-}
-
-// Files each project file imports, as resolved by the program, plus the reverse edges. The
-// TypeScript 7 program has no module resolution API, so there the checker's module symbol for the
-// specifier names the file.
-function buildImportGraph(program: ModuleResolvingProgram, sources: readonly SourceFile[]): ImportGraph {
-  const imports = new Map<string, Set<string>>();
-  const importedBy = new Map<string, Set<string>>();
-  const options = program.getCompilerOptions();
-  const checker = program.getTypeChecker();
-  for (const source of sources) {
-    for (const importNode of source.imports ?? []) {
-      const target = program.getResolvedModule
-        ? program.getResolvedModule(source, importNode.text, ts.getModeForUsageLocation(source, importNode, options))
-            ?.resolvedModule?.resolvedFileName
-        : resolvedSourceFile(checker.getSymbolAtLocation(importNode)?.declarations?.[0]);
-      if (!target) continue;
-      setFor(imports, source.fileName).add(target);
-      setFor(importedBy, target).add(source.fileName);
-    }
-  }
-  return { imports, importedBy };
-}
-
-function resolvedSourceFile(declaration: Node | undefined) {
-  return declaration && ts.isSourceFile(declaration) ? declaration.fileName : undefined;
-}
-
-function reachableFrom(start: string, edges: ReadonlyMap<string, ReadonlySet<string>>) {
-  const seen = new Set([start]);
-  const queue = [start];
-  for (let current = queue.pop(); current !== undefined; current = queue.pop()) {
-    for (const next of edges.get(current) ?? []) {
-      if (seen.has(next)) continue;
-      seen.add(next);
-      queue.push(next);
-    }
-  }
-  return seen;
-}
-
-// Cached per program: which project files import a limiter, which of them apply one by a text scan,
-// the apps and routers a limiter is applied to, the router mounts, and how files import each other.
-function summarizeProgram(program: ProgramAdapter): ProgramSummary {
-  const cached = programSummaries.get(program);
-  if (cached) return cached;
-  const sources = (program.getSourceFiles?.() ?? program.getToolingSourceFiles?.() ?? []).filter(isProjectSource);
-  const limiterSources = sources.filter((source) => limiterImport.test(source.text));
-  const appliedSources = limiterSources.filter(
-    (source) => globalUse.test(source.text) || nestGlobalGuard.test(source.text),
-  );
-  const uses = middlewareUses(program, sources);
-  const summary: ProgramSummary = {
-    nestAppLimited: nestApplicationsLimited(uses, sources),
-    limiterFiles: new Set(limiterSources.map((source) => source.fileName)),
-    appliedFiles: new Set(appliedSources.map((source) => source.fileName)),
-    ...uses,
-    graph: limiterSources.length ? buildImportGraph(program, sources) : undefined,
-  };
-  programSummaries.set(program, summary);
-  return summary;
-}
-
-// `app.use(limiter)` and `fastify.register(rateLimit)` keyed by the declaration of the app or
-// router they apply to, with the files they are in; `app.use('/auth', authRouter)` mounts as router
-// declaration -> app declarations.
-function middlewareUses(program: ProgramAdapter, sources: readonly SourceFile[]): MiddlewareUses {
-  const context: CheckerHolder = { checker: program.getTypeChecker() };
-  const limited = new Map<Node, Set<string>>();
-  const mounts = new Map<Node, Set<Node>>();
-  for (const source of sources) {
-    if (!middlewareCall.test(source.text)) continue;
-    (function visit(node: Node): void {
-      const method = ts.isCallExpression(node) ? methodName(node) : undefined;
-      const callee = ts.isCallExpression(node) ? unwrap(node.expression) : undefined;
-      if (
-        ts.isCallExpression(node) &&
-        method !== undefined &&
-        middlewareMethods.has(method) &&
-        callee &&
-        ts.isPropertyAccessExpression(callee)
-      ) {
-        const target = receiverDeclaration(callee.expression, context.checker);
-        if (target) recordUse(node, target, context, limited, mounts);
-      }
-      ts.forEachChild(node, visit);
-    })(source);
-  }
-  return { limited, mounts };
-}
-
-const wholeApplicationPaths = new Set(['/', '*', '/*']);
-
-function recordUse(
-  call: CallExpression,
-  target: Node,
-  context: CheckerHolder,
-  limited: Map<Node, Set<string>>,
-  mounts: Map<Node, Set<Node>>,
-) {
-  for (const argument of call.arguments) {
-    if (isLimiter(argument, context)) {
-      if (isPathScoped(call)) continue;
-      setFor(limited, target).add(call.getSourceFile().fileName);
-      continue;
-    }
-    const mounted = isReference(argument) && receiverDeclaration(argument, context.checker);
-    if (!mounted) continue;
-    setFor(mounts, mounted).add(target);
-  }
-}
-
-// `app.use('/health', limiter)` limits only that path, so it cannot stand in for the whole Nest app.
-function isPathScoped(call: CallExpression) {
-  const [first] = call.arguments;
-  return Boolean(first && ts.isStringLiteralLike(first) && !wholeApplicationPaths.has(first.text));
-}
-
-function isReference(argument: Expression) {
-  const node = unwrap(argument);
-  return ts.isIdentifier(node) || ts.isPropertyAccessExpression(node);
-}
-
-// The declaration an app or router expression names, through imports, so `app` in a route file and
-// the `app` exported by the setup file compare equal.
-function receiverDeclaration(expression: Expression, checker: CheckerAdapter): Node | undefined {
-  const node = unwrap(expression);
-  const name = ts.isIdentifier(node) ? node : ts.isPropertyAccessExpression(node) ? node.name : undefined;
-  let symbol = name && checker.getSymbolAtLocation(name);
-  if (symbol && hasBitFlag(symbol.flags, ts.SymbolFlags.Alias)) symbol = checker.getAliasedSymbol(symbol);
-  return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
-}
-
-// A Nest application: a parameter typed `INestApplication` or a value from `NestFactory.create`. A
-// Nest route has no receiver, so a limiter applied to the application covers its controllers.
-function isNestApplication(declaration: Node) {
-  if (ts.isParameter(declaration))
-    return Boolean(declaration.type && nestApplicationType.test(declaration.type.getText()));
-  return isNestRoot(declaration);
-}
-
-function isNestRoot(declaration: Node) {
-  if (!ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
-  let initializer = unwrap(declaration.initializer);
-  if (ts.isAwaitExpression(initializer)) initializer = unwrap(initializer.expression);
-  const callee = ts.isCallExpression(initializer) ? unwrap(initializer.expression) : undefined;
-  return Boolean(
-    callee &&
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    callee.expression.text === 'NestFactory' &&
-    callee.name.text === 'create',
-  );
-}
-
-function nestRoots(sources: readonly SourceFile[]) {
-  const roots: Node[] = [];
-  for (const source of sources) {
-    if (!source.text.includes('NestFactory')) continue;
-    (function visit(node: Node): void {
-      if (isNestRoot(node)) roots.push(node);
-      ts.forEachChild(node, visit);
-    })(source);
-  }
-  return roots;
-}
-
-// Controllers carry no link to an application, so a limiter on a Nest application covers them only
-// when it is unambiguous: every `NestFactory.create` application is limited, or there is at most one.
-function nestApplicationsLimited(uses: MiddlewareUses, sources: readonly SourceFile[]) {
-  if (![...uses.limited.keys()].some(isNestApplication)) return false;
-  const roots = nestRoots(sources);
-  return roots.length <= 1 || roots.every((root) => uses.limited.has(root));
-}
-
-// The route's app or router applies a limiter, or an app or router it is mounted on does.
-function limitedReceiver(summary: ProgramSummary, receiver: Node) {
-  const seen = new Set([receiver]);
-  let current = [receiver];
-  for (let depth = 0; depth <= maxMountDepth && current.length; depth++) {
-    if (current.some((declaration) => summary.limited.has(declaration))) return true;
-    current = current
-      .flatMap((declaration) => [...(summary.mounts.get(declaration) ?? [])])
-      .filter((parent) => !seen.has(parent) && seen.add(parent));
-  }
-  return false;
-}
-
-function appliedInFile(summary: ProgramSummary, fileName: string) {
-  return [...summary.limited.values()].some((files) => files.has(fileName));
-}
-
-// A limiter file counts as connected when it is the route's file, one the route's file imports, or
-// app setup that imports it.
-function limiterIsConnected(summary: ProgramSummary, routeFile: string) {
-  if (!summary.limiterFiles.size || !summary.graph) return false;
-  const { imports, importedBy } = summary.graph;
-  const connected = new Set([...reachableFrom(routeFile, imports), ...reachableFrom(routeFile, importedBy)]);
-  return [...summary.limiterFiles].some((file) => connected.has(file));
-}
-
-function propertyNameOf(property: ObjectLiteralElementLike) {
-  return property.name && (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name))
-    ? property.name.text
-    : undefined;
-}
-
-function isLimiter(expression: Expression | undefined, context: CheckerHolder, depth = 0): boolean {
-  const node = unwrap(expression);
-  if (!node || depth > 3) return false;
-  if (ts.isArrayLiteralExpression(node)) return node.elements.some((element) => isLimiter(element, context, depth + 1));
-  if (ts.isObjectLiteralExpression(node)) return objectHasLimiter(node, context, depth + 1);
-  if (ts.isCallExpression(node) || ts.isNewExpression(node)) return isLimiter(node.expression, context, depth + 1);
-  if (ts.isPropertyAccessExpression(node))
-    return limiterName.test(node.name.text) || isLimiter(node.expression, context, depth + 1);
-  if (!ts.isIdentifier(node)) return false;
-  const module = importedFrom(node, context.checker)?.module;
-  if (limiterName.test(node.text) || (module !== undefined && limiterModules.has(module))) return true;
-  const declaration = context.checker.getSymbolAtLocation(node)?.valueDeclaration;
-  return Boolean(
-    declaration && ts.isVariableDeclaration(declaration) && isLimiter(declaration.initializer, context, depth + 1),
-  );
-}
-
-// Fastify route options: `{ config: { rateLimit: { max: 5 } } }`.
-function objectHasLimiter(object: ObjectLiteralExpression, context: CheckerHolder, depth: number): boolean {
-  return object.properties.some((property) => {
-    const name = propertyNameOf(property);
-    if (name && limiterName.test(name)) return true;
-    return ts.isPropertyAssignment(property) && isLimiter(property.initializer, context, depth);
-  });
-}
 
 function isHandler(argument: Expression) {
   const node = unwrap(argument);
@@ -496,42 +205,81 @@ function checkRoute(call: CallExpression, context: SecurityRuleContext) {
     binding,
     'is registered before the credential handler. Verify that it limits attempts for this route.',
   );
-  reportUnlimited(
-    call,
-    context,
-    receiverDeclaration(registration.receiver, context.checker),
+  reportUnlimited(call, context, {
+    receiver: receiverDeclaration(registration.receiver, context.checker),
+    routePath: registration.path,
     routeMessage,
-    adonisRoute,
-  );
+    frameworkRoute: adonisRoute,
+    handlers: method ? [...handlers, method] : handlers,
+  });
 }
 
 // Silent when the route's own app or router applies a limiter. A limiter applied in another file
 // cannot be tied to this route's app, so the text scan of those files still accepts it; one applied
 // in this file covers something else. A Nest route has no receiver, and a global throttler guard
 // covers every controller. A limit in framework middleware covers every file-routed or Adonis route.
+interface UnlimitedReportOptions {
+  receiver?: Node;
+  /** The route's path on `receiver`, which a path-scoped limiter can cover. */
+  routePath?: string;
+  routeMessage?: string;
+  frameworkRoute?: boolean;
+  pathReason?: string;
+  // The route's middleware and handler, searched for a credential check that confirms the finding.
+  handlers?: readonly Node[];
+}
+
 function reportUnlimited(
   node: Node,
   context: SecurityRuleContext,
-  receiver?: Node,
-  routeMessage = message,
-  frameworkRoute = false,
+  {
+    receiver,
+    routePath,
+    routeMessage = message,
+    frameworkRoute = false,
+    pathReason,
+    handlers,
+  }: UnlimitedReportOptions = {},
 ) {
   if (frameworkRoute && frameworkMiddlewareLimited(context.program)) return;
   const summary = summarizeProgram(context.program);
-  if (receiver && limitedReceiver(summary, receiver)) return;
+  const coverage = receiver && limitedReceiver(summary, receiver, node, routePath);
+  if (coverage === 'covered') return;
   if (!receiver && summary.nestAppLimited) return;
   const fileName = node.getSourceFile().fileName;
-  if ([...summary.appliedFiles].some((file) => !receiver || file !== fileName)) return;
-  if (summary.appliedFiles.has(fileName) || appliedInFile(summary, fileName))
-    context.report(node, ruleId, routeMessage, otherReceiverReason);
-  else if (limiterIsConnected(summary, fileName)) context.report(node, ruleId, routeMessage, elsewhereReason);
+  const limiterMissesRoute = receiver !== undefined && !coverage && chainAppliesLimiter(summary, receiver);
+  if (
+    coverage !== 'conditional' &&
+    !limiterMissesRoute &&
+    [...summary.appliedFiles].some((file) => !receiver || file !== fileName)
+  )
+    return;
+  // Decided from the evidence alone; the settings keep a finding with a remaining reason contextual.
+  const details = confirmedDetails(handlers, context);
+  if (coverage === 'conditional') context.report(node, ruleId, routeMessage, conditionalLimiterReason, details);
+  else if (limiterMissesRoute) context.report(node, ruleId, routeMessage, uncoveredLimiterReason, details);
+  else if (summary.appliedFiles.has(fileName) || appliedInFile(summary, fileName))
+    context.report(node, ruleId, routeMessage, otherReceiverReason, details);
+  else if (limiterIsConnected(summary, fileName)) context.report(node, ruleId, routeMessage, elsewhereReason, details);
   else if (isSetupRegistration(node, context.checker))
     context.report(
       node,
       ruleId,
       'This registration endpoint has no visible rate limiter. Verify that it closes after initial setup.',
+      setupRegistrationReason,
+      details,
     );
-  else context.report(node, ruleId, routeMessage);
+  else context.report(node, ruleId, routeMessage, pathReason || undefined, details);
+}
+
+// A handler that verifies the submitted credentials is a brute-force target, so the finding is confirmed.
+function confirmedDetails(handlers: readonly Node[] | undefined, context: SecurityRuleContext) {
+  const verifier = handlers && credentialVerifier(handlers, context.checker);
+  if (!verifier) return undefined;
+  return {
+    confidence: 'confirmed' as const,
+    confidenceReason: `The handler verifies the submitted credentials (${verifier}) and no rate limiter covers the route.`,
+  };
 }
 
 function decoratorsOf(node: Node) {
@@ -603,7 +351,7 @@ function checkNestRoute(call: CallExpression, context: SecurityRuleContext) {
       'This endpoint requires authenticated permissions rather than accepting unauthenticated credentials.',
     );
   }
-  reportUnlimited(call, context);
+  reportUnlimited(call, context, { handlers: [method] });
 }
 
 // The file's path relative to its project, with forward slashes.
@@ -614,6 +362,8 @@ function scopedPath(source: SourceFile) {
 function isRegisteredTest(source: SourceFile) {
   return registeredTestSource.test(scopedPath(source));
 }
+
+const registeredTestFiles = new WeakMap<SecurityRuleContext, boolean>();
 
 // Asked once per analysed file rather than per call. Keyed by the analysis, not the SourceFile:
 // package boundaries can move between watch refreshes that reuse the SourceFile.

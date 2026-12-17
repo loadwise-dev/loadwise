@@ -80,10 +80,11 @@ test('a public setup decorator alone does not establish a one-time registration 
   const { defaults, all } = reported(source);
   assert.deepEqual(
     defaults.map(({ line }) => line),
-    [4, 5, 6, 7],
+    [5, 6, 7],
   );
   assert.equal(all.length, 4);
   assert.match(all[0].message, /setup/i);
+  assert.match(all[0].contextualReason ?? '', /setup registration/);
 });
 
 test('Nest compound token routes are reported only when the handler takes input', () => {
@@ -319,4 +320,122 @@ app.post('/login', loginHandler);`;
   assert.equal(defaults.length, 0);
   assert.equal(all.length, 1);
   assert.match(all[0].contextualReason ?? '', /another app or router/);
+});
+
+// Review fix: these cases used to credit a conditional limiter, a limiter registered after the mount and one
+// protected mount of a router mounted twice. Express runs middleware in registration order, a conditional
+// install may not run, and every mount a route is reachable through needs a limiter.
+test('a limiter on a path prefix covers routers mounted at or below it', () => {
+  const routes = `import express from 'express';
+declare const loginHandler: any;
+export const authRouter = express.Router();
+authRouter.post('/login', loginHandler);
+export const passwordRouter = express.Router();
+passwordRouter.post('/forgot-password', loginHandler);`;
+  const app = `import express from 'express';
+${limiterImportLine}import { authRouter, passwordRouter } from './routes';
+const app = express();
+const authLimiter = rateLimit({ max: 5 });
+app.use('/api/v1/auth', authLimiter);
+app.use('/api/v1/auth', authRouter);
+app.use('/api/v1', passwordRouter);
+app.post('/api/v1/auth/token', (req: any, res: any) => res.send('ok'));
+app.post('/api/v1/authors/login', (req: any, res: any) => res.send('ok'));`;
+  const { all } = reported(app, { 'routes.ts': routes });
+  assert.deepEqual(
+    all.map((finding: LocatedFinding) => finding.line),
+    [10],
+  );
+  const routeFindings = findingsOf(ruleId, routes, { 'app.ts': app.replace("'./routes'", "'./main'") });
+  assert.deepEqual(
+    routeFindings.map((finding: LocatedFinding) => finding.line),
+    [6],
+  );
+});
+
+test('a conditionally installed limiter leaves the route contextual', () => {
+  const source = `${express}${limiterImportLine}const limiter = rateLimit({ max: 5 });
+const authRouter = express.Router();
+declare const production: boolean;
+if (production) app.use('/auth', limiter);
+app.use('/auth', authRouter);
+authRouter.post('/login', loginHandler);
+production && app.use(limiter);
+app.post('/token', loginHandler);`;
+  const { defaults, all } = reported(source);
+  assert.equal(defaults.length, 0);
+  assert.equal(all.length, 2);
+  for (const finding of all) assert.match(finding.contextualReason ?? '', /only when a condition holds/);
+});
+
+test('a limiter registered after the route or the router mount does not cover it', () => {
+  const direct = `${express}${limiterImportLine}const limiter = rateLimit({ max: 5 });
+app.post('/auth/login', loginHandler);
+app.use('/auth', limiter);`;
+  assert.equal(reported(direct).all.length, 1);
+  const mounted = `${express}${limiterImportLine}const limiter = rateLimit({ max: 5 });
+const authRouter = express.Router();
+authRouter.post('/login', loginHandler);
+app.use('/auth', authRouter);
+app.use(limiter);`;
+  assert.equal(reported(mounted).all.length, 1);
+});
+
+const routerApp = (mounts: string) => `import express from 'express';
+${limiterImportLine}declare const loginHandler: any;
+const limiter = rateLimit({ max: 5 });
+const app = express();
+const authRouter = express.Router();
+authRouter.post('/login', loginHandler);
+${mounts}`;
+
+test('a router reached through two parents needs a limiter at the path each one mounts it at', () => {
+  const mounts = (limitedPrefix: string) => `const v1 = express.Router();
+const v2 = express.Router();
+v1.use('/v1', authRouter);
+v2.use('/v2', authRouter);
+app.use('${limitedPrefix}', limiter);
+app.use('/api', v1);
+app.use('/api', v2);`;
+  assert.equal(reported(routerApp(mounts('/api'))).all.length, 0);
+  assert.equal(reported(routerApp(mounts('/api/v2'))).all.length, 1);
+  assert.equal(reported(routerApp(mounts('/api/v3'))).all.length, 1);
+  const legacy = `app.use('/auth', limiter);
+app.use('/auth', authRouter);
+app.use('/legacy', authRouter);`;
+  assert.equal(reported(routerApp(legacy)).all.length, 1);
+});
+
+test('a path-scoped limiter does not cover a router mounted at a run-time prefix', () => {
+  const dynamic = `declare const prefix: string;
+app.use('/login', limiter);
+app.use(prefix, authRouter);`;
+  assert.equal(reported(routerApp(dynamic)).all.length, 1);
+  const constant = `const prefix = '/api';
+app.use('/api/login', limiter);
+app.use(prefix, authRouter);`;
+  assert.equal(reported(routerApp(constant)).all.length, 0);
+  const global = `declare const prefix: string;
+app.use(limiter);
+app.use(prefix, authRouter);`;
+  assert.equal(reported(routerApp(global)).all.length, 0);
+});
+
+// Review fix: a limiter applied to the mounting app after the mount in another file used to be credited by the
+// order-blind check for a global limiter anywhere in the project.
+test('a limiter applied after mounting a router from another file does not cover its routes', () => {
+  const routes = `import express from 'express';
+declare const loginHandler: any;
+export const router = express.Router();
+router.post('/login', loginHandler);`;
+  const app = (uses: string) => `import express from 'express';
+${limiterImportLine}import { router } from './main';
+const app = express();
+const limiter = rateLimit({ max: 5 });
+${uses}`;
+  const late = findingsOf(ruleId, routes, { 'app.ts': app("app.use('/auth', router);\napp.use(limiter);") });
+  assert.equal(late.length, 1);
+  assert.match(late[0].contextualReason ?? '', /after the route or its router is registered/);
+  const early = findingsOf(ruleId, routes, { 'app.ts': app("app.use(limiter);\napp.use('/auth', router);") });
+  assert.equal(early.length, 0);
 });

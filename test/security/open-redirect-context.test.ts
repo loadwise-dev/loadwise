@@ -10,15 +10,43 @@ function findings(handlerBody: string, preamble = '') {
     "import express from 'express';",
     preamble,
     'const app = express();',
-    `app.get('/go', (req, res) => { ${handlerBody} });`,
+    `app.get('/:g', (req, res) => { ${handlerBody} });`,
   ].join('\n');
   return lintBothWays(source, stubs.express).typed.filter((finding: LocatedFinding) => finding.ruleId === ruleId);
 }
 
-test('a target that is the request own path is contextual, not silent', () => {
-  const [finding] = findings("const next = req.path.replace(/^\\/old/, '/new'); res.redirect(next);");
+// `GET //evil.example/x` makes the path a protocol-relative URL unless the route fixes its first segment.
+test('a target that is the request own path is default unless the route fixes where it starts', () => {
+  const [open] = findings("const next = req.path.replace(/^\\/old/, '/new'); res.redirect(next);");
+  assert.ok(open);
+  assert.equal(open.contextualReason, undefined);
+  for (const body of [
+    "res.redirect(req.path + '/');",
+    "res.redirect(req.originalUrl.replace(/\\/size\\/\\w+/, ''));",
+  ]) {
+    const [finding] = findings(body);
+    assert.ok(finding, body);
+    assert.equal(finding.contextualReason, undefined, body);
+  }
+  const fixedRoute = [
+    "import express from 'express';",
+    'const app = express();',
+    "app.get('/old/:g', (req, res) => { res.redirect(req.path.replace(/^\\/old/, '/new')); });",
+  ].join('\n');
+  const [onSite] = lintBothWays(fixedRoute, stubs.express).typed.filter(({ ruleId: rule }) => rule === ruleId);
+  assert.match(onSite?.contextualReason ?? '', /request's own path/);
+  assert.equal(findings("res.redirect('/base' + req.path);").length, 0);
+  const [behindHost] = findings(
+    'res.redirect(`https://www.${site.host}${req.path}`);',
+    'declare const site: { host: string };',
+  );
+  assert.match(behindHost?.contextualReason ?? '', /request's own path/);
+});
+
+test('a tainted host before the request path still produces a default finding', () => {
+  const [finding] = findings('res.redirect(`https://www.${req.query.host}${req.path}`);');
   assert.ok(finding);
-  assert.match(finding.contextualReason ?? '', /request's own path/);
+  assert.equal(finding.contextualReason, undefined);
 });
 
 test('splitting a request URL identifies its path without proving same-origin redirection', () => {

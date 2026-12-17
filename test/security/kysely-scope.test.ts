@@ -173,7 +173,8 @@ db.selectFrom('publicData').select(() => { const unused = db.selectFrom('invoice
   assert.equal(await scan(), 0);
   assert.deepEqual(report().findings, []);
   assert.equal(report().contextualFindingCount, 1);
-  assert.equal(await scan('--include-contextual'), 1);
+  // Listed contextual findings never count toward the exit code.
+  assert.equal(await scan('--include-contextual'), 0);
   assert.deepEqual(
     report().findings.map(({ line, ruleId }: { line: number; ruleId: string }) => [line, ruleId]),
     [[5, 'kysely-scope-unverified']],

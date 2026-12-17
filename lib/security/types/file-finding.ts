@@ -6,6 +6,8 @@ export interface FileFindingBody {
   column?: number;
   message: string;
   contextualReason?: string;
+  confidence?: Finding['confidence'];
+  confidenceReason?: string;
 }
 
 /** A finding of a project-file check (env, Dockerfile, compose): always positioned by line. */

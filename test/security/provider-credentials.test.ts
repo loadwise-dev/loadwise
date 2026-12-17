@@ -12,6 +12,7 @@ const base32Body = (length: number) => 'Q7ZR3KVX2MBW5LDT'.repeat(Math.ceil(lengt
 
 const realTokens = {
   'OpenAI project API key': 'sk-proj-' + randomBody(64),
+  'OpenAI API key': 'sk-' + randomBody(20) + 'T3BlbkFJ' + randomBody(20),
   'Anthropic API key': 'sk-ant-' + 'api03-' + randomBody(93),
   'AWS temporary access key id': 'ASIA' + base32Body(16),
   'SendGrid API key': 'SG.' + randomBody(22) + '.' + randomBody(43),
@@ -127,8 +128,60 @@ test('values with the wrong length or character set are not provider tokens', ()
     'ghp_' + randomBody(30),
     'sk_live_' + randomBody(16),
     'rk_live_' + randomBody(16),
+    'sk-' + randomBody(48),
+    'sk-' + randomBody(19) + 'T3BlbkFJ' + randomBody(20),
+    'task-' + randomBody(20) + 'T3BlbkFJ' + randomBody(20),
   ];
   for (const lookalike of lookalikes) assert.equal(hasProviderCredential(lookalike), false, lookalike);
+});
+
+const twilioKey = 'SK' + 'a3f9c27e5b1d4086f2e7c9b05d1a8e34';
+const twilioAccountSid = 'AC' + '7d2e9f4a1c6b3058e4d7a2c91f0b6e35';
+
+test('a Twilio API key is reported only with a Twilio word or account SID nearby', () => {
+  for (const text of [
+    `TWILIO_API_KEY=${twilioKey}\n`,
+    `twilio:\n  account: ${twilioAccountSid}\n  key: ${twilioKey}\n`,
+    `account: ${twilioAccountSid}\nname: sms\nkey: ${twilioKey}\n`,
+  ]) {
+    const findings = checkSecrets('config.yaml', text);
+    assert.equal(findings.length, 1, text);
+    assert.ok(findings[0].message.startsWith('Twilio API key (SK'), findings[0].message);
+    // The SK value is the key's SID, an identifier rather than secret material, so it is never confirmed.
+    assert.equal(findings[0].confidence, undefined, text);
+    assert.equal(sharesLongRun(JSON.stringify(findings), twilioKey), false);
+  }
+  const source = sourceFindings(`const client = twilio(accountSid, '${twilioKey}', secret);`);
+  assert.equal(source.length, 1);
+  assert.equal(source[0].confidence, undefined);
+  assert.equal(hasProviderCredential(`Twilio key ${twilioKey}`), true);
+});
+
+test('an SK-prefixed hex value without Twilio context, or a filler one, is not a provider token', () => {
+  const farAway = ['twilio: true', 'a: 1', 'b: 2', 'c: 3', 'd: 4', `digest: ${twilioKey}`].join('\n');
+  for (const text of [`digest: ${twilioKey}\n`, farAway, `TWILIO_API_KEY=SK${'0'.repeat(32)}\n`]) {
+    assert.deepEqual(checkSecrets('config.yaml', text), [], text);
+  }
+  assert.deepEqual(sourceFindings(`export const digest = '${twilioKey}';`), []);
+  assert.equal(hasProviderCredential(twilioKey), false);
+});
+
+test('a Twilio API key matches upper- or lower-case hex, judged by the context of its own line', () => {
+  const upperCaseKey = 'SK' + 'A3F9C27E5B1D4086F2E7C9B05D1A8E34';
+  assert.equal(hasProviderCredential(`twilio ${upperCaseKey}`), true);
+  assert.equal(checkSecrets('config.yaml', `TWILIO_API_KEY=${upperCaseKey}\n`).length, 1);
+  const filler = ['a', 'b', 'c', 'd', 'e'].map((name) => `${name}: 1`);
+  // A template literal that opens on line 1: the token is on line 7 with the Twilio word on line 6.
+  const nearToken = ['const config = `', ...filler, 'twilio: true', `key: ${twilioKey}`, '`;'].join('\n');
+  // Moving the word to the literal's first line leaves it six lines from the token.
+  const nearLiteralStart = ['const config = `twilio: true', ...filler, `key: ${twilioKey}`, '`;'].join('\n');
+  for (const [source, expected] of [
+    [nearToken, 1],
+    [nearLiteralStart, 0],
+  ] as const) {
+    assert.equal(sourceFindings(source).length, expected, source);
+    assert.equal(checkSecrets('config.ts', source).length, expected, source);
+  }
 });
 
 test('only a value that is wholly a provider token yields a visible marker', () => {

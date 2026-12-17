@@ -15,7 +15,7 @@ import {
   staticPropertyName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import { ownValue } from './cookie-csrf-middleware.js';
+import { laxCookie, laxReason, ownValue } from './cookie-csrf-middleware.js';
 import { constantDeclaration } from './request-forgery/shared.js';
 import { isProjectSource } from './taint/summaries.js';
 import type {
@@ -40,6 +40,7 @@ const KOA_ROUTER_MODULES = new Set(['@koa/router', 'koa-router']);
 const HONO_MODULES = new Set(['hono', 'hono/tiny', 'hono/quick']);
 // The key's position in `getCookie(c, key)` and `getSignedCookie(c, secret, key)`.
 const HONO_COOKIE_KEY_INDEX: Record<string, number> = { getCookie: 1, getSignedCookie: 2 };
+const CHAINABLE_METHODS = new Set(['basePath', 'use']);
 const KOA_SESSION_PATTERN = /['"](?:koa-session|koa-generic-session)['"]/;
 const NEST_COOKIE_MIDDLEWARE_PATTERN =
   /['"](?:cookie-parser|express-session|cookie-session|@fastify\/cookie|@fastify\/session|@fastify\/secure-session)['"]/;
@@ -79,6 +80,14 @@ function protectiveMiddleware(argument: Expression, checker: CheckerAdapter, ses
   return !!sameSite && ts.isStringLiteralLike(sameSite) && sameSite.text.toLowerCase() === 'strict';
 }
 
+// A koa-session middleware that visibly sets SameSite=Lax.
+function laxKoaSession(argument: Expression, checker: CheckerAdapter) {
+  const middleware = unwrapExpression(argument);
+  if (!ts.isCallExpression(middleware) && !ts.isNewExpression(middleware)) return false;
+  const binding = importedMember(middleware.expression, checker);
+  return binding?.module === 'koa-session' && laxCookie(middleware.arguments?.[0], 'koa-session');
+}
+
 function middlewareMount(statement: Node, checker: CheckerAdapter) {
   if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return;
   const call = statement.expression;
@@ -97,9 +106,38 @@ function mountsRouter(middleware: Expression, target: SymbolAdapter, checker: Ch
   return routes?.name === 'routes' && checker.getSymbolAtLocation(routes.receiver) === target;
 }
 
-function routeDefended(call: CallExpression, router: Expression, checker: CheckerAdapter, session: boolean) {
-  const protects = (argument: Expression) => protectiveMiddleware(argument, checker, session);
+// `const router = new Router().use(session(...))`: the `use` calls chained onto the router's own
+// declaration mount their middleware on that router before any route is added.
+function chainedMountDefends(
+  call: CallExpression,
+  router: Expression,
+  checker: CheckerAdapter,
+  protects: (argument: Expression) => boolean,
+) {
+  const value = unwrapExpression(router);
+  const initializer = ts.isIdentifier(value) ? constantDeclaration(value, checker)?.initializer : undefined;
+  let chained = initializer && unwrapExpression(initializer);
+  while (chained && ts.isCallExpression(chained) && ts.isPropertyAccessExpression(chained.expression)) {
+    if (chained.expression.name.text === 'use') {
+      const [first, second] = chained.arguments;
+      const prefixed = first && ts.isStringLiteralLike(first);
+      const middleware = prefixed ? second : first;
+      const covers = !prefixed || ['*', '/*', constantText(call.arguments[0], checker)].includes(first.text);
+      if (middleware && covers && protects(middleware)) return true;
+    }
+    chained = unwrapExpression(chained.expression.expression);
+  }
+  return false;
+}
+
+function routeDefended(
+  call: CallExpression,
+  router: Expression,
+  checker: CheckerAdapter,
+  protects: (argument: Expression) => boolean,
+) {
   if (call.arguments.slice(0, -1).some(protects)) return true;
+  if (chainedMountDefends(call, router, checker, protects)) return true;
   const target = checker.getSymbolAtLocation(router);
   const scope = ts.findAncestor(call, (node) => ts.isBlock(node) || ts.isSourceFile(node));
   if (!target || !scope) return false;
@@ -201,12 +239,12 @@ function constructedFrom(receiver: Expression, checker: CheckerAdapter, modules:
   const value = unwrapExpression(receiver);
   const initializer = ts.isIdentifier(value) ? constantDeclaration(value, checker)?.initializer : undefined;
   let created = initializer && unwrapExpression(initializer);
-  // `new Hono().basePath('/api')` returns the same kind of app.
+  // `new Hono().basePath('/api')` and `new Router().use(...)` return the same kind of app.
   while (
     created &&
     ts.isCallExpression(created) &&
     ts.isPropertyAccessExpression(created.expression) &&
-    created.expression.name.text === 'basePath'
+    CHAINABLE_METHODS.has(created.expression.name.text)
   )
     created = unwrapExpression(created.expression.expression);
   if (!created || !ts.isNewExpression(created) || !ts.isIdentifier(created.expression)) return false;
@@ -294,23 +332,36 @@ function routeHandler(call: CallExpression, method: string, framework: 'koa' | '
   return inlineHandler(middleware && ts.isArrayLiteralExpression(middleware) ? middleware.elements.at(-1) : middleware);
 }
 
-function routeReadsCredential(call: CallExpression, rule: SecurityRuleContext) {
+// The finding for a route that reads a credential without a defence; `contextualReason` is set when
+// only a SameSite=Lax koa-session cookie covers it.
+function routeFinding(call: CallExpression, rule: SecurityRuleContext): { contextualReason?: string } | undefined {
   const callee = unwrapExpression(call.expression);
-  if (!ts.isPropertyAccessExpression(callee) || !ROUTE_METHODS.has(callee.name.text)) return false;
+  if (!ts.isPropertyAccessExpression(callee) || !ROUTE_METHODS.has(callee.name.text)) return;
   const framework = constructedFrom(callee.expression, rule.checker, KOA_ROUTER_MODULES)
     ? 'koa'
     : constructedFrom(callee.expression, rule.checker, HONO_MODULES)
       ? 'hono'
       : undefined;
-  if (!framework) return false;
+  if (!framework) return;
   const handler = routeHandler(call, callee.name.text, framework, rule.checker);
   const context = handler?.parameters[0];
-  if (!handler || !context) return false;
+  if (!handler || !context) return;
   const credential =
     framework === 'koa'
       ? koaHandlerReadsCredential(context, handler.body, rule)
       : honoHandlerReadsCredential(context, handler.body, rule.checker);
-  return !!credential && !routeDefended(call, callee.expression, rule.checker, credential === 'session');
+  if (!credential) return;
+  const session = credential === 'session';
+  if (
+    routeDefended(call, callee.expression, rule.checker, (argument) =>
+      protectiveMiddleware(argument, rule.checker, session),
+    )
+  )
+    return;
+  const laxCovered =
+    session &&
+    routeDefended(call, callee.expression, rule.checker, (argument) => laxKoaSession(argument, rule.checker));
+  return laxCovered ? { contextualReason: laxReason } : {};
 }
 
 function nestDecoratorName(node: Node, checker: CheckerAdapter) {
@@ -412,16 +463,19 @@ function hasCsrfGuard(target: Node, checker: CheckerAdapter) {
   );
 }
 
-function reportNode(node: Node, rule: SecurityRuleContext): Node | undefined {
-  if (ts.isCallExpression(node) && routeReadsCredential(node, rule)) return node;
-  if (ts.isMethodDeclaration(node) && nestRouteReadsCredential(node, rule)) return node.name;
+function reportNode(node: Node, rule: SecurityRuleContext): { target: Node; contextualReason?: string } | undefined {
+  if (ts.isCallExpression(node)) {
+    const finding = routeFinding(node, rule);
+    return finding && { target: node, ...finding };
+  }
+  if (ts.isMethodDeclaration(node) && nestRouteReadsCredential(node, rule)) return { target: node.name };
 }
 
 export function checkFrameworkCookieAuthCsrf(sourceFile: SourceFile, rule: SecurityRuleContext) {
   if (!/['"](?:@koa\/router|koa-router|hono(?:\/tiny|\/quick)?|@nestjs\/common)['"]/.test(sourceFile.text)) return;
   if (isTestSource(sourceFile.fileName)) return;
   walkNodes(sourceFile, (node) => {
-    const target = reportNode(node, rule);
-    if (target) rule.report(target, RULE_ID, MESSAGE);
+    const report = reportNode(node, rule);
+    if (report) rule.report(report.target, RULE_ID, MESSAGE, report.contextualReason);
   });
 }

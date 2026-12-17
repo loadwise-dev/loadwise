@@ -15,6 +15,12 @@ import { analyzeNative } from '../../lib/performance/engine/native.js';
 import { executable } from '../../lib/performance/engine/native-runtime.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
@@ -72,7 +78,7 @@ const files: Record<string, string> = {
 };
 
 function makeProject(context: TestContext, projectFiles = files) {
-  return tempProject(context, projectFiles, { isolate: false, prefix: 'loadwise-sec-native-parity-' });
+  return optedInProject(context, projectFiles, { isolate: false, prefix: 'loadwise-sec-native-parity-' });
 }
 
 const keyOf = (finding: Finding) => `${finding.ruleId}:${path.basename(finding.file ?? '')}:${finding.line}`;
@@ -322,6 +328,8 @@ app.post('/login', handler);`,
 void loginLimiter;
 app.post('/login', handler);`,
   'bare.ts': `${express}app.post('/signup', handler);`,
+  // The rule is hidden by default; opting in keeps bare.ts a default finding so the parity check sees both tiers.
+  'loadwise.config.json': JSON.stringify({ rules: { 'auth-route-without-rate-limit': 'warn' } }),
 };
 
 const reasonKeysOf = (result: ParityReport) =>

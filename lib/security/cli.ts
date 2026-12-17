@@ -47,6 +47,7 @@ import { kubernetesScanFilter, scanDockerfiles, scanProjectFiles } from './files
 import { templateRawHtmlRule } from './files/component-markup.js';
 import { templateJavaScriptUrlRule } from './files/template-url-bindings.js';
 import { analyzeSources, preReadSources } from '../performance/projects.js';
+import { describePolicy } from '../performance/parallel/worker-policy.js';
 import * as report from '../shared/reporting/source-report.js';
 import { sourceHistoryProject } from '../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from '../performance/cli/fix-cli.js';
@@ -65,7 +66,7 @@ Source scan options
   -p <project>  --workspace <name|path>  --engine <auto|native|js>
   --loadwise-config <file>  --policy <file>  --online
   --staged | --changed-since <git-ref>  --ignore <rule-id>
-  --json | --format <text|json|sarif|github>  --include-contextual
+  --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
   --min-impact <low|medium|high|critical>  --fail-on <all|contract>
   --baseline [file] | --write-baseline [file]
   --fix [--yes | --only <ids>] [--no-comments] [--no-format]
@@ -80,7 +81,7 @@ The js-yaml-unsafe-schema rule requires the JS engine; until js-yaml is installe
 --fix adds a "// Loadwise <rule-id>: <why>" comment above each fixed statement and formats the changed lines with the project's Prettier; --no-comments and --no-format turn these off.
 --staged and --changed-since report only findings on lines changed in the git index or since the point where the current branch left a ref, with a fix and a dismiss command per finding.
 --online also checks the lockfile's packages against the OSV vulnerability database (only names and versions are sent; see loadwise sec deps -h); without it dependency checks are skipped with a note.
---include-contextual includes contextual findings (test sources, reviewed lines) with their reasons.
+--all-findings (alias --include-contextual) lists lower-confidence findings (test sources, reviewed lines) after the default findings, with their reasons.
 --ignore accepts any loadwise rule id. --fail-on contract exits 1 only for contract rules; no security rule is one yet.
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration or incomplete coverage.`;
 
@@ -295,15 +296,20 @@ async function scanProjectSources(
             ownership: workspace?.ownership,
             files: positionals,
             standaloneFiles: inferredFiles ?? workspace?.standaloneFiles,
-            policy: {
-              ...sourcePolicy(values.policy, values.settings).read(),
-              ruleOptions: values.settings.ruleOptions,
-              isRuleEnabled: values.settings.isRuleEnabled,
-              ignoredRules: values.ignore,
-              minImpact: parseMinImpact(values['min-impact']),
-              projectDirectory: values.settings.directory ?? directory,
-              security: values.settings.security,
-            },
+            policy: describePolicy(
+              {
+                ...sourcePolicy(values.policy, values.settings).read(),
+                ruleOptions: values.settings.ruleOptions,
+                isRuleEnabled: values.settings.isRuleEnabled,
+                ignoredRules: values.ignore,
+                minImpact: parseMinImpact(values['min-impact']),
+                projectDirectory: values.settings.directory ?? directory,
+                security: values.settings.security,
+                // Only a scan of the whole project can tell that a declared model matches no code.
+                completeScan: !scope && !values.workspace.length && !positionals.length,
+              },
+              { settingsDirectory: directory, explicitConfig: values['loadwise-config'] },
+            ),
             onlyFiles: scanFilter(values.settings, scope),
             analyzers: [analyzer],
           },
@@ -422,7 +428,7 @@ function specializedUsage(command: 'polyglot' | 'dockerfile'): string {
       ? 'Checks only the named Dockerfiles.'
       : 'Checks non-JavaScript sources (Python, Go, Java, C#, Rust).';
   return `Usage:
-  loadwise sec ${command} <paths...> [--format text|json|sarif|github] [--json] [--min-impact low|medium|high|critical] [--include-contextual] [--loadwise-config <file>]
+  loadwise sec ${command} <paths...> [--format text|json|sarif|github] [--json] [--min-impact low|medium|high|critical] [--all-findings] [--loadwise-config <file>]
 
 ${description}
 Exit codes: 0 passed, 1 findings, 2 invalid input or configuration.`;

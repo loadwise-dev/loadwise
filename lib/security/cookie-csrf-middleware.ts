@@ -33,11 +33,35 @@ function ownValue(object: ObjectLiteralExpression, key: string) {
     : undefined;
 }
 
-function strictCookie(options: Expression | undefined, sessionModule: string) {
-  if (!options || !ts.isObjectLiteralExpression(options)) return false;
-  const cookie = sessionModule === 'cookie-session' ? options : ownValue(options, 'cookie');
+function sameSiteValue(options: Expression | undefined, sessionModule: string) {
+  if (!options || !ts.isObjectLiteralExpression(options)) return;
+  // cookie-session and koa-session take the cookie attributes directly in their options.
+  const cookie = ['cookie-session', 'koa-session'].includes(sessionModule) ? options : ownValue(options, 'cookie');
   const value = cookie && ts.isObjectLiteralExpression(cookie) && ownValue(cookie, 'sameSite');
-  return !!value && ts.isStringLiteralLike(value) && value.text.toLowerCase() === 'strict';
+  return value && ts.isStringLiteralLike(value) ? value.text.toLowerCase() : undefined;
+}
+
+function strictCookie(options: Expression | undefined, sessionModule: string) {
+  return sameSiteValue(options, sessionModule) === 'strict';
+}
+
+// Lax cookies are withheld from cross-site requests that change state, so every checked route method is covered.
+const laxReason =
+  'The session cookie sets SameSite=Lax, which stops browsers sending it on cross-site POST, PUT, PATCH and DELETE requests; confirm no same-site origin (such as another subdomain) is untrusted.';
+
+// Only a literal string counts, as for `strict`.
+function laxCookie(options: Expression | undefined, sessionModule: string) {
+  return sameSiteValue(options, sessionModule) === 'lax';
+}
+
+// A session middleware that visibly sets SameSite=Lax.
+function laxSessionMiddleware(argument: Expression, context: SecurityRuleContext): boolean {
+  const value = unwrapExpression(argument);
+  if (!ts.isCallExpression(value)) return false;
+  const binding = context.libraryCall(value);
+  const method = binding?.method ?? binding?.exported;
+  if (!binding?.module || !cookies.has(binding.module) || binding.module === 'cookie-parser') return false;
+  return ['*', 'default'].includes(method ?? '') && laxCookie(value.arguments[0], binding.module);
 }
 
 // csrf-csrf and csrf-sync return their protection middleware inside a destructured result.
@@ -488,6 +512,9 @@ export {
   csrfVerdict,
   endsChain,
   importedRouter,
+  laxCookie,
+  laxReason,
+  laxSessionMiddleware,
   middlewareKinds,
   middlewareVerdict,
   ownValue,
