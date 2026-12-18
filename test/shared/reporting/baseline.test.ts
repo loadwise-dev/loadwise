@@ -12,6 +12,7 @@ import type { BaselineRunOptions } from '../../../lib/shared/types/baseline.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../../types/project-files.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
+import { showReviewFirst } from '../show-review-first.js';
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -32,7 +33,11 @@ function project(context: TestContext, files: FileMap) {
 }
 
 function loadwise(root: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst([...args])], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -129,8 +134,11 @@ test('counts per key allow N copies, report stale entries, and write determinist
   assert.equal(text, JSON.stringify(JSON.parse(text), null, 2) + '\n');
   const entries = readBaseline(root).pillars.performance.findings;
   assert.deepEqual(
-    entries.map(({ fingerprint, ...entry }: Record<string, unknown>) => {
+    // Entries also carry the distinct statement context fingerprints of their occurrences, the fallback for reformatted lines.
+    entries.map(({ fingerprint, contexts, ...entry }: Record<string, unknown>) => {
       assert.match(String(fingerprint), /^[a-f0-9]{12}$/);
+      assert.ok(Array.isArray(contexts) && contexts.length >= 1 && contexts.length <= Number(entry.count));
+      for (const context of contexts) assert.match(String(context), /^[a-f0-9]{12}$/);
       return entry;
     }),
     [

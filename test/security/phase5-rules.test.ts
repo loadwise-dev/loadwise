@@ -1254,3 +1254,37 @@ test('express-cookie-auth-missing-csrf: follows ReturnType<typeof express> app p
   const defaultLines = csrfFindings.filter((f) => !f.contextualReason).map((f) => f.line);
   assert.deepEqual(defaultLines, [27]);
 });
+
+test('server-action-missing-auth: credential checks are contextual, other unauthenticated writes are not', () => {
+  const passwordGate = [
+    "'use server';",
+    'export async function verifyPassword(data: FormData) {',
+    '  await db.link.findUnique({ where: { id: data.get("id") } });',
+    '}',
+  ].join('\n');
+  const [gate] = scan(passwordGate, 'server-action-missing-auth');
+  assert.ok(gate.contextualReason);
+  const verifiesArgument = [
+    "'use server';",
+    'export async function loadPage(grant: string) {',
+    '  const claims = verifyGrant(grant);',
+    '  return claims ? render(claims) : null;',
+    '}',
+  ].join('\n');
+  assert.ok(scan(verifiesArgument, 'server-action-missing-auth')[0].contextualReason);
+  const unrelatedVerify = [
+    "'use server';",
+    'export async function saveItem(grant: string, id: string) {',
+    '  verifyGrant(process.env.KEY);',
+    '  await db.item.update({ where: { id }, data: { grant } });',
+    '}',
+  ].join('\n');
+  assert.equal(scan(unrelatedVerify, 'server-action-missing-auth')[0].contextualReason, undefined);
+  const generate = [
+    "'use server';",
+    'export async function generateFilters(prompt: string) {',
+    '  return ai(prompt);',
+    '}',
+  ].join('\n');
+  assert.equal(scan(generate, 'server-action-missing-auth')[0].contextualReason, undefined);
+});

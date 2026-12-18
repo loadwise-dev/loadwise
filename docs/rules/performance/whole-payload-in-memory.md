@@ -16,6 +16,8 @@ The path counts as request-chosen when it uses a handler parameter or a local co
 
 Downloads covered: a fetch `Response` read with `arrayBuffer()`, `blob()` or `text()`; axios with `responseType: 'arraybuffer'` whose `data` is only written out; got's `.buffer()` and `responseType: 'buffer'` whose `body` is only written out; undici `request` bodies read with `arrayBuffer()`, `blob()`, `bytes()` or `text()`; and ky's `arrayBuffer()`, `blob()`, `bytes()` and `text()`, on the call or on the awaited response, also called with static brackets (`ky(url)['arrayBuffer']()`). A `text()` body counts only when it goes to a file or stream. The axios and got checks follow the response through `(await call).data`, a `const` holding it or a destructured `data`/`body`; a response passed anywhere else stays quiet. ky instances from `ky.create()`/`ky.extend()` and superagent (which buffers through its own parsers) are left out.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Stream it with `pipeline`. The `Response` check needs fetch types.

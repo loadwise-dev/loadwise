@@ -24,6 +24,8 @@ The finding is on the server start, and any non-test source in the server's own 
 
 Not checked: Hono on Cloudflare Workers, Bun or Deno (the runtime serves the exported app, so there is no start call), a Koa or Fastify app started through `http.createServer()`, and Fastify apps started by `fastify-cli`. AdonisJS is not checked: its Shield middleware sets these headers by default. Test files are skipped.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

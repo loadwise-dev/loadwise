@@ -43,6 +43,7 @@ import {
   polyglotRules as securityPolyglotRules,
   securityRules,
 } from '../lib/security/rule-ids.js';
+import { defaultAdmittedRules, isRuleHiddenByDefault, reviewFirstRules } from '../lib/shared/review-first-rules.js';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { writeFileAtomic, writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
@@ -86,6 +87,36 @@ const publishedExampleLanguages = new Map([
   ['swallowed-error', 'typescript'],
   ['typeorm-transaction-in-loop', 'typescript'],
 ]);
+
+// Each rule page states whether its findings show by default, at the end of its "What it flags" section.
+const HIDDEN_BY_DEFAULT_LINK = '[Rules hidden by default](/false-positives#rules-hidden-by-default)';
+const VISIBILITY_PARAGRAPH = /^This rule is (?:hidden|shown) by default\b.*\n\n?/gm;
+const WHAT_IT_FLAGS_HEADING = '## What it flags\n';
+const visibilityText = {
+  admitted: `This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See ${HIDDEN_BY_DEFAULT_LINK}.`,
+  unproven: `This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with \`--all-findings\` and in \`loadwise agent triage --include-review-first\`, which lists findings the rule marks \`confidence: "confirmed"\` first. Set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show it by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
+  reviewFirst: `This rule is hidden by default because it is often wrong without project context that Loadwise cannot see. Show its findings with \`--all-findings\`, or set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show it by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
+};
+
+function visibilityFor(ruleId: string): string | undefined {
+  if (reviewFirstRules.has(ruleId)) return visibilityText.reviewFirst;
+  if (defaultAdmittedRules.has(ruleId)) return visibilityText.admitted;
+  return isRuleHiddenByDefault(ruleId) ? visibilityText.unproven : undefined;
+}
+
+/** The page text with its visibility paragraph regenerated; `text` uses LF line endings. */
+function withVisibility(text: string, ruleId: string): string {
+  const withoutVisibility = text.replaceAll(VISIBILITY_PARAGRAPH, '');
+  const paragraph = visibilityFor(ruleId);
+  if (!paragraph) return withoutVisibility;
+  const sectionStart = withoutVisibility.indexOf(WHAT_IT_FLAGS_HEADING);
+  if (sectionStart === -1) return withoutVisibility;
+  const nextHeading = withoutVisibility.indexOf('\n## ', sectionStart + WHAT_IT_FLAGS_HEADING.length);
+  if (nextHeading === -1) return withoutVisibility.trimEnd() + '\n\n' + paragraph + '\n';
+  return (
+    withoutVisibility.slice(0, nextHeading).trimEnd() + '\n\n' + paragraph + '\n' + withoutVisibility.slice(nextHeading)
+  );
+}
 
 interface NavigationGroup {
   group: string;
@@ -351,6 +382,14 @@ async function renderRuleExamples(
       pending.delete(page.id);
     }
     outputs.set(relative, { source, text: next });
+  }
+  for (const { file, page } of entries) {
+    const relative = `${RULE_DOCS_DIR}/${file}`;
+    const generated = outputs.get(relative);
+    const source = generated?.source ?? fs.readFileSync(path.join(rootDir, relative), 'utf8');
+    const newline = source.includes('\r\n') ? '\r\n' : '\n';
+    const current = (generated?.text ?? source).replaceAll('\r\n', '\n');
+    outputs.set(relative, { source, text: withVisibility(current, page.id).replaceAll('\n', newline) });
   }
   if (pending.size) throw new Error(`Cannot find the rule pages for editor examples: ${[...pending].join(', ')}`);
   return outputs;

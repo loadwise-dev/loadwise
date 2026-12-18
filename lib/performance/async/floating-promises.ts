@@ -583,6 +583,22 @@ function isUntypedPromiseModuleCall(call: CallExpression, checker: CheckerAdapte
   return false;
 }
 
+const javaScriptFile = /\.[cm]?jsx?$/i;
+
+// Plain JavaScript has no types to prove a promise, but `.then(() => ...)` or `.finally(() => ...)` with
+// inline callbacks on an untyped receiver is promise chaining; TypeScript keeps relying on the type.
+function isUntypedJavaScriptChain(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (!javaScriptFile.test(call.getSourceFile().fileName)) return false;
+  const callee = skipParentheses(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !chainMethods.has(callee.name.text)) return false;
+  const callbacks = call.arguments.map((argument) => skipParentheses(argument));
+  return (
+    callbacks.length > 0 &&
+    callbacks.every((callback) => ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
+    Boolean(checker.getTypeAtLocation(callee.expression).flags & ts.TypeFlags.Any)
+  );
+}
+
 // `Promise.resolve()` or `Promise.resolve(value)` with a value that is not thenable cannot reject.
 function resolvesWithoutRejection(call: CallExpression, checker: CheckerAdapter): boolean {
   const callee = skipParentheses(call.expression);
@@ -626,7 +642,9 @@ function check(call: CallExpression, context: PerformanceRuleContext): void {
     resolvesWithoutRejection(call, context.checker) ||
     rejectionHandled(call, context.checker) ||
     returnsReceiverType(call, context.checker) ||
-    (!isThenable(context.checker.getTypeAtLocation(call)) && !isUntypedPromiseModuleCall(call, context.checker))
+    (!isThenable(context.checker.getTypeAtLocation(call)) &&
+      !isUntypedPromiseModuleCall(call, context.checker) &&
+      !isUntypedJavaScriptChain(call, context.checker))
   )
     return;
   if (isPrismaModelCall(call, context.checker)) {

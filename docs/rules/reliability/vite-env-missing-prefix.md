@@ -26,6 +26,8 @@ The rule stays quiet when it cannot tell what Vite publishes:
 
 `LEGACY`, `VITEST*` and `STORYBOOK_*` names are not reported when the project or its workspace installs the tool that sets them: `@vitejs/plugin-legacy`, `vitest`, and `storybook` or an `@storybook/*` package. Without the tool they are reported like any other name.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

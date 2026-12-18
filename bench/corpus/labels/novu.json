@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "apps/api/migrations/normalize-users-email/normalize-users-email.migration.ts",
     "line": 35,
+    "code": "500128c0eeb2",
     "verdict": "tp",
     "note": "nested try, loop and if reaches four levels"
   },
@@ -12,6 +13,7 @@
     "ruleId": "dependency-cycle",
     "file": "apps/api/src/app/agents/agents.module.ts",
     "line": 37,
+    "code": "3905ccaf8f1b",
     "verdict": "tp",
     "note": "agents module and integrations module import each other"
   },
@@ -20,6 +22,7 @@
     "ruleId": "dependency-cycle",
     "file": "libs/application-generic/src/usecases/trigger-broadcast/trigger-broadcast.command.ts",
     "line": 5,
+    "code": "ab7ad681b3ad",
     "verdict": "tp",
     "note": "The trigger-event barrel, the trigger-event usecase and the trigger-broadcast modules import each other. The cycle is now reported at the trigger-broadcast command import (previously trigger-event/index.ts:2)."
   },
@@ -28,6 +31,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/agent-inbox-mcp/src/inbox-digest.ts",
     "line": 29,
+    "code": "bf324733a36b",
     "verdict": "tp",
     "note": "formatRelativeTime duplicated in another module"
   },
@@ -36,6 +40,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/api/src/app/agents/channels/integrations/add-agent-integration/add-agent-integration.usecase.ts",
     "line": 293,
+    "code": "3db5079bf91f",
     "verdict": "tp",
     "note": "enforceEmailTier repeated in another usecase"
   },
@@ -44,6 +49,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/api/src/app/activity/usecases/get-charts/get-charts.usecase.ts",
     "line": 59,
+    "code": "a6f24438fb88",
     "verdict": "tp",
     "note": "execute has branch complexity 15"
   },
@@ -52,6 +58,7 @@
     "ruleId": "large-class",
     "file": "apps/api/src/app/agents/conversation-runtime/conversation/agent-conversation.service.ts",
     "line": 97,
+    "code": "ea40d77e7163",
     "verdict": "tp",
     "note": "AgentConversationService has 54 methods"
   },
@@ -60,6 +67,7 @@
     "ruleId": "large-module",
     "file": "apps/agent-inbox-mcp/src/spec-support.ts",
     "line": 1,
+    "code": "353a6b489ce5",
     "verdict": "tp",
     "note": "735 lines of code"
   },
@@ -68,6 +76,7 @@
     "ruleId": "long-parameter-list",
     "file": "apps/agent-inbox-mcp/src/spec-support.ts",
     "line": 287,
+    "code": "4002887cbab0",
     "verdict": "tp",
     "note": "seven positional parameters"
   },
@@ -76,6 +85,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/blueprint/usecases/get-grouped-blueprints/get-grouped-blueprints.usecase.ts",
     "line": 58,
+    "code": "17050060e5c1",
     "verdict": "tp",
     "note": "storedBlueprints.find per popular id in a loop"
   },
@@ -84,6 +94,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/human/services/human-delivery.service.ts",
     "line": 770,
+    "code": "1da203b61062",
     "verdict": "tp",
     "note": "integrations.find per entry of byIntegration"
   },
@@ -92,6 +103,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/topics-v2/usecases/delete-topic-subscriptions/delete-topic-subscriptions.usecase.ts",
     "line": 196,
+    "code": "7962eecff088",
     "verdict": "tp",
     "note": "itemsToDelete.find per identifier in a loop"
   },
@@ -100,6 +112,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/topics-v2/usecases/delete-topic-subscriptions/delete-topic-subscriptions.usecase.ts",
     "line": 268,
+    "code": "71c24714145e",
     "verdict": "tp",
     "note": "foundSubscribers.find per subscription in a loop"
   },
@@ -108,6 +121,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/agents/management/usecases/sync-agent-to-environment/sync-agent-to-environment.usecase.ts",
     "line": 87,
+    "code": "c871715bbb4e",
     "verdict": "tp",
     "note": "existingTargetLinks.find per target integration in a loop"
   },
@@ -116,6 +130,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/inbox/usecases/get-inbox-preferences/get-inbox-preferences.usecase.ts",
     "line": 85,
+    "code": "d48ea3bce415",
     "verdict": "tp",
     "note": "preference list rescanned twice per comparison inside sort"
   },
@@ -124,6 +139,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/inbox/usecases/get-inbox-preferences/get-inbox-preferences.usecase.ts",
     "line": 87,
+    "code": "4b2671e60cf7",
     "verdict": "tp",
     "note": "preference list rescanned twice per comparison inside sort"
   },
@@ -132,6 +148,7 @@
     "ruleId": "array-repeated-find",
     "file": "apps/api/src/app/subscriptions/usecases/create-subscriptions/create-subscriptions.usecase.ts",
     "line": 217,
+    "code": "90f6ce79d21c",
     "verdict": "tp",
     "note": "preferencesArray.find per created subscription in a batch"
   },
@@ -140,6 +157,7 @@
     "ruleId": "array-repeated-find",
     "file": "docker/box/src/box/supervisor.ts",
     "line": 53,
+    "code": "e93c4a4617e8",
     "verdict": "fp",
     "note": "container tooling checks a handful of stores against a short process list"
   },
@@ -148,6 +166,7 @@
     "ruleId": "filter-for-existence",
     "file": "apps/api/src/app/domains/usecases/diagnose-domain/diagnose-domain.usecase.ts",
     "line": 54,
+    "code": "b00c08ded5fa",
     "verdict": "tp",
     "note": "filter().length === 0 used only as an existence check"
   },
@@ -156,6 +175,7 @@
     "ruleId": "floating-promise",
     "file": "apps/api/src/app/layouts-v2/usecases/upsert-layout/upsert-layout.usecase.ts",
     "line": 190,
+    "code": "5798f50387d5",
     "verdict": "tp",
     "note": "repository delete is not awaited so the write can fail unseen"
   },
@@ -164,6 +184,7 @@
     "ruleId": "floating-promise",
     "file": "apps/worker/src/app/workflow/usecases/send-message/send-message-push.usecase.ts",
     "line": 313,
+    "code": "b92a59660227",
     "verdict": "tp",
     "note": "message update is not awaited so the write can fail unseen"
   },
@@ -172,6 +193,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/api/src/app/agents/channels/agent-config-resolver.service.ts",
     "line": 551,
+    "code": "4c494cdde37c",
     "verdict": "tp",
     "note": "server axios call to Slack with no timeout"
   },
@@ -180,6 +202,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/api/src/app/integrations/usecases/azure-setup-oauth-callback/azure-setup-oauth-callback.usecase.ts",
     "line": 184,
+    "code": "2b265ade09cd",
     "verdict": "tp",
     "note": "server axios token exchange with no timeout"
   },
@@ -188,6 +211,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "apps/api/admin/make-json-backup.ts",
     "line": 9,
+    "code": "7a67fc507e87",
     "verdict": "fp",
     "note": "admin backup script"
   },
@@ -196,6 +220,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "apps/api/exportOpenAPIJSON.ts",
     "line": 10,
+    "code": "e4e2350a9bba",
     "verdict": "fp",
     "note": "build-time OpenAPI export script"
   },
@@ -204,6 +229,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "docker/box/src/box/apply.ts",
     "line": 99,
+    "code": "8f320aeeabe5",
     "verdict": "fp",
     "note": "container tooling run once at start"
   },
@@ -212,6 +238,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "apps/inbound-mail/src/server/index.ts",
     "line": 87,
+    "code": "b9e0b59330b4",
     "verdict": "fp",
     "note": "creates the temp directory once while the server starts"
   },
@@ -220,6 +247,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "docker/box/src/box/build.ts",
     "line": 469,
+    "code": "fcde1aad0fca",
     "verdict": "fp",
     "note": "container build tooling run once"
   },
@@ -228,6 +256,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "docker/box/src/box/lifecycle.ts",
     "line": 140,
+    "code": "9bd7f36f8d2d",
     "verdict": "fp",
     "note": "container bootstrap run once"
   },
@@ -236,6 +265,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/js/tsup.config.ts",
     "line": 22,
+    "code": "6fb22c74f34c",
     "verdict": "fp",
     "note": "build configuration read when the tool starts"
   },
@@ -244,6 +274,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/add-inbox/src/cli/index.ts",
     "line": 206,
+    "code": "2564878e5e3b",
     "verdict": "fp",
     "note": "interactive CLI installer"
   },
@@ -252,6 +283,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/add-inbox/src/config/package-manager.ts",
     "line": 135,
+    "code": "d8b13b14e1c3",
     "verdict": "fp",
     "note": "interactive CLI installer"
   },
@@ -260,6 +292,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/agentinbox/src/listen/codex.ts",
     "line": 132,
+    "code": "5e9555cd3067",
     "verdict": "fp",
     "note": "local CLI preflight check"
   },
@@ -268,6 +301,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "apps/api/src/app/inbox/usecases/unsnooze-notification/unsnooze-notification.usecase.ts",
     "line": 59,
+    "code": "a0fba4438625",
     "verdict": "tp",
     "note": "returned promise inside try without await bypasses the catch"
   },
@@ -276,6 +310,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "apps/dashboard/src/components/ai-elements/prompt-input.tsx",
     "line": 572,
+    "code": "ff76a772e91a",
     "verdict": "fp",
     "note": "FileReader promise with only a resolve handler"
   },
@@ -284,6 +319,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "libs/application-generic/src/agent-runtimes/anthropic/anthropic-agent-runtime.provider.ts",
     "line": 465,
+    "code": "e37f2f3acdac",
     "verdict": "tp",
     "note": "returned promise inside try without await bypasses the catch"
   },
@@ -292,6 +328,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/api/src/app/inbox/usecases/update-preferences/update-preferences.usecase.ts",
     "line": 332,
+    "code": "ad9346dd0943",
     "verdict": "fp",
     "note": "accumulates the handful of notification channels"
   },
@@ -300,6 +337,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/api/src/app/shared/framework/swagger/headers.decorator.ts",
     "line": 11,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "accumulates a few declared headers"
   },
@@ -308,6 +346,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/dashboard/src/components/workflow-editor/step-utils.ts",
     "line": 142,
+    "code": "7f424f513b19",
     "verdict": "fp",
     "note": "accumulates a handful of validation errors"
   },
@@ -316,6 +355,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/dashboard/src/utils/schema.ts",
     "line": 162,
+    "code": "2ed179d85ce9",
     "verdict": "fp",
     "note": "accumulates the keys of one schema object"
   },
@@ -324,6 +364,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/api/src/app/partner-integrations/usecases/update-vercel-integration/update-vercel-integration.usecase.ts",
     "line": 348,
+    "code": "41f29dc42d6d",
     "verdict": "tp",
     "note": "concat of the accumulator across every organization with the integration"
   },
@@ -332,6 +373,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/api/src/app/shared/framework/swagger/responses.decorator.ts",
     "line": 30,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "runs once at module load over the swagger response decorator names"
   },
@@ -340,6 +382,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/dashboard/src/components/workflow-editor/schema.ts",
     "line": 86,
+    "code": "2ed179d85ce9",
     "verdict": "fp",
     "note": "builds a schema from the few fields of one workflow step"
   },
@@ -348,6 +391,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/dashboard/src/utils/schema.ts",
     "line": 192,
+    "code": "0a0e73523180",
     "verdict": "fp",
     "note": "builds defaults from the properties of one schema object"
   },
@@ -356,6 +400,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "libs/application-generic/src/modules/cron.module.ts",
     "line": 62,
+    "code": "d088c7ada3c9",
     "verdict": "fp",
     "note": "module setup over the handful of active workers at bootstrap"
   },
@@ -364,6 +409,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "libs/application-generic/src/usecases/conditions-filter/conditions-filter.usecase.ts",
     "line": 116,
+    "code": "97f6858fd898",
     "verdict": "fp",
     "note": "concatenates the conditions of the few filters on one workflow"
   },
@@ -372,6 +418,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "libs/application-generic/src/utils/template-parser/new-liquid-parser.ts",
     "line": 905,
+    "code": "4b762baaa709",
     "verdict": "tp",
     "note": "The reducer copies the accumulated issues on every filter. The filter count comes from the user-authored liquid template, so the code has no size bound, though the impact is usually small."
   },
@@ -380,6 +427,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "apps/api/src/app/auth/usecases/register/user-register.usecase.ts",
     "line": 58,
+    "code": "9e07a2fd6082",
     "verdict": "tp",
     "note": "user lookup and token generation awaited in sequence"
   },
@@ -388,6 +436,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "apps/dashboard/tests/page-object-models/workflow-editor-page.ts",
     "line": 65,
+    "code": "d1d581b70cad",
     "verdict": "fp",
     "note": "Playwright page object reads"
   },
@@ -396,6 +445,7 @@
     "ruleId": "serial-awaits-in-literal",
     "file": "packages/framework/src/resources/workflow/workflow.resource.ts",
     "line": 128,
+    "code": "9d32165adcbf",
     "verdict": "tp",
     "note": "eleven independent factory calls awaited in sequence"
   },
@@ -404,6 +454,7 @@
     "ruleId": "service-query-in-loop",
     "file": "apps/api/src/app/inbox/usecases/get-topic-subscriptions/get-topic-subscriptions.usecase.ts",
     "line": 52,
+    "code": "4d06fd6503f7",
     "verdict": "missed",
     "note": "preferences find per subscription inside a loop"
   },
@@ -412,6 +463,7 @@
     "ruleId": "service-query-in-loop",
     "file": "libs/dal/src/repositories/context/context.repository.ts",
     "line": 24,
+    "code": "17e839b84a1b",
     "verdict": "tp",
     "note": "findOrCreateContext per item inside a map"
   },
@@ -420,6 +472,7 @@
     "ruleId": "service-query-in-loop",
     "file": "libs/dal/src/repositories/integration/integration.repository.ts",
     "line": 207,
+    "code": "9b18efba46fa",
     "verdict": "tp",
     "note": "update per id inside Promise.all map"
   },
@@ -428,6 +481,7 @@
     "ruleId": "service-query-in-loop",
     "file": "libs/dal/src/repositories/message/message.repository.ts",
     "line": 967,
+    "code": "7fba75f6ce9b",
     "verdict": "fp",
     "note": "loop runs over pre-chunked id batches, one update per batch"
   },
@@ -436,6 +490,7 @@
     "ruleId": "service-query-in-loop",
     "file": "libs/dal/src/repositories/message/message.repository.ts",
     "line": 968,
+    "code": "5e273b473843",
     "verdict": "fp",
     "note": "loop runs over pre-chunked id batches, one update per batch"
   },
@@ -444,6 +499,7 @@
     "ruleId": "service-query-in-loop",
     "file": "libs/dal/src/repositories/message/message.repository.ts",
     "line": 974,
+    "code": "428b6316d9c5",
     "verdict": "fp",
     "note": "loop runs over pre-chunked id batches, one update per batch"
   },
@@ -452,6 +508,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "apps/dashboard/src/hooks/use-init-demo-workflow.ts",
     "line": 13,
+    "code": "994295ffb231",
     "verdict": "fp",
     "note": "browser dashboard map keyed by environment id"
   },
@@ -460,6 +517,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/agentinbox/src/mascot/drawing.ts",
     "line": 495,
+    "code": "2163fc076689",
     "verdict": "fp",
     "note": "CLI mascot cache keyed by a small set of shapes"
   },
@@ -468,6 +526,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/agentinbox/src/screen/terminal.ts",
     "line": 87,
+    "code": "578c2c51a3e0",
     "verdict": "fp",
     "note": "CLI colour lookup cache over a bounded palette"
   },
@@ -476,6 +535,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "playground/nextjs/src/components/ai-elements/code-block.tsx",
     "line": 185,
+    "code": "b14762ac4b42",
     "verdict": "fp",
     "note": "browser playground syntax highlight cache"
   },
@@ -484,6 +544,7 @@
     "ruleId": "committed-secret",
     "file": "apps/api/src/.env.agent",
     "line": 114,
+    "code": "2f7e8d2c6ea8",
     "verdict": "fp",
     "note": "local development env file for agent runs"
   },
@@ -492,6 +553,7 @@
     "ruleId": "committed-secret",
     "file": "apps/api/src/.env.test",
     "line": 116,
+    "code": "d888faf7998f",
     "verdict": "fp",
     "note": "mock Clerk signing key for the test environment"
   },
@@ -500,6 +562,7 @@
     "ruleId": "committed-secret",
     "file": "libs/agent-evals/src/suites/agent-onboarding/scenarios/slack-in-chat-rerun/scenario.ts",
     "line": 18,
+    "code": "aa7c2de73a50",
     "verdict": "fp",
     "note": "obviously fake test token in an eval scenario"
   },
@@ -508,6 +571,7 @@
     "ruleId": "cors-origin-regex-unanchored",
     "file": "apps/api/src/config/cors.config.ts",
     "line": 6,
+    "code": "a35bbe372d99",
     "verdict": "tp",
     "note": "RegExp built from an unanchored env value, an empty value matches every origin"
   },
@@ -516,6 +580,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": ".devcontainer/Dockerfile",
     "line": 3,
+    "code": "218b971ab7e8",
     "verdict": "fp",
     "note": "developer container image"
   },
@@ -524,6 +589,7 @@
     "ruleId": "error-stack-in-response",
     "file": "apps/dashboard/tests/utils/test-bridge-server.ts",
     "line": 68,
+    "code": "57d80df6679f",
     "verdict": "fp",
     "note": "test-only bridge server"
   },
@@ -532,6 +598,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "apps/api/src/app/integrations/usecases/whatsapp/whatsapp-graph-api.utils.ts",
     "line": 317,
+    "code": "ea1a611b3095",
     "verdict": "tp",
     "note": "registration PIN generated with Math.random"
   },
@@ -540,6 +607,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "apps/api/src/app/shared/services/novu-tokens.service.ts",
     "line": 145,
+    "code": "6460ab2e2e1e",
     "verdict": "fp",
     "note": "explicit exp claim is set before signing"
   },
@@ -548,6 +616,7 @@
     "ruleId": "nest-validation-without-whitelist",
     "file": "apps/api/src/bootstrap.ts",
     "line": 116,
+    "code": "2182113ca88e",
     "verdict": "tp",
     "note": "global ValidationPipe without whitelist"
   },
@@ -556,6 +625,7 @@
     "ruleId": "nest-validation-without-whitelist",
     "file": "apps/worker/src/bootstrap.ts",
     "line": 40,
+    "code": "2182113ca88e",
     "verdict": "tp",
     "note": "global ValidationPipe without whitelist"
   },
@@ -564,6 +634,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/agentinbox/src/api/client.ts",
     "line": 36,
+    "code": "5c2b7e2d8fe3",
     "verdict": "fp",
     "note": "only applies to loopback hosts"
   },
@@ -572,6 +643,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "packages/novu/src/commands/shared/novu-http.ts",
     "line": 59,
+    "code": "277264534715",
     "verdict": "fp",
     "note": "only applies to loopback hosts"
   },
@@ -580,6 +652,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/agentinbox/src/listen/codex.ts",
     "line": 149,
+    "code": "0bcb6edb5488",
     "verdict": "fp",
     "note": "CLI login check, one-shot with timeout"
   },
@@ -588,6 +661,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "packages/agentinbox/src/listen/opencode.ts",
     "line": 126,
+    "code": "5e9555cd3067",
     "verdict": "fp",
     "note": "CLI version check, one-shot with timeout"
   },
@@ -596,6 +670,7 @@
     "ruleId": "await-before-early-exit",
     "file": "apps/dashboard/src/hooks/use-template-store.ts",
     "line": 222,
+    "code": "e02c0a9807ce",
     "verdict": "fp",
     "note": "guard is isMounted unmount check, not a rejection"
   },
@@ -604,6 +679,7 @@
     "ruleId": "node-sync-compression-in-async",
     "file": "apps/human-dashboard/src/lib/agent-skills.ts",
     "line": 115,
+    "code": "7254dffa16cf",
     "verdict": "tp",
     "note": "sync gunzip of whole GitHub archive in request path"
   },
@@ -612,6 +688,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "apps/api/src/app/outbound-webhooks/outbound-webhooks.controller.ts",
     "line": 41,
+    "code": "3161ab9b010c",
     "verdict": "fp",
     "note": "authenticated webhook portal token creation, not a credential check"
   },
@@ -620,6 +697,7 @@
     "ruleId": "ssrf-request-url",
     "file": "playground/nextjs/src/app/api/mcp-proxy/[...path]/route.ts",
     "line": 46,
+    "code": "5fbf81a87545",
     "verdict": "fp",
     "note": "fixed backend host, path segments encoded"
   },
@@ -628,6 +706,7 @@
     "ruleId": "ssrf-request-url",
     "file": "playground/nextjs/src/pages/api/novu-proxy/[...path].ts",
     "line": 74,
+    "code": "8be0416c7f14",
     "verdict": "fp",
     "note": "fixed host, route allowlist and encoded segments"
   },
@@ -636,6 +715,7 @@
     "ruleId": "hardcoded-secret",
     "file": "libs/agent-evals/src/suites/agent-onboarding/scenarios/slack-in-chat-rerun/scenario.ts",
     "line": 18,
+    "code": "aa7c2de73a50",
     "verdict": "fp",
     "note": "fake token in eval test scenario"
   },
@@ -644,6 +724,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "apps/dashboard/src/utils/better-auth/client.ts",
     "line": 29,
+    "code": "5969cef9def8",
     "verdict": "tp",
     "note": "session token kept in localStorage"
   },
@@ -652,6 +733,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "apps/dashboard/src/utils/better-auth/components/sign-in.tsx",
     "line": 70,
+    "code": "26a40dc28662",
     "verdict": "tp",
     "note": "session token kept in localStorage"
   },
@@ -660,6 +742,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "apps/dashboard/src/utils/better-auth/components/sign-up.tsx",
     "line": 118,
+    "code": "81c6377a2a87",
     "verdict": "tp",
     "note": "session token kept in localStorage"
   },
@@ -668,6 +751,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "apps/dashboard/src/utils/better-auth/use-cursor-agent-auto-login.ts",
     "line": 50,
+    "code": "26a40dc28662",
     "verdict": "tp",
     "note": "session token kept in localStorage"
   },
@@ -676,6 +760,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "apps/dashboard/src/utils/self-hosted/components.tsx",
     "line": 50,
+    "code": "397acd2203de",
     "verdict": "tp",
     "note": "JWT kept in localStorage"
   },
@@ -684,6 +769,7 @@
     "ruleId": "frontend-storage-secret-token",
     "file": "apps/dashboard/src/utils/self-hosted/components.tsx",
     "line": 209,
+    "code": "397acd2203de",
     "verdict": "tp",
     "note": "JWT kept in localStorage"
   },
@@ -692,6 +778,7 @@
     "ruleId": "storage-object-public-acl",
     "file": "libs/application-generic/src/services/storage/storage.service.ts",
     "line": 160,
+    "code": "64ec305da27d",
     "verdict": "tp",
     "note": "uploads set ACL public-read"
   },
@@ -700,6 +787,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "libs/application-generic/src/services/auth/shared.ts",
     "line": 8,
+    "code": "09252640e48b",
     "verdict": "tp",
     "note": "request.query.state parsed unguarded in auth callback"
   },
@@ -708,6 +796,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "apps/dashboard/src/hooks/use-form-autosave.ts",
     "line": 99,
+    "code": "6a93a04b694c",
     "verdict": "tp",
     "note": "onSave rejection in setTimeout leaves outer promise unresolved"
   },
@@ -716,6 +805,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "apps/dashboard/src/components/primitives/code-block.tsx",
     "line": 248,
+    "code": "ec333489d4bb",
     "verdict": "fp",
     "note": "cheap handler sets idempotent boolean state"
   },
@@ -724,6 +814,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "apps/dashboard/src/hooks/use-horizontal-scroll-edges.ts",
     "line": 57,
+    "code": "bc258af814c1",
     "verdict": "fp",
     "note": "passive listener, setState bails out when unchanged"
   },
@@ -732,6 +823,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "packages/js/src/ui/components/Notification/DefaultNotification.tsx",
     "line": 128,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The inbox notification avatar img has no alternative text or explicit decorative marker."
   },
@@ -740,6 +832,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "apps/api/tsconfig.build.json",
     "line": 7,
+    "code": "bef8c9f29daf",
     "verdict": "tp",
     "note": "The API build config includes production source and disables noImplicitAny while retaining strictNullChecks."
   },
@@ -748,6 +841,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "apps/inbound-mail/tsconfig.json",
     "line": 8,
+    "code": "8170b5e040a2",
     "verdict": "tp",
     "note": "The inbound-mail app config includes src and explicitly overrides strictNullChecks to false."
   },
@@ -756,6 +850,7 @@
     "ruleId": "deprecated-node-api",
     "file": "packages/novu/src/commands/init/helpers/is-online.ts",
     "line": 30,
+    "code": "3456f66df369",
     "verdict": "tp",
     "note": "The CLI initialization helper imports Node’s url module and calls the deprecated parse method on proxy configuration."
   },
@@ -764,6 +859,7 @@
     "ruleId": "stray-console",
     "file": "apps/api/admin/make-json-backup.ts",
     "line": 16,
+    "code": "3abc7afcf941",
     "verdict": "fp",
     "note": "Known false positive (issue 465). This administrative backup utility prints the newly written file name as its command progress output. It is an exported helper reached only from the admin script entries, and the per-file stray-console rule cannot see importers."
   },
@@ -772,6 +868,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "apps/api/src/app/partner-integrations/usecases/create-vercel-integration/create-vercel-integration.spec.ts",
     "line": 57,
+    "code": "33f251d9f906",
     "verdict": "tp",
     "note": "A bare ts-ignore sits directly above the test environment assignment without explaining why the assignment needs suppression."
   },
@@ -780,6 +877,7 @@
     "ruleId": "unused-import",
     "file": "apps/api/src/app/activity/dtos/workflow-runs-response.dto.ts",
     "line": 4,
+    "code": "360b9c1d21ff",
     "verdict": "tp",
     "note": "The workflow-runs DTO imports IsObject but does not use it on any field or expression."
   },
@@ -788,6 +886,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "apps/dashboard/index.html",
     "line": 53,
+    "code": "1dec2c1887a0",
     "verdict": "fp",
     "note": "The zero-size noscript tracking iframe is explicitly hidden with display:none and visibility:hidden. It has no user-facing content that needs a name."
   },
@@ -796,6 +895,7 @@
     "ruleId": "react-list-missing-key",
     "file": "libs/maily-render/src/meta.tsx",
     "line": 59,
+    "code": "19a7ad3742da",
     "verdict": "tp",
     "note": "The title descriptor produces an unkeyed element in the tags array rendered under Head."
   },
@@ -804,6 +904,7 @@
     "ruleId": "react-list-missing-key",
     "file": "libs/maily-render/src/meta.tsx",
     "line": 63,
+    "code": "ae80f3c6da04",
     "verdict": "tp",
     "note": "The charset descriptor produces an unkeyed element in the same rendered tags array."
   },
@@ -812,6 +913,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "apps/inbound-mail/src/server/mailUtilities.ts",
     "line": 104,
+    "code": "4eb3449ebc84",
     "verdict": "tp",
     "note": "The DKIM verifier collects output and handles close, but does not observe an error if the configured interpreter cannot launch."
   },
@@ -820,6 +922,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "apps/api/src/app/integrations/usecases/check-integration/check-integration.usecase.ts",
     "line": 12,
+    "code": "d6ac2ddbae44",
     "verdict": "tp",
     "note": "The create and update endpoints pass the requested check flag and the integration channel. Non-email channels silently skip the requested verification."
   },
@@ -828,6 +931,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/novu/src/commands/connect/pipeline/chat-sdk/index.ts",
     "line": 198,
+    "code": "2615f75649e3",
     "verdict": "fp",
     "note": "The only caller loops over AUTOFIX_REQUIREMENT_ORDER, whose env, dev-script and package entries are exhaustively handled here."
   },
@@ -836,6 +940,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/application-generic/src/usecases/upsert-preferences/upsert-preferences.usecase.ts",
     "line": 275,
+    "code": "94559d223635",
     "verdict": "tp",
     "note": "The preference lookup returns PreferencesRepository.findOne, inherited from the legacy BaseRepository. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -844,6 +949,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/agent-mcp-server/agent-mcp-server.repository.ts",
     "line": 44,
+    "code": "ca3d4cc710f6",
     "verdict": "fp",
     "note": "AgentMcpServerRepository inherits BaseRepositoryV2.find, which already invokes Mongoose .lean() before executing the query."
   },
@@ -852,6 +958,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/context/context.repository.ts",
     "line": 48,
+    "code": "8a982ce132bd",
     "verdict": "tp",
     "note": "The existing-context lookup returns the result of the inherited legacy findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -860,6 +967,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/context/context.repository.ts",
     "line": 70,
+    "code": "5b971fabbd28",
     "verdict": "tp",
     "note": "The duplicate-key retry returns the result of the inherited legacy findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -868,6 +976,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/conversation-activity/conversation-activity.repository.ts",
     "line": 65,
+    "code": "944977d0e06a",
     "verdict": "fp",
     "note": "The conversation activity list calls BaseRepositoryV2.find, which applies .lean() before executing the sorted and limited query."
   },
@@ -876,6 +985,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/conversation/conversation.repository.ts",
     "line": 55,
+    "code": "23212102dbb0",
     "verdict": "fp",
     "note": "The platform-thread lookup delegates to BaseRepositoryV2.findOne, which already calls .lean() before execution."
   },
@@ -884,6 +994,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/domain-route/domain-route.repository.ts",
     "line": 21,
+    "code": "23212102dbb0",
     "verdict": "fp",
     "note": "The address lookup uses BaseRepositoryV2.findOne, which already applies .lean() to the Mongoose query."
   },
@@ -892,6 +1003,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/domain/domain.repository.ts",
     "line": 20,
+    "code": "23212102dbb0",
     "verdict": "fp",
     "note": "The domain lookup delegates to BaseRepositoryV2.findOne, which explicitly enables lean reads."
   },
@@ -900,6 +1012,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/integration/integration.repository.ts",
     "line": 109,
+    "code": "9d5833afa589",
     "verdict": "tp",
     "note": "The integration lookup returns the inherited legacy findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -908,6 +1021,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/layout/layout.repository.ts",
     "line": 113,
+    "code": "21c2969f1e4b",
     "verdict": "tp",
     "note": "LayoutRepository.findOne overrides the base with the same shape plus populate(updatedBy): hydrated document, null check, toObject(). lean() keeps populate."
   },
@@ -916,6 +1030,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/layout/layout.repository.ts",
     "line": 211,
+    "code": "4409a4ca3ece",
     "verdict": "tp",
     "note": "The post-update reload goes through LayoutRepository.findOne, which hydrates the layout only to call toObject()."
   },
@@ -924,6 +1039,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/localization-group/localization-group.repository.ts",
     "line": 26,
+    "code": "0301b8e26531",
     "verdict": "tp",
     "note": "The localization group lookup returns the inherited legacy findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -932,6 +1048,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/member/community.member.repository.ts",
     "line": 142,
+    "code": "d8914e91ebfc",
     "verdict": "tp",
     "note": "The invite-token lookup returns the inherited legacy findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -940,6 +1057,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/member/community.member.repository.ts",
     "line": 146,
+    "code": "9ffc9f802301",
     "verdict": "tp",
     "note": "The invitee lookup returns the inherited legacy findOne after a null check. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -948,6 +1066,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/message/message.repository.ts",
     "line": 132,
+    "code": "8b05895c0e95",
     "verdict": "tp",
     "note": "MessageRepository.findOne delegates to super.findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -956,6 +1075,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/message/message.repository.ts",
     "line": 148,
+    "code": "bf6957a8e11b",
     "verdict": "tp",
     "note": "The inbox lookup delegates to super.findOne with populate in enhanceQuery. The populated document is still hydrated only to call toObject(); lean() keeps populate."
   },
@@ -964,6 +1084,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/notification/notification.repository.ts",
     "line": 54,
+    "code": "26dc6e3ed600",
     "verdict": "fp",
     "note": "NotificationRepository inherits BaseRepository.find, whose builder applies .lean() before mapping the results."
   },
@@ -972,6 +1093,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/topic/topic-subscribers.repository.ts",
     "line": 214,
+    "code": "0301b8e26531",
     "verdict": "tp",
     "note": "The subscription lookup returns the inherited legacy findOne. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -980,6 +1102,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "libs/dal/src/repositories/topic/topic.repository.ts",
     "line": 115,
+    "code": "6d406664dbb0",
     "verdict": "tp",
     "note": "TopicRepository delegates to the legacy BaseRepository.findOne without lean options. BaseRepository.findOne builds a Mongoose query without lean, awaits the hydrated document, null-checks it and only calls toObject()."
   },
@@ -988,6 +1111,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "apps/human-dashboard/src/lib/onboarding.ts",
     "line": 107,
+    "code": "a73ceff28b77",
     "verdict": "tp",
     "note": "The onboarding UI formats a displayed terminal command using the edited name. Escaping double quotes alone does not preserve literal backslashes when the argument is parsed."
   },
@@ -996,6 +1120,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/novu/src/commands/init/helpers/examples.ts",
     "line": 72,
+    "code": "3abcfd63d18b",
     "verdict": "fp",
     "note": "The scaffolding CLI downloads a tarball from a fixed GitHub archive origin in both callers. This helper is used during local CLI execution."
   },
@@ -1004,6 +1129,7 @@
     "ruleId": "ssrf-request-url",
     "file": "packages/novu/src/commands/init/helpers/examples.ts",
     "line": 72,
+    "code": "3abcfd63d18b",
     "verdict": "fp",
     "note": "Both callers supply a fixed GitHub archive origin to the local scaffolding CLI downloader. Repository selection only populates the archive path."
   },
@@ -1012,6 +1138,7 @@
     "ruleId": "interval-not-cleared",
     "file": "enterprise/workers/thalamus-observer/src/live-replies.ts",
     "line": 65,
+    "code": "b9d756c7b5c3",
     "verdict": "fp",
     "note": "open stores the timer in reply.ping. Both end() and the disconnected-writer catch call detach(), which clears reply.ping at line 102. open also rejects a second writer."
   },
@@ -1020,6 +1147,7 @@
     "ruleId": "parse-failure-resets-file",
     "file": "scripts/novu-dev-local.mjs",
     "line": 31,
+    "code": "11ad3c6ae371",
     "verdict": "missed",
     "note": "loadConfig returns defaults on malformed JSON at lines 45-46. The wizard in scripts/novu-dev-config.mjs loads them at line 69 and saves over the same local preferences file at line 142."
   },
@@ -1028,6 +1156,7 @@
     "ruleId": "unchecked-json-cast",
     "file": "playground/nextjs/src/pages/api/human-interaction.ts",
     "line": 65,
+    "code": "c61c39d79ce7",
     "verdict": "tp",
     "note": "The handler checks only truthiness of kind before using title and prompt as strings. A non-null number passes the cast and fails at trim on line 73."
   },
@@ -1036,6 +1165,7 @@
     "ruleId": "explicit-any",
     "file": "apps/api/scripts/clickhouse-seeder/inserter.ts",
     "line": 46,
+    "code": "c18dfc25ddf2",
     "verdict": "tp",
     "note": "insertWorkflowRuns accepts any[] and forwards it for date conversion and ClickHouse insertion without a row shape."
   },
@@ -1044,6 +1174,7 @@
     "ruleId": "node-callback-api",
     "file": "apps/inbound-mail/src/server/index.ts",
     "line": 162,
+    "code": "85fb54af7e85",
     "verdict": "tp",
     "note": "validateViaDNS uses dns.resolveMx with a callback for both address lookup and rejection."
   },
@@ -1052,6 +1183,7 @@
     "ruleId": "then-chain-in-async",
     "file": "scripts/jarvis.js",
     "line": 20,
+    "code": "6d391e9e596f",
     "verdict": "tp",
     "note": "reInstallProject awaits inquirer.prompt(...).then(async ...) and branches inside the callback before calling setupProject."
   },
@@ -1060,6 +1192,7 @@
     "ruleId": "unused-local-function",
     "file": "apps/dashboard/src/components/onboarding/claude-agent-preview-illustration.tsx",
     "line": 65,
+    "code": "dfec6400dab2",
     "verdict": "tp",
     "note": "ClaudeAgentPreviewIllustration appears only at its declaration. The module exports a separate AgentCard component."
   },
@@ -1068,6 +1201,7 @@
     "ruleId": "var-declaration",
     "file": "libs/maily-core/src/editor/plugins/drag-handle/drag-handle-plugin.ts",
     "line": 423,
+    "code": "bc205821aca7",
     "verdict": "tp",
     "note": "The locally modified drag handle plugin declares var t in view and assigns it the parent element before use. No hoisting is needed."
   },
@@ -1076,6 +1210,7 @@
     "ruleId": "database-error-in-response",
     "file": "apps/api/src/app/partner-integrations/usecases/process-vercel-webhook/process-vercel-webhook.usecase.ts",
     "line": 125,
+    "code": "7869ac692f58",
     "verdict": "fp",
     "note": "The controller returns the use case directly. The global AllExceptionsFilter installed in bootstrap.ts maps InternalServerErrorException to a generic 500 response and error ID. The repository error message stays out of the response."
   },
@@ -1084,6 +1219,7 @@
     "ruleId": "regex-catastrophic-backtracking",
     "file": "apps/human-dashboard/src/app/(account)/(dashboard)/contacts/actions.ts",
     "line": 166,
+    "code": "bb883be746ba",
     "verdict": "tp",
     "note": "The server action tests an address after trimming without a length cap. The overlapping domain and suffix classes both accept the dot separator, allowing repeated rescans."
   },
@@ -1092,6 +1228,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
     "line": 182,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "The playground edits simulated thread senders. defaultMessages preloads and alternates addresses between participants. This field is not collecting the current user's email."
   },
@@ -1100,6 +1237,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "playground/nextjs/src/pages/send-email/index.tsx",
     "line": 120,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "The To field sets the recipient sent to /api/send-email, with SMTP_TO as fallback. Autofilling the current user's personal email is inappropriate."
   },
@@ -1108,6 +1246,7 @@
     "ruleId": "a11y-aria-role-missing-checked",
     "file": "apps/dashboard/src/components/workflow-editor/steps/digest-delay-tabs/days-of-week.tsx",
     "line": 47,
+    "code": "2d09dcabb506",
     "verdict": "tp",
     "note": "The keyboard-focusable day label declares role=checkbox and forwards Space to a hidden sibling input. Only the input receives checked, leaving the exposed checkbox without aria-checked."
   },
@@ -1116,6 +1255,7 @@
     "ruleId": "a11y-button-missing-type",
     "file": "libs/maily-core/src/editor/components/ui/link-input-popover.tsx",
     "line": 110,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The variable-edit button in the link form changes editing mode and requests focus. It has no explicit type or click cancellation even though the separate form submit path commits the value."
   },
@@ -1124,6 +1264,7 @@
     "ruleId": "a11y-placeholder-link-action",
     "file": "packages/js/src/ui/components/Notification/DefaultNotification.tsx",
     "line": 91,
+    "code": "76249b4aa1b1",
     "verdict": "tp",
     "note": "The notification root is an anchor without href. Its controller handles marking items read and navigation in handleClick, so actions are bound only to a click."
   },
@@ -1132,6 +1273,7 @@
     "ruleId": "explicit-any",
     "file": "playground/nextjs/src/components/hooks/demo/show.tsx",
     "line": 1,
+    "code": "6678761cf1a5",
     "verdict": "tp",
     "note": "Show accepts untyped when, children and fallback props."
   },
@@ -1140,6 +1282,7 @@
     "ruleId": "explicit-any",
     "file": "libs/dal/src/repositories/organization/organization.repository.ts",
     "line": 68,
+    "code": "2844e17a7d60",
     "verdict": "tp",
     "note": "The repository find method takes any for query, select and options."
   },
@@ -1148,6 +1291,7 @@
     "ruleId": "double-type-assertion",
     "file": "libs/application-generic/src/services/calculate-delay/compute-job-wait-duration.service.ts",
     "line": 163,
+    "code": "0534b85a6708",
     "verdict": "tp",
     "note": "The delay unit is cast through unknown to DigestUnitEnum for includes."
   },
@@ -1156,6 +1300,7 @@
     "ruleId": "large-module",
     "file": "apps/api/src/app/subscribers-v2/subscribers.controller.ts",
     "line": 1,
+    "code": "23adbdbaf771",
     "verdict": "tp",
     "note": "SubscribersController exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -1164,6 +1309,7 @@
     "ruleId": "large-module",
     "file": "packages/framework/src/resources/agent/agent.context.ts",
     "line": 1,
+    "code": "00a264ec3b88",
     "verdict": "tp",
     "note": "The agent context module exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -1172,6 +1318,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/agentinbox/src/mascot/drawing.ts",
     "line": 353,
+    "code": "c2703a66c9e4",
     "verdict": "tp",
     "note": "toCells checks the level under line, cell, dy and dx loops."
   },
@@ -1180,6 +1327,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/worker/src/app/workflow/usecases/run-job/run-job.usecase.ts",
     "line": 97,
+    "code": "d93bd1785a2e",
     "verdict": "tp",
     "note": "execute has twenty-one ifs, three ternaries and three catches."
   },
@@ -1188,6 +1336,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/shared/scripts/generate-fcm-override-schema.ts",
     "line": 24,
+    "code": "b9b41a4ceb55",
     "verdict": "tp",
     "note": "inlineRootNode has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -1196,6 +1345,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
     "line": 118,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "These fields configure default thread participants used for message simulation with SMTP fallback."
   },
@@ -1204,6 +1354,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
     "line": 128,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "These fields configure default thread participants used for message simulation with SMTP fallback."
   },
@@ -1212,6 +1363,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "playground/nextjs/src/pages/send-email-thread/index.tsx",
     "line": 192,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "An editable simulated message destination reverses between replies and is not the visitor's address."
   },
@@ -1220,6 +1372,7 @@
     "ruleId": "a11y-input-missing-autocomplete",
     "file": "playground/nextjs/src/pages/send-email/index.tsx",
     "line": 134,
+    "code": "aea23aaf0d3e",
     "verdict": "fp",
     "note": "This field configures the SMTP From address for a test message rather than the current visitor's own address."
   },
@@ -1228,6 +1381,7 @@
     "ruleId": "swallowed-error",
     "file": "docker/box/src/cloud/box.ts",
     "line": 177,
+    "code": "9d33e91a9b34",
     "verdict": "tp",
     "note": "Idle state saving failures only reach console.log and the awaited sleep completes as successful."
   },
@@ -1236,6 +1390,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/novu/src/commands/connect/templates/web-chat/ts/hooks/use-copy-to-clipboard.ts",
     "line": 24,
+    "code": "5a3b87e237e9",
     "verdict": "tp",
     "note": "Clipboard rejection has an empty handler and gives no failure feedback."
   },
@@ -1244,6 +1399,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "libs/application-generic/src/utils/liquid-tolerant-validator.ts",
     "line": 154,
+    "code": "7d5b55b994d6",
     "verdict": "fp",
     "note": "The deduplication key includes each validation error's own parameter values."
   },
@@ -1252,6 +1408,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "apps/worker/src/app/workflow/usecases/send-message/send-message-push.usecase.ts",
     "line": 249,
+    "code": "880daaa4d37f",
     "verdict": "fp",
     "note": "The raw push channel is recorded per delivery and cannot be shared across channels."
   },
@@ -1260,6 +1417,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "apps/dashboard/src/components/agents/web-chat-panel/assistant-ui/agent-message-to-thread-message.ts",
     "line": 142,
+    "code": "4e9bdc7fe595",
     "verdict": "fp",
     "note": "Tool call records require separate text arguments for each input part."
   },
@@ -1268,6 +1426,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/agent-inbox-mcp/src/index.ts",
     "line": 179,
+    "code": "01bf12bf62c0",
     "verdict": "tp",
     "note": "Authorization server discovery awaits remote metadata with no signal."
   },
@@ -1276,6 +1435,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/novu/src/commands/init/templates/app-react-email/ts/app/api/events/route.ts",
     "line": 5,
+    "code": "732f3a307bc7",
     "verdict": "tp",
     "note": "The telemetry route awaits the Novu measurement API without a timeout."
   },
@@ -1284,6 +1444,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/novu/src/commands/step/api/client.ts",
     "line": 78,
+    "code": "8e5ee347bace",
     "verdict": "tp",
     "note": "Workflow step lookup supplies axios headers but no call timeout."
   },
@@ -1292,6 +1453,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/api/src/app/integrations/usecases/azure-setup-oauth-callback/azure-setup-oauth-callback.usecase.ts",
     "line": 220,
+    "code": "375e7ff22a0c",
     "verdict": "tp",
     "note": "Azure OAuth token request supplies form headers without a request timeout."
   },
@@ -1300,6 +1462,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "playground/nextjs/src/lib/slack-dm-endpoint-connect.ts",
     "line": 60,
+    "code": "fd3e438a2d81",
     "verdict": "tp",
     "note": "The Slack email lookup has no deadline on the authenticated POST."
   },
@@ -1308,6 +1471,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "enterprise/workers/thalamus-observer/src/session-observer.ts",
     "line": 558,
+    "code": "16ae5a88b224",
     "verdict": "tp",
     "note": "The signed webhook POST lacks a deadline for the destination server."
   },
@@ -1316,6 +1480,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "apps/api/src/app/integrations/usecases/azure-setup-oauth-callback/azure-setup-oauth-callback.usecase.ts",
     "line": 625,
+    "code": "3fb51d6dfcf2",
     "verdict": "tp",
     "note": "Azure subscription discovery passes bearer headers without a call timeout."
   },
@@ -1324,6 +1489,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/js/src/web-chat/web-chat.ts",
     "line": 330,
+    "code": "81a90bc823af",
     "verdict": "fp",
     "note": "Cancellation waits for already pending sends and does not schedule additional work."
   },
@@ -1332,6 +1498,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "libs/application-generic/src/services/metrics/metrics.service.ts",
     "line": 31,
+    "code": "dee0a27eb871",
     "verdict": "fp",
     "note": "The injected telemetry service list is application configuration rather than a variable input batch."
   },
@@ -1340,6 +1507,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "libs/dal/src/repositories/base-repository.ts",
     "line": 472,
+    "code": "a5ca18fcbc42",
     "verdict": "tp",
     "note": "upsertMany issues a findOneAndUpdate for each data entry without batching."
   },
@@ -1348,6 +1516,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "apps/api/src/app/human/services/human-agent-identity.service.ts",
     "line": 100,
+    "code": "5e2db5382efe",
     "verdict": "tp",
     "note": "Matching agent integrations can each trigger a remote profile update in parallel."
   },
@@ -1356,6 +1525,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "playground/nextjs/src/components/ai-elements/jsx-preview.tsx",
     "line": 144,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The JSX preview context allocates an inline bindings and components object."
   },
@@ -1364,6 +1534,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "apps/dashboard/src/components/workflow-editor/steps/http-request/http-request-test-provider.tsx",
     "line": 23,
+    "code": "e6110954f527",
     "verdict": "tp",
     "note": "HTTP test state and trigger methods are bundled in a new context value."
   },
@@ -1372,6 +1543,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "playground/nextjs/src/components/ai-elements/snippet.tsx",
     "line": 41,
+    "code": "be3afe10e043",
     "verdict": "tp",
     "note": "SnippetContext gets an inline object containing only the code prop."
   },
@@ -1380,6 +1552,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "packages/react/src/hooks/useChannelEndpoint.ts",
     "line": 59,
+    "code": "8761f752be6b",
     "verdict": "fp",
     "note": "The effect returns a cleanup that calls cleanupGetPending and the other three unsubscribe functions on dependency changes and unmount."
   },
@@ -1388,6 +1561,7 @@
     "ruleId": "database-error-in-response",
     "file": "apps/api/src/app/inbox/usecases/snooze-notification/snooze-notification.usecase.ts",
     "line": 117,
+    "code": "ecb0e886250b",
     "verdict": "fp",
     "note": "The API's global AllExceptionsFilter replaces InternalServerErrorException details with a generic response and an error ID."
   }

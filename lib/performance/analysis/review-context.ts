@@ -163,6 +163,11 @@ const benchmarkSourcePattern = /(?:^|[/\\.-])bench(?:mark)?[.-][^/\\]*$|(?:^|[/\
 const toolingDirectoryPattern =
   /(?:^|[/\\])(?:scripts?|deploy|migrations?|seeds?|seeders?|database[/\\]commands)[/\\]/i;
 const predefinedMigrationPattern = /(?:^|[/\\])predefined[-_]?migrations[/\\]v\d+-v\d+[/\\]/i;
+// A data migration script by name: `migrate-users.ts` or `users.migration.ts`. Files under a migrations folder
+// are tooling by toolingDirectoryPattern; `migration.service.ts` or `migration-worker.ts` can be app code,
+// and so can a request entry point such as `migrate-users.controller.ts` or `migrate-routes.ts`.
+const migrationScriptPattern =
+  /(?:^|[/\\])migrate[-_](?![^/\\]*[._-](?:controllers?|routes?|router|services?|handlers?|resolvers?)\.[cm]?[jt]s$)[^/\\]+\.[cm]?[jt]s$|\.migrations?\.[cm]?[jt]s$/i;
 // A runnable script under a database folder, such as `database/run-backfill.ts` or
 // `database/seed.cli.ts`.
 const databaseScriptPattern = /(?:^|[/\\])database[/\\](?:[^/\\]+[/\\])*(?:run-[^/\\]+|[^/\\]+\.cli)\.[cm]?[jt]s$/i;
@@ -239,7 +244,10 @@ function isToolingSource(source: SourceFile): boolean {
   const relative = relativeToProject(source.fileName);
   return (
     toolingDirectoryPattern.test(relative) ||
+    // A tooling package such as packages/scripts has its own package.json, which hides the folder name.
+    toolingDirectoryPattern.test(rootRelativePath(source.fileName)) ||
     databaseScriptPattern.test(relative) ||
+    migrationScriptPattern.test(relative) ||
     (privateProcessEntries(source).size > 0 && !exportsFromModule(source))
   );
 }

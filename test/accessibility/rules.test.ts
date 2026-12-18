@@ -351,6 +351,42 @@ test('only a repeated React state reset on a single child makes a styled wrapper
   );
 });
 
+test('a wrapper click that repeats its only text field focus state is contextual', () => {
+  const wrapper = (click: string, input: string, extra = '') =>
+    `<div onClick={${click}}><label><span>{value}</span>${input}${extra}</label></div>`;
+  const field = (props: string) => `<input ${props} />`;
+  const focus = 'onFocus={() => { setEditing(!disabled); other?.(); }}';
+  const examples: [string, boolean][] = [
+    [wrapper('enable', field(`{...rest} disabled={disabled} ${focus}`)), true],
+    [wrapper('() => setEditing(!disabled)', field(focus)), true],
+    [wrapper('enable', field(`${focus} {...rest}`)), false],
+    [wrapper('enable', field('onChange={update}')), false],
+    [wrapper('enable', field('onFocus={() => setEditing(disabled)}')), false],
+    [wrapper('enable', field('onFocus={() => setOther(!disabled)}')), false],
+    [wrapper('() => { save(); setEditing(!disabled); }', field(focus)), false],
+    [wrapper('enable', field(`${focus} disabled`)), false],
+    [wrapper('enable', field(`${focus} disabled={busy}`)), false],
+    [wrapper('enable', field(focus), field(focus)), false],
+    [wrapper('enable', field(`${focus} hidden`)), false],
+    [`<div onClick={enable}><label>{ready && ${field(focus)}}</label></div>`, false],
+    [`<div onClick={enable}><fieldset disabled>${field(focus)}</fieldset></div>`, false],
+  ];
+  const findings = checkTypedJsx([
+    'import { useState } from "react";',
+    'declare const rest: object, ready: boolean, busy: boolean, value: string, disabled: boolean;',
+    'declare function save(): void;',
+    'declare const update: () => void, other: (() => void) | undefined;',
+    'const [editing, setEditing] = useState(false);',
+    'const [unused, setOther] = useState(false);',
+    'const enable = () => setEditing(!disabled);',
+    ...examples.map(([jsx], index) => `export const view${index} = ${jsx};`),
+  ]).filter(({ ruleId }) => ruleId === 'a11y-clickable-non-interactive');
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [(line ?? 0) - 8, !!contextualReason]),
+    examples.map(([, contextual], index) => [index, contextual]),
+  );
+});
+
 test('unused event parameters and JSX comments do not change a wrapper reset', () => {
   const wrapper = (parameter: string, sibling = '') =>
     `<div className={active ? "pulse" : ""} onClick={(${parameter}) => reset(false)}>${sibling}<button onClick={() => reset(false)}>Copy</button></div>`;

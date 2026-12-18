@@ -1,0 +1,97 @@
+---
+title: "Prisma, TypeORM and Drizzle"
+description: "Run Loadwise on code that uses Prisma, TypeORM or Drizzle and read the rules that matter most."
+---
+
+## Install and first check
+
+Use Node.js 22.24.0 or later. Install your dependencies first and generate your ORM client. The ORM rules read the library's types, so a missing client can hide findings.
+
+```sh
+npm install --save-dev loadwise
+npx prisma generate   # Prisma only
+npx loadwise check
+```
+
+Focus on data access first:
+
+```sh
+npx loadwise check --only perf,rel,sec --min-impact high
+```
+
+Loadwise recognizes specific typed APIs for each ORM. A wrapper, a custom method with the same name or a raw query often has different semantics, and the rule may skip it.
+
+## Rules that matter most
+
+| Rule                                                                                      | Checker     | Applies to                 | What it catches                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ----------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop)                         | Performance | Prisma                     | A Prisma query that runs once per loop item. Prisma can batch compatible `findUnique` calls, so those are not the target. |
+| [`orm-query-in-loop`](/rules/performance/orm-query-in-loop)                               | Performance | TypeORM and others         | A repository or query-builder call per loop item.                                                                         |
+| [`typeorm-transaction-in-loop`](/rules/performance/typeorm-transaction-in-loop)           | Performance | TypeORM                    | A loop that starts one transaction per item.                                                                              |
+| [`drizzle-query-in-loop`](/rules/performance/drizzle-query-in-loop)                       | Performance | Drizzle                    | A Drizzle statement per loop item.                                                                                        |
+| [`index-missing-filter`](/rules/performance/index-missing-filter)                         | Performance | Drizzle schemas and others | A filtered column with no index that starts with it.                                                                      |
+| [`unbounded-list-query`](/rules/performance/unbounded-list-query)                         | Performance | All                        | A request handler that returns query results with no row limit.                                                           |
+| [`prisma-read-modify-write`](/rules/reliability/prisma-read-modify-write)                 | Reliability | Prisma                     | A read feeds a numeric update of the same row, so concurrent updates are lost.                                            |
+| [`prisma-transaction-client-escape`](/rules/reliability/prisma-transaction-client-escape) | Reliability | Prisma                     | A query that leaves a transaction by using the outer client.                                                              |
+| [`drizzle-unfiltered-write`](/rules/reliability/drizzle-unfiltered-write)                 | Reliability | Drizzle                    | An update or delete with no filter.                                                                                       |
+| [`prisma-raw-unsafe-dynamic`](/rules/security/prisma-raw-unsafe-dynamic)                  | Security    | Prisma                     | Dynamic text passed to a raw query.                                                                                       |
+| [`typeorm-dynamic-query-text`](/rules/security/typeorm-dynamic-query-text)                | Security    | TypeORM                    | Dynamic text built into a TypeORM query.                                                                                  |
+| [`drizzle-sql-raw-dynamic`](/rules/security/drizzle-sql-raw-dynamic)                      | Security    | Drizzle                    | Dynamic text passed to Drizzle `sql.raw`.                                                                                 |
+
+Fixes for the loop rules replace one query per item with one batched query and a `Map`. Read the note on each fix. It lists the key types and null cases that change behavior. See [Fix examples](/fix-examples) for the full diffs.
+
+## Example finding and fix
+
+A Prisma query inside a loop:
+
+```ts
+for (const id of ids) {
+  const rows = await db.user.findMany({ where: { id } });
+  names.push(rows[0]?.name ?? 'unknown');
+}
+```
+
+```text
+src/orders.ts:6:32 [prisma-query-in-loop #d78f5f0b1dad] high
+  Why: Prisma findMany() runs once per iteration, adding a round trip per item. Fetch all keys in
+       one query, for example `findMany({ where: { id: { in: ids } } })`, or use
+       `include`/`groupBy`, then index the rows in a Map.
+  Impact: N round trips estimated -> ~1 round trip estimated; method: query count model.
+```
+
+One query for all the ids, then a lookup per item:
+
+```ts
+const users = await db.user.findMany({ where: { id: { in: ids } } });
+const usersById = new Map<unknown, typeof users>();
+for (const user of users) {
+  const group = usersById.get(user.id) ?? [];
+  group.push(user);
+  usersById.set(user.id, group);
+}
+for (const id of ids) {
+  const rows = [...(usersById.get(id) ?? [])];
+  names.push(rows[0]?.name ?? 'unknown');
+}
+```
+
+Check the ordering and error behavior before you apply it. The `Map` keys must be strings or numbers of the type the column returns. The cost saved depends on how large `ids` gets. A loop over three fixed values is reported the same way as one over a growing list. Use a [review comment](/false-positives#dismiss-one-site-with-a-review-comment) when the loop is bounded.
+
+## Schema checks
+
+Index rules read schema definitions from your source. For a Drizzle `pgTable`, `index-missing-filter` names the table and the index to add. The finding says the table size is unknown. A `--schema` snapshot, written by `perf db --schema-snapshot`, adds table sizes and measured round trips to index checks. Only `perf db` connects to a database. Every other command works from files alone. Run `npx loadwise perf --help` for the options.
+
+## Monorepos
+
+Schema files, database drivers and finding IDs come from the project root: the nearest folder above the scanned path with a `package.json`. In a workspace, keep the database package in the scan so the ORM types resolve.
+
+```sh
+npx loadwise check --workspace @acme/db --workspace @acme/api
+```
+
+`--workspace` is repeatable. Generate the ORM client before the scan in CI.
+
+## Next steps
+
+- Dismiss a bounded loop with a [review comment](/false-positives#dismiss-one-site-with-a-review-comment).
+- Run Loadwise on every pull request with the [GitHub Action](/github-action).

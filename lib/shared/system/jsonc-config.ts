@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as TypeScript from 'typescript';
+import { normalizeSlashes } from './posix-path.js';
 
 const requireModule = createRequire(import.meta.url);
 // An unfinished string still consumes its contents so escaped quotes are never rescanned.
@@ -41,7 +42,7 @@ function jsoncSyntaxError(filename: string, source: string, error: SyntaxError, 
   // Some V8 diagnostics include a snippet of policy data and no position. Use the already
   // installed compiler only for those failures, and never include the input text in the error.
   const compiler: Pick<typeof TypeScript, 'parseConfigFileTextToJson'> = requireModule('typescript');
-  const offset = compiler.parseConfigFileTextToJson(filename, source).error?.start;
+  const offset = compiler.parseConfigFileTextToJson(normalizeSlashes(filename), source).error?.start;
   if (offset !== undefined) return jsoncError(format, filename, source, offset);
 
   // TypeScript accepts trailing commas in its configuration format. JSON.parse still rejects them.

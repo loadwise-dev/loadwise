@@ -14,6 +14,9 @@ import { checkBoundaryAccess } from '../../lib/reliability/boundary-access.js';
 import fixBuilders from '../../lib/reliability/site-fixes/boundary-access.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { assertLinearTime } from '../shared/linear-time.js';
+import { showReviewFirst, showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const ruleId = 'unguarded-boundary-access';
@@ -39,10 +42,17 @@ function analyze(
   strict: boolean,
   extension = 'ts',
   reportedFile = 'src/handler.ts',
+  // The analysed file's own path: the tooling reason reads where the file really lives.
+  sourcePath = `src.${extension}`,
 ) {
   const directory = scratch(context);
-  const file = path.join(directory, `src.${extension}`);
+  const file = path.join(directory, sourcePath);
   const text = prelude + body;
+  // A file in a project folder is classified by its path inside the project, which a package.json marks.
+  if (path.dirname(sourcePath) !== '.') {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(path.join(directory, 'package.json'), '{}');
+  }
   fs.writeFileSync(file, text);
   const program = ts.createProgram([file], {
     strict,
@@ -652,7 +662,7 @@ test('rel --json reports the finding through the CLI', (context) => {
     path.join(directory, 'handler.ts'),
     'export function handle(req, res) {\n  res.send(req.body.user.email);\n}\n',
   );
-  const run = spawnSync(process.execPath, [bin, 'rel', '--json'], {
+  const run = spawnSync(process.execPath, [bin, ...showReviewFirst(['rel', '--json'])], {
     cwd: directory,
     encoding: 'utf8',
     timeout: 120000,
@@ -1096,4 +1106,84 @@ test('optional chains and nested fallback initializers prove presence on the mat
   const { findings } = analyze(context, source, false);
   const first = prelude.split('\n').length;
   assert.deepEqual(lineCount(findings), [first + 1, first + 3]);
+});
+
+test('typeof and Array.isArray tests guard the read below them', (context) => {
+  const guarded = [
+    'export function a(req: Req) { return typeof req.body.tag !== "string" || req.body.tag.length > 4; }',
+    'export function b(req: Req) { return Array.isArray(req.body?.posts) ? req.body.posts.map((post: unknown) => post) : []; }',
+    'export function c(req: Req) { return typeof req.body.tag === "string" && req.body.tag.length > 4; }',
+  ].join('\n');
+  assert.deepEqual(lineCount(analyze(context, guarded, true).findings), []);
+  const unguarded = [
+    'export function a(req: Req) { return typeof req.body.tag === "undefined" || req.body.tag.length > 4; }',
+    'export function b(req: Req) { return typeof req.body.tag === "object" && req.body.tag.length > 4; }',
+    'export function c(req: Req) { return !Array.isArray(req.body.posts) && req.body.posts.length; }',
+  ].join('\n');
+  assert.equal(analyze(context, unguarded, true).findings.length, 3);
+});
+
+test('a shadowed Array.isArray does not guard the read below it', (context) => {
+  const shadowed = [
+    'export function a(req: Req) { const Array = { isArray: (value: unknown) => true }; return Array.isArray(req.body?.posts) ? req.body.posts.map((post: unknown) => post) : []; }',
+  ].join('\n');
+  assert.equal(analyze(context, shadowed, true).findings.length, 1);
+});
+
+test('a validator builder name counts only when called, and an unprotected use of the handler blocks the reason', (context) => {
+  const routed = (registration: string, extra = '') =>
+    [
+      'declare const router: any;',
+      'declare const cache: any;',
+      'declare const query: unknown;',
+      'declare const body: any;',
+      'function add(req: Req) { return req.body.user.email; }',
+      registration,
+      extra,
+    ].join('\n');
+  const reasonOf = (source: string) => analyze(context, source, false).findings[0].contextualReason;
+  assert.match(reasonOf(routed("router.post('/add', body('id').isInt(), add);")) ?? '', /validator/);
+  assert.equal(reasonOf(routed("router.post('/add', cache(query), add);")), undefined);
+  assert.equal(reasonOf(routed("router.post('/add', query, add);")), undefined);
+  const guarded = "router.post('/add', body('id').isInt(), add);";
+  assert.equal(reasonOf(routed(guarded, "router.get('/open', (req: Req) => add(req));")), undefined);
+  assert.match(reasonOf(routed(guarded, 'export { add };')) ?? '', /validator/);
+});
+
+test('a read behind a validator middleware, in a script, or on a typed json<T>() body is not a plain finding', (context) => {
+  const routed = (middleware: string) =>
+    [
+      'declare const router: any;',
+      'declare const checkValidator: unknown;',
+      'function add(req: Req) { return req.body.user.email; }',
+      `router.post('/add', ${middleware}add);`,
+    ].join('\n');
+  const [plain] = analyze(context, routed(''), false).findings;
+  assert.equal(plain.contextualReason, undefined);
+  const [validated] = analyze(context, routed('checkValidator, '), false).findings;
+  assert.match(validated.contextualReason ?? '', /validator/);
+  const acronym = routed('JWTValidator, ').replace('checkValidator', 'JWTValidator');
+  const [acronymValidated] = analyze(context, acronym, false).findings;
+  assert.match(acronymValidated.contextualReason ?? '', /validator/);
+
+  const script = analyze(
+    context,
+    'export function a(req: Req) { return req.body.user.email; }',
+    false,
+    'ts',
+    'scripts/summary.ts',
+    'scripts/summary.ts',
+  );
+  assert.equal(script.findings.length, 1);
+  assert.match(script.findings[0].contextualReason ?? '', /script, tooling or fixture file/);
+  const typed = [
+    'declare const ky: { get(url: string): { json<T = any>(): Promise<T> } };',
+    'interface Meta { columns: { id: string }[] }',
+    "export async function a() { const meta = await ky.get('/m').json<Meta>(); return meta.columns.length; }",
+    "export async function b() { const meta = await ky.get('/m').json<any>(); return meta.columns.length; }",
+  ].join('\n');
+  const typedFindings = analyze(context, typed, true).findings;
+  assert.deepEqual(lineCount(typedFindings), [9, 10]);
+  assert.match(typedFindings[0].contextualReason ?? '', /validated at runtime/);
+  assert.equal(typedFindings[1].contextualReason, undefined);
 });

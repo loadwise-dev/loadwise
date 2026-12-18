@@ -14,7 +14,7 @@ At least two visible native form controls request autofocus in one complete stat
 
 ## How to review or fix
 
-Run `loadwise a11y --include-contextual` and check which control should receive focus when the page or dialog opens. Keep autofocus on the intended control when it helps the user start the task. The rule points to the first two controls in each affected scope.
+Run `loadwise a11y --all-findings` and check which control should receive focus when the page or dialog opens. Keep autofocus on the intended control when it helps the user start the task. The rule points to the first two controls in each affected scope.
 
 ## Configuration
 

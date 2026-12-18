@@ -16,6 +16,10 @@ import { validateParallelReads } from '../../../lib/performance/query-loops/para
 import { loopNames } from '../../../lib/performance/site-fixes/service-loop-ast.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';
 import { withNativeFixture } from '../native-fixture.js';
+import { showReviewFirst } from '../../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const root = packageRoot;
 const bin = path.join(root, 'dist/bin/loadwise.js');
@@ -57,7 +61,7 @@ test('array binding holes preserve per-item and invariant JSON checks on both en
     ].join('\n'),
   });
   for (const engine of ['native', 'js']) {
-    const scan = spawnSync(process.execPath, [bin, 'perf', '--engine', engine, '--json'], {
+    const scan = spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', '--engine', engine, '--json'])], {
       cwd: directory,
       encoding: 'utf8',
     });
@@ -95,7 +99,10 @@ test('perf on the default and native engines scans a Vue-only project without fa
       ['perf', '--json'],
       ['perf', '--engine', 'native', '--json'],
     ]) {
-      const scan = spawnSync(process.execPath, [bin, ...args], { cwd: directory, encoding: 'utf8' });
+      const scan = spawnSync(process.execPath, [bin, ...showReviewFirst([...args])], {
+        cwd: directory,
+        encoding: 'utf8',
+      });
       assert.equal(scan.status, 1, scan.stderr);
       assert.doesNotMatch(scan.stderr, /cannot load this project/i);
       const report: { findings: Finding[] } = JSON.parse(scan.stdout);
@@ -381,7 +388,10 @@ test('native CLI covers clean and flagged files, overlapping configs, and invali
   };
   for (const [name, contents] of Object.entries(inputs)) fs.writeFileSync(path.join(directory, name), contents);
   const run = (args: readonly string[]) =>
-    spawnSync(process.execPath, [bin, 'perf', ...args, '--json'], { cwd: directory, encoding: 'utf8' });
+    spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', ...args, '--json'])], {
+      cwd: directory,
+      encoding: 'utf8',
+    });
   const native = run(['--native', '-p', '.']);
   assert.equal(native.status, 1, native.stderr);
   const { engine, ...nativeReport } = JSON.parse(native.stdout);
@@ -419,7 +429,10 @@ test(
     };
     for (const [name, contents] of Object.entries(inputs)) fs.writeFileSync(path.join(directory, name), contents);
     const run = (checker: string, args: readonly string[]) =>
-      spawnSync(process.execPath, [bin, checker, ...args, '--json'], { cwd: directory, encoding: 'utf8' });
+      spawnSync(process.execPath, [bin, ...showReviewFirst([checker, ...args, '--json'])], {
+        cwd: directory,
+        encoding: 'utf8',
+      });
     const fixedRules = ['perf', 'rel'].flatMap((checker) => {
       const { engine, ...nativeReport } = JSON.parse(run(checker, ['--native', '-p', '.']).stdout);
       const { engine: defaultEngine, ...defaultReport } = JSON.parse(run(checker, ['-p', '.']).stdout);
@@ -437,10 +450,14 @@ test('a missing `types` entry is noted on stderr instead of aborting the native 
   const compilerOptions = { types: ['vitest/globals'], module: 'commonjs', target: 'es2022' };
   fs.writeFileSync(path.join(directory, 'tsconfig.json'), JSON.stringify({ compilerOptions, include: ['index.ts'] }));
   fs.writeFileSync(path.join(directory, 'index.ts'), 'export const answer = 42;\n');
-  const result = spawnSync(process.execPath, [bin, 'perf', '--engine', 'native', '-p', 'tsconfig.json', '--json'], {
-    cwd: directory,
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    process.execPath,
+    [bin, ...showReviewFirst(['perf', '--engine', 'native', '-p', 'tsconfig.json', '--json'])],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+    },
+  );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /Note: type libraries not installed \(vitest\/globals\)/);
   assert.equal(JSON.parse(result.stdout).scannedFiles, 1);
@@ -483,10 +500,14 @@ test(
     }
 
     function scan(checker: string, engine: string) {
-      const result = spawnSync(process.execPath, [bin, checker, '-p', '.', '--engine', engine, '--json'], {
-        cwd: directory,
-        encoding: 'utf8',
-      });
+      const result = spawnSync(
+        process.execPath,
+        [bin, ...showReviewFirst([checker, '-p', '.', '--engine', engine, '--json'])],
+        {
+          cwd: directory,
+          encoding: 'utf8',
+        },
+      );
       assert.equal(result.status, 1, result.stderr);
       const report: { findings: Finding[]; skippedFiles?: unknown[] } = JSON.parse(result.stdout);
       assert.deepEqual(report.skippedFiles ?? [], [], checker);

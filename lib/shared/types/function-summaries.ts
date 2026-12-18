@@ -60,6 +60,11 @@ export interface FunctionSummary {
   readonly complete: boolean;
   readonly validates: Validation[];
   readonly returnsRequestData: RequestData | undefined;
+  /**
+   * Indexes of parameters for which the function returns a value other than null or undefined only
+   * when the argument is a key of a collection built from data the caller does not supply.
+   */
+  readonly memberOnlyParameters: number[];
 }
 
 export interface FunctionSummaries {

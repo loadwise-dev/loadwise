@@ -25,6 +25,8 @@ Redis findings need the same key expression on both calls and a fixed marker val
 
 Not covered: Drizzle (see `drizzle-write-preflight`), node-postgres, postgres.js and mysql2 raw SQL (the key would have to be parsed out of the query text), and better-sqlite3 (synchronous, so a read and a write cannot interleave in one process).
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Add the constraint and catch the violation (Prisma P2002, Postgres 23505, MySQL `ER_DUP_ENTRY`, MongoDB 11000, Sequelize `UniqueConstraintError`, MikroORM `UniqueConstraintViolationException`), or write it in one statement: `upsert` / `ON CONFLICT`, Sequelize `findOrCreate`, MongoDB `findOneAndUpdate(filter, { $setOnInsert }, { upsert: true })` backed by a unique index on the filter fields (without one, concurrent upserts can still insert duplicates), MikroORM `em.upsert`, Knex and Objection `.onConflict().ignore()`/`.merge()`, Kysely `.onConflict(...)`. For Redis, use `set(key, value, 'NX')` (ioredis) or `set(key, value, { NX: true })` (node-redis).

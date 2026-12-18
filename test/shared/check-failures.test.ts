@@ -22,6 +22,12 @@ import type { ReportEntry } from '../../lib/shared/types/report-formats.js';
 import { isolatedPillarOutput } from '../../lib/performance/cli/scan-outcome.js';
 import { sharedSecurityInputs } from '../../lib/performance/cli/shared-security-inputs.js';
 import { tempProject } from './temp-project.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const bytesPerGigabyte = 1024 ** 3;
 const tinyHeapOption = '--max-old-space-size=8';
@@ -29,7 +35,7 @@ const findingSource =
   'export function check(keys: string[], raw: string) { const ids: string[] = JSON.parse(raw); return keys.map(key => ids.includes(key)); }';
 
 function project(context: TestContext, files: FileMap) {
-  return tempProject(context, files, { isolate: false, prefix: 'loadwise-check-failures-' });
+  return optedInProject(context, files, { isolate: false, prefix: 'loadwise-check-failures-' });
 }
 
 function quietProject(context: TestContext) {
@@ -76,7 +82,7 @@ test('check coverage handles negative crashes and successful silent baseline wri
   context.mock.method(process.stderr, 'write', () => true);
   const coverage: string[] = [];
   const record = (status: string) => coverage.push(status);
-  const args = [tempProject(context), '--only', 'maint', '--json'];
+  const args = [optedInProject(context), '--only', 'maint', '--json'];
   assert.equal(await runCheck(args, undefined, undefined, record), 2);
   assert.deepEqual(JSON.parse(output.mock.calls[0].arguments[0])._coverage, {
     maintainability: { status: 'incomplete', exitCode: 2 },

@@ -1,0 +1,1332 @@
+{
+  "repo": "hoppscotch",
+  "commit": "55908a76a1d0555c9bbb5d74244c14173df95b06",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "array-repeated-find",
+      "file": "packages/hoppscotch-common/src/helpers/teams/TeamsSearch.service.ts",
+      "lineHash": "b7909d05d5b8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-find",
+      "file": "packages/hoppscotch-common/src/helpers/teams/TeamsSearch.service.ts",
+      "lineHash": "e87053064e85",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "3fd5b0880dea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "aabab356b595",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "f95394c17543",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-js-sandbox/src/bootstrap-code/pre-request.js",
+      "lineHash": "0091ef905289",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-js-sandbox/src/bootstrap-code/pre-request.js",
+      "lineHash": "48986b56ef98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-js-sandbox/src/bootstrap-code/pre-request.js",
+      "lineHash": "82afc7310cf3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-sh-admin/src/helpers/configs.ts",
+      "lineHash": "4de47bbc24f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "packages/hoppscotch-sh-admin/src/helpers/userManagement.ts",
+      "lineHash": "373854c9609e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/hoppscotch-common/src/services/spotlight/searchers/collections.searcher.ts",
+      "lineHash": "70ca370b7be2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/hoppscotch-common/src/services/spotlight/searchers/collections.searcher.ts",
+      "lineHash": "7f22268e956b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/hoppscotch-common/src/services/spotlight/searchers/collections.searcher.ts",
+      "lineHash": "896347be65e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/hoppscotch-common/src/services/spotlight/searchers/collections.searcher.ts",
+      "lineHash": "896347be65e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-listener-without-cleanup",
+      "file": "packages/hoppscotch-common/src/modules/pwa.ts",
+      "lineHash": "81457ac7a6a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "packages/hoppscotch-common/src/composables/useScrollerRef.ts",
+      "lineHash": "0350127cd9ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "express-missing-compression",
+      "file": "packages/hoppscotch-backend/src/main.ts",
+      "lineHash": "2c259c641c8e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.resolver.ts",
+      "lineHash": "34bd178335b6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.resolver.ts",
+      "lineHash": "e50f56423b31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.resolver.ts",
+      "lineHash": "38a87b5837a6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.resolver.ts",
+      "lineHash": "a84565d50144",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.resolver.ts",
+      "lineHash": "d1a0a4d4a002",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.resolver.ts",
+      "lineHash": "4c0a017f4d15",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.resolver.ts",
+      "lineHash": "970652a87813",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.resolver.ts",
+      "lineHash": "9c4881365e11",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-environments/team.resolver.ts",
+      "lineHash": "6c614aea8255",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-invitation/team-invitation.resolver.ts",
+      "lineHash": "14177aa543b2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-invitation/team-teaminvite-ext.resolver.ts",
+      "lineHash": "9d133aa594f8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.resolver.ts",
+      "lineHash": "510d98076090",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team-member.resolver.ts",
+      "lineHash": "346b7b810ab0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
+      "lineHash": "35770482f681",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
+      "lineHash": "35770482f681",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
+      "lineHash": "35770482f681",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
+      "lineHash": "4769cc1e2e62",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
+      "lineHash": "5875d1d3112d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/team/team.resolver.ts",
+      "lineHash": "b1b8940de64b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.resolver.ts",
+      "lineHash": "d0cb2f8d0cca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.resolver.ts",
+      "lineHash": "d5b3483f92f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.resolver.ts",
+      "lineHash": "d5b3483f92f1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-environment/user.resolver.ts",
+      "lineHash": "0c4b3b1098a4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-environment/user.resolver.ts",
+      "lineHash": "212a85a02183",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-history/user.resolver.ts",
+      "lineHash": "5441fed2b391",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-history/user.resolver.ts",
+      "lineHash": "5441fed2b391",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-request/resolvers/user-collection.resolver.ts",
+      "lineHash": "24deb2dc30ae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "graphql-n-plus-one-resolver",
+      "file": "packages/hoppscotch-backend/src/user-settings/user.resolver.ts",
+      "lineHash": "7338d770b0c7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "guard-query-per-request",
+      "file": "packages/hoppscotch-backend/src/guards/infra-token.guard.ts",
+      "lineHash": "3ee7d4d2ccd1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/access-token/access-token.service.ts",
+      "lineHash": "39b751ceb6eb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
+      "lineHash": "29805c3b1f68",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
+      "lineHash": "4e6f9b94fccf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
+      "lineHash": "4e6f9b94fccf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
+      "lineHash": "d1139b0eb41b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "d1139b0eb41b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/shortcode/shortcode.service.ts",
+      "lineHash": "7216088bfd96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/shortcode/shortcode.service.ts",
+      "lineHash": "7216088bfd96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "349662f930d0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "b965eb795300",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "d4eb77df8b48",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-environments/team-environments.service.ts",
+      "lineHash": "35d5006fb7a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-environments/team-environments.service.ts",
+      "lineHash": "35d5006fb7a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "c23fd5245be5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "c23fd5245be5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "dcf4adbda108",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "e83cdefe8220",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team/team.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/team/team.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "b965eb795300",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-environment/user-environments.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-environment/user-environments.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-environment/user-environments.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-environment/user-environments.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-history/user-history.service.ts",
+      "lineHash": "3124e21d4809",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "c23fd5245be5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "c23fd5245be5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "dcf4adbda108",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "13923804c90d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "36eac35edfc8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "36eac35edfc8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "36eac35edfc8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "36eac35edfc8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "4bec3bdb8cac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "4bec3bdb8cac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "8d3cdbad88db",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "b73d7a89d239",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "b73d7a89d239",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "d0150688cff6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "dbe6766c8d42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-foreign-key",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "dbe6766c8d42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/hoppscotch-backend/prisma/migrations/20230406064219_init/migration.sql",
+      "lineHash": "70bafb8cb379",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/hoppscotch-backend/prisma/migrations/20231106120154_embeds_addition/migration.sql",
+      "lineHash": "01c29b94a95a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/hoppscotch-backend/prisma/migrations/20251016080714_mock_server/migration.sql",
+      "lineHash": "2683a7c6c172",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "13232fa43a21",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "374e824c4639",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "packages/hoppscotch-backend/prisma/schema.prisma",
+      "lineHash": "dbf3cd033d6a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-unusable-expression",
+      "file": "packages/hoppscotch-backend/src/admin/admin.service.ts",
+      "lineHash": "754aeb318745",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-unusable-expression",
+      "file": "packages/hoppscotch-backend/src/admin/admin.service.ts",
+      "lineHash": "8d872b559922",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-unusable-expression",
+      "file": "packages/hoppscotch-backend/src/user/user.service.ts",
+      "lineHash": "ba73b97d2a7c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/hoppscotch-common/src/components/environments/ImportExport.vue",
+      "lineHash": "c415574884aa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/hoppscotch-common/src/helpers/import-export/import/openapi/index.ts",
+      "lineHash": "53b2aa9d2f40",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "f5cffbf4ef60",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "f5cffbf4ef60",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/hoppscotch-common/src/services/ai-chat.service.ts",
+      "lineHash": "f785e9d2ebea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "501968a66fb3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "782ea094e071",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "782ea094e071",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/shortcode/shortcode.service.ts",
+      "lineHash": "859f1a52d6c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "3e7e8e2d2367",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "6b0e73eef4f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "859fcc4935c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "859fcc4935c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "8dd73a06f20f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "d8d5bb062cda",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-environments/team-environments.service.ts",
+      "lineHash": "91b3242ce0e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "6b0e73eef4f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "f2b093d16899",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "0129ca46176c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "0129ca46176c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "75530b7b9de7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "9c43df776d31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "cac17203e6ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "cac17203e6ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "cac17203e6ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "e74cd22fbcae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "e74cd22fbcae",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-history/user-history.service.ts",
+      "lineHash": "516525e41b27",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "baaea8d2b8e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user/user.service.ts",
+      "lineHash": "4d443fa4ac74",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user/user.service.ts",
+      "lineHash": "4d443fa4ac74",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user/user.service.ts",
+      "lineHash": "50af948fc21f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "list-query-overfetch",
+      "file": "packages/hoppscotch-backend/src/user/user.service.ts",
+      "lineHash": "d263787af750",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "loop-copy-accumulator",
+      "file": "packages/hoppscotch-common/src/helpers/teams/TeamsSearch.service.ts",
+      "lineHash": "22dc50661b86",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/hoppscotch-common/src/components/gql/SchemaSearch.vue",
+      "lineHash": "89d5bc2a81e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/hoppscotch-common/src/components/graphql/SchemaSearch.vue",
+      "lineHash": "89d5bc2a81e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/hoppscotch-common/src/pages/realtime/mqtt.vue",
+      "lineHash": "d659e95e8bb2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/hoppscotch-common/src/pages/realtime/socketio.vue",
+      "lineHash": "d659e95e8bb2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/hoppscotch-common/src/pages/realtime/sse.vue",
+      "lineHash": "d659e95e8bb2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/hoppscotch-common/src/pages/realtime/websocket.vue",
+      "lineHash": "d659e95e8bb2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-backend/src/gql-schema.ts",
+      "lineHash": "08d84e81d00f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-backend/src/gql-schema.ts",
+      "lineHash": "21ff10798cc0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "04fd3d87c608",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "04fd3d87c608",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "0c3d0c96293c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "2b00c771b1e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "2b00c771b1e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "2b00c771b1e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "4b94d9aa51ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "4d1a4c10cf80",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "a328f057da1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "a328f057da1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "a328f057da1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "a328f057da1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "e5dafe2e33bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "e5dafe2e33bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "e5dafe2e33bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/e2e/commands/test.spec.ts",
+      "lineHash": "e5dafe2e33bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/unit/collection-fixtures.spec.ts",
+      "lineHash": "2b9cc1cf2bee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/__tests__/unit/collection-fixtures.spec.ts",
+      "lineHash": "bc5eafffe74c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/commands/test.ts",
+      "lineHash": "1bf3a8865101",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/hoppscotch-cli/src/commands/test.ts",
+      "lineHash": "8ef32dc77f3c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-deep-offset",
+      "file": "packages/hoppscotch-backend/src/access-token/access-token.controller.ts",
+      "lineHash": "940661d5d0f3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-deep-offset",
+      "file": "packages/hoppscotch-backend/src/infra-token/infra-token.controller.ts",
+      "lineHash": "1dd2fe42813c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-count-for-existence",
+      "file": "packages/hoppscotch-backend/src/infra-config/helper.ts",
+      "lineHash": "6daa091934cc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-query-in-loop",
+      "file": "packages/hoppscotch-backend/src/infra-config/infra-config.service.ts",
+      "lineHash": "807e38e59c98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-query-in-loop",
+      "file": "packages/hoppscotch-backend/src/team/team.service.ts",
+      "lineHash": "7dbfb0ea0b43",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/infra-token/infra-token.service.ts",
+      "lineHash": "efc4c9b30d87",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
+      "lineHash": "96e7c573962c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/mock-server/mock-server.service.ts",
+      "lineHash": "ea3bc8f46832",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "12dbd23a1ecb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "12dbd23a1ecb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/published-docs/published-docs.service.ts",
+      "lineHash": "ac940ec6470f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "3994664baccd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/team-request/team-request.service.ts",
+      "lineHash": "6eff676eb12f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "47ca9e2566da",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/user-collection/user-collection.service.ts",
+      "lineHash": "d4422cb23a20",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "4fe2effe1e2e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "prisma-wide-projection",
+      "file": "packages/hoppscotch-backend/src/user-request/user-request.service.ts",
+      "lineHash": "d130337c1a7b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "packages/hoppscotch-backend/src/posthog/posthog.service.ts",
+      "lineHash": "ad26193031ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "d6d2f1f98566",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "packages/hoppscotch-backend/src/team-collection/team-collection.service.ts",
+      "lineHash": "d6d2f1f98566",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "packages/hoppscotch-backend/src/access-token/access-token.controller.ts",
+      "lineHash": "940661d5d0f3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "packages/hoppscotch-backend/src/infra-token/infra-token.controller.ts",
+      "lineHash": "1dd2fe42813c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "packages/hoppscotch-backend/src/team-environments/team-environments.service.ts",
+      "lineHash": "91b3242ce0e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "packages/hoppscotch-backend/src/team-invitation/team-invitation.service.ts",
+      "lineHash": "30e1ad50739d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "packages/hoppscotch-common/src/components/MonacoScriptEditor.vue",
+      "lineHash": "562a56c30681",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "packages/hoppscotch-common/src/components/http/test/Runner.vue",
+      "lineHash": "4c1f0bf8ae95",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "packages/hoppscotch-common/src/components/teams/Invite.vue",
+      "lineHash": "317bf917ad3f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "vue-index-as-key",
+      "file": "packages/hoppscotch-common/src/components/lenses/HeadersRenderer.vue",
+      "lineHash": "cb49f4bffba7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "vue-v-for-missing-key",
+      "file": "packages/hoppscotch-sh-admin/src/components/onboarding/CompleteScreen.vue",
+      "lineHash": "bf664125055b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "vue-v-for-missing-key",
+      "file": "packages/hoppscotch-sh-admin/src/components/settings/OAuthProviderConfigurations.vue",
+      "lineHash": "efb2474f96e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "vue-watch-missing-cleanup",
+      "file": "packages/hoppscotch-sh-admin/src/components/settings/ServerRestart.vue",
+      "lineHash": "e86da3a82c67",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

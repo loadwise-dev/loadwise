@@ -130,6 +130,10 @@
       },
       "description": "Ordered path globs relative to this file. Strings exclude paths and include objects re-include them."
     },
+    "showUnprovenRules": {
+      "type": "boolean",
+      "description": "Show performance, reliability and security rules that labelled evidence has not admitted yet, at their normal level. Default false."
+    },
     "rules": {
       "type": "object",
       "propertyNames": {
@@ -2024,7 +2028,7 @@
     },
     "security": {
       "type": "object",
-      "description": "Optional trusted imports for review guidance on security findings.",
+      "description": "Optional trusted imports for review guidance on security findings, and project functions declared as protections.",
       "properties": {
         "trustedBindings": {
           "type": "array",
@@ -2047,6 +2051,207 @@
             "required": ["module", "export", "use"],
             "additionalProperties": false
           }
+        },
+        "models": {
+          "type": "object",
+          "description": "Project functions declared as sanitizers, validators, rate limiters, CSRF protections or authentication checks. A finding a declared function covers is hidden as contextual; a declaration never adds a finding.",
+          "properties": {
+            "sanitizers": {
+              "type": "array",
+              "description": "Functions whose return value is safe for the listed sink kinds.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string",
+                    "description": "A module specifier as imports write it, or a path from the config file's folder starting with ./",
+                    "pattern": "^(?!/)(?![A-Za-z]:)(?!(?:.*/)?\\.\\.(?:/|$))[A-Za-z0-9_@./:#~$-]+$"
+                  },
+                  "export": {
+                    "type": "string",
+                    "description": "The exported name, or default. With method, the class, interface or object that owns the method.",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "kinds": {
+                    "type": "array",
+                    "description": "The sink kinds the function makes a value safe for.",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "sql",
+                        "nosql",
+                        "ldap",
+                        "shell",
+                        "executable",
+                        "secret-comparison",
+                        "code",
+                        "regex",
+                        "regex-subject",
+                        "url",
+                        "redirect",
+                        "path",
+                        "xpath",
+                        "archive-path",
+                        "html",
+                        "header",
+                        "proto-key",
+                        "mass-assignment",
+                        "template",
+                        "trust-boundary"
+                      ]
+                    }
+                  }
+                },
+                "required": ["module", "export", "kinds"],
+                "additionalProperties": false
+              }
+            },
+            "validators": {
+              "type": "array",
+              "description": "Functions that tell whether one argument is safe for the listed sink kinds.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string",
+                    "description": "A module specifier as imports write it, or a path from the config file's folder starting with ./",
+                    "pattern": "^(?!/)(?![A-Za-z]:)(?!(?:.*/)?\\.\\.(?:/|$))[A-Za-z0-9_@./:#~$-]+$"
+                  },
+                  "export": {
+                    "type": "string",
+                    "description": "The exported name, or default. With method, the class, interface or object that owns the method.",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "kinds": {
+                    "type": "array",
+                    "description": "The sink kinds the function makes a value safe for.",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "sql",
+                        "nosql",
+                        "ldap",
+                        "shell",
+                        "executable",
+                        "secret-comparison",
+                        "code",
+                        "regex",
+                        "regex-subject",
+                        "url",
+                        "redirect",
+                        "path",
+                        "xpath",
+                        "archive-path",
+                        "html",
+                        "header",
+                        "proto-key",
+                        "mass-assignment",
+                        "template",
+                        "trust-boundary"
+                      ]
+                    }
+                  },
+                  "argument": {
+                    "type": "integer",
+                    "description": "Zero-based index of the checked argument; the first when omitted.",
+                    "minimum": 0
+                  },
+                  "safeWhen": {
+                    "description": "What the function does for a safe value: returns true (the default), returns false, or returns instead of throwing.",
+                    "enum": [true, false, "returns"]
+                  }
+                },
+                "required": ["module", "export", "kinds"],
+                "additionalProperties": false
+              }
+            },
+            "rateLimiters": {
+              "type": "array",
+              "description": "Middleware, guards or functions that limit attempts on a route.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string",
+                    "description": "A module specifier as imports write it, or a path from the config file's folder starting with ./",
+                    "pattern": "^(?!/)(?![A-Za-z]:)(?!(?:.*/)?\\.\\.(?:/|$))[A-Za-z0-9_@./:#~$-]+$"
+                  },
+                  "export": {
+                    "type": "string",
+                    "description": "The exported name, or default. With method, the class, interface or object that owns the method.",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  }
+                },
+                "required": ["module", "export"],
+                "additionalProperties": false
+              }
+            },
+            "csrfProtections": {
+              "type": "array",
+              "description": "Middleware or functions that reject cross-site requests.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string",
+                    "description": "A module specifier as imports write it, or a path from the config file's folder starting with ./",
+                    "pattern": "^(?!/)(?![A-Za-z]:)(?!(?:.*/)?\\.\\.(?:/|$))[A-Za-z0-9_@./:#~$-]+$"
+                  },
+                  "export": {
+                    "type": "string",
+                    "description": "The exported name, or default. With method, the class, interface or object that owns the method.",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  }
+                },
+                "required": ["module", "export"],
+                "additionalProperties": false
+              }
+            },
+            "authChecks": {
+              "type": "array",
+              "description": "Functions that reject a request without a signed-in user.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string",
+                    "description": "A module specifier as imports write it, or a path from the config file's folder starting with ./",
+                    "pattern": "^(?!/)(?![A-Za-z]:)(?!(?:.*/)?\\.\\.(?:/|$))[A-Za-z0-9_@./:#~$-]+$"
+                  },
+                  "export": {
+                    "type": "string",
+                    "description": "The exported name, or default. With method, the class, interface or object that owns the method.",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                  }
+                },
+                "required": ["module", "export"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

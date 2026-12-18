@@ -364,3 +364,41 @@ test('rejects ambiguous standalone inputs, missing ids and conflicting checker d
   assert.equal(project.run('--checker', 'sec,perf', 'raw.json').status, 2);
   assert.equal(project.run('--checker', 'perf', '--checker', 'sec', 'raw.json').status, 2);
 });
+
+test('triage reports verify by their checker selection, empty or incomplete', (context) => {
+  const project = fixture(context);
+  const triage = (findings: object[], incompleteCheckers: string[] = []) => ({
+    version: 1,
+    checkers: ['perf', 'sec'],
+    findings,
+    remembered: 0,
+    modelSuggestions: [],
+    incompleteCheckers,
+  });
+  project.write('outcomes.json', { outcomes: [] });
+  project.write('triage.json', triage([]));
+  const empty = project.run('triage.json');
+  assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+  assert.equal(JSON.parse(empty.stdout).complete, true);
+
+  project.write('triage.json', triage([{ ...headers, ruleId: 'open-redirect', file: 'a.ts', line: 1 }], ['perf']));
+  project.write('outcomes.json', {
+    outcomes: [{ ...headers, status: 'deferred', evidence: 'Proxy owns the header.' }],
+  });
+  const incomplete = project.run('triage.json');
+  assert.equal(incomplete.status, 1);
+  assert.deepEqual(JSON.parse(incomplete.stdout).unavailable, [{ source: 'triage.json', checker: 'perf' }]);
+
+  project.write('triage.json', triage([{ ...signature }]));
+  assert.notEqual(project.run('triage.json').status, 0);
+});
+
+test('a check report with unused dismissals verifies like the same report without them', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: [] });
+  project.write('scan.json', { performance: { findings: [] }, unusedDismissals: [] });
+  const run = project.run('scan.json');
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  project.write('scan.json', { performance: { findings: [] }, unusedDismissals: {} });
+  assert.notEqual(project.run('scan.json').status, 0);
+});

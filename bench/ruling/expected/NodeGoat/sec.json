@@ -1,0 +1,191 @@
+{
+  "repo": "NodeGoat",
+  "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+  "checker": "sec",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "app/routes/index.js",
+      "lineHash": "49deb0e1fc41",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "auth-route-without-rate-limit",
+      "file": "app/routes/index.js",
+      "lineHash": "4b60e40d75d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "code-injection",
+      "file": "app/routes/contributions.js",
+      "lineHash": "2021a9ef0c2e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "code-injection",
+      "file": "app/routes/contributions.js",
+      "lineHash": "648c1243b7ab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "code-injection",
+      "file": "app/routes/contributions.js",
+      "lineHash": "b31332c9c6a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "committed-secret",
+      "file": "artifacts/cert/server.key",
+      "lineHash": "75cc1262fcb8",
+      "contextual": false,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "cookie-missing-security-flags",
+      "file": "server.js",
+      "lineHash": "09780e122a8c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dockerfile-npm-install",
+      "file": "Dockerfile",
+      "lineHash": "3bc5c0303664",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/e2e-test.yml",
+      "lineHash": "30dec53e17e0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/e2e-test.yml",
+      "lineHash": "ad70de434983",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/e2e-test.yml",
+      "lineHash": "b4ffe2931f08",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/e2e-test.yml",
+      "lineHash": "ea6d4d2f0bf4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/lint.yml",
+      "lineHash": "ad70de434983",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "github-actions-unpinned-action",
+      "file": ".github/workflows/lint.yml",
+      "lineHash": "ea6d4d2f0bf4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "config/env/all.js",
+      "lineHash": "875aeee92321",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "config/env/development.js",
+      "lineHash": "346bedd12ef9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "hardcoded-secret",
+      "file": "config/env/test.js",
+      "lineHash": "346bedd12ef9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "app/data/allocations-dao.js",
+      "lineHash": "051032361984",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "app/data/user-dao.js",
+      "lineHash": "8b40637362c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "nosql-operator-injection",
+      "file": "app/data/user-dao.js",
+      "lineHash": "8b40637362c8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "open-redirect",
+      "file": "app/routes/index.js",
+      "lineHash": "6f8ef4f42a1a",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "plaintext-password-storage",
+      "file": "app/data/user-dao.js",
+      "lineHash": "1825d97b1517",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "app/routes/profile.js",
+      "lineHash": "0fa3952e8881",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "regex-catastrophic-backtracking",
+      "file": "app/routes/session.js",
+      "lineHash": "9e86434ebccd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "ssrf-request-url",
+      "file": "app/routes/research.js",
+      "lineHash": "7d595c70c326",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "template-autoescape-disabled",
+      "file": "server.js",
+      "lineHash": "cf22e8917ace",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

@@ -4,6 +4,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/src/modules/messaging/message-import-manager/services/messaging-message.service.ts",
     "line": 438,
+    "code": "f9b6acf11906",
     "verdict": "tp",
     "note": "associations.find per imported message in a batch"
   },
@@ -12,6 +13,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/src/modules/messaging/message-import-manager/services/messaging-message.service.ts",
     "line": 442,
+    "code": "dc4da90a0978",
     "verdict": "tp",
     "note": "existing messages searched per imported message in a batch"
   },
@@ -20,6 +22,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/src/modules/messaging/message-import-manager/services/messaging-message.service.ts",
     "line": 480,
+    "code": "f9b6acf11906",
     "verdict": "tp",
     "note": "associations.find per imported message in a batch"
   },
@@ -28,6 +31,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/src/modules/timeline/services/timeline-activity.service.ts",
     "line": 515,
+    "code": "9f197e28b9d9",
     "verdict": "tp",
     "note": "workspaceMembers.find per timeline event"
   },
@@ -36,6 +40,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/src/modules/workflow/workflow-runner/jobs/run-workflow.job.ts",
     "line": 195,
+    "code": "c91143d436ef",
     "verdict": "fp",
     "note": "looks up the few steps of one workflow run"
   },
@@ -44,6 +49,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/scripts/mcp-catalog-sync/index.ts",
     "line": 116,
+    "code": "72584f4531cb",
     "verdict": "fp",
     "note": "catalog sync script run by hand"
   },
@@ -52,6 +58,7 @@
     "ruleId": "array-repeated-find",
     "file": "packages/twenty-server/src/modules/messaging/message-import-manager/drivers/imap/utils/get-sent-folder-candidates-by-regex.util.ts",
     "line": 20,
+    "code": "3793a8ea175b",
     "verdict": "fp",
     "note": "matches a few candidate folders against one mailbox folder list"
   },
@@ -60,6 +67,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/twenty-server/src/main.ts",
     "line": 47,
+    "code": "8a720e584319",
     "verdict": "fp",
     "note": "one-time bootstrap, not a request path"
   },
@@ -68,6 +76,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/twenty-server/src/engine/core-modules/file-storage/drivers/local.driver.ts",
     "line": 144,
+    "code": "465d63e76ce8",
     "verdict": "tp",
     "note": "realpathSync per file write in the storage driver"
   },
@@ -76,6 +85,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/twenty-server/src/engine/core-modules/file-storage/drivers/local.driver.ts",
     "line": 239,
+    "code": "d95d02c235f2",
     "verdict": "tp",
     "note": "realpathSync per file read in the storage driver"
   },
@@ -84,6 +94,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/twenty-server/src/engine/core-modules/file-storage/drivers/local.driver.ts",
     "line": 425,
+    "code": "659ff306580f",
     "verdict": "tp",
     "note": "existsSync per file check in the storage driver"
   },
@@ -92,6 +103,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/twenty-server/src/database/clickhouse/migrations/run-migrations.ts",
     "line": 114,
+    "code": "090b3e011723",
     "verdict": "fp",
     "note": "migration runner script"
   },
@@ -100,6 +112,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "packages/twenty-front/vite.config.ts",
     "line": 48,
+    "code": "dcfe67968fdf",
     "verdict": "fp",
     "note": "build configuration read when the tool starts"
   },
@@ -108,6 +121,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "packages/twenty-server/src/modules/calendar/common/services/calendar-channel-sync-status.service.ts",
     "line": 369,
+    "code": "a92652d36895",
     "verdict": "missed",
     "note": "findOne per channel inside a loop"
   },
@@ -116,6 +130,7 @@
     "ruleId": "filter-for-existence",
     "file": "packages/twenty-front/src/modules/spreadsheet-import/steps/components/ValidationStep/ValidationStep.tsx",
     "line": 184,
+    "code": "2bf77fd1aa90",
     "verdict": "tp",
     "note": "filter().length per column, some() fits"
   },
@@ -124,6 +139,7 @@
     "ruleId": "filter-for-existence",
     "file": "packages/twenty-server/src/engine/core-modules/two-factor-authentication/two-factor-authentication.validation.ts",
     "line": 44,
+    "code": "33d824d0f05e",
     "verdict": "tp",
     "note": "filter().length>0 on methods; some() fits"
   },
@@ -132,6 +148,7 @@
     "ruleId": "array-repeated-membership",
     "file": "packages/twenty-server/src/engine/core-modules/user-session/utils/resolve-allowed-credentialed-origins.util.ts",
     "line": 84,
+    "code": "81c8d23e451d",
     "verdict": "fp",
     "note": "small config origin list"
   },
@@ -140,6 +157,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/twenty-front/src/modules/ai/utils/getModelsDevLogoIcon.tsx",
     "line": 32,
+    "code": "bbc9c9ff9246",
     "verdict": "fp",
     "note": "cache keyed by small fixed provider set"
   },
@@ -148,6 +166,7 @@
     "ruleId": "sequential-http-in-loop",
     "file": "packages/twenty-front-component-renderer/src/__stories__/twenty-ui-gallery/utils/avatarImageTest.ts",
     "line": 244,
+    "code": "335f54099415",
     "verdict": "fp",
     "note": "storybook test cleanup"
   },
@@ -156,6 +175,7 @@
     "ruleId": "service-query-in-loop",
     "file": "packages/twenty-server/src/engine/core-modules/application/application-registration/application-registration-asset.service.ts",
     "line": 66,
+    "code": "a5bcb46b6166",
     "verdict": "fp",
     "note": "handful of gallery images per app sync"
   },
@@ -164,6 +184,7 @@
     "ruleId": "node-sync-compression-in-async",
     "file": "packages/twenty-server/src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda/sdk-client-generation/sdk-client-generation-lambda.handler.ts",
     "line": 49,
+    "code": "4eceffa735a6",
     "verdict": "fp",
     "note": "isolated lambda handler, nothing else to block"
   },
@@ -172,6 +193,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "packages/twenty-server/src/engine/core-modules/application/application-translation/application-translation-sync.service.ts",
     "line": 44,
+    "code": "edc16013dab3",
     "verdict": "fp",
     "note": "parallel updates over small locale set"
   },
@@ -180,6 +202,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "packages/twenty-server/src/engine/core-modules/application/application-translation/application-translation-sync.service.ts",
     "line": 50,
+    "code": "6c3ff3b5a605",
     "verdict": "fp",
     "note": "parallel inserts over small locale set"
   },
@@ -188,6 +211,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "packages/twenty-server/src/modules/calendar/calendar-event-import-manager/commands/calendar-trigger-event-list-fetch.command.ts",
     "line": 81,
+    "code": "7e29dc70ffc9",
     "verdict": "tp",
     "note": "one update per channel in a loop; In(ids) works"
   },
@@ -196,6 +220,7 @@
     "ruleId": "orm-cartesian-include",
     "file": "packages/twenty-server/src/engine/core-modules/auth/services/auth-sso.service.ts",
     "line": 49,
+    "code": "aee73605f53c",
     "verdict": "fp",
     "note": "Known false positive (issue 462). where filters workspaceUsers to one user and approvedAccessDomains is small. The class-level partial unique indexes use where \"deletedAt\" IS NULL, so soft-deleted rows can repeat, the collection is reached through a nested many-to-one, the parent key is implicit and the email value is not a literal. TypeORM drops undefined where-values, so a non-literal value on a unique column is not proof of a single row."
   },
@@ -204,6 +229,7 @@
     "ruleId": "orm-cartesian-include",
     "file": "packages/twenty-server/src/engine/core-modules/user/user.resolver.ts",
     "line": 157,
+    "code": "47762c9a6d03",
     "verdict": "fp",
     "note": "nested chain userWorkspaces->2FA, not sibling collections"
   },
@@ -212,6 +238,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "packages/twenty-server/src/engine/core-modules/application/application-oauth/controllers/oauth-registration.controller.ts",
     "line": 54,
+    "code": "fbca168a4a44",
     "verdict": "fp",
     "note": "handler calls throttlerService.tokenBucketThrottleOrThrow"
   },
@@ -220,6 +247,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "packages/twenty-server/src/engine/core-modules/application/application-oauth/controllers/oauth-token.controller.ts",
     "line": 43,
+    "code": "290e4ddf64c8",
     "verdict": "fp",
     "note": "handler calls throttlerService.tokenBucketThrottleOrThrow"
   },
@@ -228,6 +256,7 @@
     "ruleId": "secret-in-url-query",
     "file": "packages/twenty-server/src/engine/core-modules/file/controllers/file.controller.ts",
     "line": 217,
+    "code": "6871866cb633",
     "verdict": "fp",
     "note": "browser download link; token must be in URL"
   },
@@ -236,6 +265,7 @@
     "ruleId": "nest-validation-without-whitelist",
     "file": "packages/twenty-server/src/engine/metadata-modules/view/controllers/view.controller.ts",
     "line": 147,
+    "code": "4b05df03b28b",
     "verdict": "tp",
     "note": "ValidationPipe without whitelist; input spread into updateOne"
   },
@@ -244,6 +274,7 @@
     "ruleId": "whole-payload-in-memory",
     "file": "packages/twenty-front/vite.config.ts",
     "line": 48,
+    "code": "dcfe67968fdf",
     "verdict": "fp",
     "note": "vite dev-server middleware over a fixed allowlist of files"
   },
@@ -252,6 +283,7 @@
     "ruleId": "session-memory-store",
     "file": "packages/twenty-server/test/integration/utils/create-app.ts",
     "line": 74,
+    "code": "dff4e628a90a",
     "verdict": "fp",
     "note": "integration-test app bootstrap"
   },
@@ -260,6 +292,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "packages/twenty-cli/src/transport/__tests__/fetch-with-proxy.spec.ts",
     "line": 53,
+    "code": "78c68dcc4b39",
     "verdict": "fp",
     "note": "test proxy code with error handling on upstream"
   },
@@ -268,6 +301,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "packages/twenty-cli/src/transport/__tests__/fetch-with-proxy.spec.ts",
     "line": 54,
+    "code": "537617f7704b",
     "verdict": "fp",
     "note": "test proxy code"
   },
@@ -276,6 +310,7 @@
     "ruleId": "unused-import",
     "file": "packages/twenty-client-sdk/src/generate/genql/render/responseTypes/renderResponseTypes.ts",
     "line": 10,
+    "code": "219cde9aad9d",
     "verdict": "tp",
     "note": "The response type generator imports GraphQLType but never refers to the symbol in type or runtime code."
   },
@@ -284,6 +319,7 @@
     "ruleId": "unused-local-variable",
     "file": "packages/twenty-docs/scripts/generate-halftone-illustrations.mjs",
     "line": 55,
+    "code": "eb5d6c020e84",
     "verdict": "tp",
     "note": "The illustrations script declares TRANSPARENT_BG but nothing reads it."
   },
@@ -292,6 +328,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/twenty-server/src/engine/metadata-modules/view-field/exceptions/view-field.exception.ts",
     "line": 63,
+    "code": "38064ec45426",
     "verdict": "fp",
     "note": "The view-field helper explicitly returns an optional descriptor. ViewFieldException supplies its generic label when no specific label is returned."
   },
@@ -300,6 +337,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/twenty-server/src/engine/metadata-modules/view-filter-group/exceptions/view-filter-group.exception.ts",
     "line": 62,
+    "code": "38064ec45426",
     "verdict": "fp",
     "note": "The filter-group helper returns an optional descriptor. ViewFilterGroupException provides generic text for keys that lack a specific localized label."
   },
@@ -308,6 +346,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/twenty-server/src/engine/metadata-modules/view-filter/exceptions/view-filter.exception.ts",
     "line": 60,
+    "code": "38064ec45426",
     "verdict": "fp",
     "note": "The filter helper returns an optional descriptor. ViewFilterException supplies its generic error text for unmapped keys."
   },
@@ -316,6 +355,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/twenty-server/src/engine/metadata-modules/view-group/exceptions/view-group.exception.ts",
     "line": 61,
+    "code": "38064ec45426",
     "verdict": "fp",
     "note": "The group helper returns an optional descriptor. ViewGroupException handles omitted keys with its generic localized error text."
   },
@@ -324,6 +364,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/twenty-server/src/engine/metadata-modules/view-sort/exceptions/view-sort.exception.ts",
     "line": 60,
+    "code": "38064ec45426",
     "verdict": "fp",
     "note": "The sort helper deliberately allows an undefined descriptor. ViewSortException supplies a generic localized fallback."
   },
@@ -332,6 +373,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "packages/twenty-server/src/engine/metadata-modules/view/exceptions/view.exception.ts",
     "line": 62,
+    "code": "38064ec45426",
     "verdict": "fp",
     "note": "The view helper deliberately allows an undefined descriptor. ViewException provides generic text for keys without a specific localized message."
   },
@@ -340,6 +382,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/application/application.resolver.ts",
     "line": 132,
+    "code": "d6e4f7d1e401",
     "verdict": "fp",
     "note": "The application logo resolver reads SERVER_URL through TwentyConfigService.get, which reads the in-memory config cache or environment. The URL helper only formats a string."
   },
@@ -348,6 +391,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/application/connection-provider/application-connection-provider.resolver.ts",
     "line": 69,
+    "code": "d6e4f7d1e401",
     "verdict": "fp",
     "note": "The provider logo resolver formats a URL with a cached or environment SERVER_URL via TwentyConfigService.get. The call does not read a database or make an HTTP request."
   },
@@ -356,6 +400,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/user/user.resolver.ts",
     "line": 407,
+    "code": "e0b91f68c6e5",
     "verdict": "fp",
     "note": "The server-admin-access field reads its configured workspace through TwentyConfigService.get. The method falls back to environment config instead of querying storage."
   },
@@ -364,6 +409,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/user/user.resolver.ts",
     "line": 424,
+    "code": "e0b91f68c6e5",
     "verdict": "fp",
     "note": "The impersonation-capability field reads the preloaded or environment workspace configuration through TwentyConfigService.get."
   },
@@ -372,6 +418,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/user/user.resolver.ts",
     "line": 443,
+    "code": "f29c8609ed3e",
     "verdict": "fp",
     "note": "The matched call reads SUPPORT_DRIVER through TwentyConfigService.get, which uses cache or environment. Selecting this field does not query configuration storage."
   },
@@ -380,6 +427,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/user/user.resolver.ts",
     "line": 791,
+    "code": "ca7b5c4cc8c5",
     "verdict": "fp",
     "note": "The auto-login field reads its configured time window via an in-memory or environment getter, with no per-parent database query."
   },
@@ -388,6 +436,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/workspace/workspace.resolver.ts",
     "line": 514,
+    "code": "b3f214f789c6",
     "verdict": "fp",
     "note": "Checking Google auth combines a parent boolean with a cached or environment config value. The matched get call has no per-parent I/O."
   },
@@ -396,6 +445,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/workspace/workspace.resolver.ts",
     "line": 527,
+    "code": "16a0b42feb1a",
     "verdict": "fp",
     "note": "Checking Microsoft auth combines a parent boolean with an in-memory or environment config flag."
   },
@@ -404,6 +454,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/core-modules/workspace/workspace.resolver.ts",
     "line": 535,
+    "code": "abe193517199",
     "verdict": "fp",
     "note": "Checking password auth combines a parent boolean with a cached or environment config flag."
   },
@@ -412,6 +463,7 @@
     "ruleId": "graphql-n-plus-one-resolver",
     "file": "packages/twenty-server/src/engine/metadata-modules/message-channel/resolvers/message-channel.resolver.ts",
     "line": 118,
+    "code": "46a1e99998cc",
     "verdict": "tp",
     "note": "The myMessageChannels query returns a list. Requesting connectedAccount on email-group channels can issue a repository findOne for each parent channel, with no DataLoader in that path."
   },
@@ -420,6 +472,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/twenty-server/src/engine/workspace-cache-storage/services/get-data-from-cache-with-recompute.service.ts",
     "line": 84,
+    "code": "97e5c8d9178b",
     "verdict": "fp",
     "note": "The cache-filling method has no callers in the pinned source, and its provider is not exported by the only module registering it."
   },
@@ -428,6 +481,7 @@
     "ruleId": "focused-test-committed",
     "file": "packages/twenty-server/test/integration/graphql/suites/query-complexity/query-complexity.integration-spec.ts",
     "line": 39,
+    "code": "edfb8608e548",
     "verdict": "tp",
     "note": "The query-complexity integration suite uses it.only for the too-many-root-resolvers test, leaving its peer tests unfocused."
   },
@@ -436,6 +490,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/ai-chat/threads/utils/mergeAiChatThreadParticipants.ts",
     "line": 17,
+    "code": "d380cbb2b25f",
     "verdict": "tp",
     "note": "Merging chat participants copies the thread map for every new or newer incoming participant. Distinct thread IDs grow the copied map."
   },
@@ -444,6 +499,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/object-record/graphql/record-gql-fields/utils/generateDepthRecordGqlFieldsFromFields.ts",
     "line": 65,
+    "code": "71ff5c69a30d",
     "verdict": "tp",
     "note": "Workspace field metadata determines how many GraphQL selections are generated. Each qualifying junction copies all earlier selected fields."
   },
@@ -452,6 +508,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/object-record/record-column-lookup/utils/addLookupTargetsToRecordGqlFields.ts",
     "line": 24,
+    "code": "9ead74cd52d6",
     "verdict": "tp",
     "note": "Each lookup into an existing relation copies the full selection and its relation fields, adding a nested target key. Both target count and selection width can grow."
   },
@@ -460,6 +517,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/object-record/record-field/ui/utils/getCoreRecordReferenceFieldsRecordGqlFields.ts",
     "line": 13,
+    "code": "71ff5c69a30d",
     "verdict": "fp",
     "note": "WorkspaceAppProviders supplies WORKFLOW_RUN_CORE_RECORD_REFERENCE_FIELDS to the context and getMatchingCoreRecordReferenceFields only filters this declared list."
   },
@@ -468,6 +526,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/object-record/record-group/states/selectors/recordGroupDefinitionsComponentSelector.ts",
     "line": 30,
+    "code": "b7030b213abd",
     "verdict": "tp",
     "note": "Iterates record group IDs in component state, copying all previously resolved definitions for each existing group."
   },
@@ -476,6 +535,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/object-record/record-index/states/selectors/recordIndexAllRecordIdsComponentSelector.ts",
     "line": 38,
+    "code": "ebb9518b9ace",
     "verdict": "tp",
     "note": "The index selector recopies every preceding group's row IDs as it adds each group's rows."
   },
@@ -484,6 +544,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/object-record/spreadsheet-import/utils/buildRecordFromImportedStructuredRow.ts",
     "line": 46,
+    "code": "d7709a0616a0",
     "verdict": "fp",
     "note": "Keys are the defined constituent properties of a single composite field. Extra imported spreadsheet rows do not widen that field."
   },
@@ -492,6 +553,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/validation-rules/utils/computeDraftValidationRuleViolations.ts",
     "line": 155,
+    "code": "b7a76b0e3500",
     "verdict": "tp",
     "note": "The reducer adds missing relation references to an evaluation record by copying the whole record per applicable workspace relation."
   },
@@ -500,6 +562,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-front/src/modules/validation-rules/utils/computeValidationRuleEditorSegments.ts",
     "line": 37,
+    "code": "45352cd5ed16",
     "verdict": "tp",
     "note": "Each field token in a user-authored expression copies earlier editor segments. More terms can grow both token and segment counts."
   },
@@ -508,6 +571,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/core-modules/open-api/utils/components.util.ts",
     "line": 67,
+    "code": "bb7edf56f9ac",
     "verdict": "tp",
     "note": "The OpenAPI example generator spreads the accumulated node once per required field from workspace metadata. More custom fields increase the number of copies."
   },
@@ -516,6 +580,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/core-modules/open-api/utils/components.util.ts",
     "line": 178,
+    "code": "a33215a60bd8",
     "verdict": "tp",
     "note": "The OpenAPI schema generator copies the built property map per nonempty field in the supplied flat field metadata list."
   },
@@ -524,6 +589,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/core-modules/record-crud/services/update-record.service.ts",
     "line": 60,
+    "code": "b12d86e78397",
     "verdict": "tp",
     "note": "Object.keys(objectRecord) also supplies the default update list. A wide custom record can therefore spread the map for every key."
   },
@@ -532,6 +598,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/core-modules/record-transformer/services/record-input-transformer.service.ts",
     "line": 119,
+    "code": "c9ffb7a4633a",
     "verdict": "tp",
     "note": "The input transformer copies every previous subfield for each key of the supplied value, including keys outside the composite metadata lookup."
   },
@@ -540,6 +607,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/core-modules/record-transformer/services/record-input-transformer.service.ts",
     "line": 149,
+    "code": "c9ffb7a4633a",
     "verdict": "tp",
     "note": "The inverse transform enumerates the entire supplied value. Both parsed JSON fields and ordinary entries spread the growing object."
   },
@@ -548,6 +616,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/metadata-modules/flat-entity/constant/create-empty-all-flat-entity-maps.constant.ts",
     "line": 15,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The source is the static ALL_METADATA_NAME registry. Creating more metadata instances cannot increase its key count."
   },
@@ -556,6 +625,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/metadata-modules/flat-entity/utils/prune-dangling-foreign-key-aggregators-in-all-flat-entity-maps-through-mutation.util.ts",
     "line": 60,
+    "code": "05e5249b49dd",
     "verdict": "fp",
     "note": "The reduce step handles declared aggregator properties per metadata kind. The variable child-ID arrays are values and do not widen this object."
   },
@@ -564,6 +634,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/dispatch-update-to-authored-override.util.ts",
     "line": 93,
+    "code": "8920fea30c73",
     "verdict": "fp",
     "note": "Keys come from the overridable-property registry for a metadata kind. The code updates one author's override entry at a time."
   },
@@ -572,6 +643,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/resolve-effective-flat-entity.util.ts",
     "line": 29,
+    "code": "72d422ea90c7",
     "verdict": "fp",
     "note": "This loops over the listed overridable properties of a single metadata type, independent of the number of entities."
   },
@@ -580,6 +652,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/resolve-effective-translated-flat-entity.util.ts",
     "line": 31,
+    "code": "72d422ea90c7",
     "verdict": "fp",
     "note": "Translation checks operate on the overridable properties defined for one metadata kind. Adding languages does not widen this list."
   },
@@ -588,6 +661,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/metadata-modules/overrides/utils/resolve-effective-universal-flat-entity.util.ts",
     "line": 32,
+    "code": "69400b35d907",
     "verdict": "fp",
     "note": "This combines one universal entity's override fields from the per-type property registry."
   },
@@ -596,6 +670,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/twenty-orm/utils/compute-relation-connect-query-configs.util.ts",
     "line": 309,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "Appends components of the declared fields in one unique constraint rather than visiting all candidate records."
   },
@@ -604,6 +679,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository.ts",
     "line": 407,
+    "code": "e2aed39edcb5",
     "verdict": "fp",
     "note": "The copied object is one upsert conflict target and has one key per conflict path in the unique key definition."
   },
@@ -612,6 +688,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/workspace-manager/workspace-migration/services/workspace-migration-build-orchestrator.service.ts",
     "line": 387,
+    "code": "935f40a947ac",
     "verdict": "fp",
     "note": "The outer map has one slot per metadata kind. More rows within an entity map do not increase this reducer's key count."
   },
@@ -620,6 +697,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-server/src/engine/workspace-manager/workspace-migration/universal-flat-entity/utils/transform-universal-flat-entity-for-comparison.util.ts",
     "line": 44,
+    "code": "202634504e78",
     "verdict": "fp",
     "note": "This selects the named comparison properties of one universal metadata entity. Ordered nested values are stored under a single property each."
   },
@@ -628,6 +706,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-shared/src/utils/compute-diff-between-objects.ts",
     "line": 18,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "Both production callers pass declared editable property lists for one flat page layout tab or widget. Neither list grows with the number of records."
   },
@@ -636,6 +715,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-shared/src/utils/extractAndSanitizeObjectStringFields.ts",
     "line": 35,
+    "code": "c9ffb7a4633a",
     "verdict": "tp",
     "note": "Recursively processes Object.keys on a nested value and copies all earlier output entries per key. The recursion depth check does not limit object width."
   },
@@ -644,6 +724,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-shared/src/utils/extractAndSanitizeObjectStringFields.ts",
     "line": 57,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The outer projection visits only the typed field names the caller requests. Arbitrary nested object keys are handled by a separate reducer."
   },
@@ -652,6 +733,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-shared/src/utils/tiptap/transform-email-document-strings.ts",
     "line": 38,
+    "code": "2d6dc7aad08d",
     "verdict": "fp",
     "note": "transformAttributes is driven by the email node definition's string attribute contexts. Document node count does not widen one definition."
   },
@@ -660,6 +742,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-shared/src/utils/trim-and-remove-duplicated-whitespaces-from-object-string-properties.ts",
     "line": 37,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "All 33 named production callers pass literal field lists of at most seven keys. More rows do not increase the number of copies per object."
   },
@@ -668,6 +751,7 @@
     "ruleId": "node-sync-compression-in-async",
     "file": "packages/twenty-server/src/engine/core-modules/logic-function/logic-function-drivers/drivers/lambda/services/lambda-tool-functions.service.ts",
     "line": 397,
+    "code": "f9448cb18200",
     "verdict": "tp",
     "note": "The asynchronous Lambda SDK generator compresses the full schema synchronously before checking the payload size."
   },
@@ -676,6 +760,7 @@
     "ruleId": "file-handle-not-closed",
     "file": "packages/twenty-cli/src/config/with-config-lock.ts",
     "line": 59,
+    "code": "d09c3d288d9c",
     "verdict": "tp",
     "note": "tryCreateLock opens the lock exclusively, then awaits writeFile before close. A failed write reaches the catch and is rethrown without closing the descriptor."
   },
@@ -684,6 +769,7 @@
     "ruleId": "unchecked-json-cast",
     "file": "packages/twenty-utils/fix-docs-tags.ts",
     "line": 143,
+    "code": "168f369e04c4",
     "verdict": "missed",
     "note": "addTranslation casts an external JSON error response. A non-null numeric message survives the nullish fallback and throws at errorMsg.includes on line 147 instead of returning false."
   },
@@ -692,6 +778,7 @@
     "ruleId": "unchecked-json-cast",
     "file": "packages/twenty-website/src/app/api/enterprise/seats/route.ts",
     "line": 38,
+    "code": "49f673932d55",
     "verdict": "tp",
     "note": "The field checks run after destructuring the parsed body. A valid JSON null body throws at line 43, reaches the generic 500 response at line 126 and bypasses the intended 400 validation."
   },
@@ -700,6 +787,7 @@
     "ruleId": "var-declaration",
     "file": "packages/twenty-server/src/engine/core-modules/logic-function/logic-function-resource/constants/seed-project/src/index.mjs",
     "line": 1,
+    "code": "ef8882673e5e",
     "verdict": "fp",
     "note": "LogicFunctionResourceService.seedSourceFiles classifies this .mjs file as built output. Its matching index.ts source already declares export const main."
   },
@@ -708,6 +796,7 @@
     "ruleId": "nest-validation-without-whitelist",
     "file": "packages/twenty-server/src/engine/metadata-modules/object-metadata/controllers/object-metadata.controller.ts",
     "line": 72,
+    "code": "4b05df03b28b",
     "verdict": "tp",
     "note": "The object metadata controller applies an unconfigured ValidationPipe and forwards the request DTO to createOneObject. No global whitelist pipe was found."
   },
@@ -716,6 +805,7 @@
     "ruleId": "nest-validation-without-whitelist",
     "file": "packages/twenty-server/src/engine/core-modules/application/application-oauth/controllers/oauth-registration.controller.ts",
     "line": 57,
+    "code": "4b05df03b28b",
     "verdict": "tp",
     "note": "The registration endpoint uses a default ValidationPipe on OAuthRegisterInput. The handler selects specific fields, but the pipe still accepts undeclared properties."
   },
@@ -724,6 +814,7 @@
     "ruleId": "explicit-any",
     "file": "packages/twenty-client-sdk/src/generate/genql/runtime/error.ts",
     "line": 7,
+    "code": "a79a8686032f",
     "verdict": "tp",
     "note": "The constructor accepts an unchecked error array and data argument."
   },
@@ -732,6 +823,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/twenty-server/src/engine/metadata-modules/flat-entity/utils/delete-flat-entity-from-flat-entity-and-related-entity-maps-through-mutation-or-throw.util.ts",
     "line": 130,
+    "code": "38ad9e227a8f",
     "verdict": "tp",
     "note": "A related entity is asserted through unknown to an array-valued string record."
   },
@@ -740,6 +832,7 @@
     "ruleId": "large-module",
     "file": "packages/twenty-server/src/engine/core-modules/auth/auth.resolver.ts",
     "line": 1,
+    "code": "6c94b0a55a27",
     "verdict": "tp",
     "note": "AuthResolver exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -748,6 +841,7 @@
     "ruleId": "large-module",
     "file": "packages/twenty-server/src/engine/core-modules/user-workspace/user-workspace.service.ts",
     "line": 1,
+    "code": "eb5f3c5d43f9",
     "verdict": "tp",
     "note": "UserWorkspaceService exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -756,6 +850,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/twenty-server/src/engine/permissions/internal/rls/utils/find-workspace-member-relation-predicates.util.ts",
     "line": 23,
+    "code": "48d4ca18199d",
     "verdict": "tp",
     "note": "findWorkspaceMemberRelationPredicates tests predicates under four nested loops."
   },
@@ -764,6 +859,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/twenty-shared/src/utils/evalFromContext.ts",
     "line": 131,
+    "code": "b11cbfa5577b",
     "verdict": "tp",
     "note": "evalFromContext has nineteen ifs, two ternaries and a loop."
   },
@@ -772,6 +868,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/twenty-apps/public/slack/src/front-components/utils/build-workspace-member-search-filter.util.ts",
     "line": 13,
+    "code": "08d190d1ce8b",
     "verdict": "tp",
     "note": "buildWorkspaceMemberSearchFilter has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -780,6 +877,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/twenty-shared/src/utils/removeUndefinedFields.ts",
     "line": 25,
+    "code": "ee6a0a11f47e",
     "verdict": "tp",
     "note": "The recursive helper accepts an arbitrary object, including result data from workspace services. Every retained sibling key copies all previously retained siblings."
   },
@@ -788,6 +886,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "packages/twenty-front/src/modules/ai-chat/tool-calls/components/AiChatFormStatusRenderer.tsx",
     "line": 58,
+    "code": "01e33fc9c33f",
     "verdict": "fp",
     "note": "The form displays each field's non-string value as distinct text."
   },
@@ -796,6 +895,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/twenty-website/src/partners-marketplace/partners-api-fetch.ts",
     "line": 13,
+    "code": "dfd92362777f",
     "verdict": "tp",
     "note": "Partner marketplace fetch disables caching but has no abort signal."
   },
@@ -804,6 +904,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-front/src/modules/app/components/App.tsx",
     "line": 36,
+    "code": "18821e052ae2",
     "verdict": "tp",
     "note": "The click outside provider allocates a new object with the same undefined property on each render."
   },
@@ -812,6 +913,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-front/src/modules/ui/layout/dialog/components/DialogInstance.tsx",
     "line": 75,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The dialog click exclusion constant is wrapped in an inline provider value."
   },
@@ -820,6 +922,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-front/src/modules/object-record/record-field-list/components/RecordFieldList.tsx",
     "line": 90,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "FieldContext allocates a fresh object on every list render despite stable row keys."
   },
@@ -828,6 +931,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-ui/src/components/input/CurrencyPicker/internal/CurrencyPickerRoot.tsx",
     "line": 59,
+    "code": "b63e6dddcea9",
     "verdict": "tp",
     "note": "Picker options and selection state are passed through a new object on every render."
   },
@@ -836,6 +940,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-front/src/modules/inbox/components/InboxTriageCommandMenuItems.tsx",
     "line": 17,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The command menu provider spreads the previous context and filters items anew on each render."
   },
@@ -844,6 +949,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-front/src/modules/page-layout/widgets/field/components/FieldWidgetRelationTable.tsx",
     "line": 232,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "Record filter context allocates a new object for currentRecord each render."
   },
@@ -852,6 +958,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/twenty-front/src/modules/object-metadata/components/PreComputedChipGeneratorsProvider.tsx",
     "line": 27,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "Chip generator maps are nested in a fresh context object even when unchanged."
   }

@@ -209,3 +209,32 @@ test('configuration-like names do not make independent array arguments small', (
   assert.equal(findReason('columns'), undefined);
   assert.equal(findReason('items'), undefined);
 });
+
+test('a find over the list the iterated values were selected from is contextual, other lookups stay visible', () => {
+  const findReason = (setup: string) =>
+    lintAs(
+      'service.ts',
+      `export function link(list: { id: string; kind: string }[]) {\n  ${setup}\n  return picked.map((id) => list.find((item) => item.id === id));\n}`,
+    ).find((finding: Finding) => finding.ruleId === 'array-repeated-find')?.contextualReason;
+  assert.match(
+    findReason(
+      "const picked: string[] = [];\n  for (const item of list) {\n    if (item.kind === 'sent') {\n      picked.push(item.id);\n    }\n  }",
+    ) ?? '',
+    /condition-selected subset/,
+  );
+  assert.match(
+    lintAs(
+      'service.ts',
+      "export function link(list: { id: string; kind: string }[]) {\n  const sent = list.filter((item) => item.kind === 'sent');\n  return sent.map((row) => list.find((item) => item.id === row.id));\n}",
+    ).find((finding: Finding) => finding.ruleId === 'array-repeated-find')?.contextualReason ?? '',
+    /condition-selected subset/,
+  );
+  // Pushing from an unrelated source is not a selection from the searched list.
+  assert.equal(
+    lintAs(
+      'service.ts',
+      'export function link(list: { id: string }[], other: string[]) {\n  const picked: string[] = [];\n  for (const id of other) {\n    if (id) picked.push(id);\n  }\n  return picked.map((id) => list.find((item) => item.id === id));\n}',
+    ).find((finding: Finding) => finding.ruleId === 'array-repeated-find')?.contextualReason,
+    undefined,
+  );
+});

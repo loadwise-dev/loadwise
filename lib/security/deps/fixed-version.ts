@@ -109,4 +109,37 @@ function fixedVersion(
     );
 }
 
-export { fixedVersion };
+function affectedDataHolds(versions: unknown, ranges: unknown, version: string): boolean {
+  if (Array.isArray(versions) && versions.some((listed) => semver.valid(listed) === version)) return true;
+  return (
+    Array.isArray(ranges) &&
+    ranges.some((range: OsvRange) => {
+      const timeline = readTimeline(range);
+      return timeline !== undefined && affectsVersion(timeline, version);
+    })
+  );
+}
+
+// OSV matches the queried version on its side; this re-checks the advisory's own affected data so a finding is
+// only confirmed when that data names the locked release or a release range that contains it.
+function advisoryMatchesInstalled(
+  vulnerabilities: OsvVulnerability[],
+  name: string,
+  installed: string,
+  ecosystem: 'npm' | 'crates.io' = 'npm',
+): boolean {
+  const installedVersion = semver.valid(installed);
+  if (!installedVersion) return false;
+  return vulnerabilities.some(
+    (advisory) =>
+      Array.isArray(advisory.affected) &&
+      advisory.affected.some(
+        (entry) =>
+          entry?.name === name &&
+          (entry.ecosystem ?? 'npm') === ecosystem &&
+          affectedDataHolds(entry.versions, entry.ranges, installedVersion),
+      ),
+  );
+}
+
+export { fixedVersion, advisoryMatchesInstalled };

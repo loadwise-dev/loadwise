@@ -16,7 +16,7 @@ An element such as a `<div>` has a click action without an apparent keyboard equ
 
 Review whether a `<button>` or `<a>` can replace the element, or whether it needs a role, `tabIndex` and key handler. Check for delegated handlers before making changes. A JSX click handler that only stops propagation adds no action. A key handler that only stops propagation or calls `preventDefault()` cannot activate the control.
 
-A call such as `event.stopPropagation(save())` also runs `save()`, so it still needs a keyboard equivalent. Use `--include-contextual` to review React wrappers that appear to clear the same visual state as a child control. Confirm that the child can perform the action from the keyboard.
+A call such as `event.stopPropagation(save())` also runs `save()`, so it still needs a keyboard equivalent. Use `--all-findings` to review React wrappers that appear to clear the same visual state as a child control. Confirm that the child can perform the action from the keyboard.
 
 ## Configuration
 

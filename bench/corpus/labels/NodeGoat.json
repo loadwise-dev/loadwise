@@ -4,6 +4,7 @@
     "ruleId": "long-parameter-list",
     "file": "app/data/profile-dao.js",
     "line": 42,
+    "code": "ea68005b71e8",
     "verdict": "tp",
     "note": "nine positional parameters on updateUser"
   },
@@ -12,6 +13,7 @@
     "ruleId": "service-query-in-loop",
     "file": "app/data/allocations-dao.js",
     "line": 94,
+    "code": "9b16530839f6",
     "verdict": "missed",
     "note": "getUserById per allocation inside forEach"
   },
@@ -20,6 +22,7 @@
     "ruleId": "code-injection",
     "file": "app/routes/contributions.js",
     "line": 32,
+    "code": "648c1243b7ab",
     "verdict": "tp",
     "note": "eval(req.body.preTax) on request input"
   },
@@ -28,6 +31,7 @@
     "ruleId": "code-injection",
     "file": "app/routes/contributions.js",
     "line": 33,
+    "code": "2021a9ef0c2e",
     "verdict": "tp",
     "note": "eval(req.body.afterTax) on request input"
   },
@@ -36,6 +40,7 @@
     "ruleId": "code-injection",
     "file": "app/routes/contributions.js",
     "line": 34,
+    "code": "b31332c9c6a8",
     "verdict": "tp",
     "note": "eval(req.body.roth) on request input"
   },
@@ -44,6 +49,7 @@
     "ruleId": "committed-secret",
     "file": "artifacts/cert/server.key",
     "line": 1,
+    "code": "75cc1262fcb8",
     "verdict": "tp",
     "note": "RSA private key file tracked"
   },
@@ -52,6 +58,7 @@
     "ruleId": "hardcoded-secret",
     "file": "config/env/all.js",
     "line": 8,
+    "code": "875aeee92321",
     "verdict": "missed",
     "note": "cookieSecret placeholder committed for every environment"
   },
@@ -60,6 +67,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "app/data/allocations-dao.js",
     "line": 78,
+    "code": "051032361984",
     "verdict": "tp",
     "note": "req.query interpolated into a $where expression"
   },
@@ -68,6 +76,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "app/data/user-dao.js",
     "line": 92,
+    "code": "8b40637362c8",
     "verdict": "tp",
     "note": "login userName from req.body used as findOne filter"
   },
@@ -76,6 +85,7 @@
     "ruleId": "nosql-operator-injection",
     "file": "app/data/user-dao.js",
     "line": 105,
+    "code": "8b40637362c8",
     "verdict": "tp",
     "note": "userName from req.body used as the findOne filter"
   },
@@ -84,6 +94,7 @@
     "ruleId": "open-redirect",
     "file": "app/routes/index.js",
     "line": 72,
+    "code": "6f8ef4f42a1a",
     "verdict": "tp",
     "note": "res.redirect(req.query.url) unvalidated"
   },
@@ -92,6 +103,7 @@
     "ruleId": "ssrf-request-url",
     "file": "app/routes/research.js",
     "line": 16,
+    "code": "7d595c70c326",
     "verdict": "tp",
     "note": "needle.get on req.query.url"
   },
@@ -100,6 +112,7 @@
     "ruleId": "template-autoescape-disabled",
     "file": "server.js",
     "line": 137,
+    "code": "cf22e8917ace",
     "verdict": "tp",
     "note": "swig autoescape false"
   },
@@ -108,6 +121,7 @@
     "ruleId": "plaintext-password-storage",
     "file": "app/data/user-dao.js",
     "line": 25,
+    "code": "1825d97b1517",
     "verdict": "tp",
     "note": "NodeGoat stores req.body.password in plaintext"
   },
@@ -116,6 +130,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "app/routes/index.js",
     "line": 34,
+    "code": "4b60e40d75d6",
     "verdict": "tp",
     "note": "login route with no rate limit, no throttling in app"
   },
@@ -124,6 +139,7 @@
     "ruleId": "regex-catastrophic-backtracking",
     "file": "app/routes/profile.js",
     "line": 61,
+    "code": "0fa3952e8881",
     "verdict": "tp",
     "note": "([0-9]+)+# nested quantifier tested on req.body value"
   },
@@ -132,6 +148,7 @@
     "ruleId": "large-module",
     "file": "app/assets/vendor/bootstrap/bootstrap-tour.js",
     "line": 1,
+    "code": "93237a54dcd6",
     "verdict": "fp",
     "note": "vendored minified-style bootstrap-tour library"
   },
@@ -140,6 +157,7 @@
     "ruleId": "long-parameter-list",
     "file": "app/data/user-dao.js",
     "line": 17,
+    "code": "773a73654b42",
     "verdict": "tp",
     "note": "addUser takes six positional params incl. callback"
   },
@@ -148,6 +166,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "app/assets/vendor/chart/raphael-min.js",
     "line": 10,
+    "code": "37bbbecdc306",
     "verdict": "fp",
     "note": "vendored minified third-party library"
   },
@@ -156,6 +175,7 @@
     "ruleId": "session-memory-store",
     "file": "server.js",
     "line": 78,
+    "code": "09780e122a8c",
     "verdict": "tp",
     "note": "express-session with default MemoryStore in server.js"
   },
@@ -164,6 +184,7 @@
     "ruleId": "unused-local-variable",
     "file": "app/data/research-dao.js",
     "line": 15,
+    "code": "47bacec9f7ef",
     "verdict": "tp",
     "note": "The research DAO declares searchCriteria but no call or reference uses the local helper."
   },
@@ -172,6 +193,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "app/views/error-template.html",
     "line": 2,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The standalone internal-error template presents readable text in an HTML document without a language attribute."
   },
@@ -180,6 +202,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a4.html",
     "line": 32,
+    "code": "40b6d1d4ee1a",
     "verdict": "tp",
     "note": "The tutorial displays a legacy embedded YouTube player without a title or accessible name for its frame."
   },
@@ -188,6 +211,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/ssrf.html",
     "line": 23,
+    "code": "d4c9ee1d9e71",
     "verdict": "tp",
     "note": "The tutorial displays a separately configured HTTPS video frame with feature permissions and no accessible name."
   },
@@ -196,6 +220,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "app/routes/index.js",
     "line": 38,
+    "code": "49deb0e1fc41",
     "verdict": "tp",
     "note": "The public signup POST provisions a user and session without a per-route or application-level request limiter in the shipped code. Signup is within the documented rule scope."
   },
@@ -204,6 +229,7 @@
     "ruleId": "dockerfile-npm-install",
     "file": "Dockerfile",
     "line": 5,
+    "code": "3bc5c0303664",
     "verdict": "tp",
     "note": "The build stage copies both package manifests including package-lock.json, then runs npm install --production. The Docker ignore list excludes neither manifest."
   },
@@ -212,6 +238,7 @@
     "ruleId": "a11y-link-text-not-descriptive",
     "file": "app/views/tutorial/a5.html",
     "line": 50,
+    "code": "41c5303b3840",
     "verdict": "tp",
     "note": "The NodeGoat tutorial links to the Node.js vulnerability feed with only \"here\". The product name is in the preceding sentence, outside the anchor."
   },
@@ -220,6 +247,7 @@
     "ruleId": "a11y-link-text-not-descriptive",
     "file": "app/views/tutorial/a5.html",
     "line": 51,
+    "code": "5ef542f3ab02",
     "verdict": "tp",
     "note": "The Express security updates link in the tutorial is named only \"here\", indistinguishable from the preceding Node.js link when listed out of context."
   },
@@ -228,6 +256,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a8.html",
     "line": 42,
+    "code": "ada8d3c91603",
     "verdict": "tp",
     "note": "The embedded tutorial video has a source but no title or ARIA name. The attack mechanics heading labels the surrounding section only."
   },
@@ -236,6 +265,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a1.html",
     "line": 79,
+    "code": "75f81d4dfad6",
     "verdict": "tp",
     "note": "The tutorial embeds a video with no title or ARIA name. The preceding bold description is outside the frame and has no programmatic association."
   },
@@ -244,6 +274,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a1.html",
     "line": 98,
+    "code": "88dd2d9c2d82",
     "verdict": "tp",
     "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
   },
@@ -252,6 +283,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a10.html",
     "line": 31,
+    "code": "a25a465044e1",
     "verdict": "tp",
     "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
   },
@@ -260,6 +292,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a3.html",
     "line": 157,
+    "code": "f4e4d1ce2a40",
     "verdict": "tp",
     "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
   },
@@ -268,6 +301,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a5.html",
     "line": 86,
+    "code": "b7fb365bd82a",
     "verdict": "tp",
     "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
   },
@@ -276,6 +310,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "app/views/tutorial/a7.html",
     "line": 30,
+    "code": "10d5f3b95f96",
     "verdict": "tp",
     "note": "The tutorial embeds a visible YouTube player in an iframe without a title."
   },
@@ -284,6 +319,7 @@
     "ruleId": "a11y-link-text-not-descriptive",
     "file": "app/views/tutorial/a8.html",
     "line": 59,
+    "code": "ccb1828db094",
     "verdict": "tp",
     "note": "The external example link uses only here as its accessible text."
   }

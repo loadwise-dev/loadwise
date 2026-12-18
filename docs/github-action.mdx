@@ -32,9 +32,11 @@ For Boolean inputs, use lowercase `true` or `false`. The action rejects other va
 | -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `checkers`           | Config or all   | Passed to `--only`, for example `perf,rel,a11y`. Overrides the configured checker list.                                       |
 | `path`               | `.`             | Directory to check, relative to the workspace.                                                                                |
-| `changed-only`       | `false`         | Compare changed lines against the event base or `base-sha`.                                                                   |
-| `base-sha`           | Event base      | Full commit SHA to use for a changed-only run.                                                                                |
-| `fail-on`            | checker default | Passed to `--fail-on` (`contract` or `all`).                                                                                  |
+| `scope`              | `auto`          | `auto` gates pull requests on their changed lines and other events on the whole project. `changed` or `all` forces one.       |
+| `count-existing`     | `false`         | Runs a second full scan on changed-lines runs to print how many existing findings are not shown. Doubles the run time.        |
+| `changed-only`       | empty           | Older form of `scope`: `true` means `changed`, `false` means `all`. Empty follows `scope`.                                    |
+| `base-sha`           | Event base      | Full commit SHA to use for a changed-lines run. With Reliability selected, an unusable value fails the run with exit code 2.  |
+| `fail-on`            | checker default | Passed to `--fail-on` (`contract` or `all`). Findings of rules set to `"warn"` and contextual findings never fail the run.    |
 | `upload-sarif`       | `true`          | Uploads the SARIF report with `github/codeql-action/upload-sarif@v4`; needs `security-events: write`.                         |
 | `annotations`        | `true`          | Prints findings as workflow annotations.                                                                                      |
 | `config`             | —               | Loadwise config file relative to `path`.                                                                                      |
@@ -43,7 +45,7 @@ For Boolean inputs, use lowercase `true` or `false`. The action rejects other va
 | `skip`               | —               | Exclude these comma-separated checkers from the full set. Overrides the configured list. Use either `checkers` or `skip`.     |
 | `min-impact`         | checker default | Passed to `--min-impact`.                                                                                                     |
 | `ignore`             | —               | Rule IDs to ignore, one per line.                                                                                             |
-| `include-contextual` | `false`         | Include findings that need additional context.                                                                                |
+| `include-contextual` | `false`         | List findings that need additional context. They never affect the exit code.                                                  |
 | `strict-coverage`    | `false`         | Fail with exit code 2 and withhold SARIF when a selected checker has no report and is not explicitly marked `not-applicable`. |
 | `online`             | `false`         | Opt in to online dependency advisory checks.                                                                                  |
 
@@ -51,7 +53,7 @@ For `changed-only`, a pull request uses its base SHA, a push uses its `before` S
 
 An event-derived push base must be an ancestor of `HEAD`. Rollbacks and divergent force pushes fall back to a full source scan since a common ancestor can omit files reintroduced by the push. If you pass the previous tip as `base-sha` for such a push, the comparison starts at its common ancestor with `HEAD`.
 
-When Reliability is selected, changed-only runs require a usable API comparison base for pull requests, explicit `base-sha` overrides, and any trigger using `fail-on: contract`. If the comparison is unavailable, the action runs the full source scan and reports exit code 2 without uploading incomplete SARIF. A new-branch push with an all-zero event base still uses the source-only fallback under the default or `all` threshold.
+When Reliability is selected, a changed-lines run requires a usable API comparison base when you ask for the comparison: a pull request with `scope: changed` or `changed-only: true`, any `base-sha` override, and any run using `fail-on: contract`. This holds under the default `scope: auto` too. If the comparison is unavailable, the action runs the full source scan and reports exit code 2 without uploading incomplete SARIF. Only a default `scope: auto` pull request with neither `base-sha` nor `fail-on: contract` falls back to a warned full scan instead. A new-branch push with an all-zero event base still uses the source-only fallback under the default or `all` threshold.
 
 With `online: true` and Security selected, the action starts dependency discovery in the scan directory and searches eligible ancestors. The nearest npm, pnpm, or Yarn lockfile takes precedence. If none is found, the action selects the nearest Cargo, Deno, or Bun lockfile. Advisory lookups can send eligible package names, ecosystems, and pinned versions from that inventory to OSV, including when `changed-only` is enabled.
 
@@ -60,3 +62,142 @@ The action installs its locked runtime dependencies in a runner temporary direct
 Give the Action step an `id` to read its `coverage`, `exit-code` and `sarif-file` outputs. `coverage` is `complete` or `incomplete` for a completed scan. A checker marked `not-applicable` needs no report, for example accessibility in a backend without frontend sources. Review skipped-file counts separately. With `strict-coverage` off, a missing checker report can leave the scan exit code at `0`.
 
 The exit code is the completed scan's status, `0`, `1` or `2`. It is empty if the scan never wrote a result. The SARIF path is empty when upload is disabled or the scan produces no usable report. A later step can read the outputs with an appropriate condition such as `if: failure()` after a failing scan.
+
+## Examples
+
+The examples use only the inputs in the table above.
+
+### Check only the lines a pull request changes
+
+Pull requests gate on new code by default. With `scope: auto`, a pull request fails only on findings on lines it touched, and the log ends with "Findings outside the changed lines are not checked in this run (run `loadwise check` to see them)." The run does not count them, because that needs a full scan. Set `count-existing: true` to run that second scan and print "N existing findings outside the changed lines are not shown (run loadwise check to see them)" in the log and job summary; it roughly doubles the run time. Other events still gate on every finding. Set `scope: all` to gate pull requests on every finding, or`scope: changed` to apply the changed-lines gate to every event with a base commit.
+
+**Upgrade note.** Earlier versions gated every event on all findings. With `scope: auto`, a pull request whose base commit is available (for example with `fetch-depth: 0`) now passes when its only findings sit outside the diff, and findings that land on unchanged lines, such as cross-file ones, no longer fail it. Every changed-line run says so in the log and the job summary: "Gating on changed lines only (scope: auto). Set `scope: all` to gate on every finding." Set `scope: all` to restore the old behaviour.
+
+Scan contributor code with `on: pull_request`, as in the examples on this page. Under `pull_request_target`, the default checkout is the base branch, so there is nothing to compare: the action warns and gates on every finding, also when `base-sha` is set. Do not check out the pull request head in a `pull_request_target` workflow to work around this, and never run `npm ci` or other build steps on such a checkout. That workflow has a write token and the repository's secrets, so the contributor's install scripts would run with them. Loadwise's own `github-actions-pull-request-target-checkout` rule reports this pattern. If you need privileged steps, such as commenting on the pull request, run them in a separate workflow that does not execute the pull request's code.
+
+Changed-line gating needs the base commit, so check out the full history. A shallow checkout (the `actions/checkout` default of `fetch-depth: 1`) cannot be compared: the action warns that the checkout is shallow, runs a full scan and gates on every finding, so nothing passes silently. Set `fetch-depth: 0` to gate on new code. An explicit `scope: changed`, `changed-only: true`, `base-sha` or `fail-on: contract` keeps its stricter behavior: with Reliability selected, an unusable base fails the run with exit code 2. For example, a pull request run with the default `scope: auto` and `base-sha` set to a commit missing from a `fetch-depth: 1` checkout ends with exit code 2, while the same run without `base-sha` warns and gates on every finding.
+
+The plain `loadwise check` command is unchanged and checks the whole project. The pre-commit hook that `loadwise agent init --hook` installs runs `loadwise check --staged`, so it gates on the staged lines only and skips the second scan.
+
+```yaml
+name: loadwise
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  loadwise:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: loadwise-dev/loadwise@v0
+        with:
+          min-impact: medium
+```
+
+The `push` trigger scans the whole project on the default branch. It also saves the action's runtime cache where other pull requests can restore it. Install your dependencies before the action, so the compiler resolves your imports and ORM types. See [False positives and known limitations](/false-positives#cross-file-analysis-has-limits).
+
+Leave `fail-on` empty to use each checker's own threshold. Set `fail-on: contract` to fail only on declared contract violations, or `fail-on: all` to fail on any displayed finding. Under either threshold, findings of rules set to `"warn"` and contextual findings, including those `include-contextual` lists, never fail the run, and displayed findings of rules set to `"error"` always do.
+
+### Upload SARIF to code scanning
+
+`upload-sarif` is on by default. It needs `security-events: write`, as in the examples above. Findings then appear in the repository's Security tab and as annotations on the pull request. Turn the upload off for a private repository without code scanning, and keep the annotations.
+
+```yaml
+      - uses: loadwise-dev/loadwise@v0
+        with:
+          upload-sarif: false
+          annotations: true
+```
+
+To use the report in a later step, give the step an `id` and read its outputs.
+
+```yaml
+      - id: loadwise
+        uses: loadwise-dev/loadwise@v0
+        with:
+          strict-coverage: true
+      - if: always()
+        run: echo "exit ${{ steps.loadwise.outputs.exit-code }}, coverage ${{ steps.loadwise.outputs.coverage }}"
+```
+
+`strict-coverage: true` fails the job with exit code 2 and withholds SARIF when a selected checker has no report. Use it when a silently skipped checker would be worse than a red build.
+
+### Cache
+
+The action caches its own built runtime with `actions/cache`. You do not configure it. Pull requests from forks read the cache but do not save one. To save cache quota and share one copy, also run the workflow on `push` to the default branch, as in the first example.
+
+Your own dependencies are a separate cache. The `cache: npm` line in `actions/setup-node` stores the npm download cache between runs. Use `cache: pnpm` or `cache: yarn` for those package managers.
+
+### Adopt on an existing project with a baseline
+
+Record today's findings once, commit the file, then fail only on new ones.
+
+```sh
+npx loadwise check --write-baseline
+```
+
+```yaml
+      - uses: loadwise-dev/loadwise@v0
+        with:
+          baseline: loadwise-baseline.json
+```
+
+The `baseline` path is relative to `path`. See [False positives](/false-positives#adopt-loadwise-on-an-existing-project-with-a-baseline).
+
+### Monorepo matrix
+
+Run one job per package with `path`. Each job needs its own checkout and dependency install, and a job scans only its package.
+
+```yaml
+name: loadwise
+on: pull_request
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  loadwise:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - packages/api
+          - packages/web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: loadwise-dev/loadwise@v0
+        with:
+          path: ${{ matrix.package }}
+          changed-only: true
+          checkers: ${{ endsWith(matrix.package, 'web') && 'perf,rel,a11y' || 'perf,rel,sec' }}
+```
+
+The SARIF run is identified by the scanned path, so jobs for different packages do not overwrite each other in code scanning.
+
+To scan the whole repository in one job and limit it to some packages, use `workspaces` instead. List one name or path per line.
+
+```yaml
+      - uses: loadwise-dev/loadwise@v0
+        with:
+          workspaces: |
+            @acme/api
+            @acme/web
+```

@@ -15,6 +15,7 @@ import { checkPlacement } from './architecture/layout.js';
 import { nonJsLanguages, analyzePolyglot } from './polyglot.js';
 import { defaultLimits } from './quality/limits.js';
 import { readSourceFiles, analyzeSource } from './analysis/analyze-source.js';
+import { openFactsCache } from './analysis/file-facts-cache.js';
 import { checkTsconfigStrictness } from './quality/tsconfig-strict.js';
 import { identifierIndexOf, isPrivateManifest } from './analysis/source-facts.js';
 import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
@@ -27,7 +28,7 @@ import type { MaintainabilityPolicy } from './types/policy.js';
 import type { PolyglotAnalysis } from './types/polyglot-scan.js';
 import type { ScanOptions, SourceCoverage, SourceCoverageInput, SourceScan } from './types/scan-report.js';
 import type { BatchReply, BatchRequest, ScanWorkerData } from './types/scan-worker.js';
-import type { AnalysisOptions, SourceAnalysis, UnparsedError } from './types/source-analysis.js';
+import type { AnalysisOptions, CachedFileFacts, SourceAnalysis, UnparsedError } from './types/source-analysis.js';
 import type { SourceFacts } from './types/source-facts.js';
 
 // Starting a thread and loading TypeScript in it costs more than analysing a small project.
@@ -36,7 +37,8 @@ const MAXIMUM_WORKERS = 8;
 const WORKER_LIMIT_VARIABLE = 'LOADWISE_MAINT_WORKERS';
 const BATCH_SIZE = 16;
 
-type ScanAnalysisOptions = AnalysisOptions & Pick<MaintainabilityPolicy, 'limitsFor'>;
+type ScanAnalysisOptions = AnalysisOptions &
+  Pick<MaintainabilityPolicy, 'limitsFor'> & { cachedFactsFor?: (file: string) => CachedFileFacts | undefined };
 
 // Resolve per-file settings on the main thread; only data crosses the worker boundary.
 
@@ -46,7 +48,7 @@ async function analyzeInParallel(
   workerCount: number,
   analysisOptions: ScanAnalysisOptions,
 ): Promise<SourceAnalysis[]> {
-  const { limitsFor, ...workerOptions } = analysisOptions;
+  const { limitsFor, cachedFactsFor, ...workerOptions } = analysisOptions;
   const results = Array.from<SourceAnalysis>({ length: jsFiles.length });
   let next = 0;
   const workers: Worker[] = [];
@@ -58,7 +60,12 @@ async function analyzeInParallel(
         const end = Math.min(jsFiles.length, first + BATCH_SIZE);
         try {
           const files = jsFiles.slice(first, end);
-          const request: BatchRequest = { batch: first, files, limits: limitsFor && files.map(limitsFor) };
+          const request: BatchRequest = {
+            batch: first,
+            files,
+            limits: limitsFor && files.map(limitsFor),
+            cachedFacts: cachedFactsFor && files.map(cachedFactsFor),
+          };
           worker.postMessage(request);
           next = end;
         } catch (error) {
@@ -103,6 +110,7 @@ async function analyzeSequentially(
       ...analysisOptions,
       limits: analysisOptions.limitsFor?.(file) ?? analysisOptions.limits,
       disk: entries[index],
+      cachedFacts: analysisOptions.cachedFactsFor?.(file),
     }),
   );
 }
@@ -298,12 +306,16 @@ async function scan(
   const groups = createSourceGroups();
   const identifierIndex = createIdentifierIndex(root, indexIdentifiers);
   const fileFacts = new Map<string, SourceFacts>();
+  const factsCache = openFactsCache(root, jsFiles);
+  const freshFacts = new Map<string, CachedFileFacts>();
   const { analyses, polyglot } = await analyzeWithPolyglot(root, jsFiles, otherSources, parallelFrom, {
     dataAccess: policy.dataAccess,
     declarativeRules: policy.declarativeRules,
     limits: policy.limits,
     limitsFor: policy.limitsFor,
     indexIdentifiers: identifierIndex !== undefined,
+    cacheEnvironment: factsCache?.environment,
+    cachedFactsFor: factsCache && ((file) => factsCache.lookup(file)),
   });
   for (const [index, file] of jsFiles.entries()) {
     const analysis = analyses[index];
@@ -317,6 +329,7 @@ async function scan(
       usages.push(analysis.usage);
       continue;
     }
+    if (analysis.freshFacts) freshFacts.set(file, analysis.freshFacts);
     groups.record(file, analysis);
     duplicates.addExtracted(file, analysis.duplicates);
     for (const finding of analysis.findings) findings.push(finding);
@@ -324,6 +337,7 @@ async function scan(
     constEnums.set(file, analysis.constEnums);
     usages.push(analysis.usage);
   }
+  factsCache?.save(jsFiles, freshFacts);
   for (const finding of polyglot.findings) findings.push(finding);
   for (const finding of checkTsconfigStrictness(root, inventory)) findings.push(finding);
   reportUnparsablePolyglot(root, skippedFiles, polyglot);

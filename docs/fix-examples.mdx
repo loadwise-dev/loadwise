@@ -1,0 +1,182 @@
+---
+title: "Fix examples"
+description: "Six automatic fixes with the diff that Loadwise prints, and what to check before you apply each one."
+---
+
+Each example below is the output of `loadwise fix` on a small test project. The diffs are pasted as printed. Only the scope header and the long notes are left out. The projects use type stubs in place of installed packages, so the findings match what you see on a real project that has the library installed.
+
+`loadwise fix` previews by default. It writes nothing until you apply it. Fixes that Loadwise marks for review need you to name the finding.
+
+```sh
+npx loadwise fix                          # preview every automatic fix
+npx loadwise fix --id <finding-id> --dry-run   # preview one finding
+npx loadwise fix --id <finding-id>        # apply one reviewed finding
+npx loadwise fix --apply                  # apply the automatic fixes
+```
+
+Applying a fix runs the project's formatter on the edited lines when Prettier is installed. A fix inside a TypeScript project is also type-checked afterward. Run `npx loadwise check` again after you apply, and read the diff in your own version control. See [Fix modes](/commands#fixes) for every option.
+
+## 1. Prisma: a query per item
+
+Rule: [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop). The loop runs one `findMany` per id.
+
+```sh
+npx loadwise fix
+```
+
+```diff
+--- a/src/orders.ts
++++ b/src/orders.ts
+@@ -4,0 +5,7 @@
++  const users = await db.user.findMany({ where: { id: { in: ids } } });
++  const usersById = new Map<unknown, typeof users>();
++  for (const user of users) {
++    const group = usersById.get(user.id) ?? [];
++    group.push(user);
++    usersById.set(user.id, group);
++  }
+@@ -6,1 +13,3 @@
+-    const rows = await db.user.findMany({ where: { id } });
++    // Loadwise prisma-query-in-loop: One query for all the items replaces one query
++    // per loop iteration.
++    const rows = [...(usersById.get(id) ?? [])];
+```
+
+Check: the printed note says the key must be a string or number of the type the column returns, and that an item with a `null` or `undefined` key now gets no rows.
+
+## 2. TypeORM: a lookup per item
+
+Rule: [`orm-query-in-loop`](/rules/performance/orm-query-in-loop). The loop calls `findOne` for each id.
+
+```sh
+npx loadwise fix
+```
+
+```diff
+--- a/src/orders.ts
++++ b/src/orders.ts
+@@ -1,1 +1,1 @@
+-import { Column, Entity, PrimaryGeneratedColumn, Repository } from 'typeorm';
++import { Column, Entity, PrimaryGeneratedColumn, Repository, In } from 'typeorm';
+@@ -10,0 +11,2 @@
++  const existingCustomers = await customers.find({ where: { id: In(ids) } });
++  const existingCustomersById = new Map(existingCustomers.map((row) => [row.id, row] as const));
+@@ -12,1 +14,3 @@
+-    const customer = await customers.findOne({ where: { id } });
++    // Loadwise orm-query-in-loop: One batched operation for all the items replaces
++    // one operation per loop iteration.
++    const customer = existingCustomersById.get(id) ?? null;
+```
+
+Check: the fix also adds `In` to the import. Rows are matched through a `Map`, so keys must be strings or numbers, not a `Date`, `Decimal` or `Buffer`. After applying this fix on the test project, `npx loadwise check --only perf` reported `0 findings`. The applied code keeps the comment line above the edit. Remove it if you do not want it, or run `fix` with `--no-comments`.
+
+## 3. Drizzle: a statement per item
+
+Rule: [`drizzle-query-in-loop`](/rules/performance/drizzle-query-in-loop). The loop selects one row per id.
+
+```sh
+npx loadwise fix
+```
+
+```diff
+--- a/src/orders.ts
++++ b/src/orders.ts
+@@ -1,1 +1,1 @@
+-import { eq } from 'drizzle-orm';
++import { eq, inArray } from 'drizzle-orm';
+@@ -6,0 +7,8 @@
++  const customerIds = ids;
++  const customerRows = customerIds.length ? await db.select().from(customers).where(inArray(customers.id, customerIds)) : [];
++  const customerRowsById = new Map<unknown, typeof customerRows>();
++  for (const customer of customerRows) {
++    const group = customerRowsById.get(customer.id) ?? [];
++    group.push(customer);
++    customerRowsById.set(customer.id, group);
++  }
+@@ -8,1 +16,3 @@
+-    const rows = await db.select().from(customers).where(eq(customers.id, id));
++    // Loadwise drizzle-query-in-loop: One batched statement for all the items
++    // replaces one statement per loop iteration.
++    const rows = [...(customerRowsById.get(id) ?? [])];
+```
+
+Check: the fix skips the query when there are no keys, because older Drizzle versions reject an empty `inArray` list. The long line is left for your formatter.
+
+## 4. Express: a rejection that hangs the request
+
+Rule: [`async-route-unhandled-rejection`](/rules/reliability/async-route-unhandled-rejection). Express 4 does not forward a rejected promise from an async handler. This fix needs review, so it takes a finding ID.
+
+```sh
+npx loadwise fix --id 92be11877515 --dry-run
+```
+
+```diff
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -8,3 +8,9 @@
+-app.get('/orders/:userId', async (req, res) => {
+-  const orders = await findOrders(req.params.userId);
+-  res.json(orders);
++// Loadwise async-route-unhandled-rejection: Errors are caught and passed to
++// next(error), so a rejection reaches the error middleware.
++app.get('/orders/:userId', async (req, res, next) => {
++  try {
++    const orders = await findOrders(req.params.userId);
++    res.json(orders);
++  } catch (error) {
++    next(error);
++  }
+```
+
+Check: the note says the handler now forwards errors to `next(error)`, which changes how failed requests are answered. Confirm that a response is not already sent before the error. If you annotate the parameters, type `next` as `NextFunction`. The diff above stops before the closing `});`, which is unchanged.
+
+## 5. NestJS: a validation pipe that keeps extra fields
+
+Rule: [`nest-validation-without-whitelist`](/rules/security/nest-validation-without-whitelist). This fix needs review too.
+
+```sh
+npx loadwise fix --id 8d4cb2ff0480 --dry-run
+```
+
+```diff
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -8,1 +8,3 @@
+-  app.useGlobalPipes(new ValidationPipe());
++  // Loadwise nest-validation-without-whitelist: whitelist drops properties that
++  // are not in the DTO.
++  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+```
+
+Check: the note warns that a DTO property with no validation decorator is stripped from the request. Add a decorator to every field your handlers read before you apply this.
+
+## 6. React: a fetch that is never cancelled
+
+Rule: [`react-fetch-in-effect-no-abort`](/rules/performance/react-fetch-in-effect-no-abort). A fetch in an effect can finish after the component has moved on, and its result then overwrites newer state.
+
+```sh
+npx loadwise fix --id 23c9a6acec6b --dry-run
+```
+
+```diff
+--- a/src/OrderList.tsx
++++ b/src/OrderList.tsx
+@@ -8,1 +8,6 @@
+-    fetch(`/api/orders/${selected}`);
++    const controller = new AbortController();
++    // Loadwise react-fetch-in-effect-no-abort: A fetch in an effect has no
++    // AbortController or cleanup, so dependency changes can race and apply stale
++    // results.
++    fetch(`/api/orders/${selected}`, { signal: controller.signal });
++    return () => controller.abort();
+```
+
+Check: the note says that aborting rejects with `AbortError`, so make sure your code handles that rejection and does not log it as a failure.
+
+## What to do after any fix
+
+1. Read the diff and the note. The note lists the assumptions the fix makes.
+2. Run your tests and type check.
+3. Run `npx loadwise check` again. A fixed finding disappears. A new one means the edit introduced a pattern to review.
+
+Findings with no automatic fix are listed under `Manual changes` in the preview. `npx loadwise fix --handoff` prints a Markdown brief for them that you can give to a coding agent. See [AI agents](/ai-agents).

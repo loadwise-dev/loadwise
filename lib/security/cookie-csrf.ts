@@ -4,6 +4,9 @@ import {
   csrfVerdict,
   endsChain,
   importedRouter,
+  laxCookie,
+  laxReason,
+  laxSessionMiddleware,
   middlewareKinds,
   middlewareVerdict,
   ownValue,
@@ -18,6 +21,7 @@ import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
 import { unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { constantDeclaration } from './request-forgery/shared.js';
+import { statelessPassport } from './cookie-csrf-passport.js';
 import { isProjectSource } from './taint/summaries.js';
 import type {
   CallExpression,
@@ -73,6 +77,8 @@ interface Mount {
   exact?: boolean;
   csrf?: CsrfCoverage;
   unknownScope?: boolean;
+  /** The session cookie visibly sets SameSite=Lax. */
+  lax?: boolean;
 }
 
 interface ApplicationMiddleware {
@@ -420,7 +426,7 @@ function registeredFastifyMiddleware(
   if (module === '@fastify/csrf-protection' || module === 'fastify-csrf') return [{ prefix: '/', kind: 'csrf-plugin' }];
   if (module !== '@fastify/session' && module !== '@fastify/cookie') return [];
   const kind = module === '@fastify/session' && strictCookie(options, module) ? 'strict' : 'cookie';
-  return [{ prefix: '/', kind }];
+  return [{ prefix: '/', kind, lax: module === '@fastify/session' && laxCookie(options, module) }];
 }
 
 function expressUseMounts(args: readonly Expression[], first: Expression, context: SecurityRuleContext): Mount[] {
@@ -439,13 +445,17 @@ function expressUseMounts(args: readonly Expression[], first: Expression, contex
     !csrfVerdict(initial) &&
     !(middleware[0] && context.checker.getTypeAtLocation(middleware[0]).getCallSignatures().length);
   const mounts: Mount[] = [];
-  for (const verdict of verdicts) {
+  for (const [index, verdict] of verdicts.entries()) {
     if (csrfVerdict(verdict)) {
       mounts.push({ prefix, kind: pathUnknown ? 'custom' : 'csrf', csrf: verdict, unknownScope: pathUnknown });
     } else if (verdict === 'custom') {
       mounts.push({ prefix, kind: 'custom', unknownScope: pathUnknown });
     } else if (!pathUnknown && (verdict === 'cookie' || verdict === 'strict')) {
-      mounts.push({ prefix, kind: verdict });
+      mounts.push({
+        prefix,
+        kind: verdict,
+        lax: verdict === 'cookie' && laxSessionMiddleware(middleware[index], context),
+      });
     }
   }
   return mounts;
@@ -459,6 +469,45 @@ function fastifyHook(call: CallExpression, router: Node, context: SecurityRuleCo
     const hooks = hook && ts.isArrayLiteralExpression(hook) ? hook.elements : hook ? [hook] : [];
     return hooks.some((candidate) => isRouterCsrfProtection(candidate, router, context));
   });
+}
+
+const cookieJars = new Set(['cookies', 'signedCookies']);
+
+function readsCookieJar(handler: Node | undefined): boolean {
+  let reads = false;
+  if (handler)
+    walkNodes(handler, (node) => {
+      if (ts.isPropertyAccessExpression(node) && cookieJars.has(node.name.text)) reads = true;
+      return reads;
+    });
+  return reads;
+}
+
+function routeProtection(call: CallExpression, method: string, applicable: Mount[], context: SecurityRuleContext) {
+  // Project middleware keeps a route contextual, as before cross-file mounts were followed, without
+  // changing what the recognized middleware in the same file proves.
+  const customMiddleware = applicable.some(({ kind }) => kind === 'custom');
+  const uncertainScope = applicable.some(({ unknownScope }) => unknownScope);
+  const kinds = new Set(applicable.filter(({ kind }) => kind !== 'custom').map(({ kind }) => kind));
+  const cookieSources = { lax: 0, other: 0 };
+  for (const { kind, lax } of applicable) if (kind === 'cookie') cookieSources[lax ? 'lax' : 'other']++;
+  for (const argument of call.arguments.slice(1)) {
+    const argumentKinds = middlewareKinds(argument, context, method);
+    if (argumentKinds.includes('cookie')) cookieSources[laxSessionMiddleware(argument, context) ? 'lax' : 'other']++;
+    for (const kind of argumentKinds) kinds.add(kind);
+    if (endsChain(argument)) break;
+  }
+  // Another cookie the route relies on may have no SameSite protection, so every cookie source must be Lax.
+  const laxSession = cookieSources.lax > 0 && cookieSources.other === 0;
+  return { customMiddleware, uncertainScope, kinds, laxSession };
+}
+
+function isCsrfProtected(kinds: Set<string>, call: CallExpression, app: Node, context: SecurityRuleContext): boolean {
+  return (
+    kinds.has('csrf') ||
+    (kinds.has('strict') && !kinds.has('cookie')) ||
+    (kinds.has('csrf-plugin') && fastifyHook(call, app, context))
+  );
 }
 
 function checkRegistration(call: CallExpression, apps: Map<Node, Mount[]>, context: SecurityRuleContext) {
@@ -479,44 +528,40 @@ function checkRegistration(call: CallExpression, apps: Map<Node, Mount[]>, conte
   const applicable = existing.filter(
     ({ prefix, csrf }) => (!csrf || coversMethod(csrf, method)) && matchesPrefix(path.text, prefix),
   );
-  // Project middleware keeps a route contextual, as before cross-file mounts were followed, without
-  // changing what the recognized middleware in the same file proves.
-  const customMiddleware = applicable.some(({ kind }) => kind === 'custom');
-  const uncertainScope = applicable.some(({ unknownScope }) => unknownScope);
-  const kinds = new Set(applicable.filter(({ kind }) => kind !== 'custom').map(({ kind }) => kind));
-  for (const argument of call.arguments.slice(1)) {
-    for (const kind of middlewareKinds(argument, context, method)) kinds.add(kind);
-    if (endsChain(argument)) break;
-  }
-  if (
-    kinds.has('csrf') ||
-    (kinds.has('strict') && !kinds.has('cookie')) ||
-    (kinds.has('csrf-plugin') && fastifyHook(call, app, context))
-  )
-    return;
+  const { customMiddleware, uncertainScope, kinds, laxSession } = routeProtection(call, method, applicable, context);
+  if (isCsrfProtected(kinds, call, app, context)) return;
+  // A handler that still reads the cookie jar uses a cookie credential whatever passport does.
+  const stateless =
+    !readsCookieJar(call.arguments.at(-1)) &&
+    call.arguments.slice(1).some((argument) => statelessPassport(argument, context));
   if (
     call.arguments.slice(1).some((argument) => consumesCookieCredential(argument, context.checker)) ||
-    (kinds.has('cookie') && guardsOnCookieIdentity(call.arguments.at(-1), context.checker))
+    (kinds.has('cookie') && !stateless && guardsOnCookieIdentity(call.arguments.at(-1), context.checker))
   ) {
+    const mayBeVerifiedElsewhere =
+      uncertainScope ||
+      (!kinds.has('cookie') &&
+        (customMiddleware || !ts.isVariableDeclaration(app) || !parentCookieScope(app, path.text, method, context)));
     context.report(
       call,
       'express-cookie-auth-missing-csrf',
       'This state-changing route can use an incoming cookie credential or session identity. Check for CSRF protection before the handler changes state.',
-      // A router with no recognized mount may be protected by the app that mounts it.
-      uncertainScope ||
-        (kinds.size === 0 &&
-          (customMiddleware || !ts.isVariableDeclaration(app) || !parentCookieScope(app, path.text, method, context)))
-        ? 'A parent app, gateway or custom middleware may verify requests before this route.'
-        : undefined,
+      // A router with no recognized mount may be protected by the app that mounts it. A default finding also
+      // needs the cookie middleware modeled, on this route, its app or a parent app.
+      laxSession
+        ? laxReason
+        : mayBeVerifiedElsewhere
+          ? 'A parent app, gateway or custom middleware may verify requests before this route.'
+          : undefined,
     );
     return;
   }
-  if (!kinds.has('cookie')) return;
+  if (!kinds.has('cookie') || stateless) return;
   context.report(
     call,
     'express-cookie-auth-missing-csrf',
     'This state-changing route has cookie middleware with no recognized CSRF check. Confirm that authentication uses these cookies and that requests are verified.',
-    'A gateway, custom middleware or another module may verify requests before this route.',
+    laxSession ? laxReason : 'A gateway, custom middleware or another module may verify requests before this route.',
   );
 }
 

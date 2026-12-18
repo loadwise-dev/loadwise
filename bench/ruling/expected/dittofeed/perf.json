@@ -1,0 +1,618 @@
+{
+  "repo": "dittofeed",
+  "commit": "91277939a9afcee797ab2562025f6b02d823b00c",
+  "checker": "perf",
+  "status": "incomplete scan (1 skipped file)",
+  "skippedFiles": 1,
+  "findings": [
+    {
+      "rule": "array-repeated-find",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.test.ts",
+      "lineHash": "a58924f465af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-find",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "4ade075e4a09",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-find",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "4c11617dec1c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/backend-lib/src/segments/manualSegmentWorkflow.ts",
+      "lineHash": "df196aad94a4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/backend-lib/src/userProperties.ts",
+      "lineHash": "a5a5626f787a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/dashboard/src/components/journeys/store.ts",
+      "lineHash": "d37783485c94",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-shift-in-fifo-drain",
+      "file": "packages/isomorphic-lib/src/journeys.ts",
+      "lineHash": "d37783485c94",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/analysisChart.tsx",
+      "lineHash": "5f252d614064",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/analysisChart/analysisChartFilters.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/analysisChart/analysisChartGroupBy.tsx",
+      "lineHash": "b5605f447d06",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/analysisChart/analysisSummaryPanel.tsx",
+      "lineHash": "86fd00847f10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/broadcasts/indexTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/calendar.tsx",
+      "lineHash": "aaa1af1c89ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/commandPalette.tsx",
+      "lineHash": "1d9d69369ed0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/deliveries/deliveriesFilter.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/deliveriesTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/deliveriesTableV2.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/deliveriesTableV2/deliveriesBody.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/deliveriesTableV2/deliveriesDownloadButton.tsx",
+      "lineHash": "c56fd0aa6a45",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/deliveriesTableV2/deliveriesSortButton.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/editableName/v2.tsx",
+      "lineHash": "c12129b560e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/eventDetailsSidebar.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/eventsTable.tsx",
+      "lineHash": "137467b6ed33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/infoTooltip.tsx",
+      "lineHash": "2f5fd21c7e39",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/journeys/nodeEditor.tsx",
+      "lineHash": "8118ee1e3e6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/journeys/nodeTypes/journeyNode.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/journeys/v2/journeysTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/drawer/drawerContent/navigation.tsx",
+      "lineHash": "ac75a6e7d264",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/drawer/drawerContent/navigation/minimalNavGroup.tsx",
+      "lineHash": "df3c349d00b4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/drawer/drawerContent/navigation/minimalNavItem.tsx",
+      "lineHash": "774c5b5dabe0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/header.tsx",
+      "lineHash": "7b26234db8ca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/header/headerContent.tsx",
+      "lineHash": "32c366b85016",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/header/headerContent/mobileSection.tsx",
+      "lineHash": "53b3ba9a9625",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/header/headerContent/profile/profileTab.tsx",
+      "lineHash": "c96378e8648a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/layout/header/headerContent/search.tsx",
+      "lineHash": "2f9a1b9a378b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/loadingModal.tsx",
+      "lineHash": "348fe79451be",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/messages/templatesTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/permissionsTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/publisher.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/rangeCalendar.tsx",
+      "lineHash": "aaa1af1c89ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/recomputedRecently.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/resourceList.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/secretEditor.tsx",
+      "lineHash": "6f66bb9def8f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/segments/editor.tsx",
+      "lineHash": "262b6f104b02",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/segments/editorV2.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/segments/segmentsTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/subscriptionGroups/subscriptionGroupsTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/templateEditor.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/userEvents/userEventsFilter.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/userEventsTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/userPropertiesTable.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/usersFilterSelector.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/usersTable.tsx",
+      "lineHash": "40eec7e9ff3a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/usersTable/configureSortIndicesDialog.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/usersTable/sortBySelector.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/usersTable/usersFilterSelectorV2.tsx",
+      "lineHash": "cad2562bae6d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/components/usersTableV2.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/lib/copyToClipboard.tsx",
+      "lineHash": "4d025c09bc05",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/pages/broadcasts/broadcastLayout.tsx",
+      "lineHash": "d18b08cc0915",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/pages/settings.page.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-barrel-heavy-import",
+      "file": "packages/dashboard/src/pages/user-properties/[id].page.tsx",
+      "lineHash": "23adbdbaf771",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "frontend-navigation-without-link",
+      "file": "packages/dashboard/src/components/usersTableV2.tsx",
+      "lineHash": "3ae2e7adbbc4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/admin-cli/src/commandDefinitions.ts",
+      "lineHash": "cd588a448b74",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "6e12720b3e4f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/dashboard/src/components/deliveriesTable.tsx",
+      "lineHash": "7ffda5c38f1d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/dashboard/src/components/deliveriesTableV2/deliveriesBody.tsx",
+      "lineHash": "6e2dab1c86a5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/dashboard/src/components/usersTable.tsx",
+      "lineHash": "4598a4e29593",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "loop-copy-accumulator",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "d7055fc8080f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "loop-copy-accumulator",
+      "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+      "lineHash": "d7055fc8080f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "loop-copy-accumulator",
+      "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+      "lineHash": "631725f3f986",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/api/src/controllers/deliveriesController.ts",
+      "lineHash": "595992f80614",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/api/src/controllers/deliveriesController.ts",
+      "lineHash": "595992f80614",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/api/src/controllers/eventsController.ts",
+      "lineHash": "595992f80614",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "packages/api/src/controllers/segmentsController.ts",
+      "lineHash": "020d24460357",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/backend-lib/scripts/fcmNotification.ts",
+      "lineHash": "74403ef3671c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-context-value-recreated",
+      "file": "examples/supabase/app/supabase-provider.tsx",
+      "lineHash": "1bc2689bf485",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "0ad499df2976",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "5ebdaf08ffed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "79fd709c3f2d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "801927e2b920",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "9db080ee6a96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "9f29bffce8aa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "b14c0769b302",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "baffb3896b3e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "c985474821e2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "e8709b4bc7ab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-inline-object-in-jsx-prop",
+      "file": "packages/emailo/src/components/textMenu.tsx",
+      "lineHash": "ecf2c5f644b1",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

@@ -2,9 +2,10 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { contextualReason, privateProcessEntries, requiredModule } from './node-fs-context.js';
 import { keepsInitialValue } from './commonjs-bindings.js';
 import { isRequestHandler } from './request-handlers.js';
+import { hotPathOf } from '../../shared/analysis/hot-path-graph.js';
 import { hasFunctionBody } from '../analysis/function-kinds.js';
 import type { CallExpression, MethodDeclaration, Node, SignatureDeclaration } from 'typescript';
-import type { CheckerAdapter, PerformanceRuleContext, SymbolAdapter } from '../../shared/types.js';
+import type { CheckerAdapter, PerformanceRuleContext, ReportDetails, SymbolAdapter } from '../../shared/types.js';
 import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
 import { isAsyncFunction } from '../../shared/analysis/ast-helpers.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
@@ -339,6 +340,22 @@ function blockingContext(
   return contextualReason(call, context, moduleName, owner) ?? (owner ? startupOnlyReason(owner) : undefined);
 }
 
+const syncFsRule = 'node-sync-fs-in-async';
+
+// Confirmed only for a sync file call the call graph proves runs per request: inside a request handler or a few
+// calls from one. Decided from that evidence alone: a contextual reason, even one a later stage removes, is combined
+// with it in the settings, which keep a finding with a remaining reason contextual.
+function perRequestDetails(
+  call: CallExpression,
+  rule: string,
+  context: PerformanceRuleContext,
+): ReportDetails | undefined {
+  if (rule !== syncFsRule) return;
+  const hotPath = hotPathOf(call, context.program);
+  if (hotPath.rank !== 'request') return;
+  return { confidence: 'confirmed', confidenceReason: `The call runs per request (${hotPath.reason}).` };
+}
+
 function reportBlockingCall(
   call: CallExpression,
   binding: BuiltinBinding | undefined,
@@ -361,6 +378,7 @@ function reportBlockingCall(
       rule,
       `${moduleName}.${binding.method} blocks the event loop on every request to this handler. ${remedy} ${advice}`,
       blockingContext(call, context, moduleName),
+      perRequestDetails(call, rule, context),
     );
     return;
   }
@@ -369,6 +387,7 @@ function reportBlockingCall(
     rule,
     `${moduleName}.${binding.method} blocks the event loop inside this async function. ${advice}`,
     blockingContext(call, context, moduleName),
+    perRequestDetails(call, rule, context),
   );
 }
 

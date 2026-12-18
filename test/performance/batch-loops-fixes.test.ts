@@ -261,7 +261,8 @@ export async function load(orders: { userId: number }[]) {
     ),
   );
   assert.ok(text.includes('const user = usersById.get(order.userId) ?? null;'));
-  assert.equal(fix.requiresReview, undefined);
+  // Matching the batched rows by key in JavaScript can differ from the database's comparison, so the fix is unsafe.
+  assert.equal(fix.requiresReview, true);
 });
 
 test('a later findOrCreate on the same model counts as a write, so a lookup by a shared key is left alone', (context) => {

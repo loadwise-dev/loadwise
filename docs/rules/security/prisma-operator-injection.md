@@ -22,6 +22,8 @@ It stays quiet when:
 - the code wrote the filter object itself, such as `{ equals: value }` or `{ contains: term }`, where Prisma checks each operand's type;
 - the call is `findUnique`, `findUniqueOrThrow`, `update`, `delete` or `upsert`, whose unique `where` rejects most operator objects. Since Prisma 5 such a `where` may also hold non-unique fields, which do take operator objects; telling them apart needs the schema, so they are not checked.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Pass `String(value)`, wrap it as `{ equals: value }`, or validate the body with a schema that requires strings.

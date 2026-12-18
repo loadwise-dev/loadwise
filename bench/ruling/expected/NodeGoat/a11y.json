@@ -1,0 +1,107 @@
+{
+  "repo": "NodeGoat",
+  "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-html-missing-lang",
+      "file": "app/views/error-template.html",
+      "lineHash": "0fe0bb445f51",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a1.html",
+      "lineHash": "75f81d4dfad6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a1.html",
+      "lineHash": "88dd2d9c2d82",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a10.html",
+      "lineHash": "a25a465044e1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a3.html",
+      "lineHash": "f4e4d1ce2a40",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a4.html",
+      "lineHash": "40b6d1d4ee1a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a5.html",
+      "lineHash": "b7fb365bd82a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a7.html",
+      "lineHash": "10d5f3b95f96",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/a8.html",
+      "lineHash": "ada8d3c91603",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "app/views/tutorial/ssrf.html",
+      "lineHash": "d4c9ee1d9e71",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "app/views/login.html",
+      "lineHash": "79a8342a1d16",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-link-text-not-descriptive",
+      "file": "app/views/tutorial/a5.html",
+      "lineHash": "41c5303b3840",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-link-text-not-descriptive",
+      "file": "app/views/tutorial/a5.html",
+      "lineHash": "5ef542f3ab02",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-link-text-not-descriptive",
+      "file": "app/views/tutorial/a8.html",
+      "lineHash": "ccb1828db094",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasWorkspaceDeclaration, readJson, readText } from './workspace-manifest.js';
+import { patternList, pnpmPatterns } from './workspace-patterns.js';
 import { globExpression } from './system/glob.js';
 import { errorCode } from './system/error-code.js';
 import { noteUnreadable } from './reporting/coverage-notes.js';
@@ -40,95 +41,6 @@ function isFile(filename: string | undefined): boolean {
 
 function projectConfig(directory: string, resolvePath = declaredPath): string | undefined {
   return projectConfigs.map((name) => path.join(directory, name)).find((candidate) => isFile(resolvePath(candidate)));
-}
-
-function isPlainWorkspaceGlob(pattern: string): boolean {
-  // YAML permits compact mappings as flow entries and resolves unquoted base-prefixed integers.
-  if (/(?:^\?(?:[ \t]|$)|:(?:[ \t]|$))/.test(pattern) || /^(?:0o[0-7]+|0x[0-9a-fA-F]+)$/.test(pattern)) return false;
-  return !/^(?:[!&*]|[-+]?(?:\.\d+|\d+(?:\.\d*)?)(?:e[-+]?\d+)?$|true$|false$|null$|~$)/i.test(pattern);
-}
-
-function quotedWorkspacePattern(value: string): string | undefined {
-  if (value.startsWith("'")) return value.slice(1, -1).replaceAll("''", "'");
-  try {
-    return JSON.parse(value);
-  } catch {
-    return undefined;
-  }
-}
-
-function pnpmFlowPatterns(text: string, filename: string): string[] {
-  const patterns: string[] = [];
-  const separator = /(?:\s|#[^\r\n]*(?:\r?\n|$))*/y;
-  const value = /"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\r\n]|'')*'|([^\n\r,[\]{}"'#]+)(?=[,\]]|[\r\n]\s*[,\]])/y;
-  let offset = 1;
-  while (offset < text.length) {
-    separator.lastIndex = offset;
-    separator.exec(text);
-    offset = separator.lastIndex;
-    if (/^\][ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)/.test(text.slice(offset))) return patterns;
-    value.lastIndex = offset;
-    const match = value.exec(text);
-    if (!match) break;
-    const plain = match[1];
-    const pattern = plain === undefined ? quotedWorkspacePattern(match[0]) : plain.trim();
-    if (!pattern?.trim() || (plain !== undefined && !isPlainWorkspaceGlob(pattern))) break;
-    patterns.push(pattern);
-    separator.lastIndex = value.lastIndex;
-    separator.exec(text);
-    offset = separator.lastIndex;
-    if (text[offset] === ',') offset++;
-    else if (text[offset] !== ']') break;
-  }
-  throw new Error(`Invalid packages flow sequence in ${filename}. Use a list of non-empty workspace globs.`);
-}
-
-function pnpmBlockPattern(value: string, filename: string): string {
-  if (!/^['"]/.test(value)) {
-    const comment = value.search(/\s#/);
-    const pattern = comment < 0 ? value : value.slice(0, comment).trimEnd();
-    if (!isPlainWorkspaceGlob(pattern)) throw new Error('Invalid unquoted workspace glob in ' + filename);
-    return pattern;
-  }
-  const quoted = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?=\s*(?:#|$))/.exec(value);
-  const pattern = quoted && quotedWorkspacePattern(quoted[0]);
-  if (!pattern?.trim()) throw new Error('Invalid quoted workspace glob in ' + filename);
-  return pattern;
-}
-
-// Read only the top-level packages list, which may use either sequence layout.
-function pnpmPatterns(text: string, filename: string): string[] {
-  const flow = /^packages[ \t]*:[ \t]*(?=\[)/m.exec(text);
-  if (flow) return pnpmFlowPatterns(text.slice(flow.index + flow[0].length), filename);
-  const patterns: string[] = [];
-  let inPackages = false;
-  for (const line of text.split(/\r?\n/)) {
-    const content = line.trimEnd();
-    if (!content.trim() || content.trim().startsWith('#')) continue;
-    const item = inPackages && /^\s*-\s+(\S.*)$/.exec(content);
-    if (item) {
-      patterns.push(pnpmBlockPattern(item[1], filename));
-    } else if (/^\S/.test(content)) {
-      inPackages = /^packages\s*:(?:\s+#.*)?$/.test(content);
-      if (!inPackages && /^packages\s*:/.test(content)) {
-        throw new Error(
-          `Unsupported packages list in ${filename}. Put each workspace glob on its own "- pattern" line under "packages:".`,
-        );
-      }
-    }
-  }
-  return patterns;
-}
-
-function isPatternList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((pattern) => typeof pattern === 'string' && pattern.trim());
-}
-
-function patternList(patterns: unknown, field: string, filename: string): string[] {
-  if (!isPatternList(patterns)) {
-    throw new Error(`${field} in ${filename} must be an array of non-empty strings.`);
-  }
-  return patterns;
 }
 
 function workspacePatterns(root: string, resolvePath = containedWorkspacePath(workspaceBoundary(root))): string[] {
@@ -534,6 +446,16 @@ function configlessCoverage(directory: string, inventory: WorkspaceFileInventory
   return { sources, skippedSources };
 }
 
+// The sources of a config's folder when the configs it references are not generated yet, checked with the same
+// standalone defaults as a package without a config. Sub-folders with a config of their own are left to it.
+// `isExtraSource` admits files such as Vue components that the caller's program can read.
+function unconfiguredFolderSources(directory: string, isExtraSource: (file: string) => boolean): string[] {
+  const nestedConfig = nestedConfigLookup(directory);
+  return listFiles(directory)
+    .filter((file) => (implementationSource.test(file) || isExtraSource(file)) && !nestedConfig(file))
+    .map((file) => path.resolve(directory, file));
+}
+
 function configlessSources(directory: string): string[] | undefined {
   const sources = configlessCoverage(directory)?.sources;
   return sources?.length ? sources : undefined;
@@ -672,13 +594,38 @@ function requireCompleteWorkspaceSources(unchecked: readonly WorkspaceDirectory[
 }
 
 const missingFileCode = 6053;
+const unreadableFileCode = 5083;
+// Framework tooling writes these folders on install or build, so a fresh checkout lacks the configs
+// inside; each names the command that regenerates it.
+const generatedConfigHints: readonly (readonly [RegExp, string])[] = [
+  [/(?:^|[\\/])\.nuxt[\\/]/, 'Run `nuxi prepare` for full coverage.'],
+  [/(?:^|[\\/])\.svelte-kit[\\/]/, 'Run `svelte-kit sync` for full coverage.'],
+  [/(?:^|[\\/])\.astro[\\/]/, 'Run `astro sync` for full coverage.'],
+  [/(?:^|[\\/])\.nitro[\\/]/, 'Run `nitro prepare` for full coverage.'],
+  [/(?:^|[\\/])\.next[\\/]/, 'Run `next typegen` for full coverage.'],
+  [/(?:^|[\\/])\.output[\\/]/, 'Run the framework build for full coverage.'],
+  [/(?:^|[\\/])\.react-router[\\/]/, 'Run `react-router typegen` for full coverage.'],
+];
 
 // A missing non-relative tsconfig base (`"extends": "@org/tsconfig/base.json"`) is a package that
-// is not installed; a missing relative base or input file stays fatal.
+// is not installed, and an unreadable base inside a generated folder (`./.nuxt/tsconfig.json`) is
+// a project that was never prepared; any other missing relative base or input file stays fatal.
+function isGeneratedConfigPath(filename: string): boolean {
+  return generatedConfigHints.some(([folder]) => folder.test(filename));
+}
+
 function missingPackageBase(diagnostic: ts.Diagnostic): string | undefined {
-  if (diagnostic.code !== missingFileCode) return undefined;
   const missing = /'([^']+)'/.exec(ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '))?.[1];
-  return missing !== undefined && !/^(?:\.|\/|[a-z]:)/i.test(missing) ? missing : undefined;
+  if (missing === undefined) return undefined;
+  if (diagnostic.code === unreadableFileCode) return isGeneratedConfigPath(missing) ? missing : undefined;
+  if (diagnostic.code !== missingFileCode) return undefined;
+  return !/^(?:\.|\/|[a-z]:)/i.test(missing) ? missing : undefined;
+}
+
+// Names the command that generates a missing base so the note tells the user how to regain coverage.
+function generatedConfigHint(base: string | undefined): string {
+  if (base === undefined) return '';
+  return generatedConfigHints.find(([folder]) => folder.test(base))?.[1] ?? '';
 }
 
 export {
@@ -686,10 +633,13 @@ export {
   coveringConfig,
   discoverResolvedWorkspaces,
   discoverWorkspaces,
+  generatedConfigHint,
+  isGeneratedConfigPath,
   missingPackageBase,
   projectConfig,
   projectPathWithin,
   selectWorkspaces,
+  unconfiguredFolderSources,
   configlessSources,
   configlessCoverage,
   requireCompleteConfiglessSources,

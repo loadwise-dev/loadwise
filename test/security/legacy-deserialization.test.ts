@@ -5,11 +5,17 @@ import { main as securityMain } from '../../lib/security/cli.js';
 import { checkSecurityPolyglot } from '../../lib/security/polyglot.js';
 import { resolveAstGrepBinary } from '../../lib/performance/polyglot.js';
 import { tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const nativeOnly = { skip: !(await resolveAstGrepBinary()) && 'optional ast-grep binary is absent' };
 
 test('request reads include assigned and cast results and adjacent resource scopes', nativeOnly, async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'Handler.java': `import java.io.ObjectInputStream;
 import javax.servlet.http.HttpServletRequest;
 class Handler {
@@ -59,7 +65,7 @@ class Handler {
 });
 
 test('legacy deserializers are identified only at explicit server request stream uses', nativeOnly, async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'rules.json': JSON.stringify({
       rules: {
         'csharp-binaryformatter-request-deserialization': 'off',
@@ -111,7 +117,9 @@ test('legacy deserializers are identified only at explicit server request stream
     ],
   );
   const logged = context.mock.method(console, 'log', () => {});
-  assert.equal(await securityMain(['polyglot', root, '--format', 'github']), 1);
+  // The rules are hidden by default; the fixture's config shows them at their normal level.
+  const optIn = ['--loadwise-config', path.join(root, 'loadwise.config.json')];
+  assert.equal(await securityMain(['polyglot', root, '--format', 'github', ...optIn]), 1);
   const annotations = logged.mock.calls.flatMap(({ arguments: parts }) => parts).join('\n');
   assert.match(annotations, /::warning [^\n]*csharp-binaryformatter-request-deserialization[^\n]*\.NET 9/);
   logged.mock.resetCalls();
@@ -124,7 +132,7 @@ test('legacy deserializers are identified only at explicit server request stream
 });
 
 test('local types with legacy formatter or request names are excluded', nativeOnly, async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'TrustedFixture.cs': `using Microsoft.AspNetCore.Http;
 using System.Runtime.Serialization.Formatters.Binary;
 class TrustedFixture {
@@ -158,7 +166,7 @@ class TrustedFixture {
 });
 
 test('CSharp formatter and request imports apply within their own namespace chain', nativeOnly, async (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'ScopedHandlers.cs': `using Microsoft.AspNetCore.Http;
 namespace Framework {
   using System.Runtime.Serialization.Formatters.Binary;

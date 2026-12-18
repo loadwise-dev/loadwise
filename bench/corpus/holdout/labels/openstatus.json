@@ -1,0 +1,749 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/utils/src/timezone.ts",
+    "line": 43,
+    "code": "3b50bb0795a5",
+    "verdict": "fp",
+    "note": "Key is locale|timeZone and Intl.DateTimeFormat throws on invalid zones, so the key space is the finite IANA zone list times a few locales (timezone.ts:36)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/notifications/pagerduty/src/index.ts",
+    "line": 81,
+    "code": "2e62c6657a38",
+    "verdict": "fp",
+    "note": "The loop is over a monitor's PagerDuty integration keys, typically one to a few, and each event is a separate routing key, so sequential sends add negligible latency."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/src/app/(landing)/play/cdn-checker/client.tsx",
+    "line": 198,
+    "code": "e50d4fb6602d",
+    "verdict": "fp",
+    "note": "Provider value changes whenever rows, summary or isPending change, which are the only state updates that re-render this provider, so memoizing saves nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/services/src/monitor/update.ts",
+    "line": 378,
+    "code": "d74c41374ff0",
+    "verdict": "fp",
+    "note": "monitorAuditSnapshot only awaits a local crypto digest of the heartbeat token (internal.ts:364) and returns immediately without one, so there is no I/O to overlap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/dashboard/src/components/command-menu/groups/entities.ts",
+    "line": 135,
+    "code": "12f02d321c73",
+    "verdict": "fp",
+    "note": "The array is the playbook list for a command menu, tens of entries at most, so the find per slug is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/server/src/routes/v1/check/http/post.ts",
+    "line": 86,
+    "code": "b57720af58bb",
+    "verdict": "fp",
+    "note": "Loop is over the requested regions, a handful of values, and the body is a small object; serializing per region cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/services/src/import/phase-writers.ts",
+    "line": 618,
+    "code": "0a83257bb545",
+    "verdict": "fp",
+    "note": "Per-update insert is intentional (comment at :571 about pairing returned ids) in a one-off import, and the query at :618 is already batched over the impact rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-first-materialization",
+    "file": "apps/server/src/routes/slack/interactions.test.ts",
+    "line": 1146,
+    "code": "57cd64a9391a",
+    "verdict": "fp",
+    "note": "Test file; the select resolves one user by email in a test fixture and the .limit(1) omission has no cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/notifications/pagerduty/src/index.ts",
+    "line": 40,
+    "code": "2e62c6657a38",
+    "verdict": "fp",
+    "note": "Same loop over a monitor's few PagerDuty integration keys; sequential sends are harmless at that size."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/src/app/(landing)/play/checker/client.tsx",
+    "line": 119,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "Value includes state (values, id, url) that changes on each provider update, and the provider only re-renders on those changes or its parent, so memoizing gives no meaningful saving."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/services/src/monitor/update.ts",
+    "line": 466,
+    "code": "d74c41374ff0",
+    "verdict": "fp",
+    "note": "monitorAuditSnapshot is just a local digest of the heartbeat token (internal.ts:364), nothing to parallelize."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/web/src/app/(landing)/play/checker/api/route.ts",
+    "line": 126,
+    "code": "a699ab6fd122",
+    "verdict": "fp",
+    "note": "One JSON.stringify per streamed region result is the output itself and cannot be hoisted; region count is small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/services/src/import/phase-writers.ts",
+    "line": 1055,
+    "code": "18b12418fdd7",
+    "verdict": "fp",
+    "note": "The loop is over imported subscribers in a one-off import and the insert at :1055 is already a single batched insert of that subscriber's links."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/notifications/pagerduty/src/index.ts",
+    "line": 106,
+    "code": "2e62c6657a38",
+    "verdict": "fp",
+    "note": "Loop over the same few PagerDuty integration keys; sequential resolve events cost nothing meaningful."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/dashboard/src/components/content/nav/peek.tsx",
+    "line": 69,
+    "code": "f47b8855be6e",
+    "verdict": "tp",
+    "note": "Provider value holds only setters and refs yet is a new object every render, and the provider re-renders on its hover/focus/dismissed state, so every consumer re-renders needlessly on each hover change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/services/src/integration/install-slack-agent.ts",
+    "line": 95,
+    "code": "b5f7fc310964",
+    "verdict": "fp",
+    "note": "snapshotIntegration awaits only a local credential fingerprint (snapshot.ts:45), no I/O, so serial awaiting costs microseconds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/server/src/routes/v1/monitors/trigger/post.ts",
+    "line": 158,
+    "code": "70125e1f516c",
+    "verdict": "fp",
+    "note": "The payload is built per region and sent to a handful of regions; stringify cost per iteration is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/services/src/import/phase-writers.ts",
+    "line": 1024,
+    "code": "ce2382137ac4",
+    "verdict": "fp",
+    "note": "Per-subscriber insert returns the new id for the following link insert, in a one-off import where the round trips are acceptable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/dashboard/src/components/content/detail/composer.tsx",
+    "line": 178,
+    "code": "865b7324f356",
+    "verdict": "fp",
+    "note": "Value contains view, which changes with the only state update that re-renders the provider, so the new object adds no extra renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/services/src/monitor/heartbeat.ts",
+    "line": 151,
+    "code": "d74c41374ff0",
+    "verdict": "fp",
+    "note": "monitorAuditSnapshot is a local digest (internal.ts:364); nothing to run concurrently."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/theme-store/src/theme-io.ts",
+    "line": 247,
+    "code": "054661f47a6e",
+    "verdict": "fp",
+    "note": "The tiny tokenizer stringifies each string literal once, which is linear in the source and required to build the output."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/services/src/webhook/delivery.ts",
+    "line": 351,
+    "code": "6ed37bd3b33f",
+    "verdict": "fp",
+    "note": "The loop is a bounded batch cleanup by design: select a page of ids then update them with inArray, which is the batching the rule asks for."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/notifications/opsgenie/src/index.ts",
+    "line": 100,
+    "code": "3ac9326c9b9b",
+    "verdict": "tp",
+    "note": "Close-alert fetch to OpsGenie has no signal or timeout, and nothing in the notification package adds one, so a hung upstream blocks the notification dispatch for the undici default."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/server/src/routes/slack/verify.ts",
+    "line": 82,
+    "code": "69b9235eb3cf",
+    "verdict": "fp",
+    "note": "The route runs after the Slack HMAC signature check at :75-78, so the body is Slack-signed and not attacker-controlled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/api/src/router/user.ts",
+    "line": 42,
+    "code": "934eb57e254e",
+    "verdict": "fp",
+    "note": "Best-effort Vercel domain release after the account is already deleted; the failure is logged with the domain and rethrowing would report failure for completed work."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/dashboard/src/components/forms/notifications/form.tsx",
+    "line": 80,
+    "code": "c51daf713220",
+    "verdict": "tp",
+    "note": "onSubmit is typed to return Promise<void> | void (form.tsx:53) but is called without await, so a rejection escapes the surrounding try/catch as an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/server/src/routes/rpc/handlers/notification/converters.ts",
+    "line": 316,
+    "code": "3b3d8977d5bb",
+    "verdict": "fp",
+    "note": "The failure is a stored-data parse error and the log names provider and message; a stack adds little for a JSON/zod parse and the function returns undefined deliberately."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/dashboard/src/lib/ai/create-ai-filter-handler.ts",
+    "line": 49,
+    "code": "330d60b506ac",
+    "verdict": "fp",
+    "note": "Line 49 already uses body?.query with a typeof string check and the length guard at :51 returns 400, so a missing query does not throw."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "packages/emails/emails/welcome.tsx",
+    "line": 55,
+    "code": "d3270f852a92",
+    "verdict": "fp",
+    "note": "The fragments are returned as items to Steps, which maps them itself at steps.tsx:27 and supplies its own keyed wrapper, so React never sees an unkeyed array."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/server/src/libs/background.ts",
+    "line": 48,
+    "code": "6b3c00b7c71c",
+    "verdict": "fp",
+    "note": "Test-only helper that drains the in-flight set of background tasks; the set is small and bounded by running tasks."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/notifications/opsgenie/src/index.ts",
+    "line": 34,
+    "code": "3ac9326c9b9b",
+    "verdict": "tp",
+    "note": "Alert POST to OpsGenie has no timeout, so a hung provider holds the alert dispatch open for the default undici limits."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/src/content/mdx-components/latency-chart-table.tsx",
+    "line": 26,
+    "code": "b2eb84b7c23a",
+    "verdict": "fp",
+    "note": "Reads a static JSON file under public/ at build or render time from the repo's own content, not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/tinybird/src/fetch.ts",
+    "line": 20,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "errorDetail is a best-effort extraction of an error message from an already failed response, falling back to the first 200 bytes of text (:21)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/dashboard/src/components/forms/components/update.tsx",
+    "line": 38,
+    "code": "6d62034ca98f",
+    "verdict": "fp",
+    "note": "refetchAndRemount takes two fixed refetch promises from the call sites (:48), not a data-sized collection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/notifications/pagerduty/src/index.ts",
+    "line": 81,
+    "code": "2e62c6657a38",
+    "verdict": "tp",
+    "note": "PagerDuty degraded-alert fetch has no timeout, so a hung events endpoint stalls the notification path."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/server/src/routes/slack/handler.ts",
+    "line": 1452,
+    "code": "91d52404c6db",
+    "verdict": "fp",
+    "note": "Best-effort reset of the Slack thread status after work is done; the failure is logged with channel context and nothing further depends on it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/server/src/routes/v1/monitors/run/post.ts",
+    "line": 178,
+    "code": "7dd1bd543b80",
+    "verdict": "fp",
+    "note": "allResult has one fetch per selected region, bounded by the fixed region list, and each fetch has a timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/server/src/routes/slack/oauth.ts",
+    "line": 98,
+    "code": "b52da3e03889",
+    "verdict": "tp",
+    "note": "Slack OAuth token exchange fetch has no timeout, so a stalled Slack response holds the user's callback request open."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/server/src/routes/slack/incident-slack.ts",
+    "line": 283,
+    "code": "5acb74ca3bad",
+    "verdict": "fp",
+    "note": "A follow-up Slack message after the main action completed; the failure is logged with incident id and does not affect the result."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/services/src/context.ts",
+    "line": 111,
+    "code": "911e37247a11",
+    "verdict": "fp",
+    "note": "batchReads takes a fixed tuple of queries from the caller, bounded by the call site, and the comment at :100 explains the transaction fallback."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/workflows/src/incident/index.ts",
+    "line": 16,
+    "code": "ce812fc4299c",
+    "verdict": "tp",
+    "note": "The cron secret is compared with !== so the comparison short-circuits; the endpoint is a network-reachable workflow service and should use timingSafeEqual."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/dashboard/src/app/login/page.tsx",
+    "line": 88,
+    "code": "31341b202a2c",
+    "verdict": "fp",
+    "note": "This is the sign-in action itself (signIn with a provider), which must be callable without a session."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "apps/status-page/src/components/status-page/floating-button.tsx",
+    "line": 228,
+    "code": "f76c10a0ed77",
+    "verdict": "fp",
+    "note": "Value is a page configuration preview token that only reveals a floating UI button on whitelisted hosts (:220-225), not a session or API credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/api/src/router/checker.ts",
+    "line": 516,
+    "code": "e816f625cff5",
+    "verdict": "fp",
+    "note": "fetch targets the fixed CHECKER_BASE_URL (checker.ts:31); the user URL only goes in the body, and the check is the product's purpose."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "packages/services/src/invitation/create.ts",
+    "line": 85,
+    "code": "4721e9b31dd2",
+    "verdict": "fp",
+    "note": "Logged only when NODE_ENV is exactly development (:83) for local invite convenience; the comment at :78-82 explains it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/workflow-preview.yml",
+    "line": 38,
+    "code": "c3d86f96db0f",
+    "verdict": "tp",
+    "note": "superfly/flyctl-actions/setup-flyctl@master is a third-party action on a mutable branch used in a workflow that handles staging secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/server/src/routes/public/unsubscribe.ts",
+    "line": 21,
+    "code": "c7f560924949",
+    "verdict": "fp",
+    "note": "The unsubscribe endpoint is not a credential endpoint: the token is a validated UUID (:25-30) and the server applies a global rate limit (index.ts:198)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/src/app/(ai)/mcp/status/route.ts",
+    "line": 159,
+    "code": "139b3a053fac",
+    "verdict": "fp",
+    "note": "The redirect target is a fixed path; request.url only supplies the origin, so the destination cannot be chosen by the caller."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/ssh-server/Dockerfile",
+    "line": 11,
+    "code": "36b81db51610",
+    "verdict": "tp",
+    "note": "The final debian image has no USER, so the SSH status server runs as root in the container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "packages/api/src/lib/page-password-rate-limit.ts",
+    "line": 29,
+    "code": "7202bd045ef7",
+    "verdict": "fp",
+    "note": "SHA-256 digest is used only to dedupe wrong-guess attempts in a rate-limit counter (:26-27), not to store a password for verification."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/workflows/src/cron/index.ts",
+    "line": 70,
+    "code": "ce812fc4299c",
+    "verdict": "tp",
+    "note": "The cron secret is compared with !== so the comparison short-circuits; the endpoint should use timingSafeEqual."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/dashboard/src/app/login/_components/actions.ts",
+    "line": 32,
+    "code": "c54fc0cddaab",
+    "verdict": "fp",
+    "note": "continueWithEmail is the sign-in entry point, and it has its own throttling and uniform error message (:20-22)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/api/src/router/checker.ts",
+    "line": 374,
+    "code": "841ae6dd6b01",
+    "verdict": "fp",
+    "note": "fetch targets the fixed CHECKER_BASE_URL; the user URL is only in the JSON body, so redirects are not followed against it by this client."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish-checker.yml",
+    "line": 50,
+    "code": "34af17e3556a",
+    "verdict": "tp",
+    "note": "docker/login-action@v3 is a third-party action on a mutable tag in a job with packages:write and id-token:write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/server/src/routes/oauth/index.ts",
+    "line": 189,
+    "code": "51f8a0eb305d",
+    "verdict": "fp",
+    "note": "The server applies a global rate-limit middleware to every route (index.ts:198, rate-limit.ts), and token exchange needs a valid code."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/src/app/(ai)/mcp/route.ts",
+    "line": 20,
+    "code": "a9c16e829002",
+    "verdict": "fp",
+    "note": "Redirect destination is a fixed path or constant URL (:15, :20) resolved against the request origin, not caller controlled."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/railway-proxy/Dockerfile",
+    "line": 1,
+    "code": "175db736b511",
+    "verdict": "tp",
+    "note": "The final golang:alpine stage has no USER, so the proxy runs as root in the container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/dashboard/src/app/login/page.tsx",
+    "line": 74,
+    "code": "31341b202a2c",
+    "verdict": "fp",
+    "note": "This is the GitHub sign-in action; it must work without a session."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/api/src/router/checker.ts",
+    "line": 473,
+    "code": "79bada1dcd63",
+    "verdict": "fp",
+    "note": "fetch targets the fixed CHECKER_BASE_URL; the user URL is only in the JSON body."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/proto-check.yml",
+    "line": 30,
+    "code": "b673623675ff",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v6 is a third-party action on a mutable tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/server/src/routes/oauth/index.ts",
+    "line": 165,
+    "code": "8ade563eefd1",
+    "verdict": "fp",
+    "note": "Dynamic client registration is public by design (RFC 7591) and the app applies a global rate limit (index.ts:198)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/dashboard/src/app/login/page.tsx",
+    "line": 103,
+    "code": "31341b202a2c",
+    "verdict": "fp",
+    "note": "This is the Google sign-in action; it must be callable without a session."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/api/src/router/checker.ts",
+    "line": 289,
+    "code": "9a622044fcb3",
+    "verdict": "fp",
+    "note": "fetch targets the fixed CHECKER_BASE_URL; the user URL is only in the body, and :281 blocks self-requests."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/workflow-preview.yml",
+    "line": 75,
+    "code": "9540934e178c",
+    "verdict": "tp",
+    "note": "strumwolf/delete-deployment-environment@v2 is a third-party action on a mutable tag, given a GITHUB_TOKEN."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/dashboard/src/components/common/copy-row.tsx",
+    "line": 20,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Click-to-copy on a div has no tabIndex, role or key handler, so keyboard and screen reader users cannot copy the value."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/components/blocks/status-timestamp.tsx",
+    "line": 348,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The row's only copy action is a div click handler with no keyboard or role support."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/components/data-table-filters/data-table-infinite/hover-card-timestamp.tsx",
+    "line": 77,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Click-to-copy handled on a div with no keyboard path; the icon inside is not a button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/status-page/src/components/content/timestamp-hover-card.tsx",
+    "line": 101,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Click-to-copy handled on a div with no keyboard path; the icon inside is not a button."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/notifications/google-chat/src/index.test.ts",
+    "line": 110,
+    "code": "bdb2817a7a07",
+    "verdict": "tp",
+    "note": "@ts-expect-error with no explanation on the monitor argument; a reader cannot tell what mismatch the mock hides."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "apps/workflows/src/scripts/tinybird.ts",
+    "line": 84,
+    "code": "1b523582ec4d",
+    "verdict": "fp",
+    "note": "The unused main is deliberately left as a hand-run script, with a directive at :83 explaining that the call is uncommented to run it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/server/src/routes/slack/incident-events.ts",
+    "line": 255,
+    "code": "53b8a850c8fd",
+    "verdict": "tp",
+    "note": "Function returns a .then().catch() chain from an async function, mixing styles; a try/catch around await would read top to bottom."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/ui/src/lib/data-table-filters/store/schema/index.ts",
+    "line": 2,
+    "code": "0591622337ad",
+    "verdict": "fp",
+    "note": "InferSchemaType is re-exported by the export type block at :25-29, so the import is used."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "tooling/oxlint/check-fixtures.mts",
+    "line": 130,
+    "code": "20731c514bae",
+    "verdict": "fp",
+    "note": "Plain CLI check script reporting fixture mismatches to stderr before exit(1); structured logging does not apply."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "packages/tracker/src/mock.ts",
+    "line": 1,
+    "code": "a7d81e9df274",
+    "verdict": "tp",
+    "note": "Nothing imports mock.ts (only itself references mockMonitor), so it is dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "apps/web/src/content/utils/index.ts",
+    "line": 117,
+    "code": "3459e9b6f1c5",
+    "verdict": "tp",
+    "note": "getToolingPage has no caller anywhere in the repo; only getToolingPages is used."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/tinybird/src/client.ts",
+    "line": 464,
+    "code": "6938d2be4075",
+    "verdict": "tp",
+    "note": "OSTinybird has 209 methods in one class, a facade over every pipe that is hard to navigate and review."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/checker/proto/private_location/v1/assertions.pb.go",
+    "line": 399,
+    "code": "96d38d75c37d",
+    "verdict": "fp",
+    "note": "Generated protobuf code; ProtoReflect bodies are identical by construction and the file is regenerated, not hand-maintained."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/dashboard/src/lib/composition.ts",
+    "line": 17,
+    "code": "94c624f8713c",
+    "verdict": "fp",
+    "note": "Cast of a generic event to the DOM Event to read defaultPrevented, copied from the Radix composeEventHandlers pattern."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/ui/src/components/ui/sidebar.tsx",
+    "line": 1,
+    "code": "8907792eb084",
+    "verdict": "fp",
+    "note": "Vendored shadcn sidebar component at 663 lines, kept close to upstream; splitting it would diverge from the source."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/server/src/routes/rpc/handlers/notification/converters.ts",
+    "line": 142,
+    "code": "7b99e262d991",
+    "verdict": "fp",
+    "note": "dbDataToProto is a flat switch mapping each provider to its data shape; the branches are independent and read linearly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/header-analysis/src/cdn/detect-cdn.ts",
+    "line": 155,
+    "code": "137cb7940915",
+    "verdict": "tp",
+    "note": "The for/for/if nesting reaches four levels at :155 inside the fingerprint loop; extracting the contains matching would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/checker/pkg/otel/otel.go",
+    "line": 91,
+    "code": "6448bbb12da9",
+    "verdict": "fp",
+    "note": "recordGauge is a thin wrapper that delegates to recordGaugeWithUnit with a fixed unit; the parameters mirror the OTel API."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/notifications/discord/src/index.test.ts",
+    "line": 100,
+    "code": "bdb2817a7a07",
+    "verdict": "tp",
+    "note": "@ts-expect-error with no explanation on the monitor argument in the test."
+  }
+]

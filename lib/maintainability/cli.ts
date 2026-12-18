@@ -23,6 +23,7 @@ import type { BaselineFiltered, BaselineWritten } from '../shared/types/baseline
 import type { BaselineFlagOptions } from '../shared/types/baseline.js';
 import type { OutputFormat } from '../shared/types/report-formats.js';
 import type { LoadwiseSettings } from '../shared/types/settings.js';
+import { hiddenFindingsLine, printFindingSections } from '../shared/reporting/needs-review.js';
 import type { ChangedRanges } from '../shared/types/changed-lines.js';
 import type { SourceLocation } from './types/polyglot-scan.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
@@ -105,7 +106,7 @@ const help = `Usage:
 Scan options
   --workspace <name|path>  --config <policy-file>  --loadwise-config <file>
   --staged | --changed-since <git-ref>  --ignore <rule-id>
-  --json | --format <text|json|sarif|github>  --include-contextual
+  --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
   --min-impact <low|medium|high|critical>  --fail-on <all|contract>
   --baseline [file] | --write-baseline [file]
   --fix [--yes | --only <ids>] [--no-comments] [--no-format]
@@ -417,15 +418,22 @@ async function printTextReport(
   // Terminal file links resolve from the shell directory, which may be outside the scanned project.
   const location: PrintLocation = ({ file, line, column }) =>
     `${file ? relativePosix(cwd, path.resolve(root, file)) : file}:${line}:${column}`;
-  for (const group of groupByReason(report.findings, findingReason)) {
-    if (group.length === 1) printFinding(group[0], printedRules, fixCommand, location);
-    else printFindingGroup(group, printedRules, fixCommand, location);
-  }
+  printFindingSections(
+    report.findings,
+    values['include-contextual'],
+    (shown) => {
+      for (const group of groupByReason(shown, findingReason)) {
+        if (group.length === 1) printFinding(group[0], printedRules, fixCommand, location);
+        else printFindingGroup(group, printedRules, fixCommand, location);
+      }
+    },
+    printTerminalLine,
+  );
   printTerminalLine(
     `${report.mode === 'source' ? report.scannedFiles : report.graphFiles} ${report.mode} file(s), ${report.findings.length} finding(s), ${report.contractFindingCount} contract finding(s).`,
   );
   if (report.contextualFindingCount && !values['include-contextual'])
-    printTerminalLine(`${report.contextualFindingCount} contextual finding(s) available with --include-contextual.`);
+    printTerminalLine(hiddenFindingsLine(report.contextualFindingCount, { triage: true }));
   const warningNote = settings.warningNote(report.findings);
   if (warningNote) printTerminalLine(warningNote);
   if (baseline) {
@@ -553,7 +561,9 @@ async function main(args: string[]): Promise<number> {
   if (report.mode === 'source' && !changes) notifyEditor(root);
   const isContract =
     failOn === 'all' ? undefined : (finding: Finding) => contractRules.maintainability.has(finding.ruleId);
-  return exitCodeWithSkips(report, settings.exitCount(report.findings, isContract) ? 1 : 0);
+  // Maintainability contract rules show their contextual findings without --include-contextual (filterAdvisories).
+  const isShownWithoutContextual = (finding: Finding) => contractRules.maintainability.has(finding.ruleId);
+  return exitCodeWithSkips(report, settings.exitCount(report.findings, isContract, isShownWithoutContextual) ? 1 : 0);
 }
 
 export { main };

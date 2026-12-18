@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "examples/form-builder/src/components/RichText/serialize.tsx",
     "line": 85,
+    "code": "bf8a8a09c871",
     "verdict": "tp",
     "note": "five nested levels in the serializer"
   },
@@ -12,6 +13,7 @@
     "ruleId": "duplicate-implementation",
     "file": ".agents/skills/record-pr-demo/scripts/prepare-demo.mjs",
     "line": 502,
+    "code": "da016f96b2aa",
     "verdict": "tp",
     "note": "parseTiming duplicated across demo scripts"
   },
@@ -20,6 +22,7 @@
     "ruleId": "high-branch-complexity",
     "file": "examples/form-builder/src/components/RichText/serialize.tsx",
     "line": 34,
+    "code": "d21fc8885819",
     "verdict": "tp",
     "note": "serializer map callback has branch complexity 16"
   },
@@ -28,6 +31,7 @@
     "ruleId": "large-class",
     "file": "packages/payload/src/index.ts",
     "line": 503,
+    "code": "9b39f23222a1",
     "verdict": "tp",
     "note": "BasePayload has 37 methods"
   },
@@ -36,6 +40,7 @@
     "ruleId": "large-module",
     "file": ".agents/skills/record-pr-demo/scripts/record-demo.mjs",
     "line": 1,
+    "code": "def3b33cd118",
     "verdict": "tp",
     "note": "739 lines of code"
   },
@@ -44,6 +49,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "packages/payload/src/database/getLocalizedPaths.ts",
     "line": 238,
+    "code": "3200f60b68d2",
     "verdict": "fp",
     "note": "copy runs at most once per call"
   },
@@ -52,6 +58,7 @@
     "ruleId": "service-query-in-loop",
     "file": "packages/payload/src/hierarchy/resolveHierarchyCollections.ts",
     "line": 262,
+    "code": "ccb0d0b5c954",
     "verdict": "missed",
     "note": "findByID per id inside a loop"
   },
@@ -60,6 +67,7 @@
     "ruleId": "cors-credentials-any-origin",
     "file": "packages/payload/src/utilities/headersWithCors.ts",
     "line": 50,
+    "code": "8206dbb69469",
     "verdict": "fp",
     "note": "only reached when the origin is in the allowlist"
   },
@@ -68,6 +76,7 @@
     "ruleId": "hardcoded-secret",
     "file": "packages/translations/src/languages/de.ts",
     "line": 10,
+    "code": "522d3be2afdf",
     "verdict": "fp",
     "note": "German UI label, not a credential"
   },
@@ -76,6 +85,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-cloud-storage/.env.emulated",
     "line": 4,
+    "code": "2036ab0b0131",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -84,6 +94,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-cloud-storage/.env.emulated",
     "line": 13,
+    "code": "78ec3209e4e5",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -92,6 +103,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-cloud-storage/.env.emulated",
     "line": 14,
+    "code": "d67e12a49497",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -100,6 +112,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-cloud-storage/.env.emulated",
     "line": 25,
+    "code": "c5c20c1f9c16",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -108,6 +121,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-cloud-storage/.env.emulated",
     "line": 26,
+    "code": "9e129d1123f5",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -116,6 +130,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-import-export/.env.emulated",
     "line": 4,
+    "code": "2036ab0b0131",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -124,6 +139,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-import-export/.env.emulated",
     "line": 13,
+    "code": "78ec3209e4e5",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -132,6 +148,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-import-export/.env.emulated",
     "line": 14,
+    "code": "d67e12a49497",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -140,6 +157,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-import-export/.env.emulated",
     "line": 25,
+    "code": "c5c20c1f9c16",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -148,6 +166,7 @@
     "ruleId": "committed-secret",
     "file": "test/plugin-import-export/.env.emulated",
     "line": 26,
+    "code": "9e129d1123f5",
     "verdict": "fp",
     "note": "sample local emulator credentials for docker-compose tests"
   },
@@ -156,6 +175,7 @@
     "ruleId": "node-sync-process-in-async",
     "file": "scripts/build-generated-templates.ts",
     "line": 34,
+    "code": "d22bc1dffc4e",
     "verdict": "fp",
     "note": "one-off build CLI script running pnpm build sequentially"
   },
@@ -164,6 +184,7 @@
     "ruleId": "react-fetch-in-effect-no-abort",
     "file": "packages/admin-bar/src/AdminBar.tsx",
     "line": 43,
+    "code": "469f74d3518a",
     "verdict": "tp",
     "note": "fetch in useEffect without AbortController cleanup"
   },
@@ -172,6 +193,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/storage-s3/src/index.ts",
     "line": 127,
+    "code": "ed81c20f2f59",
     "verdict": "fp",
     "note": "caches one S3 client per configured storage bucket rather than unbounded user input"
   },
@@ -180,6 +202,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "packages/drizzle/tsconfig.json",
     "line": 5,
+    "code": "41b1c959b3ff",
     "verdict": "tp",
     "note": "The server-side Drizzle package config overrides shared strict mode to false and marks the setting for removal."
   },
@@ -188,6 +211,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/db-d1-sqlite/src/connect.ts",
     "line": 63,
+    "code": "c94adf696275",
     "verdict": "tp",
     "note": "The SQLite connection uses a double cast to give pushDevSchema a DrizzleAdapter, bypassing a checked assignment from the connection object."
   },
@@ -196,6 +220,7 @@
     "ruleId": "unused-import",
     "file": "packages/create-payload-app/src/lib/ast/utils.ts",
     "line": 3,
+    "code": "7e57d44fb22b",
     "verdict": "tp",
     "note": "existsSync appears only in its import; the AST utilities make no call or reference to that binding."
   },
@@ -204,6 +229,7 @@
     "ruleId": "unused-local-variable",
     "file": "packages/plugin-ecommerce/src/payments/adapters/stripe/initiatePayment.ts",
     "line": 106,
+    "code": "8f80112e363d",
     "verdict": "tp",
     "note": "Creating the transaction is intentional, but its returned value is bound to transaction and never read."
   },
@@ -212,6 +238,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "packages/db-mongodb/src/findGlobal.ts",
     "line": 40,
+    "code": "4598d67c727c",
     "verdict": "fp",
     "note": "The third argument to Model.findOne is declared above with lean: true, so this read does not hydrate a document."
   },
@@ -220,6 +247,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "packages/db-mongodb/src/queries/buildSearchParams.ts",
     "line": 361,
+    "code": "55784be72df5",
     "verdict": "fp",
     "note": "The second argument is a projection. The hydrated rows are mapped to IDs for a predicate, while each returned result binding belongs to a different branch."
   },
@@ -228,6 +256,7 @@
     "ruleId": "mongoose-missing-lean",
     "file": "packages/db-mongodb/src/updateMany.ts",
     "line": 134,
+    "code": "f780fc5009e3",
     "verdict": "fp",
     "note": "The result read spreads findOptions. That object explicitly sets lean: true before adding only the sort for this call."
   },
@@ -236,6 +265,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/db-mongodb/src/findDistinct.ts",
     "line": 281,
+    "code": "6ed8b3c818df",
     "verdict": "fp",
     "note": "findDistinct serializes aggregation group keys for API output, converting Mongo ObjectIds nested in distinct relationship values. Keeping their BSON types would change the depth-zero relationship result."
   },
@@ -244,6 +274,7 @@
     "ruleId": "json-roundtrip-clone",
     "file": "packages/db-mongodb/src/utilities/transform.ts",
     "line": 165,
+    "code": "c508c2b062ab",
     "verdict": "fp",
     "note": "The round trip normalizes polymorphic join documents for API output where nested BSON fields are not known. The preceding branch explicitly performs equivalent string conversion for bare ObjectIds."
   },
@@ -252,6 +283,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "packages/richtext-lexical/src/utilities/jsx/jsx.ts",
     "line": 42,
+    "code": "d4a9f1fecffa",
     "verdict": "fp",
     "note": "The replacer runs inside JSON.stringify for array and object props. The final JSON string representation escapes backslashes and delimiters."
   },
@@ -260,6 +292,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/db-mongodb/src/models/buildSchema.ts",
     "line": 699,
+    "code": "327ee60e0e87",
     "verdict": "fp",
     "note": "The locale schema map is built from configured language codes for a single field."
   },
@@ -268,6 +301,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/db-mongodb/src/models/buildSchema.ts",
     "line": 969,
+    "code": "327ee60e0e87",
     "verdict": "fp",
     "note": "This alternative field-schema branch also copies a locale map with one entry per configured language."
   },
@@ -276,6 +310,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/drizzle/src/utilities/validateExistingBlockIsIdentical.ts",
     "line": 39,
+    "code": "70bf3624c725",
     "verdict": "fp",
     "note": "Recurses over declared child fields while checking one block schema, independent of stored block count."
   },
@@ -284,6 +319,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/drizzle/src/utilities/validateExistingBlockIsIdentical.ts",
     "line": 54,
+    "code": "259671d2bc0e",
     "verdict": "fp",
     "note": "The copied field list merges declared tab definitions for a single block schema comparison."
   },
@@ -292,6 +328,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/storage-s3/src/index.ts",
     "line": 145,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "S3 adapter setup builds a configuration map from the configured collection slugs rather than uploaded objects."
   },
@@ -300,6 +337,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/storage-s3/src/index.ts",
     "line": 182,
+    "code": "c9ffb7a4633a",
     "verdict": "fp",
     "note": "The storage configuration is normalized per declared collection at plugin setup, independent of file volume."
   },
@@ -308,6 +346,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/elements/FieldSelect/reduceFieldOptions.ts",
     "line": 148,
+    "code": "259671d2bc0e",
     "verdict": "fp",
     "note": "Flattens configured tabs for one schema field when constructing the field selector."
   },
@@ -316,6 +355,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/elements/WhereBuilder/Condition/Relationship/optionsReducer.ts",
     "line": 31,
+    "code": "89dcb331c889",
     "verdict": "fp",
     "note": "The WhereBuilder relationship fetch sets maxResultsPerRequest to 10 and reduces data.docs from that page only."
   },
@@ -324,6 +364,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/elements/WhereBuilder/Condition/Relationship/optionsReducer.ts",
     "line": 53,
+    "code": "89dcb331c889",
     "verdict": "fp",
     "note": "The grouped WhereBuilder branch also reduces a single page of at most ten document options."
   },
@@ -332,6 +373,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/fields/Relationship/createRelationMap.ts",
     "line": 16,
+    "code": "2407f99a54fc",
     "verdict": "fp",
     "note": "This initializes arrays for the relationTo collection types configured on a field. The reducer does not process the related records."
   },
@@ -340,6 +382,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/fields/Relationship/optionsReducer.ts",
     "line": 55,
+    "code": "2a5f2eb45b3a",
     "verdict": "tp",
     "note": "The ADD action from Relationship/Input fetches up to idsToLoad.length documents and spreads earlier options for each one. This can exceed the ordinary ten-row search page."
   },
@@ -348,6 +391,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/forms/Form/rows.ts",
     "line": 40,
+    "code": "7fb6acb2211a",
     "verdict": "tp",
     "note": "A form row can contain nested indexed fields. Each subpath spreads all previously flattened subfields of that row."
   },
@@ -356,6 +400,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/ui/src/providers/TableColumns/getInitialColumns.ts",
     "line": 23,
+    "code": "e9e168b036d3",
     "verdict": "fp",
     "note": "The reducer flattens the configured tabs of a schema to derive initial admin columns, independently of listed records."
   },
@@ -364,6 +409,7 @@
     "ruleId": "orm-unfiltered-write",
     "file": "packages/db-mongodb/src/connect.ts",
     "line": 59,
+    "code": "1f64bfbb89a6",
     "verdict": "fp",
     "note": "The explicitly selected useAlternativeDropDatabase implementation emulates Firestore database removal by deleting all documents in every collection. Filtering those deletes would leave records behind."
   },
@@ -372,6 +418,7 @@
     "ruleId": "unreachable-code",
     "file": "packages/drizzle/src/queries/getTableColumnFromPath.ts",
     "line": 589,
+    "code": "4f9cac8dbc4c",
     "verdict": "tp",
     "note": "The recursive getTableColumnFromPath call is returned unconditionally at line 572. The following break in the same case is unreachable."
   },
@@ -380,6 +427,7 @@
     "ruleId": "unused-local-function",
     "file": "test/lexical/collections/Lexical/e2e/blocks/e2e.spec.ts",
     "line": 2047,
+    "code": "70ee4c90eaff",
     "verdict": "tp",
     "note": "dismissStaleDataModal occurs only at its local declaration in the Playwright spec. No test calls it."
   },
@@ -388,6 +436,7 @@
     "ruleId": "explicit-any",
     "file": "packages/payload/src/admin/elements/WithServerSideProps.ts",
     "line": 6,
+    "code": "850ac366a7b7",
     "verdict": "tp",
     "note": "The string index signature permits arbitrary prop values."
   },
@@ -396,6 +445,7 @@
     "ruleId": "explicit-any",
     "file": "packages/payload/src/utilities/deepMerge.ts",
     "line": 4,
+    "code": "87aaf0061e53",
     "verdict": "tp",
     "note": "cloneUnlessOtherwiseSpecified returns any."
   },
@@ -404,6 +454,7 @@
     "ruleId": "double-type-assertion",
     "file": "packages/plugin-mcp/src/defineTool.ts",
     "line": 29,
+    "code": "c40293a0e5fb",
     "verdict": "tp",
     "note": "The handler object passes through unknown to CollectionTool."
   },
@@ -412,6 +463,7 @@
     "ruleId": "large-module",
     "file": "test/hierarchy/payload-types.ts",
     "line": 1,
+    "code": "bf4a71a6fa46",
     "verdict": "fp",
     "note": "The file header explicitly identifies these declarations as generated by Payload."
   },
@@ -420,6 +472,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/drizzle/src/transform/write/traverseFields.ts",
     "line": 246,
+    "code": "a4dfb5114784",
     "verdict": "tp",
     "note": "Field type, localization, push mode and array initialization form four nested checks."
   },
@@ -428,6 +481,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/payload/src/utilities/mergeLocalizedData.ts",
     "line": 335,
+    "code": "9877bd0bcbfc",
     "verdict": "tp",
     "note": "mergeLocalizedData reaches ten levels through field, tab and locale processing."
   },
@@ -436,6 +490,7 @@
     "ruleId": "high-branch-complexity",
     "file": "packages/create-payload-app/src/lib/ast/package-json.ts",
     "line": 67,
+    "code": "343d8c87035b",
     "verdict": "tp",
     "note": "transformPackageJson has eleven ifs and three loops."
   },
@@ -444,6 +499,7 @@
     "ruleId": "duplicate-implementation",
     "file": "templates/website/src/Footer/Component.tsx",
     "line": 9,
+    "code": "d156cc19b1e7",
     "verdict": "tp",
     "note": "Footer has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -452,6 +508,7 @@
     "ruleId": "duplicate-implementation",
     "file": "test/live-preview/app/live-preview/_components/CollectionArchive/PopulateBySelection/index.tsx",
     "line": 16,
+    "code": "96a30a3cc3fe",
     "verdict": "tp",
     "note": "CollectionArchiveBySelection has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -460,6 +517,7 @@
     "ruleId": "swallowed-error",
     "file": "tools/releaser/src/utils/generateReleaseNotes.ts",
     "line": 401,
+    "code": "cb69dcf8e1a4",
     "verdict": "tp",
     "note": "The release notes generator logs its rejection and sets no failing exit status."
   },
@@ -468,6 +526,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/payload/bin.js",
     "line": 45,
+    "code": "7ac75a5da41e",
     "verdict": "fp",
     "note": "The optional compiler registration logs installation guidance and continues with normal startup."
   },
@@ -476,6 +535,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/ui/src/providers/UploadSessions/index.tsx",
     "line": 536,
+    "code": "ab0d4170cc50",
     "verdict": "fp",
     "note": "The rejection observer prevents an unhandled rejection while the original failure promise is still returned."
   },
@@ -484,6 +544,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/elements/Hierarchy/Tree/TreeFocusContext.tsx",
     "line": 101,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "Tree focus state and registration functions receive a fresh context wrapper per render."
   },
@@ -492,6 +553,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/providers/TableColumns/index.tsx",
     "line": 104,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "Table column provider wraps column state and handlers in a fresh object."
   },
@@ -500,6 +562,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/providers/ClientFunction/index.tsx",
     "line": 39,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The client registration context wraps both functions in a new provider value each time."
   },
@@ -508,6 +571,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/elements/StepNav/context.tsx",
     "line": 23,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The step navigation provider wraps its setter and value in an inline object."
   },
@@ -516,6 +580,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/providers/DocumentTitle/index.tsx",
     "line": 59,
+    "code": "58bedd21679f",
     "verdict": "tp",
     "note": "The document title provider rebuilds the object around title state and its setter."
   },
@@ -524,6 +589,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/providers/ClickOutside/index.tsx",
     "line": 32,
+    "code": "9db774b247f9",
     "verdict": "tp",
     "note": "ClickOutsideContext creates an inline wrapper for register and unregister."
   },
@@ -532,6 +598,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "packages/ui/src/providers/Translation/index.tsx",
     "line": 86,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "TranslationContext creates both a new wrapper and an inline locale object."
   }

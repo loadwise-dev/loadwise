@@ -1,0 +1,30 @@
+{
+  "repo": "dittofeed",
+  "commit": "91277939a9afcee797ab2562025f6b02d823b00c",
+  "checker": "a11y",
+  "status": "incomplete scan (1 skipped file)",
+  "skippedFiles": 1,
+  "findings": [
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/emailo/src/components/panels/colorpicker.tsx",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/emailo/src/tipTapExtensions/image.tsx",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/emailo/src/tipTapExtensions/image.tsx",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

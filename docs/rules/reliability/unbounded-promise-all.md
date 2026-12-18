@@ -20,7 +20,11 @@ The rule skips an unchanged local result when the awaited helper returns only sc
 
 A fresh local promise array also stays quiet when only fixed, non-spread `push` statements can reach it and their conservative total stays within the existing small-list limit. Escapes and appends in loops or callbacks keep the warning.
 
-Check whether the collection is fixed by configuration. A short imported list of literal keys or a collection injected by NestJS can appear with `--include-contextual`. Verify its runtime size before relying on that classification.
+Check whether the collection is fixed by configuration. A short imported list of literal keys or a collection injected by NestJS can appear with `--all-findings`. Verify its runtime size before relying on that classification.
+
+A finding is marked `confidence: "confirmed"` when the input maps database rows or request input that nothing limits, and the type of each mapped item is a promise or other thenable produced by a call that does work, not `Promise.resolve`. Confirmation sets review priority, not visibility: while the rule is hidden by default, a confirmed finding stays hidden too and is listed first once you include the rule's findings.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

@@ -7,6 +7,9 @@ import type { AccessibilityPolicy, RuleOptions, RuleOptionValue, SecurityPolicy 
 export type ImpactLevel = 'low' | 'medium' | 'high' | 'critical';
 export type Pillar = 'perf' | 'rel' | 'maint' | 'sec' | 'a11y';
 
+/** Whether a generated fix preserves behaviour ('safe') or may change it and needs review ('unsafe'). */
+export type FixSafety = 'safe' | 'unsafe';
+
 /** One change of a fix as it appears on a reported finding. */
 export interface FixChange {
   file: string;
@@ -29,6 +32,10 @@ export interface FindingFix {
   sourceSnapshot?: FixSourceSnapshot;
   note?: string;
   requiresReview?: boolean;
+  /** 'unsafe' fixes may change behaviour; `--apply` skips them and `--unsafe-fixes` opts in. Always set with requiresReview. */
+  safety?: FixSafety;
+  /** Why an unsafe fix needs review, when the rule is classified in fix-safety-tiers.ts. */
+  safetyReason?: string;
   /** The bulk fix command leaves this edit pending until the finding is selected by ID. */
   requiresExplicitSelection?: boolean;
   comment?: string;

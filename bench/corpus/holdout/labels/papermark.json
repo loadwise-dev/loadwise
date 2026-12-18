@@ -1,0 +1,992 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "components/analytics/links-table.tsx",
+    "line": 297,
+    "code": "2cb9db6b0dce",
+    "verdict": "tp",
+    "note": "UpgradeOrExportButton is redefined every render of the table component, so the UpgradeButton/Button subtree remounts on each state change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "lib/signing/agreements.ts",
+    "line": 507,
+    "code": "777a5347e5ea",
+    "verdict": "fp",
+    "note": "Map is keyed by teamId and holds two folder ids per entry with a TTL check at line 477; key space is the number of teams, tiny per entry."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "components/ui/form-hook.tsx",
+    "line": 84,
+    "code": "0a00433d484d",
+    "verdict": "fp",
+    "note": "FormItem only renders {id} from a stable useId and its children re-render with it anyway, so the fresh object adds no real cost (standard shadcn form)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "prisma/schema/link.prisma",
+    "line": 53,
+    "code": "56e21a166243",
+    "verdict": "tp",
+    "note": "Link is a large table and groupId (line 53) has no index in link.prisma:119-125, so ViewerGroup deletes with onDelete SetNull scan Link."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "lib/api/notification-helper.ts",
+    "line": 45,
+    "code": "5bff6929e084",
+    "verdict": "tp",
+    "note": "Awaits one fetch per viewerId in sequence, so inviting many dataroom viewers costs the sum of all request latencies."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-list-query",
+    "file": "pages/api/teams/[teamId]/tokens/index.ts",
+    "line": 64,
+    "code": "72869bf58861",
+    "verdict": "fp",
+    "note": "Lists dashboard API tokens of a single team; the table per team is a handful of rows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "external-call-in-transaction",
+    "file": "pages/api/teams/[teamId]/enable-advanced-mode.ts",
+    "line": 117,
+    "code": "5bff6929e084",
+    "verdict": "tp",
+    "note": "fetch to /api/revalidate at line 117 runs inside the tx.document callback, holding the interactive transaction open for each document's HTTP round trip."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "lib/trigger/pdf-to-image-route.ts",
+    "line": 213,
+    "code": "b57720af58bb",
+    "verdict": "fp",
+    "note": "The body differs on every iteration (pageNumber: currentPage), so stringify cannot be hoisted out of the loop."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "ee/features/conversations/pages/faq-overview.tsx",
+    "line": 446,
+    "code": "0a79dfdb6406",
+    "verdict": "fp",
+    "note": "DropdownMenuItem in an authenticated dashboard menu; SEO discovery is irrelevant and menu items are not link targets."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema/schema.prisma",
+    "line": 547,
+    "code": "061851c0fee5",
+    "verdict": "tp",
+    "note": "@@index([id]) on Tag duplicates the primary key at schema.prisma:551-style @id and only adds write cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "ee/features/conversations/api/team-conversations-route.ts",
+    "line": 689,
+    "code": "41ec1c931764",
+    "verdict": "fp",
+    "note": "CSV export of a dataroom needs every FAQ column; the list is an export, not a list view, so the full include is used."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "ee/features/templates/api/datarooms/generate.ts",
+    "line": 136,
+    "code": "ff7ddc9c4a05",
+    "verdict": "fp",
+    "note": "Recursive folder creation needs each created folder's id as the next parentId, so the sequential create inside the transaction is required."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "app/(ee)/api/teams/[teamId]/datarooms/[id]/freeze/route.ts",
+    "line": 182,
+    "code": "aa231cde0ed5",
+    "verdict": "tp",
+    "note": "Link has no index starting with dataroomId (link.prisma indexes at 119-125), and freeze filters Link by dataroomId on a large table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "components/documents/export-visits-modal.tsx",
+    "line": 55,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "Runs once when the modal opens with deps [teamId, document.id] and only sets state; no meaningful race or stale-update risk."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "pages/api/teams/[teamId]/invitations/resend.ts",
+    "line": 32,
+    "code": "3a2896311894",
+    "verdict": "fp",
+    "note": "userTeam row is a single unique lookup; notificationPreferences is a small JSON blob, so loading it costs nothing noticeable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "components/view/dataroom/viewer-download-progress-modal.tsx",
+    "line": 155,
+    "code": "6b9760da99ef",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at lines 156-161 that clears pollRef.current, so the interval is torn down."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "components/billing/upgrade-plan-container.tsx",
+    "line": 196,
+    "code": "e25fa51f3023",
+    "verdict": "tp",
+    "note": "BillingPortalItem is recreated per render of the dropdown parent, remounting the menu item and losing focus/hover state."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "components/view/dataroom/introduction-modal.tsx",
+    "line": 281,
+    "code": "0188151dcd5c",
+    "verdict": "fp",
+    "note": "Provider value changes when state changes anyway and there are few consumers; the extra rerender is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "prisma/schema/conversation.prisma",
+    "line": 284,
+    "code": "3a7971e20b84",
+    "verdict": "fp",
+    "note": "DataroomFaqItem is a small per-dataroom table and Message deletions are rare, so the missing FK index has no practical cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-list-query",
+    "file": "pages/api/teams/[teamId]/datarooms/[id]/folders/index.ts",
+    "line": 364,
+    "code": "56f35c506e52",
+    "verdict": "fp",
+    "note": "Returns the folder tree of one dataroom (scoped by dataroomId) which the UI needs in full; bounded by a single dataroom."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "pages/documents/new.tsx",
+    "line": 43,
+    "code": "9c122355d582",
+    "verdict": "fp",
+    "note": "Skip button in an onboarding page for authenticated users; SEO and open-in-new-tab are not relevant here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema/conversation.prisma",
+    "line": 81,
+    "code": "841bf5d24d87",
+    "verdict": "tp",
+    "note": "unique([questionId, recipientViewerId]) at conversation.prisma:74 already serves questionId lookups, so the separate index is redundant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "ee/features/conversations/api/conversations-route.ts",
+    "line": 30,
+    "code": "63fec0a29e07",
+    "verdict": "tp",
+    "note": "include loads whole dataroom row and all messages and document for every conversation of a viewer, far more than the list shows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "pages/api/teams/[teamId]/datarooms/[id]/folders/parents/[...name].ts",
+    "line": 61,
+    "code": "6b23f5137bc7",
+    "verdict": "fp",
+    "note": "Loop is over path segments of a folder URL (a few levels deep) and each step depends on the prior folder existing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "pages/api/teams/[teamId]/invitations/index.ts",
+    "line": 41,
+    "code": "b0dbb63a11b7",
+    "verdict": "fp",
+    "note": "Invitations per team are a few pending rows, so scanning by teamId is not a real cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "context/pending-uploads-context.tsx",
+    "line": 91,
+    "code": "5c9c87dc1600",
+    "verdict": "fp",
+    "note": "One-shot mount fetch guarded by fetchedRef.current at line 86, so no re-trigger race exists."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "lib/api/views/send-webhook-event.ts",
+    "line": 65,
+    "code": "082a5678f7b0",
+    "verdict": "fp",
+    "note": "Whole link row is passed to the webhook payload builder, so the columns are used; single-row lookup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "components/datarooms/download-progress-modal.tsx",
+    "line": 205,
+    "code": "c27ac77bcff4",
+    "verdict": "fp",
+    "note": "Effect returns a cleanup at lines 208-212 that clears pollIntervalRef, so the interval is released."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "pages/datarooms/[id]/groups/index.tsx",
+    "line": 33,
+    "code": "47d97a6d4794",
+    "verdict": "tp",
+    "note": "ButtonComponent is defined in the page component and rendered as an element, so UpgradePlanModal state resets on every render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "components/ui/carousel.tsx",
+    "line": 126,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "Standard shadcn carousel provider; value changes with carousel state anyway and consumers are the slides."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "pages/api/mupdf/annotate-document.ts",
+    "line": 26,
+    "code": "ecf3e6dc50e8",
+    "verdict": "fp",
+    "note": "Catch is on new URL(); the caught TypeError carries no information beyond the replacement 'Invalid URL format' message."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "components/datarooms/actions/remove-document-modal.tsx",
+    "line": 52,
+    "code": "dbc1ccda0dc9",
+    "verdict": "fp",
+    "note": "The whole async executor body is inside try/catch and the catch calls reject (line 93-ish), so rejections are forwarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "pages/api/analytics/index.ts",
+    "line": 620,
+    "code": "b2c1c7d55fd0",
+    "verdict": "tp",
+    "note": "views has no take limit and each view triggers a getViewPageDuration call, so a team with many views fans out unbounded requests."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "lib/integrations/slack/client.ts",
+    "line": 229,
+    "code": "43ebba31f058",
+    "verdict": "fp",
+    "note": "data.ok is checked at line 227 before reading channels, and Slack returns channels whenever ok is true."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "pages/api/teams/[teamId]/notifications/preferences.ts",
+    "line": 64,
+    "code": "5f1e0e77036d",
+    "verdict": "tp",
+    "note": "handleGet at line 64 is returned without await and has no internal try/catch, so its rejection bypasses the handler's catch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "pages/api/teams/[teamId]/datarooms/[id]/visitors/index.ts",
+    "line": 78,
+    "code": "ab6fd71c22f9",
+    "verdict": "tp",
+    "note": "Math.max(NaN,1) stays NaN in getVisitors (get-visitors.ts:180-181), so ?page=abc gives NaN offsets and a 500 from the query."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "lib/documents/move-folder.ts",
+    "line": 55,
+    "code": "8ed85277ffd4",
+    "verdict": "tp",
+    "note": "return after throw at line 55 is dead code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "lib/files/bulk-download.ts",
+    "line": 13,
+    "code": "1c6425c9dcc3",
+    "verdict": "fp",
+    "note": "initDownloadStream wraps its body in try/catch and emits stream errors, so the async listener does not reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "components/analytics/views-table.tsx",
+    "line": 406,
+    "code": "d3270f852a92",
+    "verdict": "tp",
+    "note": "Fragment at line 406 is the direct child of rows.map without a key, producing a React key warning and poor reconciliation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "app/api/webhooks/callback/route.ts",
+    "line": 28,
+    "code": "a96827f79c11",
+    "verdict": "fp",
+    "note": "The body is verified with verifyQstashSignature first and JSON.parse is on an authentic QStash payload; a failure surfaces as a 500."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "lib/utils/download-from-api.ts",
+    "line": 12,
+    "code": "3abcfd63d18b",
+    "verdict": "fp",
+    "note": "Client-side browser download helper (triggers a blob download); a hung fetch only affects that user's tab, not a server."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "pages/api/auth/[...nextauth].ts",
+    "line": 131,
+    "code": "ff0566898a23",
+    "verdict": "fp",
+    "note": "Rate-limit failure is deliberately fail-open so Redis outages do not block sign-in."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "pages/api/teams/[teamId]/change-role.ts",
+    "line": 29,
+    "code": "2e5db646d379",
+    "verdict": "fp",
+    "note": "role and dataroomIds are checked against explicit rules at lines 50-80 and invalid roles fail in Prisma inside try/catch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "pages/api/teams/[teamId]/datarooms/[id]/groups/[groupId]/index.ts",
+    "line": 208,
+    "code": "f25897bd6e0e",
+    "verdict": "fp",
+    "note": "log() wraps its Slack call in try/catch internally (lib/utils.ts:113+), so it does not reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "pages/api/file/tus/[[...file]].ts",
+    "line": 177,
+    "code": "eaa1b868bccb",
+    "verdict": "fp",
+    "note": "tus server handlers expect thrown { status_code, body } objects; this is the library's documented convention."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "lib/api/documents/validate-external-url.ts",
+    "line": 52,
+    "code": "cb09f537344d",
+    "verdict": "tp",
+    "note": "Catch discards slugError, so network/Notion failures lose their cause and only a generic message remains."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-promise-executor",
+    "file": "components/documents/actions/delete-documents-modal.tsx",
+    "line": 62,
+    "code": "dbc1ccda0dc9",
+    "verdict": "fp",
+    "note": "The executor body is inside try/catch with reject in the catch, so errors are forwarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "pages/api/analytics/index.ts",
+    "line": 418,
+    "code": "547e62cb609d",
+    "verdict": "tp",
+    "note": "documents has no take limit and each doc triggers getTotalDocumentDuration, so large teams fan out unbounded requests."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "app/(ee)/api/workflow-entry/domains/[...domainSlug]/route.ts",
+    "line": 104,
+    "code": "40a451adccc9",
+    "verdict": "tp",
+    "note": "handleAccess at line 104 is returned without await and has no try/catch of its own, so a rejection skips the 500 handler."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "pages/api/teams/[teamId]/viewers/[id]/index.ts",
+    "line": 84,
+    "code": "c6838fe09cd8",
+    "verdict": "tp",
+    "note": "parseInt of ?pageSize=abc gives NaN, Math.min(NaN,100) is NaN, so limit/offset become NaN and the query fails."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "lib/documents/move-dataroom-folders.ts",
+    "line": 58,
+    "code": "8ed85277ffd4",
+    "verdict": "tp",
+    "note": "return after throw at line 57 is dead code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "components/datarooms/download-progress-modal.tsx",
+    "line": 257,
+    "code": "5409bf1dfce5",
+    "verdict": "tp",
+    "note": "Async setInterval callback awaits fetch with no try/catch, so a network error is an unhandled rejection while polling continues."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "lib/folders/create-folder.ts",
+    "line": 89,
+    "code": "06dbb7aa6088",
+    "verdict": "fp",
+    "note": "Client-side folder creation helper called from the browser; no server socket exhaustion."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "lib/api/usage.ts",
+    "line": 189,
+    "code": "ed2715271a73",
+    "verdict": "fp",
+    "note": "Telemetry send is best-effort under waitUntil; swallowing the failure is intentional and the surrounding comment explains the delivery."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "pages/api/teams/[teamId]/documents/[id]/toggle-dark-mode.ts",
+    "line": 27,
+    "code": "5851b1abe797",
+    "verdict": "fp",
+    "note": "darkMode is only used in a truthiness check at line 41, so a wrong type is harmless."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "pages/api/file/tus-viewer/[[...file]].ts",
+    "line": 294,
+    "code": "4dd578353996",
+    "verdict": "tp",
+    "note": "Viewer session is cookie-based (verifyDataroomSessionInPagesRouter) and the origin is reflected with Allow-Credentials true, letting any site call it as the viewer."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "app/(ee)/api/teams/[teamId]/datarooms/[id]/freeze/download/route.ts",
+    "line": 89,
+    "code": "116beab92bf3",
+    "verdict": "tp",
+    "note": "Returns (error as Error).message to the client, which can include Prisma error text."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "lib/middleware/app.ts",
+    "line": 112,
+    "code": "e60f65a01590",
+    "verdict": "fp",
+    "note": "Redirects to the constant /welcome path using req.url only as the base."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prisma-operator-injection",
+    "file": "pages/api/teams/[teamId]/tags/index.ts",
+    "line": 150,
+    "code": "373783ca8037",
+    "verdict": "fp",
+    "note": "Flagged site is take/skip numeric pagination, not a where value, so no operator object can reach Prisma."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "app/(ee)/api/auth/saml/token/route.ts",
+    "line": 16,
+    "code": "a0f281e32098",
+    "verdict": "fp",
+    "note": "SAML token endpoint requires a valid single-use authorization code from Jackson, so there is no guessable credential to brute force."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "pages/api/mupdf/annotate-document.ts",
+    "line": 157,
+    "code": "620c39cc1613",
+    "verdict": "fp",
+    "note": "URL is validated as https with a hostname allow-list at annotate-document.ts:10-35 before the fetch."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "pages/settings/webhooks/new.tsx",
+    "line": 312,
+    "code": "b31c33c164a8",
+    "verdict": "fp",
+    "note": "Placeholder text of a read-only input, not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "pages/api/revalidate.ts",
+    "line": 14,
+    "code": "efc838930025",
+    "verdict": "tp",
+    "note": "REVALIDATE_TOKEN is received in the query string and callers build such URLs, so the secret lands in access logs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "ee/features/conversations/api/send-conversation-team-member-notification.ts",
+    "line": 24,
+    "code": "7fbf25da3b8c",
+    "verdict": "tp",
+    "note": "INTERNAL_API_KEY compared with !== at line 24 on an externally reachable route; timingSafeEqual should be used."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/cla.yml",
+    "line": 21,
+    "code": "480a248062ce",
+    "verdict": "tp",
+    "note": "contributor-assistant/github-action@v2.5.1 is a mutable tag in a job receiving PERSONAL_ACCESS_TOKEN."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "pages/settings/webhooks/new.tsx",
+    "line": 312,
+    "code": "b31c33c164a8",
+    "verdict": "fp",
+    "note": "Placeholder string in an input, not a real Stripe secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "pages/api/mupdf/annotate-document.ts",
+    "line": 157,
+    "code": "620c39cc1613",
+    "verdict": "fp",
+    "note": "Host is allow-listed to configured distribution hosts at annotate-document.ts:25-35, limiting the redirect exposure to trusted hosts."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "app/(ee)/api/teams/[teamId]/datarooms/[id]/freeze/route.ts",
+    "line": 363,
+    "code": "116beab92bf3",
+    "verdict": "tp",
+    "note": "Returns (error as Error).message to the client from the freeze route, which can expose database error text."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "lib/middleware/domain.ts",
+    "line": 16,
+    "code": "2ba94729da4b",
+    "verdict": "fp",
+    "note": "redirectUrl is the owner-configured domain redirect stored in Redis; the 302 comment says it is intentionally user-configurable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prisma-operator-injection",
+    "file": "pages/api/teams/[teamId]/documents/[id]/views/index.ts",
+    "line": 365,
+    "code": "8901cdd8f08c",
+    "verdict": "fp",
+    "note": "Next query values are string or string[] only, so dataroomId cannot be an operator object (and is cast to string at line 172)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "pages/api/mupdf/convert-page.ts",
+    "line": 47,
+    "code": "f912df227590",
+    "verdict": "fp",
+    "note": "Route requires the INTERNAL_API_KEY (line 29) and is only called by internal jobs, so the URL is not attacker-supplied."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "pages/api/teams/[teamId]/documents/[id]/advanced-mode.ts",
+    "line": 96,
+    "code": "5bff6929e084",
+    "verdict": "tp",
+    "note": "Secret is sent in the revalidate query string, which is logged by the server and platform."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "pages/api/revalidate.ts",
+    "line": 14,
+    "code": "efc838930025",
+    "verdict": "tp",
+    "note": "req.query.secret compared with !== to REVALIDATE_TOKEN at line 14, not constant time."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "pages/api/teams/[teamId]/documents/[id]/advanced-mode.ts",
+    "line": 96,
+    "code": "5bff6929e084",
+    "verdict": "fp",
+    "note": "Target is the app's own NEXTAUTH_URL, not request-derived, so there is no redirect bypass."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "database-error-in-response",
+    "file": "app/api/views-dataroom/route.ts",
+    "line": 1533,
+    "code": "efc421654bb6",
+    "verdict": "tp",
+    "note": "Returns (error as Error).message to the viewer on 500 at line 1533, which can leak internal and database error text."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "lib/middleware/app.ts",
+    "line": 80,
+    "code": "46407dcaa3ba",
+    "verdict": "fp",
+    "note": "Login redirect is built from the request's own origin with next stored as a path param; normalizeNextPath handles the return path."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prisma-operator-injection",
+    "file": "ee/features/conversations/api/team-faqs-route.ts",
+    "line": 328,
+    "code": "aa231cde0ed5",
+    "verdict": "fp",
+    "note": "faqId and dataroomId are validated by a zod paramValidation schema before use (team-faqs-route.ts:300-310)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "pages/api/mupdf/get-pages.ts",
+    "line": 25,
+    "code": "1270fee38c56",
+    "verdict": "tp",
+    "note": "get-pages fetches a body-supplied URL with no allow-list at line 25, so a caller can reach internal addresses."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "pages/api/links/[id]/transfer.ts",
+    "line": 236,
+    "code": "5bff6929e084",
+    "verdict": "tp",
+    "note": "Secret is placed in the revalidate query string, which ends up in logs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "pages/api/mupdf/convert-page.ts",
+    "line": 29,
+    "code": "7fbf25da3b8c",
+    "verdict": "tp",
+    "note": "INTERNAL_API_KEY compared with !== at line 29 on an HTTP route; not constant time."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "components/links/link-sheet/access-screen-preview.tsx",
+    "line": 144,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "iframe has no title so screen readers cannot identify the preview."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "pages/datarooms/[id]/branding/index.tsx",
+    "line": 1464,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Color swatch div has onClick only, with no role, tabIndex or key handler, so keyboard users cannot choose it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "components/settings/og-preview.tsx",
+    "line": 98,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Editable title input has no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "components/emails/year-in-review-papermark.tsx",
+    "line": 280,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "Unsubscribe link text 'click here' is not descriptive."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "components/view/viewer/horizontal-page-content.tsx",
+    "line": 174,
+    "code": "709f1f7b48b3",
+    "verdict": "tp",
+    "note": "area element has no alt attribute, so link regions are unannounced."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "components/view/viewer/advanced-excel-viewer.tsx",
+    "line": 176,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "Office viewer iframe has no title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "components/teams/select-team.tsx",
+    "line": 52,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Team switcher items are clickable divs without role, tabIndex or keyboard handling."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "components/search-box.tsx",
+    "line": 101,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Search input has only a placeholder and no aria-label or label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "ee/features/conversations/emails/components/conversation-notification.tsx",
+    "line": 77,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "Unsubscribe link text 'click here' is not descriptive."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "components/view/viewer/pages-vertical-viewer.tsx",
+    "line": 1042,
+    "code": "709f1f7b48b3",
+    "verdict": "tp",
+    "note": "area element has no alt attribute."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "components/documents/preview-viewers/preview-excel-viewer.tsx",
+    "line": 48,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "Preview Excel iframe has no title."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "pages/branding.tsx",
+    "line": 1259,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Color swatch div has onClick only; not keyboard accessible."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "components/settings/og-preview.tsx",
+    "line": 155,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Title input has no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "components/ui/nextra-filetree.tsx",
+    "line": 219,
+    "code": "dd81c962305d",
+    "verdict": "tp",
+    "note": "span toggles the tree node only via onClick with no role or keyboard handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "components/shared/dealflow-popup.tsx",
+    "line": 231,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "'Please specify' input relies on its placeholder with no label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "components/ai-elements/prompt-input.tsx",
+    "line": 1361,
+    "code": "d6ce48e8882d",
+    "verdict": "fp",
+    "note": "Part of a vendored AI-elements component kit where all compound parts are exported as public API."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "components/datarooms/add-dataroom-modal.tsx",
+    "line": 166,
+    "code": "a8ea157ad0ca",
+    "verdict": "tp",
+    "note": "components/welcome/dataroom-ai-generate.tsx:170 defines an identically named handleGenerateFolders, so the logic is duplicated."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "components/shared/icons/producthunt.tsx",
+    "line": 1,
+    "code": "699b0069d522",
+    "verdict": "tp",
+    "note": "No file in the repo imports the ProductHunt icon module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "lib/files/tus-upload.ts",
+    "line": 65,
+    "code": "5b81fb1f601e",
+    "verdict": "tp",
+    "note": "var in onShouldRetry is a trivial but real style defect; const works."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "components/view/dataroom/nav-dataroom.tsx",
+    "line": 1,
+    "code": "2591b4e2c993",
+    "verdict": "fp",
+    "note": "627 lines is barely over the 600 limit for a cohesive navigation component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "lib/zod/url-validation.ts",
+    "line": 229,
+    "code": "fd6c73726507",
+    "verdict": "fp",
+    "note": "The double cast adapts a readonly string array to the tuple type z.enum needs; a common necessary workaround."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "pages/api/teams/[teamId]/datarooms/[id]/folders/move.ts",
+    "line": 203,
+    "code": "e45b8fcadbb4",
+    "verdict": "fp",
+    "note": "console.error in the catch is the project's normal server error logging and the error is reported to the caller."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "lib/webhook/triggers/document-created.ts",
+    "line": 12,
+    "code": "314067ffeab8",
+    "verdict": "tp",
+    "note": "Webhook data is typed any even though the payload is destructured for document_id."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "components/datarooms/actions/remove-document-modal.tsx",
+    "line": 42,
+    "code": "39b15a6060f2",
+    "verdict": "tp",
+    "note": "parentFolderPath is computed and never used."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "components/links/bulk-import-modal.tsx",
+    "line": 171,
+    "code": "299b35c3e301",
+    "verdict": "tp",
+    "note": "BulkImportLinksModal has complexity 17 with several mixed responsibilities in one component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "components/view/viewer/pdf-default-viewer.tsx",
+    "line": 226,
+    "code": "b04947c3ee57",
+    "verdict": "tp",
+    "note": "downloadfile is never referenced in the viewer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "pages/api/teams/[teamId]/agreements/[agreementId]/download.ts",
+    "line": 193,
+    "code": "9b2845c3d070",
+    "verdict": "fp",
+    "note": "Nested if/else assigns a content type header; flat and readable despite the depth."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "lib/api/notification-helper.ts",
+    "line": 45,
+    "code": "5bff6929e084",
+    "verdict": "tp",
+    "note": "await fetch(...) is chained with .then/.catch in an async function, mixing both promise styles."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "components/billing/upgrade-plan-modal-old.tsx",
+    "line": 226,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore at line 226 has no reason and no clear following error."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "components/datarooms/settings/bulk-download-settings.tsx",
+    "line": 12,
+    "code": "56eef90f2635",
+    "verdict": "tp",
+    "note": "CardDescription is imported and never used."
+  }
+]

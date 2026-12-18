@@ -1,0 +1,145 @@
+---
+title: "React, Vue and Angular"
+description: "Run Loadwise on a front-end app and read the rules that matter most for each framework."
+---
+
+## Install and first check
+
+Use Node.js 22.24.0 or later. Install your dependencies, then run Loadwise from the project root.
+
+```sh
+npm install --save-dev loadwise
+npx loadwise check
+```
+
+Loadwise reads JSX and TSX files, Vue single-file components and Angular templates. When a project has no frontend sources, the accessibility checker prints a note and is skipped. That is normal for a back-end package.
+
+To focus on front-end rules first:
+
+```sh
+npx loadwise check --only perf,rel,a11y
+```
+
+## React
+
+| Rule                                                                                    | Checker       | What it catches                                                                            |
+| --------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------ |
+| [`react-list-missing-key`](/rules/reliability/react-list-missing-key)                   | Reliability   | A rendered list item with no `key`.                                                        |
+| [`react-index-as-key`](/rules/performance/react-index-as-key)                           | Performance   | An array index used as a `key`.                                                            |
+| [`react-fetch-in-effect-no-abort`](/rules/performance/react-fetch-in-effect-no-abort)   | Performance   | A `fetch` in `useEffect` with no `AbortController`.                                        |
+| [`react-missing-cleanup`](/rules/performance/react-missing-cleanup)                     | Performance   | An effect that starts a listener, interval, socket or subscription and returns no cleanup. |
+| [`react-dangerously-set-inner-html`](/rules/security/react-dangerously-set-inner-html)  | Security      | HTML injected from a value that may be user input.                                         |
+| [`a11y-clickable-non-interactive`](/rules/accessibility/a11y-clickable-non-interactive) | Accessibility | A click handler on a `<li>`, `<div>` or similar element.                                   |
+| [`a11y-img-missing-alt`](/rules/accessibility/a11y-img-missing-alt)                     | Accessibility | An `<img>` with no `alt`.                                                                  |
+
+A component with three findings:
+
+```tsx
+<ul>
+  {orders.map((order) => (
+    <li onClick={() => setSelected(order.id)}>{order.title}</li>
+  ))}
+  <img src="/logo.png" />
+</ul>
+```
+
+```text
+src/OrderList.tsx:13:9 [react-list-missing-key #bdea16f7ccf6] medium
+  Why: This list item has no `key` prop, so React cannot tell the items apart and can reuse the
+       wrong state or DOM when the list changes. Add a stable `key` from the item.
+
+src/OrderList.tsx:13:9 [a11y-clickable-non-interactive #f3f53ae55e25] high
+  Why: A click handler on <li> cannot be reached or activated with a keyboard or announced by a
+       screen reader. Use a <button>, or add a role, tabIndex and a key handler.
+
+src/OrderList.tsx:15:7 [a11y-img-missing-alt #c9698f6b7eca] high
+  Why: <img> has no alt attribute, so screen readers announce its file name or nothing. ...
+```
+
+Fix them by hand.
+
+```tsx
+<ul>
+  {orders.map((order) => (
+    <li key={order.id}>
+      <button type="button" onClick={() => setSelected(order.id)}>{order.title}</button>
+    </li>
+  ))}
+  <img src="/logo.png" alt="Company logo" />
+</ul>
+```
+
+## Vue
+
+| Rule                                                                        | Checker     | What it catches                                                        |
+| --------------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------- |
+| [`vue-v-for-missing-key`](/rules/performance/vue-v-for-missing-key)         | Performance | A `v-for` with no `key`.                                               |
+| [`vue-watch-missing-cleanup`](/rules/performance/vue-watch-missing-cleanup) | Performance | A mount hook that starts a resource with no apparent matching cleanup. |
+| [`vue-v-html-unsanitized`](/rules/security/vue-v-html-unsanitized)          | Security    | Dynamic HTML bound to `innerHTML` that is not sanitized.               |
+
+A single-file component:
+
+```vue
+<li v-for="order in orders">{{ order.title }}</li>
+```
+
+```text
+src/OrderList.vue:7:9 [vue-v-for-missing-key #76d2fc8b2199] low
+  Why: This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching
+       nodes when the list changes.
+```
+
+Add the key.
+
+```vue
+<li v-for="order in orders" :key="order.id">{{ order.title }}</li>
+```
+
+## Angular
+
+| Rule                                                                                        | Checker     | What it catches                                         |
+| ------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------- |
+| [`angular-ngfor-missing-trackby`](/rules/performance/angular-ngfor-missing-trackby)         | Performance | An `*ngFor` with no `trackBy`.                          |
+| [`angular-subscribe-without-cleanup`](/rules/performance/angular-subscribe-without-cleanup) | Performance | A subscription that is never unsubscribed.              |
+| [`angular-default-change-detection`](/rules/performance/angular-default-change-detection)   | Performance | A component on the default change detection strategy.   |
+| [`angular-bypass-security-trust`](/rules/security/angular-bypass-security-trust)            | Security    | A call that turns off Angular's sanitizing for a value. |
+
+A template in `order-list.component.html`:
+
+```html
+<li *ngFor="let order of orders">{{ order.title }}</li>
+```
+
+```text
+src/order-list.component.ts:3:42 [angular-ngfor-missing-trackby #604b224cf4e9] low
+  Why: `*ngFor="let order of orders"` in `./order-list.component.html` has no `trackBy`, so when the
+       list is replaced with new objects Angular destroys and recreates the DOM for every item
+       instead of moving the ones that stayed. ...
+```
+
+The finding points at the component class that references the template. Add a `trackBy`, or move to `@for` with `track`.
+
+```html
+<li *ngFor="let order of orders; trackBy: trackById">{{ order.title }}</li>
+```
+
+```ts
+trackById(index: number, order: { id: string }) {
+  return order.id;
+}
+```
+
+## Monorepos
+
+For a front-end package in a workspace, scope the run:
+
+```sh
+npx loadwise check --workspace @acme/web --only perf,rel,a11y
+```
+
+Components often show up as `unreferenced-file` in maintainability when a framework or build tool loads them by convention. Read the finding's reason before you delete a file.
+
+## Next steps
+
+- Turn off a rule that another tool already covers, such as `a11y-img-missing-alt` for JSX when Oxlint owns it. See [Use Loadwise alongside a linter](/quickstart#use-loadwise-alongside-a-linter).
+- Run Loadwise on every pull request with the [GitHub Action](/github-action).

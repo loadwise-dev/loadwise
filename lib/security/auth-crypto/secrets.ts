@@ -1,8 +1,13 @@
 // Credentials written into source: known token shapes, signing keys and named secret values.
+import path from 'node:path';
 import { ts } from '../../shared/analysis/compiler.js';
 import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { hasProviderCredential } from '../provider-credentials.js';
+import { hasProviderCredential, textLinesAround } from '../provider-credentials.js';
+import { isSampleCredentialPath, repositoryRelativePath } from '../sample-credential-path.js';
+import type { RepositoryRootCache } from '../sample-credential-path.js';
+import { completePrivateKeyEvidence, providerTokenEvidence } from '../../shared/review-first-rules.js';
+import { hasCompletePrivateKey, isPlaceholderBindingName } from '../private-key-body.js';
 import { shannonEntropy } from '../credential-entropy.js';
 import { impactRank } from '../../shared/reporting/impact-levels.js';
 import { impactByRule } from '../rule-ids.js';
@@ -29,6 +34,7 @@ import type { CheckerAdapter, SecurityRuleContext } from '../../shared/types.js'
 const message =
   'A credential is hardcoded here and will be readable by anyone with the repository or the build. Load it from the environment or a secret manager and rotate the exposed value.';
 const lowEntropyReason = 'The value has low entropy; confirm it is a real credential and not a label or sample.';
+const fixtureReason = 'Credential-shaped literal in a test or fixture source.';
 
 // Token formats come from the shared provider table; only the key block is a source-specific shape.
 const privateKeyBlock = /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----\s*[A-Za-z0-9+/=\s]{40,}/;
@@ -172,6 +178,20 @@ function isRepeatedCharacters(value: string) {
   return new Set(value).size <= 2;
 }
 
+// The context of one token is centred on the token's own line, so a multi-line literal is judged line by line. The
+// token's characters need no escapes, so its first occurrence in the literal's source text gives that line.
+function sourceLinesAround(
+  literal: StringLiteralLike | TemplateLiteralLikeNode,
+  context: SecurityRuleContext,
+  token: string,
+) {
+  const { sourceFile } = context;
+  const start = literal.getStart(sourceFile);
+  const offset = sourceFile.text.slice(start, literal.getEnd()).indexOf(token);
+  const { line } = sourceFile.getLineAndCharacterOfPosition(start + Math.max(0, offset));
+  return textLinesAround(sourceFile.text, sourceFile.getLineStarts(), line);
+}
+
 function checkKnownCredential(literal: StringLiteralLike | TemplateLiteralLikeNode, context: SecurityRuleContext) {
   const text = literal.text ?? ('rawText' in literal ? literal.rawText : undefined);
   if (!text || text.length < shortestKnownCredential) return;
@@ -180,15 +200,51 @@ function checkKnownCredential(literal: StringLiteralLike | TemplateLiteralLikeNo
     privateKeyBlock.test(text) &&
     !publicKeyShape.test(text) &&
     !hasStrongPlaceholder(text);
-  if (!hasPrivateKey && !hasProviderCredential(text)) return;
+  const nearby = (token: string) => sourceLinesAround(literal, context, token);
+  if (!hasPrivateKey && !hasProviderCredential(text, nearby)) return;
   const isFixture =
     !context.fileContext.isTestSource && classifyExecutionContext(context.sourceFile).runtime === 'test-fixture';
+  if (isFixture) return context.report(literal, 'hardcoded-secret', message, fixtureReason);
   context.report(
     literal,
     'hardcoded-secret',
     message,
-    isFixture ? 'Credential-shaped literal in a test or fixture source.' : undefined,
+    undefined,
+    knownCredentialConfidence(literal, text, hasPrivateKey, context, () => hasProviderCredential(text, nearby, true)),
   );
+}
+
+// Repository roots found during one program's analysis, so a scan neither repeats the lookup nor sees an older scan's.
+const repositoryRootsByProgram = new WeakMap<object, RepositoryRootCache>();
+
+// The file's path from its repository root; outside a repository, from the analysed project's tsconfig folder, so a
+// project scanned from elsewhere keeps its own `examples/` folder in the path.
+function credentialPath({ program, sourceFile }: SecurityRuleContext): string {
+  let cache = repositoryRootsByProgram.get(program);
+  if (!cache) repositoryRootsByProgram.set(program, (cache = new Map()));
+  const configFile = program.getCompilerOptions().configFilePath;
+  const projectRoot = typeof configFile === 'string' ? path.dirname(configFile) : process.cwd();
+  return repositoryRelativePath(sourceFile.fileName, projectRoot, cache);
+}
+
+// A provider token that is secret material (not an identifier such as a Twilio key SID) is confirmed by its format,
+// and a key block only when its body is a whole key and its binding
+// does not call it a placeholder (forms and docs show truncated blocks under names like `keyPlaceholder`). Neither is
+// confirmed in an example, demo, sample, test or fixture path.
+function knownCredentialConfidence(
+  literal: Node,
+  text: string,
+  hasPrivateKey: boolean,
+  context: SecurityRuleContext,
+  hasProviderSecret: () => boolean,
+) {
+  if (isSampleCredentialPath(credentialPath(context))) return;
+  if (!hasPrivateKey) {
+    if (!hasProviderSecret()) return;
+    return { confidence: 'confirmed' as const, confidenceReason: providerTokenEvidence };
+  }
+  if (!hasCompletePrivateKey(text) || targetNames(literal).some(isPlaceholderBindingName)) return;
+  return { confidence: 'confirmed' as const, confidenceReason: completePrivateKeyEvidence };
 }
 
 function environmentName(expression: Expression) {

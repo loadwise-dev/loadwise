@@ -16,6 +16,8 @@
 //     blocking: [{ kind: 'fs' | 'zlib' | 'crypto' | 'child_process' | 'password-hash', label, file, line, column, via }]
 //     returnsRequestData: { parameterIndex, path } when a return value reads request input from that parameter
 //       (`path` such as 'query.next'; empty for a whole Nest `@Body()` value), otherwise undefined
+//     memberOnlyParameters: indexes of parameters whose argument must be a key of a collection that the caller does not
+//       supply (`known.has(parameter)` on a Map or Set) for the function to return anything but null or undefined
 //     complete: false when the call depth bound left project functions that do work unvisited
 //   }
 //   Under the native engine `validates` is [] and `returnsRequestData` undefined: the security helpers they reuse
@@ -51,8 +53,9 @@ import { createPackageTypeChecker } from '../../performance/analysis/package-typ
 import { libraryCall } from '../../security/bindings.js';
 import { isContainedPath, isAllowedHost, isRelativeRedirect, strip } from '../../security/request-forgery/shared.js';
 import { isGuardedByCondition, isGuardedUse } from '../../security/taint/guards.js';
-import { parameterSource } from '../../security/taint/sources.js';
 import { isUrlConstructor } from '../../security/taint/url-parts.js';
+import { MAX_VALIDATOR_STATEMENTS, memberOnlyParametersOf } from './function-summary-members.js';
+import { createRequestReturnReader } from './function-summary-requests.js';
 import type { CallExpression, Expression, Identifier, Node, ParameterDeclaration, Statement } from 'typescript';
 import type {
   FileContext,
@@ -133,30 +136,8 @@ interface QueryOperation extends EffectSite {
 // Hops followed from a function: controller -> service -> repository -> client is three, so four
 // leaves one to spare.
 const MAX_CALL_DEPTH = 4;
-// Validators are short; a longer function is rarely a pure check and costs more to judge.
-const MAX_VALIDATOR_STATEMENTS = 20;
 const validationKinds: readonly ValidationKind[] = ['url', 'path', 'id'];
 const queueFamilies = new Set(['redis', 'queue']);
-// Request fields that carry client input; req.user, req.session and ctx.state are server data.
-const requestFields = new Set([
-  'body',
-  'query',
-  'params',
-  'param',
-  'headers',
-  'header',
-  'cookies',
-  'signedCookies',
-  'url',
-  'originalUrl',
-  'path',
-  'hostname',
-  'get',
-  'input',
-  'request',
-  'req',
-]);
-const requestParameterNames = new Set(['req', 'request', 'ctx']);
 // Library checks that leave only an ObjectId or a UUID, by module and export or method name.
 const idChecks = new Map([
   ['mongoose', new Set(['isValidObjectId', 'isObjectIdOrHexString', 'isValid'])],
@@ -183,7 +164,6 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
   const summaries = new WeakMap<FunctionWithBody, FunctionSummary>();
   const localFacts = new WeakMap<FunctionWithBody, OwnFacts>();
   const validations = new WeakMap<FunctionWithBody, Validation[]>();
-  const requestReturns = new WeakMap<FunctionWithBody, RequestData | undefined>();
   const libraryCalls = new WeakMap<CallExpression, LibraryCall | undefined>();
   const context: SummaryContext = {
     program,
@@ -237,6 +217,8 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
     return isProjectFunction(declaration) ? declaration : undefined;
   }
 
+  const requestReturnOf = createRequestReturnReader(checker, calleeOf);
+
   function summaryOf(declaration: Node | undefined): FunctionSummary | undefined {
     if (!isProjectFunction(declaration)) return;
     let summary = summaries.get(declaration);
@@ -248,6 +230,7 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
     let effects: ReachedEffects | undefined;
     let validates: Validation[] | undefined;
     let returnsRequestData: RequestData | null | undefined;
+    let memberOnlyParameters: number[] | undefined;
     const reachedEffects = () => (effects ??= reachableEffects(declaration));
     return {
       declaration,
@@ -267,6 +250,9 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
         if (returnsRequestData === undefined)
           returnsRequestData = (securityHelpersSupported && requestReturnOf(declaration)) || null;
         return returnsRequestData ?? undefined;
+      },
+      get memberOnlyParameters() {
+        return (memberOnlyParameters ??= securityHelpersSupported ? memberOnlyParametersOf(declaration, checker) : []);
       },
     };
   }
@@ -608,69 +594,6 @@ function createSummaries(program: ProgramAdapter): FunctionSummaries {
     // `import isUUID from 'validator/lib/isUUID'`
     const name = library.method ?? (library.exported === 'default' ? rest.at(-1) : library.exported);
     return name !== undefined && !!idChecks.get(root)?.has(name);
-  }
-
-  // Request data
-  // ------------------------------------------------------------------------------------------------
-
-  function requestReturnOf(fn: FunctionWithBody): RequestData | undefined {
-    if (requestReturns.has(fn)) return requestReturns.get(fn);
-    requestReturns.set(fn, undefined);
-    const { body } = fn;
-    const returned: (Expression | undefined)[] = ts.isBlock(body)
-      ? returnStatements(fn).map((statement) => statement.expression)
-      : [body];
-    let found: RequestData | undefined;
-    for (const leaf of returned.flatMap((expression: Expression | undefined) =>
-      expression ? valueLeaves(expression) : [],
-    )) {
-      found = requestValue(leaf, fn, 0);
-      if (found) break;
-    }
-    requestReturns.set(fn, found);
-    return found;
-  }
-
-  // { parameterIndex, path } when `node` reads client input from a request parameter of `fn`.
-  function requestValue(node: Node | undefined, fn: FunctionWithBody, aliasDepth: number): RequestData | undefined {
-    const value = strip(node);
-    if (!value) return;
-    if (ts.isCallExpression(value)) {
-      const forwarded = forwardedRequestValue(value, fn);
-      if (forwarded) return forwarded;
-    }
-    const fields: string[] = [];
-    let current: Node | undefined = value;
-    for (;;) {
-      if (ts.isCallExpression(current)) current = strip(current.expression);
-      else if (ts.isPropertyAccessExpression(current)) {
-        fields.unshift(current.name.text);
-        current = strip(current.expression);
-      } else if (ts.isElementAccessExpression(current)) current = strip(current.expression);
-      else break;
-    }
-    if (!ts.isIdentifier(current)) return;
-    const declaration = checker.getSymbolAtLocation(current)?.valueDeclaration;
-    if (declaration && isConst(declaration) && aliasDepth === 0 && fields.length === 0)
-      return requestValue(declaration.initializer, fn, aliasDepth + 1);
-    if (!declaration || !ts.isParameter(declaration) || declaration.parent !== fn) return;
-    const parameterIndex = fn.parameters.indexOf(declaration);
-    const source = parameterSource(declaration, checker);
-    if (source === null) return;
-    if (source?.taint) return { parameterIndex, path: fields.join('.') };
-    const named = ts.isIdentifier(declaration.name) && requestParameterNames.has(declaration.name.text);
-    if ((source || named) && requestFields.has(fields[0])) return { parameterIndex, path: fields.join('.') };
-  }
-
-  // `return readNext(req)` where readNext returns request data from the parameter given `req`.
-  function forwardedRequestValue(call: CallExpression, fn: FunctionWithBody): RequestData | undefined {
-    const callee = calleeOf(call);
-    const inner = callee && requestReturnOf(callee);
-    const argument = inner && strip(call.arguments[inner.parameterIndex]);
-    if (!argument || !ts.isIdentifier(argument)) return;
-    const declaration = checker.getSymbolAtLocation(argument)?.valueDeclaration;
-    if (declaration && ts.isParameter(declaration) && declaration.parent === fn)
-      return { parameterIndex: fn.parameters.indexOf(declaration), path: inner.path };
   }
 
   return { summaryOf, summaryOfCall: (call: CallExpression) => summaryOf(calleeOf(call)), calleeOf };

@@ -7,6 +7,12 @@ import { resolveAstGrepBinary, scanPolyglot } from '../../lib/performance/polygl
 import { loadSettings } from '../../lib/shared/config.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from '../shared/temp-project.js';
+import { reviewFirstOptInConfig, withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const nativeOnly = { skip: !(await resolveAstGrepBinary()) && 'optional ast-grep binary is absent' };
 
@@ -14,7 +20,7 @@ test(
   'a wildcard JCA import resolves Cipher unless an explicit import takes precedence',
   nativeOnly,
   async (context) => {
-    const root = tempProject(context, {
+    const root = optedInProject(context, {
       'Imported.java': `import javax.crypto.*;
 class Imported {
   void read() throws Exception {
@@ -42,7 +48,7 @@ test(
   'Java DES mode evidence survives unrelated work but stops at a new binding or prior use',
   nativeOnly,
   async (context) => {
-    const root = tempProject(context, {
+    const root = optedInProject(context, {
       'DelayedMode.java': `import javax.crypto.Cipher;
 class DelayedMode {
   void read() throws Exception {
@@ -76,7 +82,7 @@ test(
   'Java DES review requires a JCA Cipher factory and distinguishes a known encryption mode',
   nativeOnly,
   async (context) => {
-    const root = tempProject(context, {
+    const root = optedInProject(context, {
       'CipherUse.java': [
         'import javax.crypto.Cipher;',
         'import java.util.zip.CRC32;',
@@ -124,7 +130,7 @@ test(
   'Java DES review keeps qualified package and imported type bindings distinct from shadows',
   nativeOnly,
   async (context) => {
-    const root = tempProject(context, {
+    const root = optedInProject(context, {
       'Qualified.java': [
         'class Qualified {',
         '  void parameter(Services javax) { javax.crypto.Cipher.getInstance("DES"); }',
@@ -223,7 +229,7 @@ test(
   'the native Java DES mode helper only runs for DES and honors global rule disable',
   nativeOnly,
   async (context) => {
-    const root = tempProject(context, {
+    const root = optedInProject(context, {
       'CipherUse.java': [
         'import javax.crypto.Cipher;',
         '@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE) @interface Nullable {}',
@@ -238,7 +244,8 @@ test(
         '}',
       ].join('\n'),
       'loadwise.config.json': JSON.stringify({ rules: { 'java-des-cipher': 'off' } }),
-      'with-defaults.json': '{}',
+      // The rule is hidden by default, so the default-level config opts in.
+      'with-defaults.json': reviewFirstOptInConfig,
       'Plain.java': 'class Plain { void use() throws Exception { javax.crypto.Cipher.getInstance("DES"); } }',
       'with-override.json': JSON.stringify({
         rules: { 'java-des-cipher': 'off' },

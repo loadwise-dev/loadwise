@@ -1,3 +1,4 @@
+import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 // Auto-fix builder for sequential-http-in-loop. The payment idempotency key has no builder: the key
 // must be a stable id of the order or attempt, which no rewrite can invent without defeating the
 // purpose of the key.
@@ -228,7 +229,7 @@ function isExpressFactoryCall(expression: Expression, factories: ReadonlySet<str
   );
 }
 
-const assignmentOperators = new Set([
+const assignmentOperators = syntaxKindSet(() => [
   ts.SyntaxKind.EqualsToken,
   ts.SyntaxKind.PlusEqualsToken,
   ts.SyntaxKind.MinusEqualsToken,

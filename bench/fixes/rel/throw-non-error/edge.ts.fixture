@@ -1,0 +1,7 @@
+export function fail(code: number): never {
+  // report the code
+  if (code > 1) throw 'bad code';
+  throw "plain";   // trailing
+}
+
+export const untouched = (left: number, right: number) => left   +   right;

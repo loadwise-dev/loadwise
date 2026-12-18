@@ -1,0 +1,338 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/ui-components/src/providers/DownloadProvider/DownloadProvider.tsx",
+    "line": 46,
+    "verdict": "fp",
+    "note": "DownloadProvider sits at the app root and re-renders essentially only on its own isDownloading/hasDownloadError state, which changes the value anyway; downloadTarball is already a useCallback and consumers are a few download buttons."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/ui-components/src/providers/ManifestsProvider/ManifestsProvider.tsx",
+    "line": 54,
+    "verdict": "fp",
+    "note": "useData returns only data/error/isLoading/mutate (use-data.ts:36-41), so SWR re-renders the provider only when those change, which changes the value anyway; the refresh interval is only set while the list is empty."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/ui-components/src/Theme/ThemeProvider.tsx",
+    "line": 36,
+    "verdict": "fp",
+    "note": "ThemeProvider sits under AppConfigurationProvider at the app root (ui-theme/src/index.tsx:26) and re-renders when config or the dark-mode setting change, which are the very inputs of the value; consumers are the theme switch."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/ui-components/src/providers/AuthProvider/AuthProvider.tsx",
+    "line": 63,
+    "verdict": "fp",
+    "note": "AuthProvider is near the root and re-renders only on userState changes or the rare login mutation; handleLogin/logOutUser are recreated each render anyway, and consumers are the header/login components."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/hooks/src/notify.ts",
+    "line": 54,
+    "verdict": "fp",
+    "note": "The catch only wraps new RegExp(...)/regex.test on a configured pattern (notify.ts:46); the SyntaxError message fully identifies the bad pattern and the stack adds nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/store/src/storage.ts",
+    "line": 468,
+    "verdict": "fp",
+    "note": "Every await in the async 'response' listener is guarded: readRemoteBody never rejects (storage.ts:456-465 resolve undefined on error) and the pipeline awaits sit in try/catch (storage.ts:515-535)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "docker-examples/v6/plugins/docker-local-plugin/plugins/verdaccio-docker-memory/lib/memory-handler.js",
+    "line": 174,
+    "verdict": "fp",
+    "note": "Compiled copy of a docker-example memory plugin; source errors are forwarded at memory-handler.js:175-177 and the destination is the ReadTarball the caller listens on."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/plugins/memory/src/memory-handler.ts",
+    "line": 214,
+    "verdict": "fp",
+    "note": "removeFile (memory-handler.ts:108) runs fs.unlinkSync synchronously before its implicit promise resolves and only rethrows non-ENOENT memfs errors, which an in-memory file path cannot produce."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/hooks/src/notify-request.ts",
+    "line": 94,
+    "verdict": "fp",
+    "note": "Catch wraps one got() notification call; got errors carry descriptive messages (status code or connect error) and the function deliberately returns false, so the stack adds little."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/api/src/package.ts",
+    "line": 111,
+    "verdict": "fp",
+    "note": "The source stream has an error handler (package.ts:83-104) that destroys or reports on res, and abortOnResponseClose (abort-on-response-close.ts:16-28) destroys the source when the client disconnects."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/plugins/memory/src/memory-handler.ts",
+    "line": 57,
+    "verdict": "fp",
+    "note": "Same as writeTarball's cleanup: removeFile does its unlinkSync synchronously and cannot realistically reject for an in-memory path, so deletePackage's result is unaffected."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/plugins/htpasswd/src/htpasswd.ts",
+    "line": 235,
+    "verdict": "fp",
+    "note": "The catch only covers verifyPassword (htpasswd utils.ts:61-77), whose failures are bcrypt/crypt errors on a malformed hash that the message identifies; login correctly falls through as invalid."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/api/src/stage.ts",
+    "line": 309,
+    "verdict": "fp",
+    "note": "stream has an 'error' handler that destroys or reports on res (stage.ts:290-305), and abortOnResponseClose destroys the source on client disconnect."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "docker-examples/v6/plugins/docker-local-plugin/plugins/verdaccio-docker-memory/lib/memory-handler.js",
+    "line": 129,
+    "verdict": "fp",
+    "note": "Compiled docker-example plugin writing to an in-memory memfs write stream that cannot fail on I/O; uploadStream errors are handled by the caller and abort ends the file."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker-examples/v6/proxy/apache-verdaccio/apache_proxy/Dockerfile",
+    "line": 2,
+    "verdict": "fp",
+    "note": "Official httpd image used as a demo reverse proxy: the master runs as root to bind port 80 and the workers drop to the daemon user by design."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "packages/plugins/htpasswd/src/utils.ts",
+    "line": 105,
+    "verdict": "fp",
+    "note": "SHA1 generation is only used when an admin explicitly sets algorithm: sha1 for htpasswd compatibility; the default is bcrypt (htpasswd.ts:83-84)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "packages/ui-components/src/store/storage.ts",
+    "line": 28,
+    "verdict": "tp",
+    "note": "The Web UI stores its bearer JWT in localStorage, readable by any script on a UI that renders third-party package READMEs, so an XSS would exfiltrate the registry token."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/middleware/src/middlewares/web/utils/file-utils.ts",
+    "line": 57,
+    "verdict": "fp",
+    "note": "The path comes from fileUtils.sanitizeFilename plus resolveSafePath with a base-dir check (file-utils.ts:35-48) before sendFile, so traversal is already blocked."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "docker-examples/v7/reverse_proxy/nginx/relative_path/nginx_ssl/cert.key",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Self-signed demo key for a localhost docker example; README.md:21-27 of the example says the certificate is self-signed for local testing."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "docker-examples/v7/reverse_proxy/nginx/relative_path/nginx_ssl/Dockerfile",
+    "line": 4,
+    "verdict": "fp",
+    "note": "Copies the self-signed demo key of a localhost docker example into its demo image; it is not a real secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "packages/auth/src/auth.ts",
+    "line": 189,
+    "verdict": "fp",
+    "note": "invalidateToken is a placeholder stub with no caller in the repo (only the declaration here and the plugin interface at core/src/plugin-utils.ts:198), so no token reaches the log."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker-examples/v6/reverse_proxy/nginx/relative_path/nginx/Dockerfile",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Stock nginx image as a demo reverse proxy; the master runs as root to bind port 80 and workers run as the nginx user."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "packages/plugins/htpasswd/src/utils.ts",
+    "line": 68,
+    "verdict": "fp",
+    "note": "Verifying existing {SHA} htpasswd entries is required to read htpasswd files created by Apache tooling; the code cannot choose the stored format."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "docker-examples/v6/reverse_proxy/nginx/relative_path/nginx_ssl/cert.key",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Self-signed demo key for the v6 localhost docker example (README.md:21-27 says self-signed), not a real secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "docker-examples/v6/reverse_proxy/nginx/relative_path/nginx_ssl/Dockerfile",
+    "line": 4,
+    "verdict": "fp",
+    "note": "Copies the self-signed demo key into the v6 demo image; not a real secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker-examples/v7/plugins/docker-build-install-plugin/Dockerfile",
+    "line": 18,
+    "verdict": "fp",
+    "note": "The base verdaccio/verdaccio image sets a non-root user (the Dockerfile comment at line 21 relies on its VERDACCIO_USER_UID), and this stage adds no USER override."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker-examples/v6/reverse_proxy/nginx/root_path/conf/nginx/Dockerfile",
+    "line": 3,
+    "verdict": "fp",
+    "note": "Stock nginx image as a demo reverse proxy; the master runs as root to bind port 80 and workers run as the nginx user."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/plugins/htpasswd/src/utils.ts",
+    "line": 148,
+    "verdict": "tp",
+    "note": "sanityCheck is exported and takes users: {}, which accepts any non-null value although it is the htpasswd username-to-hash map."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/api/src/user.ts",
+    "line": 33,
+    "verdict": "tp",
+    "note": "issueLoginToken takes req,res,next plus name and password as adjacent string parameters, so swapping username and password type-checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/ui-components/vitest/msw-utils.ts",
+    "line": 204,
+    "verdict": "fp",
+    "note": "vitest MSW mock helper in the UI test utilities; the cast adapts an async resolver to msw's handler type and never runs in production."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/store/src/storage.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "storage.ts is 2075 lines holding the whole Storage class (publishing, uplink sync, tarballs, signing, search, staging), well past the 600 limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/plugins/ui-theme/tools/vite-plugins.mjs",
+    "line": 8,
+    "verdict": "tp",
+    "note": "The svgInlinePlugin load hook is copied verbatim in packages/ui-components/tools/vite-plugins.mjs:11, so the two build setups can drift."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/admin-cli/src/commands/storage/cache.ts",
+    "line": 45,
+    "verdict": "tp",
+    "note": "execute() is a ~100-line CLI command body with 18 branches (operator resolution, dry-run, filters, per-package error handling) inline."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/store/src/storage.ts",
+    "line": 133,
+    "verdict": "tp",
+    "note": "Storage has 66 methods covering metadata, tarballs, uplinks, signing keys, search and staging; these are separable responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/logger/src/prettify.ts",
+    "line": 115,
+    "verdict": "fp",
+    "note": "This is the logger package's own prettify transport; console.error is the last resort when the logging pipeline itself fails."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "packages/signature/tsconfig.json",
+    "line": 6,
+    "verdict": "tp",
+    "note": "The signature package's tsconfig sets noImplicitAny: false, overriding the strict reference config for its sources."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/middleware/test/encode.spec.ts",
+    "line": 140,
+    "verdict": "tp",
+    "note": "@ts-ignore on app.use(encodeScopePackage) has no reason explaining which type mismatch is being silenced."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/config/src/config.ts",
+    "line": 48,
+    "verdict": "tp",
+    "note": "Config is the exported AppConfig implementation and the public users member is typed any, so every reader gets an untyped value."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/loaders/src/plugin-async-loader.ts",
+    "line": 71,
+    "verdict": "tp",
+    "note": "Inside the plugin loop, if(string) > if(!isAbsolute) > if(config_path) nests four levels; the relative-path resolution could be a helper or guard clause."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/store/src/lib/storage-utils.ts",
+    "line": 174,
+    "verdict": "fp",
+    "note": "Deprecated exported helper with no remaining caller (storage.ts uses its own private checkPackageRemote at storage.ts:2123); the fix is deletion, not retyping."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/api/src/stage.ts",
+    "line": 79,
+    "verdict": "fp",
+    "note": "Route-module registration with six distinct dependency types (Router, Auth, Storage, Config, Logger, RequestHandler) matching sibling modules like user.ts; TypeScript rejects misordered arguments."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/ui-components/vitest/msw-utils.ts",
+    "line": 97,
+    "verdict": "fp",
+    "note": "vitest MSW mock helper; the cast adapts an async resolver to msw's handler type and only runs in UI tests."
+  }
+]

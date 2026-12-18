@@ -14,6 +14,8 @@ An unsynchronized call to a static `java.text.SimpleDateFormat` field. If the me
 
 The check recognizes a dedicated lock when a top-level class creates a private formatter in its field declaration and keeps every use under the same lock without sharing the instance. It also skips direct class initialization and calls on enhanced-for variables that shadow the field. Calls inside callbacks declared by an initializer are still checked.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Check how the formatter is shared. Synchronize access or give each thread its own instance. Before moving to `DateTimeFormatter`, verify that the pattern and time zone semantics match.

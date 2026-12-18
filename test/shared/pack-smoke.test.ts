@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
+import { recognizedCommands } from '../../lib/shared/check-options.js';
 import { verifyCommandCoverage } from '../../scripts/pack-commands.js';
 import { installWithRetry, isNetworkFailure, runNpm } from '../../scripts/pack-smoke.js';
 import { tempProject } from './temp-project.js';
@@ -107,4 +109,13 @@ test('installed smoke coverage rejects unknown commands, subcommands and shells'
   assert.throws(() => verifyCommandCoverage('perf', 'Usage: loadwise perf new-route [options]'), /perf new-route/);
   assert.throws(() => verifyCommandCoverage('completion', 'Usage: loadwise completion <bash|another>'));
   verifyCommandCoverage('perf', '  loadwise perf plan <file>');
+});
+
+test('installed smoke coverage knows every command and subcommand in the current help output', () => {
+  const cli = path.join(process.cwd(), 'dist', 'bin', 'loadwise.js');
+  for (const command of recognizedCommands) {
+    if (command.startsWith('-')) continue;
+    const help = spawnSync(process.execPath, [cli, command, '--help'], { encoding: 'utf8' }).stdout;
+    verifyCommandCoverage(command, help);
+  }
 });

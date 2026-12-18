@@ -22,6 +22,8 @@ A binding rooted in the row item, such as `v-model="todo.fields[index]"`, still 
 
 Only native controls supply form state by tag name. In a `v-pre` subtree, native controls still qualify, while directives and Vue built-in components are treated as literal markup.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Key the row by a stable identifier from the item: `:key="todo.id"`.

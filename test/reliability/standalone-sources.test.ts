@@ -8,6 +8,10 @@ import { spawnSync } from 'node:child_process';
 import type { TestContext } from 'node:test';
 import { standaloneFindings, sweptFolders } from '../../lib/reliability/standalone-sources.js';
 import { executable } from '../../lib/performance/engine/native-runtime.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const emptyCatch = 'function run() {\n  try {\n    work();\n  } catch {}\n}\n';
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -83,7 +87,7 @@ test('a config named on the command line sweeps only the folders holding its sou
 });
 
 function scan(directory: string, engine: string, ...args: string[]): string[] {
-  const run = spawnSync(process.execPath, [cli, 'rel', '--engine', engine, '--json', ...args], {
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json', ...args])], {
     cwd: directory,
     encoding: 'utf8',
   });
@@ -232,7 +236,7 @@ test('malformed standalone reliability files are reported as skipped', (context)
     'tools/bad.ts': 'const = ;\n',
   });
   for (const engine of engines) {
-    const run = spawnSync(process.execPath, [cli, 'rel', '--engine', engine, '--json'], {
+    const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json'])], {
       cwd: directory,
       encoding: 'utf8',
     });
@@ -257,7 +261,10 @@ test('unrelated ignores preserve standalone findings and parse failures in both 
   });
   const commands = [...engines.map((engine) => ['rel', '--engine', engine]), ['check', '--only', 'perf,rel']];
   for (const args of commands) {
-    const run = spawnSync(process.execPath, [cli, ...args, '--json'], { cwd: directory, encoding: 'utf8' });
+    const run = spawnSync(process.execPath, [cli, ...showReviewFirst([...args, '--json'])], {
+      cwd: directory,
+      encoding: 'utf8',
+    });
     assert.equal(run.status, 2, run.stderr + run.stdout);
     // A failed compiler can also exit 2. Surface that failure before parsing the expected partial result.
     assert.ok(run.stdout.trim(), `${args.join(' ')} returned no report. ${run.stderr}`);
@@ -281,7 +288,10 @@ test('unrelated ignores preserve standalone findings and parse failures in both 
     }
   }
   fs.writeFileSync(path.join(directory, 'loadwise.config.json'), '{"ignore":["tools/**"]}');
-  const ignored = spawnSync(process.execPath, [cli, 'rel', '--json'], { cwd: directory, encoding: 'utf8' });
+  const ignored = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--json'])], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
   assert.equal(ignored.status, 0, ignored.stderr + ignored.stdout);
   assert.deepEqual(JSON.parse(ignored.stdout).standaloneCoverage, { checked: 0, skipped: 0, excluded: 2 });
 });
@@ -302,10 +312,14 @@ test('staged standalone files are checked individually, including parse errors',
   for (const engine of engines) assert.deepEqual(scan(directory, engine, '--staged'), ['tools/run.js']);
   git('rm', '--cached', '-q', 'tools/run.js');
   git('add', 'tools/bad.ts');
-  const run = spawnSync(process.execPath, [cli, 'check', '--only', 'perf,rel', '--staged', '--json'], {
-    cwd: directory,
-    encoding: 'utf8',
-  });
+  const run = spawnSync(
+    process.execPath,
+    [cli, ...showReviewFirst(['check', '--only', 'perf,rel', '--staged', '--json'])],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+    },
+  );
   assert.equal(run.status, 2, run.stderr + run.stdout);
   const { reliability } = JSON.parse(run.stdout);
   assert.equal(reliability.skippedFiles[0].file, 'tools/bad.ts');
@@ -321,7 +335,7 @@ test('standalone reliability ignores unparsable files outside rule applicability
     'tools/generated.ts': '// @generated\nconst = ;\n',
   });
   for (const engine of engines) {
-    const run = spawnSync(process.execPath, [cli, 'rel', '--engine', engine, '--json'], {
+    const run = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json'])], {
       cwd: directory,
       encoding: 'utf8',
     });
@@ -341,7 +355,7 @@ test('a standalone check counts as coverage when no program analyzed a file', (c
   for (const engine of engines) {
     assert.deepEqual(scan(directory, engine), ['tools/run.js']);
     fs.writeFileSync(path.join(directory, 'tools/run.js'), 'work();\n');
-    const clean = spawnSync(process.execPath, [cli, 'rel', '--engine', engine, '--json'], {
+    const clean = spawnSync(process.execPath, [cli, ...showReviewFirst(['rel', '--engine', engine, '--json'])], {
       cwd: directory,
       encoding: 'utf8',
     });

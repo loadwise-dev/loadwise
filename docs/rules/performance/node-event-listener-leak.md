@@ -16,7 +16,7 @@ The lifecycle hooks are `useEffect`, `useLayoutEffect`, `onMounted` and `onBefor
 
 React Native and Expo emitters return a subscription instead of taking a remover: `const subscription = AppState.addEventListener('change', onChange)` is accepted when the same scope calls `subscription.remove()`.
 
-Use `--include-contextual` to review cases where cleanup looks likely but depends on the library or component lifecycle.
+Use `--all-findings` to review cases where cleanup looks likely but depends on the library or component lifecycle.
 
 - A synchronous React effect or Svelte mount hook uses the result of `.on()` as a disposer. Verify that calling it actually unsubscribes the listener. An ordinary Node emitter that returns itself still needs explicit removal.
 - Vue's `onMounted` reads an element from a ref and `onUnmounted` removes the same event and handler through that ref. Check whether the ref still points to the original element at unmount.
@@ -39,6 +39,8 @@ Inside a lifecycle hook callback (`useEffect`, `useLayoutEffect`, `onMounted` or
 Inside a `useEffect` or `useLayoutEffect` callback (matched by name), a listener on a fresh `const node = new Shape({ name })` is accepted when the node is added to a container with `container.add(node)` and the effect returns a cleanup function that destroys it by name. The name must be a string literal or a `const`. The effect must return the cleanup function as a top-level statement of its body, with any other `return` placed before the node is created. The cleanup must loop over `container.find('.name')` with `for…of` (any of `const`, `let` or `var`), on the same container with a matching selector, and call `item.destroy()` as a direct statement of the loop body, directly or through a local `const` helper called with no arguments. A `continue`, `break` or `return` anywhere in the loop body keeps the finding, and so does a `throw` unless a `try`/`catch` inside the loop body catches it.
 
 A `this.on()`, `this.addListener()` or `this.addEventListener()` call inside a class method, constructor or accessor is not reported when the class has no `extends` clause and declares a method with a body of the same name (static or instance, matching the calling member). That call goes to the class's own registry, not an event emitter. The check is by method name only. For classes with an `extends` clause, the usual listener checks apply.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

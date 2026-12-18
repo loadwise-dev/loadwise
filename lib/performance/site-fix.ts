@@ -14,6 +14,7 @@ import {
   normalize,
   validFix,
 } from '../shared/fix/fix-hunks.js';
+import { applySafetyTier } from '../shared/fix/fix-safety-tiers.js';
 import { withSyntax } from '../shared/analysis/compiler.js';
 import {
   dropConflictingComments,
@@ -279,6 +280,7 @@ function buildFix(finding: Finding, load: SiteFixLoader, { comments = true }: Fi
     ...(result.comment && { comment: result.comment }),
   };
   for (const { file, row } of commentRows) rememberCommentRow(fix, file, row);
+  applySafetyTier(finding.ruleId, fix);
   return fix;
 }
 

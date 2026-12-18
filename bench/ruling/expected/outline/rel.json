@@ -1,0 +1,191 @@
+{
+  "repo": "outline",
+  "commit": "ee3c88bc14a6f1bf91ce5230272d0b6d5062db89",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "287600e503c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "app/components/WebsocketProvider.tsx",
+      "lineHash": "5d978fb5f84d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "app/scenes/Document/components/MarkAsViewed.ts",
+      "lineHash": "47d464fda2b1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "async-callback-unhandled-rejection",
+      "file": "server/queues/HealthMonitor.ts",
+      "lineHash": "99b072dc230e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "error-logged-without-stack",
+      "file": "server/utils/environment.ts",
+      "lineHash": "18237f1c109f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "find-then-create-race",
+      "file": "server/models/Collection.ts",
+      "lineHash": "c114d5dc9adb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "find-then-create-race",
+      "file": "server/queues/tasks/ReactionCreatedNotificationsTask.ts",
+      "lineHash": "e2bdfd97669d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "plugins/notion/server/notion.ts",
+      "lineHash": "e014e94edc1c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "shared/editor/lib/FileHelper.ts",
+      "lineHash": "1270fee38c56",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "shared/editor/lib/FileHelper.ts",
+      "lineHash": "557ed07c2960",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "shared/editor/plugins/UploadPlugin.ts",
+      "lineHash": "96abca044396",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "build.js",
+      "lineHash": "5b8793fe0c8a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "server/routes/assets.ts",
+      "lineHash": "9a514fde2635",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "promise-return-escapes-catch",
+      "file": "plugins/github/server/github.ts",
+      "lineHash": "2b46286e0639",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "app/models/Comment.ts",
+      "lineHash": "358eb893db79",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "app/models/base/Model.ts",
+      "lineHash": "b60f5bb154b4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "app/stores/base/Store.ts",
+      "lineHash": "ebf137f3382e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/queues/processors/ImportsProcessor.ts",
+      "lineHash": "3aedfb15fe03",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/queues/tasks/APIImportTask.ts",
+      "lineHash": "8c542b8f6d01",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/queues/tasks/UploadAttachmentsForImportTask.ts",
+      "lineHash": "085bccd6b7ab",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/utils/indexing.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "server/utils/indexing.ts",
+      "lineHash": "e2795076597f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "plugins/oidc/server/oidcDiscovery.ts",
+      "lineHash": "643b225adef5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "server/utils/getInstallationInfo.ts",
+      "lineHash": "36fdf95ba766",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "server/utils/readManifestFile.ts",
+      "lineHash": "41a93b2f52c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "shared/editor/components/Mentions.tsx",
+      "lineHash": "d6b57e83ecbb",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

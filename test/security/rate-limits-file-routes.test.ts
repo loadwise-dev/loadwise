@@ -235,3 +235,15 @@ declare function throttleRequests(): unknown;
 router.use([throttleRequests()]);`;
   assertQuiet('start/routes.ts', { 'start/routes.ts': routes, 'start/kernel.ts': kernel });
 });
+
+test('a token only in a dynamic segment and two-factor management routes are contextual, a login is not', () => {
+  for (const file of [
+    'app/api/uploads/[token]/route.ts',
+    'app/api/2fa/setup/cancel/route.ts',
+    'app/api/teams/[teamId]/2fa/route.ts',
+  ])
+    assert.deepEqual(findingsIn(file, { [file]: plainPost }), [[4, true]], file);
+  assertReported('app/api/auth/token/route.ts', { 'app/api/auth/token/route.ts': plainPost }, 4);
+  assertReported('app/api/2fa/verify/route.ts', { 'app/api/2fa/verify/route.ts': plainPost }, 4);
+  assertReported(nextLogin, { [nextLogin]: plainPost }, 4);
+});

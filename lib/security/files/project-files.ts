@@ -5,6 +5,7 @@ import path from 'node:path';
 import { isBuildOutputFolder } from '../../shared/system/build-output.js';
 import { errorCode } from '../../shared/system/error-code.js';
 import { runGit } from '../../shared/system/git.js';
+import { parsedWorkingTree } from '../../shared/system/git-inventory.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
 import type { GitResult } from '../../shared/system/git.js';
 import type { PathPredicate, ProjectFiles } from '../types/project-files.js';
@@ -25,11 +26,14 @@ function splitNames(directory: string, run: GitResult) {
     .map((name) => path.resolve(directory, name));
 }
 
-// Paths are listed relative to `directory`, so they stay in the spelling the caller used for it.
+// Paths are listed relative to `directory`, so they stay in the spelling the caller used for it. Files Git records
+// as symbolic links are left out, as the scan skips links on disk, even where the checkout wrote them as plain files.
 function gitFiles(directory: string, pathspec: string, includeUntracked: boolean) {
   const untracked = includeUntracked ? ['--others', '--exclude-standard'] : [];
-  const run = git(directory, ['ls-files', '-z', '--cached', ...untracked, '--', pathspec]);
-  return run.status === 0 ? splitNames(directory, run) : undefined;
+  const run = git(directory, ['ls-files', '-s', '-v', '-z', '--cached', ...untracked, '--', pathspec]);
+  if (run.status !== 0) return undefined;
+  const { entries, links } = parsedWorkingTree(run.stdout);
+  return entries.filter((name) => !links.has(name)).map((name) => path.resolve(directory, name));
 }
 
 // The git top-level when it is a different folder than `root`, spelled relative to `root`.

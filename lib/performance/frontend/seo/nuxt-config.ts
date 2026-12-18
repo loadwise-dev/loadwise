@@ -13,6 +13,7 @@ import { commonJsConfigObject, finalCjsLiterals, mutatedCjsKeys } from './nuxt-c
 import { shadowsTopLevelName } from './name-shadowing.js';
 import { memoizeForScan } from './package-inventory.js';
 import type { ScanMemo } from './package-inventory.js';
+import { normalizeSlashes } from '../../../shared/system/posix-path.js';
 
 // c12 resolves only the first matching config, in its supported extension order.
 const CONFIG_EXTENSIONS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'toml'];
@@ -381,7 +382,7 @@ function parseConfigObject(
 ): { config: ObjectLiteralExpression; sourceFile: SourceFile } | undefined {
   const extension = path.extname(configFile).toLowerCase();
   if (extension === '.json' || extension === '.jsonc') {
-    const result = bundled.parseConfigFileTextToJson(configFile, text);
+    const result = bundled.parseConfigFileTextToJson(normalizeSlashes(configFile), text);
     return result.error ? undefined : objectToSourceConfig(configFile, result.config);
   }
   if (extension === '.json5') {

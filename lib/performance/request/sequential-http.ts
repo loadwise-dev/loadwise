@@ -7,6 +7,7 @@ import { describeCall, isDefaultAxios, isGlobalFetch } from './http-timeouts.js'
 import { runsOnServerInJsxFile } from './server-jsx-code.js';
 import { isSequentialByDesign, iteratesArrayLiteral, loopReviewReason } from '../query-loops/sequential-loops.js';
 import { initializerOf } from '../schema/ts-helpers.js';
+import { boundedDomainReason, confirmedSourceDetails, loopDomain } from '../analysis/loop-domain.js';
 import { importedFrom } from '../../security/bindings.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { assignmentTargetNames, memberPath, writeFeedsRead } from '../../shared/analysis/binding-names.js';
@@ -469,10 +470,17 @@ export function checkSequentialHttp(call: CallExpression, context: PerformanceRu
     isTestSource(sourceFile.fileName) || classifyExecutionContext(sourceFile).runtime === 'test-fixture'
       ? 'Runs in a test or evaluation source rather than a request path.'
       : undefined;
+  const domain = loopDomain(call, context);
+  const reviewReason =
+    testReason ??
+    boundedDomainReason(domain) ??
+    loopReviewReason(call, loop, context.checker, 'sequential-http-in-loop');
   context.report(
     call,
     'sequential-http-in-loop',
     'Awaiting an HTTP request inside a loop runs the requests one after another, so total latency grows with the number of items. Start independent requests together with `Promise.all`, or with a bounded pool such as `p-limit` when the list can be large or the API rate-limits.',
-    testReason ?? loopReviewReason(call, loop, context.checker, 'sequential-http-in-loop'),
+    reviewReason,
+    // Evidence alone decides confirmation; settings withdraw it when a contextual reason survives.
+    confirmedSourceDetails(domain),
   );
 }

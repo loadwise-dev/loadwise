@@ -49,6 +49,15 @@ const PUBLIC_AUTH_ACTION_PATTERN =
 // A read name alone cannot establish that the action is safe to expose.
 const READ_ACTION_PATTERN = /^(?:get|list|search|find|fetch|load|read|query|count)(?:[A-Z_]|$)/;
 const READ_METHODS = new Set(['findMany', 'findFirst', 'findUnique', 'findOne', 'findAll', 'count', 'aggregate']);
+// An action that is itself a credential check (`verifyPassword`) is reachable before any session.
+const CREDENTIAL_CHECK_ACTION_PATTERN =
+  /^(?:verify|check|validate)\w*(?:Password|Passcode|Pin|Otp|Code|Token|Grant)(?:Action)?$/;
+const CREDENTIAL_CHECK_ACTION_REASON =
+  'The action is itself a credential check that visitors reach before signing in. Confirm it limits attempts and returns nothing private.';
+// A verification helper that receives one of the action's own arguments (`verifyGrant(grant)`).
+const CREDENTIAL_VERIFY_CALL_PATTERN = /^verify\w*(?:Password|Token|Grant|Jwt|Signature|Credential)$/;
+const CREDENTIAL_VERIFY_CALL_REASON =
+  'The action verifies a credential passed as its argument. Confirm that check gates everything the action returns or changes.';
 const READ_ACTION_REASON = 'This action appears read-only. Confirm that its response contains only public data.';
 const VM_UNSAFE_METHODS = new Set(['runInNewContext', 'runInThisContext', 'runInContext', 'compileFunction']);
 const VM_CONSTRUCTORS = new Set(['Script', 'SourceTextModule']);
@@ -166,6 +175,28 @@ function containsAuthCall(root: Node): boolean {
   return found;
 }
 
+function callsVerifierOnParameter(fn: FunctionNode): boolean {
+  const body = fn.body;
+  if (!body) return false;
+  const parameterNames = new Set(
+    fn.parameters.flatMap((parameter) => (ts.isIdentifier(parameter.name) ? [parameter.name.text] : [])),
+  );
+  let found = false;
+  (function visit(node: Node): void {
+    if (found) return;
+    if (ts.isCallExpression(node)) {
+      const name = getCalleeName(node);
+      const passesParameter = node.arguments.some((argument) => {
+        const value = unwrapExpr(argument);
+        return value !== undefined && ts.isIdentifier(value) && parameterNames.has(value.text);
+      });
+      if (name && CREDENTIAL_VERIFY_CALL_PATTERN.test(name) && passesParameter) found = true;
+    }
+    ts.forEachChild(node, visit);
+  })(body);
+  return found;
+}
+
 function isWrappedInAuthHoc(fn: FunctionNode): boolean {
   const parent = fn.parent;
   if (!parent || !ts.isCallExpression(parent)) return false;
@@ -237,7 +268,9 @@ function checkServerActionNode(fn: FunctionNode, exports: Set<Node> | undefined,
     fn,
     'server-action-missing-auth',
     'Exported Next.js Server Action has no authentication or session verification. Verify the caller session (e.g. `auth()`, `getServerSession()`, or `requireAuth()`) before returning private data or mutating state.',
-    appearsReadOnly ? READ_ACTION_REASON : undefined,
+    (CREDENTIAL_CHECK_ACTION_PATTERN.test(name) && CREDENTIAL_CHECK_ACTION_REASON) ||
+      (callsVerifierOnParameter(fn) && CREDENTIAL_VERIFY_CALL_REASON) ||
+      (appearsReadOnly ? READ_ACTION_REASON : undefined),
   );
 }
 

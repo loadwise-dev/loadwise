@@ -10,6 +10,10 @@ import type { Finding } from '../../lib/shared/types.js';
 import type { FileMap } from '../types/project-files.js';
 import { parseReport } from '../types/cli-report.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 type VisibleNames = (
   requests: { id?: number; customerId?: number }[],
@@ -20,6 +24,11 @@ type VisibleNames = (
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const root = packageRoot;
 function run(args: string[], cwd = root) {
+  return spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', ...args])], { cwd, encoding: 'utf8' });
+}
+
+// Without the review-first flag, for tests that assert what the default output hides.
+function runDefault(args: string[], cwd = root) {
   return spawnSync(process.execPath, [bin, 'perf', ...args], { cwd, encoding: 'utf8' });
 }
 
@@ -209,14 +218,15 @@ test('contextual findings are counted by default and retrievable at their origin
       '};',
     ].join('\n'),
   });
-  const checked = run(['service.js', '--json'], directory);
+  const checked = runDefault(['service.js', '--json'], directory);
   assert.equal(checked.status, 0, checked.stderr);
   assert.deepEqual(
     { ...JSON.parse(checked.stdout), engine: undefined },
     { scannedFiles: 1, findings: [], contextualFindingCount: 1, engine: undefined },
   );
+  // A listed contextual finding never counts toward the exit code.
   const full = run(['service.js', '--json', '--include-contextual'], directory);
-  assert.equal(full.status, 1, full.stderr);
+  assert.equal(full.status, 0, full.stderr);
   const { findings, contextualFindingCount } = JSON.parse(full.stdout);
   assert.equal(contextualFindingCount, 1);
   assert.equal(findings[0].line, 4);
@@ -311,9 +321,11 @@ test('JavaScript a tsconfig leaves out without allowJs is still checked on both 
     'app.ts': 'export const app = 1;\n',
     'report.js': syncRead,
     'eslint.config.js': syncRead,
+    // node-sync-fs-in-async is hidden by default; the test is about which JavaScript is checked.
+    'loadwise.config.json': JSON.stringify({ rules: { 'node-sync-fs-in-async': 'error' } }),
   });
   for (const engine of ['js', 'native']) {
-    const result = run(['--engine', engine, '--json'], directory);
+    const result = runDefault(['--engine', engine, '--json'], directory);
     assert.equal(result.status, 1, result.stderr);
     const report = parseReport(result.stdout);
     assert.equal(report.scannedFiles, 2);
@@ -324,12 +336,12 @@ test('JavaScript a tsconfig leaves out without allowJs is still checked on both 
     assert.match(result.stderr, /does not set "allowJs", so 1 JavaScript file\(s\) \(report\.js\) were checked/);
   }
   // A config named with -p is scanned exactly as it lists its files.
-  const explicit = run(['-p', 'tsconfig.json', '--json'], directory);
+  const explicit = runDefault(['-p', 'tsconfig.json', '--json'], directory);
   assert.equal(parseReport(explicit.stdout).findings.length, 0, explicit.stderr);
   assert.match(explicit.stderr, /skip 1 JavaScript file\(s\) \(report\.js\) in \. because .*"allowJs"/);
   // A jsconfig beside the tsconfig carries the project's own settings, so it checks the JavaScript instead.
   fs.writeFileSync(path.join(directory, 'jsconfig.json'), JSON.stringify({ compilerOptions: { types: [] } }));
-  const withJsconfig = run(['--json'], directory);
+  const withJsconfig = runDefault(['--json'], directory);
   fs.unlinkSync(path.join(directory, 'jsconfig.json'));
   assert.equal(parseReport(withJsconfig.stdout).findings.length, 1, withJsconfig.stderr);
   assert.doesNotMatch(withJsconfig.stderr, /allowJs/);
@@ -337,7 +349,7 @@ test('JavaScript a tsconfig leaves out without allowJs is still checked on both 
     path.join(directory, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { types: [], allowJs: true } }),
   );
-  assert.doesNotMatch(run(['--json'], directory).stderr, /allowJs/);
+  assert.doesNotMatch(runDefault(['--json'], directory).stderr, /allowJs/);
 });
 
 test("JavaScript left out without allowJs keeps the config's exclude and the ignore patterns on both engines", (context) => {

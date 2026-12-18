@@ -13,14 +13,20 @@ inputs:
   path:
     description: Directory to check, relative to the workspace.
     default: '.'
+  scope:
+    description: Which findings can fail the run. auto (the default) gates a pull request on the lines it changed and any other event on the whole project; changed gates every event on changed lines; all gates on every finding. Changed-line gating needs the base commit, so use actions/checkout with fetch-depth 0. Without it the action warns and gates on every finding. A changed-lines run logs that findings outside the changed lines are not checked; set count-existing to count them.
+    default: 'auto'
   changed-only:
-    description: Set to true to check lines changed since the event base or base-sha. If the comparison is unavailable, run a full source scan.
+    description: Older form of scope. Set to true for scope changed or false for scope all. Leave empty to follow scope.
+    default: ''
+  count-existing:
+    description: Set to true to run a second full scan on changed-lines runs, only to report how many existing findings outside the changed lines are not shown. This roughly doubles the run time.
     default: 'false'
   base-sha:
-    description: Optional full commit SHA overriding the event base for changed-only runs.
+    description: Optional full commit SHA overriding the event base for changed-lines runs. With Reliability selected, an unusable base-sha fails the run with exit code 2, also under scope auto.
     default: ''
   fail-on:
-    description: Passed to --fail-on (contract or all). Empty keeps each checker's own default.
+    description: Passed to --fail-on (contract or all). Empty keeps each checker's own default. Findings of rules set to warn and contextual findings never fail the run.
     default: ''
   strict-coverage:
     description: Set to true to fail with exit code 2 if a selected checker did not return a report. Explicitly inapplicable checks are exempt.
@@ -50,7 +56,7 @@ inputs:
     description: Loadwise rule IDs to ignore, one per line.
     default: ''
   include-contextual:
-    description: Set to true to include contextual findings.
+    description: Set to true to list contextual findings. They never affect the exit code.
     default: 'false'
   online:
     description: Set to true to opt in to online dependency checks.
@@ -124,6 +130,8 @@ runs:
         LOADWISE_CHECKERS: ${{ inputs.checkers }}
         LOADWISE_PATH: ${{ inputs.path }}
         LOADWISE_CHANGED_ONLY: ${{ inputs.changed-only }}
+        LOADWISE_SCOPE: ${{ inputs.scope }}
+        LOADWISE_COUNT_EXISTING: ${{ inputs.count-existing }}
         LOADWISE_BASE_SHA: ${{ inputs.base-sha }}
         LOADWISE_FAIL_ON: ${{ inputs.fail-on }}
         LOADWISE_STRICT_COVERAGE: ${{ inputs.strict-coverage }}

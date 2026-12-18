@@ -1,0 +1,765 @@
+{
+  "repo": "hoppscotch",
+  "commit": "55908a76a1d0555c9bbb5d74244c14173df95b06",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/aichat/Message.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/aichat/Message.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/Collection.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/ExampleResponse.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/Request.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/CollectionStructure.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/FolderItem.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/FolderItem.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/MarkdownEditor.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/RequestItem.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/index.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/Collection.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/Collection.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/Collection.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/Folder.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/Folder.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/Request.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/environments/my/Environment.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/environments/my/Environment.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/environments/teams/Environment.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/environments/teams/Environment.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/firebase/Logout.vue",
+      "lineHash": "8848f3be81b5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/gql/FieldLink.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/gql/SchemaDocumentation.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/gql/SchemaDocumentation.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/gql/SchemaDocumentation.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/gql/SchemaSearch.vue",
+      "lineHash": "11e08ac1097f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/gql/TabHead.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/Argument.vue",
+      "lineHash": "631e091804a3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/Argument.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/Argument.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/DocExplorer.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/Field.vue",
+      "lineHash": "c62a4e85f4bf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/FieldLink.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/FieldLink.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/SchemaDocumentation.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/SchemaDocumentation.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/SchemaDocumentation.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/SchemaSearch.vue",
+      "lineHash": "11e08ac1097f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/graphql/TabHead.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/graphql/Card.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/graphql/Card.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/graphql/MergedCard.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/graphql/MergedCard.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/graphql/MergedCard.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/rest/Card.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/history/rest/Card.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/http/TabHead.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/http/authorization/OAuth2.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/http/test/Request.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/instance/Switcher.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/mockServer/MockServerDashboard.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/mockServer/MockServerDashboard.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/mockServer/MockServerLogs.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/realtime/LogEntry.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/settings/Agent.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/settings/Native.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/share/CreateModal.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/share/Request.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/smart/EnvInput.vue",
+      "lineHash": "11e08ac1097f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/components/teams/Team.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-common/src/pages/realtime/mqtt.vue",
+      "lineHash": "dd81c962305d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-desktop/src/components/layout/LayoutSidebar.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/app/Login.vue",
+      "lineHash": "7d556da0abeb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/app/Logout.vue",
+      "lineHash": "8848f3be81b5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/app/Modal.vue",
+      "lineHash": "88dd52409686",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/app/Modal.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/app/Sidebar.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/app/Toast.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/onboarding/AuthProviderCard.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/users/SharedRequests.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/components/users/Teams.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "packages/hoppscotch-sh-admin/src/pages/users/invited.vue",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-iframe-missing-title",
+      "file": "packages/hoppscotch-common/src/components/lenses/renderers/HTMLLensRenderer.vue",
+      "lineHash": "1dec2c1887a0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "packages/hoppscotch-sh-admin/src/components/users/Details.vue",
+      "lineHash": "3a107b137bd0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/aichat/Assistant.vue",
+      "lineHash": "0aa155d3f8e4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/MarkdownEditor.vue",
+      "lineHash": "0aa155d3f8e4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/collections/documentation/sections/CurlView.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/collections/graphql/index.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/collections/index.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/environments/my/index.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/environments/teams/index.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/gql/Headers.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/gql/Headers.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/gql/SchemaSearch.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/graphql/Headers.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/graphql/Headers.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/graphql/SchemaSearch.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/history/Personal.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/Codegen.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/Headers.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/Headers.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/KeyValue.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/RawBody.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/Request.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/http/authorization/NTLM.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/importExport/ImportExportSteps/AllCollectionImport.vue",
+      "lineHash": "44f21f45edc1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/importExport/ImportExportSteps/AllCollectionImport.vue",
+      "lineHash": "44f21f45edc1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/importExport/ImportExportSteps/FileImport.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/importExport/ImportExportSteps/MyCollectionImport.vue",
+      "lineHash": "44f21f45edc1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/importExport/ImportExportSteps/UrlImport.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/lenses/renderers/JSONLensRenderer.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/components/realtime/Communication.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-common/src/pages/settings.vue",
+      "lineHash": "0aa155d3f8e4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-sh-admin/src/components/teams/Members.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-sh-admin/src/components/teams/Members.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-sh-admin/src/components/teams/PendingInvites.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "packages/hoppscotch-sh-admin/src/components/teams/PendingInvites.vue",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

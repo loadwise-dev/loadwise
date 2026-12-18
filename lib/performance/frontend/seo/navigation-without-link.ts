@@ -5,7 +5,7 @@ import path from 'node:path';
 import { ts } from '../../../shared/analysis/compiler.js';
 import { constInitializer, isUnshadowedGlobal, unwrapExpression } from '../../../shared/analysis/ast-semantics.js';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../../shared/types.js';
-import type { Expression, Identifier, JsxAttribute, JsxOpeningLikeElement } from 'typescript';
+import type { Expression, Identifier, JsxAttribute, JsxOpeningLikeElement, TemplateExpression } from 'typescript';
 import { importedName } from '../frontend-helpers.js';
 import { hasPrivateSegment, inPrivatePackage } from './next-routes.js';
 import { nearestPackageRoot } from './package-inventory.js';
@@ -46,6 +46,12 @@ interface NavigationTarget {
   advice: LinkAdvice;
 }
 
+// `/${slug}/settings/domains` as `/\0/settings/domains`: the static segments after an interpolation still
+// name the area, and the placeholder never matches one.
+function templatePath(template: TemplateExpression): string {
+  return template.head.text + template.templateSpans.map((span) => `\0${span.literal.text}`).join('');
+}
+
 // `'/pricing'` or `` `/products/${id}` ``: a same-site page a link could point at. `/api/` targets are
 // actions or downloads, not pages.
 function internalPath(expression: Expression | undefined, advice: LinkAdvice): NavigationTarget | undefined {
@@ -57,7 +63,7 @@ function internalPath(expression: Expression | undefined, advice: LinkAdvice): N
       ? value.head.text
       : undefined;
   if (!text?.startsWith('/') || text.startsWith('//') || API_PATH.test(text)) return;
-  return { source: value.getText(), path: text, advice };
+  return { source: value.getText(), path: ts.isTemplateExpression(value) ? templatePath(value) : text, advice };
 }
 
 // `/account/settings` or `/dashboard?tab=1`: a signed-in area crawlers never reach.

@@ -19,11 +19,37 @@
         "groups": [
           {
             "group": "Get started",
-            "pages": ["index", "quickstart", "commands", "configuration", "troubleshooting"]
+            "pages": [
+              "index",
+              "quickstart",
+              "commands",
+              "configuration",
+              "project-models",
+              "false-positives",
+              "fix-examples",
+              "troubleshooting"
+            ]
           },
           {
             "group": "Integrations",
-            "pages": ["github-action", "ai-agents", "editor", "editor-compatibility", "release-signatures"]
+            "pages": [
+              "github-action",
+              "ai-agents",
+              "agent-triage",
+              "editor",
+              "editor-compatibility",
+              "release-signatures"
+            ]
+          },
+          {
+            "group": "Framework guides",
+            "pages": [
+              "guides/nestjs",
+              "guides/nextjs",
+              "guides/express-fastify",
+              "guides/react-vue-angular",
+              "guides/prisma-typeorm-drizzle"
+            ]
           },
           {
             "group": "Case studies",

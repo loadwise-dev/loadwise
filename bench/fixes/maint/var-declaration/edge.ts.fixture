@@ -1,0 +1,8 @@
+export function count(values: number[]): number {
+  // running total
+  var   total = 0; // trailing note
+  for (const value of values) {
+    total   +=   value;
+  }
+  return total;
+}

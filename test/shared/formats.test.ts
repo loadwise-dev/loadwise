@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
 import { escapeData, escapeProperty, formatGithub } from '../../lib/shared/formats/github.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import { coverageNotes } from '../../lib/shared/formats/report-rows.js';
@@ -26,6 +27,9 @@ import { securityCwe } from '../../lib/shared/formats/security-cwe.js';
 import { descriptionByRule as securityDescriptions } from '../../lib/security/rule-descriptions.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
+import { showUnprovenRulesInChildren } from './show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const { descriptionByRule } = performanceRules;
 const performanceDescriptions: Record<string, string> = descriptionByRule;
@@ -88,12 +92,18 @@ const entries: ReportEntry[] = [
   { pillar: 'security', root, report: null },
 ];
 
+const optedIn = { 'loadwise.config.json': reviewFirstOptInConfig };
+
 function project(context: TestContext, files: FileMap) {
   return tempProject(context, files, { isolate: false, prefix: 'loadwise-formats-' });
 }
 
 function loadwise(directory: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, ...args], { cwd: directory, encoding: 'utf8', windowsHide: true });
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst(args)], {
+    cwd: directory,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -810,7 +820,7 @@ test('check --format sarif prints one run per checker and keeps the exit code', 
 });
 
 test('check --format github prints annotations and check --format json matches --json', (context) => {
-  const directory = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
+  const directory = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource, ...optedIn });
   const github = loadwise(directory, 'check', '--format', 'github');
   assert.equal(github.code, 1, github.stderr);
   assert.equal(github.stdout.trim().split('\n').length, 3);
@@ -819,7 +829,7 @@ test('check --format github prints annotations and check --format json matches -
 });
 
 test('perf and maint accept --format and exit as before', (context) => {
-  const directory = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource });
+  const directory = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource, ...optedIn });
   const perfGithub = loadwise(directory, 'perf', '--format', 'github');
   assert.equal(perfGithub.code, 1, perfGithub.stderr);
   assert.match(perfGithub.stdout, /^::warning file=a\.ts,/);

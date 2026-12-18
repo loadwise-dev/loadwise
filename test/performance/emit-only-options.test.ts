@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Finding } from '../../lib/shared/types.js';
@@ -37,10 +38,14 @@ function scan(context: TestContext, engine: string, compilerOptions: object, inc
     fs.mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
     fs.writeFileSync(path.join(directory, name), contents);
   }
-  const result = spawnSync(process.execPath, [bin, 'perf', '--engine', engine, '-p', 'tsconfig.json', '--json'], {
-    cwd: directory,
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    process.execPath,
+    [bin, ...showReviewFirst(['perf', '--engine', engine, '-p', 'tsconfig.json', '--json'])],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+    },
+  );
   assert.ok(result.status !== null && [0, 1].includes(result.status), result.stderr);
   return JSON.parse(result.stdout);
 }
@@ -55,6 +60,13 @@ for (const engine of ['js', 'native']) {
 
   test(`${engine} engine scans emitDeclarationOnly without declaration`, { skip }, (context) => {
     const report = scan(context, engine, { emitDeclarationOnly: true, strict: true }, ['src']);
+    assert.ok(report.findings.some((finding: Finding) => (finding.file ?? '').endsWith('src/index.ts')));
+  });
+
+  // Outline's tsconfig kept this TypeScript 5 option, and the whole scan stopped over it.
+  test(`${engine} engine scans a config with options TypeScript 6 removed`, { skip }, (context) => {
+    const compilerOptions = { ignoreDeprecations: '5.0', suppressImplicitAnyIndexErrors: true, strict: true };
+    const report = scan(context, engine, compilerOptions, ['src']);
     assert.ok(report.findings.some((finding: Finding) => (finding.file ?? '').endsWith('src/index.ts')));
   });
 }

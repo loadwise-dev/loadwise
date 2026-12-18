@@ -5,9 +5,10 @@ const findingLine =
 const groupedCount = /^(.*) \((\d+ findings)\)$/;
 const packageHeading = /^-- .+ --$/;
 const summaryLine =
-  /^\d+ (?:(?:source |graph )?file\(s\)(?: checked| compared)?, \d+ |(?:new |contextual )?finding\(s\) )/;
+  /^\d+ (?:(?:source |graph )?file\(s\)(?: checked| compared)?, \d+ |(?:new |contextual |lower-confidence )?finding\(s\) )/;
+const needsReviewHeading = /^Needs review \(lower confidence\): \d+ finding\(s\)$/;
 const countedWord =
-  /(?<!\d)(\d+) ((?:(?:source|graph|new|contextual|contract|breaking) )?(?:file|finding|change))\(s\)/g;
+  /(?<!\d)(\d+) ((?:(?:source|graph|new|contextual|lower-confidence|contract|breaking) )?(?:file|finding|change))\(s\)/g;
 const singleWarning = '1 finding(s) are warnings and do not affect the exit code.';
 const explanationLabel = '  Why: ';
 const maximumWidth = 100;
@@ -36,7 +37,11 @@ function formatCheckText(text: string, columns = process.stdout.columns || maxim
       if (lines.at(-1)) lines.push('');
       lines.push(line);
       reportedFindings = false;
-    } else if (summaryLine.test(line) || /^No (?:new findings in changed lines|changed files to check)\.$/.test(line)) {
+    } else if (
+      summaryLine.test(line) ||
+      needsReviewHeading.test(line) ||
+      /^No (?:new findings in changed lines|changed files to check)\.$/.test(line)
+    ) {
       if (reportedFindings && lines.at(-1)) lines.push('');
       lines.push(
         prefix +

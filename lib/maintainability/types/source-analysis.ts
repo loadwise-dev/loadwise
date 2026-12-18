@@ -19,6 +19,27 @@ export interface DiskFacts {
 export type SourceRead =
   (DiskFacts & { text: string | undefined }) | { text: undefined; size?: undefined; utf16?: undefined };
 
+/**
+ * What one file contributes that depends only on its text, its disk facts and the policy, never on how
+ * imports resolve. This is what the per-file facts cache stores.
+ */
+export interface FileFacts {
+  generated: boolean;
+  bundled: boolean;
+  duplicates: ExtractedImplementations | undefined;
+  functionFindings: Finding[];
+  sizeFindings: Finding[];
+  hygieneFindings: Finding[];
+  constEnums: string[];
+  sourceFacts: SourceFacts;
+}
+
+/** The facts of one file with the key they were computed under. */
+export interface CachedFileFacts {
+  key: string;
+  facts: FileFacts;
+}
+
 /** What `analyzeSource` needs besides the file itself. */
 export interface AnalysisOptions {
   dataAccess?: DataAccessPolicy;
@@ -26,6 +47,10 @@ export interface AnalysisOptions {
   limits?: AnalysisLimits;
   indexIdentifiers?: boolean;
   disk?: SourceRead;
+  /** Set when the per-file facts cache is on; identifies everything outside a file that its facts depend on. */
+  cacheEnvironment?: string;
+  /** The stored facts of this file, if any. */
+  cachedFacts?: CachedFileFacts;
 }
 
 /** One syntax error: `parseError` reads "file:line:column message" and `line` is zero-based. */
@@ -57,6 +82,8 @@ export interface AnalyzedSource {
   constEnums: string[];
   usage: ModuleUsage;
   facts: SourceFacts;
+  /** Present when the cache was on and had no valid entry; the caller stores it. */
+  freshFacts?: CachedFileFacts;
 }
 
 /** A file a worker thread could not analyse, with the reason. */

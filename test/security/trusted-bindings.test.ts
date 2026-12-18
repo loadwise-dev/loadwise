@@ -69,15 +69,40 @@ for (const engine of ['js', 'native']) {
 
 function checkTrustedBindings(context: TestContext, engine: string) {
   const root = trustedProject(context);
-  const baseline = run(root, 'sec', '--json', '--engine', engine);
-  const configured = run(root, 'sec', '--json', '--engine', engine, '--loadwise-config', 'policy.json');
-  assert.equal(baseline.status, 1, baseline.stderr);
-  assert.equal(configured.status, 1, configured.stderr);
+  const baseline = run(root, 'sec', '--json', '--engine', engine, '--include-contextual');
+  const configured = run(
+    root,
+    'sec',
+    '--json',
+    '--engine',
+    engine,
+    '--include-contextual',
+    '--loadwise-config',
+    'policy.json',
+  );
+  // Both rules are hidden by default, so listing their findings does not fail the run.
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.equal(configured.status, 0, configured.stderr);
   const prior: Finding[] = JSON.parse(baseline.stdout).findings;
   const current: Finding[] = JSON.parse(configured.stdout).findings;
+  // A redirect behind a configured target predicate is no longer confirmed (lines 14 and 15), so it
+  // joins the rest of the review-first rule; every other finding keeps its reason.
+  const predicateGuarded = (finding: Finding) =>
+    finding.ruleId === 'open-redirect' && [14, 15].includes(finding.line ?? 0);
+  for (const finding of prior.filter(predicateGuarded)) assert.equal(finding.confidence, 'confirmed');
+  for (const finding of current.filter(predicateGuarded)) {
+    assert.equal(finding.confidence, undefined);
+    assert.match(finding.contextualReason ?? '', /hidden by default/);
+  }
   assert.deepEqual(
-    current.map(({ id, contextualReason }) => ({ id, contextualReason })),
-    prior.map(({ id, contextualReason }) => ({ id, contextualReason })),
+    current
+      .filter((finding) => !predicateGuarded(finding))
+      .map(({ id, contextualReason }) => ({ id, contextualReason })),
+    prior.filter((finding) => !predicateGuarded(finding)).map(({ id, contextualReason }) => ({ id, contextualReason })),
+  );
+  assert.deepEqual(
+    current.filter(predicateGuarded).map(({ id }) => id),
+    prior.filter(predicateGuarded).map(({ id }) => id),
   );
   const relevant = current.filter(({ ruleId }) => ['auth-route-without-rate-limit', 'open-redirect'].includes(ruleId));
   assert.deepEqual(
@@ -94,7 +119,7 @@ function checkTrustedBindings(context: TestContext, engine: string) {
 
 test('trusted security bindings reach the shared source analysis in unified check', (context) => {
   const root = trustedProject(context);
-  const result = run(root, 'check', '--only', 'perf,sec', '--json', '--config', 'policy.json');
+  const result = run(root, 'check', '--only', 'perf,sec', '--json', '--include-contextual', '--config', 'policy.json');
   assert.notEqual(result.status, 2, result.stderr);
   const findings: Finding[] = JSON.parse(result.stdout).security.findings;
   assert.match(

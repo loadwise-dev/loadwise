@@ -1,0 +1,983 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "dom-layout-thrashing",
+    "file": "packages/nc-gui/components/ai/PromptWithFields.vue",
+    "line": 215,
+    "code": "395351f642b7",
+    "verdict": "fp",
+    "note": "The forEach only reads scrollWidth/clientWidth and creates tippy instances, which do not change element styles or classes, over a handful of field tags in one prompt."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/nc-gui/components/smartsheet/details/Fields.vue",
+    "line": 1570,
+    "code": "0bc6e16dedfa",
+    "verdict": "fp",
+    "note": "The listener is removed with eventBus.off(onRealtimeFieldReload) in onBeforeUnmount at line 1574, so it is paired with its cleanup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "filter-for-existence",
+    "file": "packages/nocodb/src/db/sql-data-mapper/lib/BaseModel.ts",
+    "line": 203,
+    "code": "a3d957cc9e71",
+    "verdict": "fp",
+    "note": "this.pks is the table's primary-key list (one to three entries), so filter vs some makes no measurable difference."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "packages/nocodb/src/version-upgrader/upgraders/0101002_ncAttachmentUpgrader.ts",
+    "line": 179,
+    "code": "9c14fcb2add8",
+    "verdict": "tp",
+    "note": "Each attachment record is updated with its own awaited knex update inside the per-record loop, so a large base serialises one round trip per row during a startup upgrade that already has timeout handling (line 193)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "nuxt-missing-route-metadata",
+    "file": "packages/nc-gui/pages/playground/nc/-sections/Overlays.vue",
+    "line": 2,
+    "code": "4a415d884f25",
+    "verdict": "fp",
+    "note": "The file sits in a `-sections` directory, which Nuxt ignores as a route by its `-` prefix, and the playground is excluded in production (nuxt.config.ts:16)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/nocodb/src/services/columns.service.ts",
+    "line": 2605,
+    "code": "8f06c7306be6",
+    "verdict": "fp",
+    "note": "Runs only on a rare column title/meta update; table.getColumns() is a cached meta read, so parallelising saves at most one meta query on an admin action."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "graphql-n-plus-one-resolver",
+    "file": "packages/nocodb/src/middlewares/extract-ids/extract-ids.helpers.ts",
+    "line": 354,
+    "code": "e09c127a9542",
+    "verdict": "fp",
+    "note": "This is a REST middleware map that resolves a single sectionId to its table, not a GraphQL resolver run per parent item."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/nocodb/src/meta/migrations/v2/nc_098_default_workspace.ts",
+    "line": 158,
+    "code": "d664f60f83fb",
+    "verdict": "fp",
+    "note": "The migration runs once; star-selecting the users table to read id and roles has no lasting cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/nocodb/src/db/sql-client/lib/pg/PgClient.ts",
+    "line": 1342,
+    "code": "20df94916a2d",
+    "verdict": "fp",
+    "note": "Schema introspection (index listing) clones small rows of strings once per index column; it is not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "packages/nc-gui/components/webhook/index.vue",
+    "line": 1902,
+    "code": "403ad0ae5535",
+    "verdict": "fp",
+    "note": "formInput[type] is a static list of notification form fields that is never reordered, inserted into or removed from."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/nc-gui/components/cell/attachment/index.vue",
+    "line": 362,
+    "code": "a620989054e5",
+    "verdict": "fp",
+    "note": "cellEventHook.off(onCellEvent) runs in onBeforeUnmount at line 387, so the listener is cleaned up."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "nuxt-missing-route-metadata",
+    "file": "packages/nc-gui/pages/reset/[id].vue",
+    "line": 2,
+    "code": "b3b6f6e509bd",
+    "verdict": "fp",
+    "note": "The page uses the default layout, which sets the document title for every route with useTitle (layouts/default.vue:18)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/nocodb/src/db/BaseModelSqlv2.ts",
+    "line": 7768,
+    "code": "c91701b1f398",
+    "verdict": "fp",
+    "note": "fkParentPk returns without I/O when the parent column is the PK (BaseModelSqlv2.ts:7800), and this runs only for changed belongs-to FKs in an audit path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "graphql-n-plus-one-resolver",
+    "file": "packages/nocodb/src/middlewares/extract-ids/extract-ids.helpers.ts",
+    "line": 358,
+    "code": "a43d6533455e",
+    "verdict": "fp",
+    "note": "This is a REST middleware map that resolves a single hookId to its table, not a GraphQL resolver run per parent item."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/nocodb/src/meta/migrations/v0/nc_202607281200_snapshot_schedule_daily_floor.ts",
+    "line": 42,
+    "code": "d52468e3fa03",
+    "verdict": "fp",
+    "note": "One-off migration over hourly snapshot schedules that needs most row fields (config, timezone, enabled); select-star cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/nocodb/src/modules/jobs/jobs/at-import/at-import.processor.ts",
+    "line": 2913,
+    "code": "edeba14a9979",
+    "verdict": "fp",
+    "note": "Clones a small per-table stats object once per imported table at the end of an Airtable import, not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "packages/nc-gui/components/workspace/integrations/forms/EditOrAdd/Database/index.vue",
+    "line": 1114,
+    "code": "b7d3b6660608",
+    "verdict": "tp",
+    "note": "removeParam(index) splices rows out of the middle of extraParameters, and with index keys the a-input instances (focus, IME state) shift to the following row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/nc-gui/components/project/AccessSettings.vue",
+    "line": 856,
+    "code": "d6ac09da5a5f",
+    "verdict": "fp",
+    "note": "The listener is removed with realtimeBaseUserEventBus.off(evtListener) in onBeforeUnmount at line 860."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "nuxt-missing-route-metadata",
+    "file": "packages/nc-gui/pages/index/[typeOrId]/view/[viewId].vue",
+    "line": 2,
+    "code": "3c4e272a4af0",
+    "verdict": "fp",
+    "note": "The shared-view layout sets document.title from the shared view title (layouts/shared-view.vue:64)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/nocodb/src/services/mcp.service.ts",
+    "line": 64,
+    "code": "80f98ae4c408",
+    "verdict": "fp",
+    "note": "Regenerating an MCP token is a rare user action; parallelising the Base.get and Workspace.get meta reads saves one cached lookup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/nocodb/src/meta/migrations/v0/nc_001_init.ts",
+    "line": 12,
+    "code": "d2b02c3e77b8",
+    "verdict": "fp",
+    "note": "select('*').limit(1) only checks whether the legacy migrations table has any row, once at startup."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/nc-secret-mgr/src/nocodb/cli.js",
+    "line": 2,
+    "code": "2c36a02ccd03",
+    "verdict": "fp",
+    "note": "Generated, minified webpack bundle (the file header says do not edit); findings in vendored output are not actionable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "packages/nc-gui/components/dashboard/settings/app-store/AppInstall.vue",
+    "line": 181,
+    "code": "b26fbca22280",
+    "verdict": "fp",
+    "note": "columnIndex iterates the plugin's static formDetails.items schema, which never reorders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/nc-gui/components/cell/Json.vue",
+    "line": 242,
+    "code": "a620989054e5",
+    "verdict": "fp",
+    "note": "cellEventHook.off(onCellEvent) runs in onBeforeUnmount at line 269, so the listener is cleaned up."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "nuxt-missing-route-metadata",
+    "file": "packages/nc-gui/pages/playground/-components/token-editor/TypographyTab.vue",
+    "line": 2,
+    "code": "191a56205ad5",
+    "verdict": "fp",
+    "note": "The file is under a `-components` directory, which Nuxt does not treat as a page, and the playground is excluded in production (nuxt.config.ts:16)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/nocodb/src/db/functionMappings/commonFns.ts",
+    "line": 794,
+    "code": "d41a0bbe56ac",
+    "verdict": "fp",
+    "note": "search() only builds an SQL string at formula-compile time (commonFns.ts:764); there is no I/O to overlap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/nocodb/src/meta/migrations/v0/nc_202609211109_code_projects.ts",
+    "line": 16,
+    "code": "fe63c2f5b639",
+    "verdict": "fp",
+    "note": "One-off backfill over pre-existing factory repos that reads several columns of each row; select-star cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/nc-secret-mgr/src/nocodb/cli.js",
+    "line": 2,
+    "code": "2c36a02ccd03",
+    "verdict": "fp",
+    "note": "Generated, minified webpack bundle (the file header says do not edit); findings in vendored output are not actionable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-index-as-key",
+    "file": "packages/nc-gui/components/api-client/Params.vue",
+    "line": 27,
+    "code": "79fbcbc9af82",
+    "verdict": "tp",
+    "note": "deleteParamRow splices params out of the middle of vModel (line 21), so index keys move each row's input and checkbox component state onto the next entry."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/nocodb/src/controllers/notifications.controller.ts",
+    "line": 73,
+    "code": "5d69bf51bd0a",
+    "verdict": "tp",
+    "note": "removeConnection awaits unsubscribeCb (notifications.service.ts:57), a Redis unsubscribe that can reject, and the 'close' emitter ignores the returned promise."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/nc-gui/components/smartsheet/grid/canvas/composables/useFillHandler.ts",
+    "line": 262,
+    "code": "b0ee921dab12",
+    "verdict": "fp",
+    "note": "bulkUpdateRows catches every API error itself, calls onError and shows a message (useGridViewData.ts:642), so the fire-and-forget call cannot reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/nocodb/src/helpers/webhookHelpers.ts",
+    "line": 681,
+    "code": "d57726110036",
+    "verdict": "fp",
+    "note": "reqPayload is built by withTransportOptions, which sets the hook's clamped timeout (webhook-invoker.ts:316, 440), so axios gets a timeout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "packages/nocodb/src/public/js/swagger-ui-bundle.js",
+    "line": 2,
+    "code": "74164bc744a8",
+    "verdict": "fp",
+    "note": "Vendored minified swagger-ui bundle served as a static asset; not project code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/nocodb/src/plugins/gcs/Gcs.ts",
+    "line": 138,
+    "code": "c82e3d7279ef",
+    "verdict": "tp",
+    "note": "Only the GCS write stream has an error listener; an error on the source stream (for example createReadStream at perfTripwires.ts:470) is not forwarded, so the upload promise hangs or the process gets an unhandled 'error'."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/nocodb/src/db/BaseModelSqlv2.ts",
+    "line": 10891,
+    "code": "de4e20cdcaad",
+    "verdict": "fp",
+    "note": "The catch only rethrows e, so returning the promise without await behaves identically."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/nocodb/src/providers/init-meta-service.provider.ts",
+    "line": 141,
+    "code": "a9bc7e01aeb2",
+    "verdict": "tp",
+    "note": "Plugin init failure at startup is logged with only e?.message, dropping the stack needed to diagnose why cloud plugins failed to load."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/nocodb/src/services/sql-views.service.ts",
+    "line": 38,
+    "code": "17fa850aa02d",
+    "verdict": "fp",
+    "note": "The feature is deliberately disabled with NcError.notImplemented(); return; and the body is kept on purpose for later; the unreachable code is intentional."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/nocodb/src/controllers/internal/modules/IntegrationPost.operations.ts",
+    "line": 57,
+    "code": "d5ed98fe173e",
+    "verdict": "fp",
+    "note": "The dispatcher only routes the five operations listed in `operations` (line 22), and the switch has a case for each."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/nocodb/src/cache/CacheMgr.ts",
+    "line": 1078,
+    "code": "44fe2ebc1a96",
+    "verdict": "tp",
+    "note": "The async 'data' handler awaits the caller's callback with no try/catch, so a callback rejection is unhandled and never reaches the reject in stream.on('error')."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/nocodb/src/Upgrader.ts",
+    "line": 84,
+    "code": "aefac72de1ec",
+    "verdict": "fp",
+    "note": "Upgrader overrides logHelper with an empty async method (Upgrader.ts:458), so the promise cannot reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/nocodb/src/services/utils.service.ts",
+    "line": 596,
+    "code": "76cd7a409d8d",
+    "verdict": "tp",
+    "note": "Server-side POST to product-feed.nocodb.com has no timeout, so a hung upstream keeps the user's feed request open indefinitely."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/nocodb/src/modules/jobs/jobs/data-export/data-export.processor.ts",
+    "line": 163,
+    "code": "d1cb1d99e224",
+    "verdict": "fp",
+    "note": "dataStream is a manual Readable that producers end with push(null) on failure (data-export.processor.ts:207) and never emit 'error', so there is nothing for pipe to forward."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/nocodb/src/plugins/GenericS3/GenericS3.ts",
+    "line": 112,
+    "code": "699de5078025",
+    "verdict": "tp",
+    "note": "A stream read error rejects the returned promise outside the try, so it skips the storageFileReadError mapping in the catch at line 128 and surfaces as a raw error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/nocodb/src/modules/jobs/jobs/thumbnail-generator/thumbnail-generator.processor.ts",
+    "line": 92,
+    "code": "03a073eb79fd",
+    "verdict": "tp",
+    "note": "Thumbnail failure is logged with only error?.message, so the stack from sharp/storage is lost when debugging failed thumbnails."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/nocodb/src/db/sql-client/lib/sqlite/SqliteClient.ts",
+    "line": 361,
+    "code": "ee5432827607",
+    "verdict": "fp",
+    "note": "The method intentionally throws 'Not supported for sqlite'; the two trailing lines are a harmless leftover of a deliberate stub."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/nocodb/src/controllers/internal/modules/IntegrationGet.operations.ts",
+    "line": 57,
+    "code": "d5ed98fe173e",
+    "verdict": "fp",
+    "note": "The dispatcher only routes the three operations listed in `operations` (line 22), and the switch covers all of them."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/nc-gui/components/smartsheet/grid/InfiniteTable.vue",
+    "line": 384,
+    "code": "0cb80764b8cf",
+    "verdict": "fp",
+    "note": "fetchChunk wraps its work in try/catch and logs errors (InfiniteTable.vue:271-282), so the debounced async callback does not reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/nocodb/src/models/BaseVariable.ts",
+    "line": 112,
+    "code": "d4eb912a4b7c",
+    "verdict": "tp",
+    "note": "NocoCache.set can reject on a Redis error (CacheMgr.ts:191-210), and this call is neither awaited nor caught, so the read path risks an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/nocodb/src/modules/jobs/jobs/at-import/helpers/fetchAT.ts",
+    "line": 227,
+    "code": "d6d48d54affb",
+    "verdict": "tp",
+    "note": "Airtable template fetch in an import job has no timeout, so a stalled Airtable response hangs the job indefinitely."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/nocodb/src/controllers/attachments-secure.controller.ts",
+    "line": 152,
+    "code": "d55cdd10b3aa",
+    "verdict": "fp",
+    "note": "sendLocalFile cannot reject: stat errors are caught and send/download errors go to the done callback (attachmentHelpers.ts:676-694)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/nocodb/src/helpers/firstUserLock.ts",
+    "line": 96,
+    "code": "9feb50a69a15",
+    "verdict": "fp",
+    "note": "The function rethrows as internalServerError with a message that names the cause, so the failure is not swallowed and the connection error text is enough."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/nocodb/src/services/kanbans.service.ts",
+    "line": 729,
+    "code": "b2c036195687",
+    "verdict": "tp",
+    "note": "The method returns await kanbanViewUpdate(...) at line 712 before this block, and it passed its own viewWebhookManager in so kanbanViewUpdate skips emitting (line 363); the view-update webhook is never emitted."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/nocodb/src/controllers/internal/modules/McpGet.operations.ts",
+    "line": 39,
+    "code": "d5ed98fe173e",
+    "verdict": "fp",
+    "note": "The dispatcher only routes the three operations in `operations` (line 15), and the switch has a case for each."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/nc-gui/components/workspace/CreateProjectDlg.vue",
+    "line": 84,
+    "code": "6a93a04b694c",
+    "verdict": "fp",
+    "note": "The callback only resets form fields, awaits nextTick and focuses an input; nothing in it can reject."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/nc-gui/helpers/tiptap-markdown/extensions/nodes/mention/field/index.ts",
+    "line": 88,
+    "code": "2ea09d6677f7",
+    "verdict": "fp",
+    "note": "This only keeps a markdown table cell from splitting on a pipe in a user mention; no HTML or code sink depends on the escaping, so it is not a security issue."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "packages/nc-gui/utils/baseCreateUtils.ts",
+    "line": 270,
+    "code": "7b7f8621b4e1",
+    "verdict": "tp",
+    "note": "When a DB connection test fails with a self-signed-cert error, the form silently applies rejectUnauthorized:false and retries (Database/index.vue:486-490), so a MITM certificate auto-disables verification."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/nocodb/src/helpers/attachmentHelpers.ts",
+    "line": 661,
+    "code": "68aaf68eea6a",
+    "verdict": "fp",
+    "note": "The filename route path goes through joinUnder (attachments.controller.ts:118) and validateAndNormaliseLocalPath (attachments.service.ts:568) before reaching localFileExists."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "packages/nocodb/src/services/tables.service.ts",
+    "line": 1188,
+    "code": "d383ffcce41c",
+    "verdict": "fp",
+    "note": "tableCreate validates the body against TableReq with table_name maxLength 255 first (tables.service.ts:1094), so the quadratic regex runs on at most 255 chars."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/dco-check.yml",
+    "line": 20,
+    "code": "077b258c1fcf",
+    "verdict": "tp",
+    "note": "tim-actions/get-pr-commits@master runs with GITHUB_TOKEN from a mutable branch of a third-party repo."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "packages/nocodb/src/gateways/socket.gateway.ts",
+    "line": 28,
+    "code": "5ebfa292dbb8",
+    "verdict": "fp",
+    "note": "Socket auth uses the xc-auth header token, not cookies, and browsers refuse credentialed CORS against a literal '*' origin, so no ambient credentials are exposed."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/nocodb/src/services/columns.service.ts",
+    "line": 856,
+    "code": "90e248c2186a",
+    "verdict": "fp",
+    "note": "CURRENT_USER_TOKEN is the public '@me' placeholder in a column default, not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "packages/nocodb/src/Noco.ts",
+    "line": 287,
+    "code": "328a38f29a4a",
+    "verdict": "fp",
+    "note": "toAppUrl collapses leading slashes so a protocol-relative target cannot be built (basePath.ts:51), and the target stays on the app's own origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-script-injection",
+    "file": ".github/workflows/dispatch-oss.yml",
+    "line": 21,
+    "code": "f6d5425d8302",
+    "verdict": "fp",
+    "note": "The workflow runs only on push to develop or manual dispatch by maintainers, and toJSON emits a JSON literal whose string values are escaped."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "template-autoescape-disabled",
+    "file": "packages/nocodb/src/helpers/webhookHelpers.ts",
+    "line": 87,
+    "code": "bf21eb9327f6",
+    "verdict": "fp",
+    "note": "parseBody renders webhook request bodies sent to an external URL, not HTML shown in a browser, so noEscape is intentional."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/nocodb/src/run/testDocker.ts",
+    "line": 50,
+    "code": "dcf862a5e87b",
+    "verdict": "fp",
+    "note": "testDocker.ts seeds throwaway local test users for a Docker test run; the password is a fixture, not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "packages/nocodb/src/modules/jobs/jobs/export-import/migrate.service.ts",
+    "line": 850,
+    "code": "08ca5281595b",
+    "verdict": "fp",
+    "note": "Requests go through getFilteredAgents with SSRF protection enabled by default for the migration source (ssrf.ts:59-80, 230), and the route needs the migrateBase ACL."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/nocodb/src/modules/jobs/jobs/export-import/migrate.controller.ts",
+    "line": 69,
+    "code": "29938cd507c0",
+    "verdict": "fp",
+    "note": "The secret is read from a migration URL the user posts in the request body, not from a URL a browser requests, so it does not reach access logs or Referer headers."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "packages/nocodb/src/modules/jobs/jobs.controller.ts",
+    "line": 207,
+    "code": "28196f0b2bd0",
+    "verdict": "fp",
+    "note": "jobId must name an existing job in assertJobReadable (jobs.controller.ts:124) before jobRooms is touched, so '__proto__' never gets here."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/nc-gui/helpers/tiptap-markdown/serialize/state.ts",
+    "line": 36,
+    "code": "be735896fe11",
+    "verdict": "fp",
+    "note": "This escapes table pipes in unescaped markdown spans so a table cell stays intact; it is not a security boundary."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "packages/nocodb-sdk/src/lib/connectionConfigUtils.ts",
+    "line": 93,
+    "code": "3710c50c6549",
+    "verdict": "fp",
+    "note": "SSLUsage Allowed/Preferred are user-chosen modes that by definition encrypt without verifying (libpq prefer semantics); verified modes are handled separately."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/nocodb/src/helpers/attachmentHelpers.ts",
+    "line": 693,
+    "code": "c4a2831fb446",
+    "verdict": "fp",
+    "note": "file.path is confined by joinUnder and validateAndNormaliseLocalPath in every caller (attachments.controller.ts:118, attachments.service.ts:568)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "packages/nocodb/src/services/tables.service.ts",
+    "line": 203,
+    "code": "c6180079b36b",
+    "verdict": "tp",
+    "note": "tableUpdate runs /^\\s+|\\s+$/ on table_name with no length check first (only the 50mb body limit), and a long run of spaces followed by a non-space takes quadratic time (about 0.4 s at 40k chars)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/helm-release.yml",
+    "line": 16,
+    "code": "9be856f9fd1f",
+    "verdict": "tp",
+    "note": "azure/setup-helm@v4 is a mutable tag in a job that later logs in to GHCR with packages: write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/nocodb/src/services/columns.service.ts",
+    "line": 3899,
+    "code": "41b0fcd325a3",
+    "verdict": "fp",
+    "note": "CURRENT_USER_TOKEN is the public '@me' placeholder in a user column default, not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/nocodb/src/run/testDocker.ts",
+    "line": 74,
+    "code": "dcf862a5e87b",
+    "verdict": "fp",
+    "note": "testDocker.ts seeds throwaway local test users for a Docker test run; the password is a fixture, not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "packages/nocodb/src/services/attachments.service.ts",
+    "line": 342,
+    "code": "5caca5e70c34",
+    "verdict": "fp",
+    "note": "The attachment URL is checked with isInternalUrl (line 334) and fetched through getFilteredAgents, which blocks internal addresses."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/nc-gui/helpers/tiptap-markdown/extensions/nodes/mention/user/index.ts",
+    "line": 128,
+    "code": "2ea09d6677f7",
+    "verdict": "fp",
+    "note": "This only keeps a markdown table cell from splitting on a pipe in a user mention; no HTML or code sink depends on the escaping, so it is not a security issue."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/nocodb/src/helpers/attachmentHelpers.ts",
+    "line": 676,
+    "code": "d7f9c92c6ca4",
+    "verdict": "fp",
+    "note": "file.path is confined by joinUnder and validateAndNormaliseLocalPath in every caller (attachments.controller.ts:118, attachments.service.ts:568)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/helm-release.yml",
+    "line": 34,
+    "code": "9be856f9fd1f",
+    "verdict": "tp",
+    "note": "azure/setup-helm@v4 is a mutable tag in the publish job, which has packages: write and the GITHUB_TOKEN registry login."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "packages/nc-gui/components/cell/attachment/Preview/MiscOffice.vue",
+    "line": 41,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The Google Docs viewer iframe has no title, so screen readers cannot name the embedded preview."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-media-autoplay",
+    "file": "packages/nc-gui/components/cell/attachment/UploadProviders/Camera.vue",
+    "line": 107,
+    "code": "76c6c5734910",
+    "verdict": "fp",
+    "note": "The video shows a live camera preview from getUserMedia({ video: true }) (attachment/utils.ts:119) with no audio track, so autoplay produces no sound."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/nc-gui/components/smartsheet/expanded-form/Sidebar/Comment/Thread.vue",
+    "line": 489,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "The annotation thumbnail has no alt, so screen readers fall back to the blob or URL src; it needs alt=\"\" or a description."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/nc-gui/components/dlg/share-and-collaborate/hub/EditLink.vue",
+    "line": 255,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The domain input's only name is the 'example.com' placeholder; the nearby radio-button text is not associated with it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-positive-tabindex",
+    "file": "packages/nc-gui/components/cell/GeoData.vue",
+    "line": 593,
+    "code": "a4ee96807944",
+    "verdict": "tp",
+    "note": "tabindex=\"1\" on the geo cell wrapper pulls it ahead of the natural tab order."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/nc-gui/components/smartsheet/Gallery.vue",
+    "line": 1740,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The capture-phase click on the gallery wrapper delegates events for the cards inside it; the div is not a control itself."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "packages/nc-gui/pages/playground/live/-components/LiveFrame.vue",
+    "line": 148,
+    "code": "1dec2c1887a0",
+    "verdict": "fp",
+    "note": "Dev-only playground frame under pages/playground, which is excluded from production builds (nuxt.config.ts:16)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-media-autoplay",
+    "file": "packages/nc-gui/components/nc/File/UploadProviders/Camera.vue",
+    "line": 116,
+    "code": "114f7a673b6f",
+    "verdict": "fp",
+    "note": "The video shows a live camera preview from getUserMedia({ video: true }) (nc/File/UploadProviders/Camera.vue:18) with no audio track, so autoplay produces no sound."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/nc-gui/components/smartsheet/Gallery.vue",
+    "line": 1418,
+    "code": "a52d7c84c1e4",
+    "verdict": "tp",
+    "note": "The placeholder image icon has no alt, so screen readers read its file name; a decorative image needs alt=\"\"."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/nc-gui/components/smartsheet/expanded-form/index.vue",
+    "line": 1043,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The template name input has no label, and its placeholder is its only accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/nc-gui/components/dlg/SharedBaseDuplicate.vue",
+    "line": 81,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The NcSwitch inside is a native button, so keyboard activation fires a click that bubbles to this div and toggles the option."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "packages/nc-gui/components/feed/Roadmap.vue",
+    "line": 20,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The roadmap iframe has no title, so screen readers cannot name the embedded board."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/nc-gui/components/feed/Recents/Card.vue",
+    "line": 88,
+    "code": "9ed438ec3123",
+    "verdict": "tp",
+    "note": "The feed image is a clickable link target with no alt and no keyboard handler, so screen readers announce only the URL."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/nc-gui/components/nc/form-builder/input/WorkflowTransformMenu.vue",
+    "line": 156,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The transform search input relies only on its placeholder; the search icon next to it is not a label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/nc-gui/components/cell/Colour/FilterInput.vue",
+    "line": 67,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The colour swatch div opens the picker on click only, with no role, tabindex or key handler, so keyboard users cannot open the picker."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "packages/nc-integration-scaffolder/tsconfig.json",
+    "line": 20,
+    "code": "8170b5e040a2",
+    "verdict": "tp",
+    "note": "The scaffolder tsconfig turns off strictNullChecks, noImplicitAny and strictBindCallApply for generated integration code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "packages/nocodb/src/services/attachments.service.ts",
+    "line": 406,
+    "code": "91c5e064bf62",
+    "verdict": "tp",
+    "note": "url.parse is used on a user-supplied attachment URL; new URL(finalUrl).pathname gives the same result without the legacy parser."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/nc-gui/composables/useExpandedFormDetached/index.ts",
+    "line": 14,
+    "code": "8937f486acc2",
+    "verdict": "tp",
+    "note": "onCancel and onUpdate:modelValue are typed as Function, although they take known signatures such as () => void and (value: boolean) => void."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/nocodb/src/db/sql-client/lib/sqlite/SqliteClient.ts",
+    "line": 19,
+    "code": "c3d85cdd17b8",
+    "verdict": "tp",
+    "note": "The 70-method SQLite driver mixes schema introspection, DDL generation, migrations and data operations in one class."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/nocodb/src/services/v3/data-v3.service.ts",
+    "line": 221,
+    "code": "9f084d85bac0",
+    "verdict": "tp",
+    "note": "The recursive helper takes seven positional parameters, including a boolean flag (linksAsLtar) and shared maps that are easy to swap."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/nc-gui/composables/useExtensions.ts",
+    "line": 510,
+    "code": "fba194d9e5b1",
+    "verdict": "tp",
+    "note": "The async clear() returns a .then() chain instead of awaiting clearKvStore and then running the follow-up."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/noco-integrations/core/src/sync/schema-crm.ts",
+    "line": 2,
+    "code": "e4498b94eede",
+    "verdict": "tp",
+    "note": "SyncRecord appears only in the import line, so the import is unused."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/nocodb/src/modules/jobs/jobs/at-import/engine/index.ts",
+    "line": 118,
+    "code": "065e84ac4ab7",
+    "verdict": "fp",
+    "note": "The double cast lets a debug-only mock factory stand in for AirtableBase behind DEBUG_MOCK_AIRTABLE_IMPORT; it is an intentional test seam."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/nocodb-sdk/src/lib/UITypes.ts",
+    "line": 549,
+    "code": "4385208fd3f2",
+    "verdict": "tp",
+    "note": "colOptions is typed any in a public SDK helper, although ColumnType already has a typed colOptions union."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/nc-gui/utils/auditDiff.ts",
+    "line": 188,
+    "code": "36e258aa794e",
+    "verdict": "tp",
+    "note": "for > if > for > if nesting inside a long diff routine; the pairing step could be its own function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/nocodb-sdk/src/lib/sqlUi/MssqlUi.ts",
+    "line": 834,
+    "code": "6734431d25fb",
+    "verdict": "tp",
+    "note": "isEqual is repeated with identical bodies across the sqlUi dialect classes (MssqlUi, MysqlUi, PgUi, etc.) and could live once in a shared base."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/nocodb/src/helpers/populateMeta.ts",
+    "line": 181,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "The bare // @ts-ignore above an exported function declaration gives no reason and hides whatever error it suppresses."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/nocodb/src/services/utils.service.ts",
+    "line": 158,
+    "code": "1d19a111f4e5",
+    "verdict": "tp",
+    "note": "console.log(e) on a JSON parse failure in a server service writes an unstructured stack to stdout instead of using the service logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/nc-gui/middleware/03.auth.global.ts",
+    "line": 99,
+    "code": "d336e56b2558",
+    "verdict": "tp",
+    "note": "The global auth middleware handles OAuth return, public pages, shared views, token refresh and redirects in one function with complexity 25."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/nocodb/src/services/users/users.service.ts",
+    "line": 1,
+    "code": "3b336252728a",
+    "verdict": "tp",
+    "note": "The 980-line users service mixes signup, sign-in, password reset, email verification and token refresh."
+  }
+]

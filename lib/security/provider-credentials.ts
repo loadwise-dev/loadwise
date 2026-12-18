@@ -3,7 +3,9 @@
 // ERE-safe `body` for the Git candidate scan.
 // PostHog emits private keys with a base57 encoding of 35 bytes. Current production PyPI v2
 // macaroons include the encoded location header and use a base64url body. OpenAI project keys and
-// Anthropic keys are long base64url strings, so their length ranges are bounded to reject prose.
+// Anthropic keys are long base64url strings, so their length ranges are bounded to reject prose. Legacy
+// OpenAI keys carry the base64 of "OpenAI" (T3BlbkFJ) at a fixed offset. A Twilio API key is SK and 32 hex
+// digits of either case, a shape any hex digest can take, so it counts only with a Twilio word or account SID nearby.
 const googleApiKeyLabel = 'Google API key';
 const tokenBoundary = '[A-Za-z0-9_-]';
 const alphanumericBoundary = '[A-Za-z0-9]';
@@ -16,7 +18,14 @@ type ProviderFormat = {
   boundary?: string;
   // Both scanners also reject sample-looking tokens of this format (see looksLikeSampleToken).
   strictSample?: boolean;
+  // Required within contextLineRadius lines of the token, for formats whose body alone is too common.
+  context?: RegExp;
+  // The value names a credential but is not itself secret (a Twilio API key SID), so its format never confirms it.
+  identifier?: boolean;
 };
+
+const contextLineRadius = 3;
+const twilioContext = /[Tt]wilio|TWILIO|(?<![A-Za-z0-9])AC[0-9a-fA-F]{32}(?![A-Za-z0-9])/;
 
 const formats: ProviderFormat[] = [
   { label: 'PostHog personal API key', marker: 'phx_', body: 'phx_[2-9A-HJ-NP-Za-km-z]{48,49}' },
@@ -81,6 +90,16 @@ const formats: ProviderFormat[] = [
   { label: 'Stripe webhook signing secret', marker: 'whsec_', body: 'whsec_[A-Za-z0-9]{16,}' },
   { label: 'npm access token', marker: 'npm_', body: 'npm_[A-Za-z0-9]{36}' },
   { label: 'OpenAI project API key', marker: 'sk-proj-', body: 'sk-proj-[A-Za-z0-9_-]{40,200}' },
+  { label: 'OpenAI API key', marker: 'sk-', body: 'sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}' },
+  {
+    label: 'Twilio API key',
+    marker: 'SK',
+    body: 'SK[0-9a-fA-F]{32}',
+    boundary: alphanumericBoundary,
+    strictSample: true,
+    context: twilioContext,
+    identifier: true,
+  },
   {
     label: 'Anthropic API key',
     marker: 'sk-ant-',
@@ -130,21 +149,47 @@ function readsLikeWords(token: string) {
   return vowelCount / letters.length >= wordLikeVowelShare;
 }
 
-const providerCredentialFormats = formats.map(({ label, marker, body, boundary = tokenBoundary, strictSample }) => ({
-  label,
-  body,
-  pattern: new RegExp(`(?<!${boundary})${body}(?!${boundary})`, 'g'),
-  exactPattern: new RegExp(`^(?:${body})$`),
-  markerPattern: new RegExp(`^(?:${marker})`),
-  isPlaceholder: (match: string) => isPlaceholderToken(match) || (strictSample === true && looksLikeSampleToken(match)),
-}));
+const providerCredentialFormats = formats.map(
+  ({ label, marker, body, boundary = tokenBoundary, strictSample, context, identifier }) => ({
+    label,
+    body,
+    // Only secret material is confirmed by its format alone.
+    confirmable: identifier !== true,
+    pattern: new RegExp(`(?<!${boundary})${body}(?!${boundary})`, 'g'),
+    exactPattern: new RegExp(`^(?:${body})$`),
+    markerPattern: new RegExp(`^(?:${marker})`),
+    isPlaceholder: (match: string) =>
+      isPlaceholderToken(match) || (strictSample === true && looksLikeSampleToken(match)),
+    // `nearby` is called only for a format that needs context, so callers can build it lazily.
+    hasContext: (nearby: () => string) => context === undefined || context.test(nearby()),
+  }),
+);
 
-function hasProviderCredential(text: string): boolean {
+/** The lines within the context radius of `lines[index]`, which a context-dependent format searches. */
+function linesAround(lines: readonly string[], index: number): string {
+  return lines.slice(Math.max(0, index - contextLineRadius), index + contextLineRadius + 1).join('\n');
+}
+
+/** The source lines within the context radius of line `line`, cut from `text` at its cached line starts. */
+function textLinesAround(text: string, lineStarts: readonly number[], line: number): string {
+  const start = lineStarts[Math.max(0, line - contextLineRadius)] ?? 0;
+  return text.slice(start, lineStarts[line + contextLineRadius + 1] ?? text.length);
+}
+
+// `nearby` gives the text around the token at `index` in `text` for formats that need context; by default only
+// `text` itself.
+// With `secretsOnly`, identifier formats that are never confirmed do not count.
+function hasProviderCredential(
+  text: string,
+  nearby: (token: string, index: number) => string = () => text,
+  secretsOnly = false,
+): boolean {
   return (
     providerCredentialMarker.test(text) &&
-    providerCredentialFormats.some(({ pattern, isPlaceholder }) => {
-      for (const [token] of text.matchAll(pattern)) {
-        if (!isPlaceholder(token)) return true;
+    providerCredentialFormats.some(({ pattern, isPlaceholder, hasContext, confirmable }) => {
+      if (secretsOnly && !confirmable) return false;
+      for (const match of text.matchAll(pattern)) {
+        if (!isPlaceholder(match[0]) && hasContext(() => nearby(match[0], match.index))) return true;
       }
       return false;
     })
@@ -164,6 +209,8 @@ export {
   providerCredentialFormats,
   providerCredentialMarker,
   hasProviderCredential,
+  linesAround,
+  textLinesAround,
   providerTypeMarker,
   googleApiKeyLabel,
 };

@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isBuildOutputFolder } from './build-output.js';
 import { errorCode } from './error-code.js';
-import { listWorkingTree } from './git-inventory.js';
+import { listWorkingTree, parsedWorkingTree } from './git-inventory.js';
 import { noteUnreadable, recordSkippedFile } from '../reporting/coverage-notes.js';
 import type { SkippedFile } from '../types.js';
-import type { GitEntrySource } from '../types/git-entry-source.js';
+import type { GitEntries, GitEntrySource } from '../types/git-entry-source.js';
 import { normalizeSlashes } from './posix-path.js';
 
 const ignoredFolders = new Set([
@@ -138,7 +138,7 @@ function visitFiles(
       exclusions.has(relative) || isIgnored(relative, subtree) || /(?:\.min\.(?:[cm]?js|css)|\.map)$/i.test(relative)
     );
   }
-  function addGitEntries(relative: string, entries: readonly string[]): boolean {
+  function addGitEntries(relative: string, { entries, links }: GitEntries): boolean {
     // A directory read in a cache-observed child records its membership and
     // timestamps, including changes to unrelated ignored files.
     const observed = process.env.LOADWISE_INTERNAL_SCAN_CACHE_TOP_LEVEL && process.send;
@@ -152,6 +152,11 @@ function visitFiles(
       const ignored = ignoredPath(file);
       const parent = path.posix.dirname(file);
       if ((ignored && ignoredPath(file, true)) || !safeFolder(parent)) continue;
+      // A link Git records is skipped like one on disk, even where the checkout wrote it as a plain file.
+      if (links.has(name)) {
+        if (coverage) coverage.skippedLink = true;
+        continue;
+      }
       if (batchSiblings && parent !== previousParent) {
         previousParent = parent;
         const next = entries[index + 1];
@@ -180,7 +185,7 @@ function visitFiles(
       const known = gitEntries?.(absolute);
       if (known) return addGitEntries(relative, known);
       const result = listWorkingTree(absolute);
-      if (result.status === 0) return addGitEntries(relative, result.stdout.split('\0'));
+      if (result.status === 0) return addGitEntries(relative, parsedWorkingTree(result.stdout));
       const spawnCode = result.error && 'code' in result.error ? result.error.code : undefined;
       if (spawnCode !== 'ENOENT' && !/not a git repository/i.test(result.stderr || '')) {
         throw result.error || new Error('Cannot inventory Git working tree ' + absolute + ': ' + result.stderr.trim());

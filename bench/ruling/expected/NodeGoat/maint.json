@@ -1,0 +1,324 @@
+{
+  "repo": "NodeGoat",
+  "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+  "checker": "maint",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "37bbbecdc306",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "app/data/profile-dao.js",
+      "lineHash": "ea68005b71e8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "app/data/user-dao.js",
+      "lineHash": "773a73654b42",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "long-parameter-list",
+      "file": "app/routes/session.js",
+      "lineHash": "e61706646cd0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "app/assets/js/chart/chart-data-morris.js",
+      "lineHash": "20dcc4cc83d8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "app/assets/js/tour/redirects-steps.js",
+      "lineHash": "05de2cb3008c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "app/assets/vendor/bootstrap/bootstrap-tour.js",
+      "lineHash": "93237a54dcd6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "app/assets/vendor/bootstrap/bootstrap.js",
+      "lineHash": "aa121cc695ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "app/assets/vendor/chart/raphael-min.js",
+      "lineHash": "c3d320b5261f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "app/assets/vendor/html5shiv.js",
+      "lineHash": "f779b662a5fb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "artifacts/db-reset.js",
+      "lineHash": "144c609caa5e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "config/env/development.js",
+      "lineHash": "dc9d85a314a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "config/env/production.js",
+      "lineHash": "57dbbe3ca736",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "config/env/test.js",
+      "lineHash": "dc9d85a314a9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "config/env/all.js",
+      "lineHash": "015f50ba0367",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "config/env/all.js",
+      "lineHash": "39c495944e9b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "config/env/all.js",
+      "lineHash": "7f28bf816845",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "config/env/all.js",
+      "lineHash": "875aeee92321",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "config/env/all.js",
+      "lineHash": "de25d026207d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-local-variable",
+      "file": "app/data/research-dao.js",
+      "lineHash": "47bacec9f7ef",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-local-variable",
+      "file": "app/routes/index.js",
+      "lineHash": "60d1833c48f8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-local-variable",
+      "file": "app/routes/research.js",
+      "lineHash": "9c9d5c010828",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-local-variable",
+      "file": "app/routes/session.js",
+      "lineHash": "9552c6c88c70",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

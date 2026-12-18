@@ -2,7 +2,15 @@
 // provider token, its public type marker; never a character of any other value.
 import { testPathKind } from '../../shared/analysis/execution-context.js';
 import { isRecord } from '../../shared/system/is-record.js';
-import { providerCredentialFormats, providerCredentialMarker, googleApiKeyLabel } from '../provider-credentials.js';
+import {
+  providerCredentialFormats,
+  providerCredentialMarker,
+  googleApiKeyLabel,
+  linesAround,
+} from '../provider-credentials.js';
+import { isSampleCredentialPath } from '../sample-credential-path.js';
+import { completePrivateKeyEvidence, providerTokenEvidence } from '../../shared/review-first-rules.js';
+import { bindingNameBefore, isCompletePrivateKeyAt, isPlaceholderBindingName } from '../private-key-body.js';
 import {
   isDefaultPassword,
   isSecretKey,
@@ -41,19 +49,29 @@ const tokenSearchPattern = [
   ...providerCredentialFormats.map(({ body }) => body),
 ].join('|');
 
-function tokenFindings(line: string, lineNumber: number, firebaseKey?: string): FileFindingBody[] {
+function tokenFindings(
+  line: string,
+  lineNumber: number,
+  nearby: () => string,
+  confirmable: boolean,
+  firebaseKey?: string,
+): FileFindingBody[] {
   // Most lines hold no provider marker; one combined test spares them a scan per format.
   if (!providerCredentialMarker.test(line)) return [];
   const found: FileFindingBody[] = [];
   for (const format of providerCredentialFormats) {
     for (const match of line.matchAll(format.pattern)) {
-      if (format.isPlaceholder(match[0])) continue;
+      if (format.isPlaceholder(match[0]) || !format.hasContext(nearby)) continue;
       const marker = format.markerPattern.exec(match[0])?.[0] ?? '';
       found.push({
         line: lineNumber,
         column: match.index + 1,
         message: `${format.label} (${marker}${withheldPrefix}) is stored in a project file.`,
-        ...(format.label === googleApiKeyLabel && match[0] === firebaseKey && { contextualReason: firebaseWebReason }),
+        ...(format.label === googleApiKeyLabel && match[0] === firebaseKey
+          ? { contextualReason: firebaseWebReason }
+          : confirmable && format.confirmable
+            ? { confidence: 'confirmed', confidenceReason: providerTokenEvidence }
+            : {}),
       });
     }
   }
@@ -67,7 +85,7 @@ function isTruncatedExcerpt(text: string, match: RegExpExecArray) {
 
 // The body follows the header on later lines, so this reads the whole text. The line number runs
 // forward from the previous match, so many blocks do not rescan the text from its start.
-function privateKeyFindings(text: string) {
+function privateKeyFindings(text: string, confirmable: boolean) {
   let line = 1;
   let lineStart = 0;
   let scanned = 0;
@@ -83,7 +101,19 @@ function privateKeyFindings(text: string) {
         lineStart = index + 1;
       }
       scanned = match.index;
-      return { line, column: match.index - lineStart + 1, message: 'A private key block is stored in a project file.' };
+      // The text before the block on its line holds the name it is bound to, such as `const keyPlaceholder = "`;
+      // other keys on that line (`{ stakeholder: 0, privateKey: "`) say nothing about the block.
+      const bindingName = bindingNameBefore(text.slice(lineStart, match.index));
+      const confirmed =
+        confirmable &&
+        isCompletePrivateKeyAt(text, match.index) &&
+        !(bindingName && isPlaceholderBindingName(bindingName));
+      return {
+        line,
+        column: match.index - lineStart + 1,
+        message: 'A private key block is stored in a project file.',
+        ...(confirmed && { confidence: 'confirmed' as const, confidenceReason: completePrivateKeyEvidence }),
+      };
     });
 }
 
@@ -149,19 +179,23 @@ function fileContextReason(baseName: string, text: string, readsEntries: boolean
 // Provider-format tokens stay at default level in test and dev files: leaked live credentials are
 // common there. A Firebase Web configuration can identify its client key, whose API restrictions
 // still need review. Env templates only flag provider tokens and strong generic credentials.
-function checkSecrets(file: string, text: string): FileFinding[] {
+// samplePath is the file's repository-relative path (see sample-credential-path.ts); it defaults to `file`.
+function checkSecrets(file: string, text: string, samplePath = file): FileFinding[] {
   const baseName = file.split('/').at(-1) ?? '';
   const readsEntries = isEnvFileName(baseName);
   const template = readsEntries && templateEnvSuffix.test(baseName);
   const fileReason = fileContextReason(baseName, text, readsEntries && !template);
-  const keyBlocks = privateKeyFindings(text).map((finding) => ({
+  // A credential in an example, demo, test or fixture file is still reported but not confirmed.
+  const confirmable = !isSampleCredentialPath(samplePath);
+  const keyBlocks = privateKeyFindings(text, confirmable).map((finding) => ({
     ...(fileReason && { contextualReason: fileReason }),
     ...finding,
   }));
   const findings: FileFindingBody[] = [...keyBlocks];
-  text.split(/\r?\n/).forEach((line, index) => {
+  const lines = text.split(/\r?\n/);
+  lines.forEach((line, index) => {
     const firebaseKey = readsEntries && !template && line.includes('AIza') ? firebaseBrowserApiKey(line) : undefined;
-    const tokens = tokenFindings(line, index + 1, firebaseKey);
+    const tokens = tokenFindings(line, index + 1, () => linesAround(lines, index), confirmable, firebaseKey);
     if (tokens.length) return findings.push(...tokens);
     const entry = readsEntries && envEntryFinding(line, index + 1, fileReason, template);
     if (entry) findings.push(entry);

@@ -21,6 +21,8 @@ The rule skips joins and populated relations because the loaded field can have a
 
 A Mongoose virtual declared on the document interface looks like a stored field to the rule, so it can be reported; check that the field is stored before moving the test into the query.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Add the equality to the query's filter as a conjunction, so a filter that already constrains the field keeps its condition: Sequelize `{ [Op.and]: [where, { field: value }] }`, Mongo and MikroORM `{ $and: [filter, { field: value }] }`, TypeORM `And()` when the field is already filtered, `.where(column, value)` on a builder, or Drizzle `and(where, eq(...))`. Check NULL handling, collation and type coercion: the database compares with its own rules, `===` follows JavaScript comparison rules. When a TypeORM `where` is an array, apply the added equality to each OR alternative and keep the existing conditions.

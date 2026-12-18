@@ -192,12 +192,13 @@ Review the diff before writing and run your tests afterwards. The following mode
 | Command                                    | Eligible edits                                                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `loadwise fix`                             | Preview automatic edits without writing.                                                                     |
-| `loadwise fix --apply` or `--yes`          | Apply automatic edits. Leave review-marked findings untouched.                                               |
+| `loadwise fix --apply` or `--yes`          | Apply safe edits only. Leave unsafe (review-marked) findings untouched and count them in the output.         |
 | `loadwise fix --all`                       | Also apply review-marked edits eligible for bulk application. Skip edits marked `requiresExplicitSelection`. |
 | `loadwise fix --only perf --id FINDING_ID` | Approve the named edit individually, including one that requires explicit selection.                         |
 | `loadwise fix --interactive`               | Review one diff at a time. Each review-marked edit needs its own `y`.                                        |
 | `loadwise fix --all --dry-run`             | Preview bulk edits. Add `--dry-run` to `--apply` or `--id` to preview those modes too.                       |
 
+- Add `--unsafe-fixes` to `--apply` to also apply unsafe edits eligible for bulk application, like `--all`; it honors `--only`, `--rule` and `--id`. Each fix is classified `safe` or `unsafe` in JSON as `fix.safety`.
 - Findings without a generated edit are manual. `loadwise fix --handoff` prints them as a Markdown brief.
 - Use the same directory, `--config`, `--workspace` and changed-line filters (`--uncommitted`, `--staged`, `--changed-since <ref>`) for the scan and the fix.
 - `--patch` writes a Git patch without touching files. `--record-reversal` keeps a receipt that `--reverse <run-id>` can preview undoing; only a run recorded this way can be reversed. `--staged` fixes land in the working tree, so run `git add` on them. Prettier is loaded only from inside the project's Git repository, and the type check also refuses an edit that breaks an import or export in another file.
@@ -231,6 +232,7 @@ npx loadwise agent init
 - `loadwise agent mcp --print-config` prints the stdio server entry for another MCP client.
 - `loadwise agent instructions` prints the review workflow, `loadwise agent prompt` prints a prompt to paste into any agent, and `loadwise agent pending` lists saved handoff reports.
 - `loadwise agent history` reads past fixes and review decisions. `loadwise agent verify` checks that every finding has a recorded outcome.
+- `loadwise agent triage` lists findings that need a judgement call, with the code and the checks that decide whether to act; `loadwise agent forget` clears remembered false-positive verdicts, and `loadwise agent verdicts list|revoke|stats` lists, revokes or summarizes them.
 - Detection uses agent environment variables. Set `LOADWISE_AGENT=1` to force it on and `LOADWISE_AGENT=0` to turn it off.
 
 Hook files per tool, flags and known limits are in [AI coding agents](https://loadwise.mintlify.app/ai-agents).
@@ -288,9 +290,13 @@ Run `loadwise <command> --help` for the options of each command. `loadwise` with
 - `--json` prints one object with a key per checker (`performance`, `reliability`, `maintainability`, `security`, `accessibility`). `--format text|json|sarif|github|gitlab|junit|checkstyle|markdown|html|editor` picks the combined report format. The `editor` format supplies diagnostics for the extension-free workspace task.
 - `--only <checkers>` and `--skip <checkers>` select checkers. `--config <file>` and `--workspace <name|path>` select configuration and packages.
 - `--uncommitted`, `--staged` and `--changed-since <git-ref>` limit findings to changed lines; `--changed-since` compares with the merge base of the ref and `HEAD`. Choose one per run.
-- `--min-impact <level>` filters by impact. `--fail-on contract|all` sets the exit threshold. `--ignore <rule-id>` turns a rule off for one run. `--include-contextual` also shows lower-priority findings with their reasons.
-- `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--include-contextual` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** count exceeds a source limit, **likely** means a rule matched, and **possible** indicates a contextual finding. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
+- `--concurrency <n|auto|off>` scans independent TypeScript programs on worker threads (default `auto`).
+- `--min-impact <level>` filters by impact. `--fail-on contract|all` sets the exit threshold. `--ignore <rule-id>` turns a rule off for one run. `--all-findings` (older name: `--include-contextual`) also shows lower-priority findings with their reasons.
+- Performance, reliability and security use a strict default: they show only the rules that labelled sites from projects Loadwise was not tuned on admit, plus dependency advisories that match the exact locked version and secrets in a known provider token format or complete private keys outside example, demo and test paths. Other findings, including ones a rule marks confirmed, are contextual and never fail the run; set a rule to `"warn"` or `"error"` to show it. See [Rules hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default).
+- `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--all-findings` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** count exceeds a source limit, **likely** means a rule matched, and **possible** indicates a contextual finding. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
 - `--write-baseline [file]` records current findings and `--baseline [file]` reports only new ones. The default file is `loadwise-baseline.json`.
+- `loadwise baseline prune [--dry-run]` removes baseline entries that no longer match a finding.
+- `--report-unused-dismissals` reports `// loadwise-reviewed` comments that no longer dismiss a finding (full scan only).
 - `--online` adds dependency advisory lookups. `--watch` rescans after saves. `--review` saves the report and prints an agent handoff.
 
 When a broad root `jsconfig.json` includes sources covered by a workspace package's `tsconfig.json`, Loadwise checks those sources with the package's compiler options and still checks the files owned by the root project.
@@ -322,21 +328,16 @@ Browse offline with `loadwise explain --list` and `loadwise explain <rule-id>`. 
 
 `loadwise perf` finds repeated backend work and avoidable React, Vue and Angular rendering work in source code, OpenTelemetry traces and executed database plans. An **Impact:** line says which side is measured and which is estimated (`~`); a millisecond figure is never printed without a measurement behind it.
 
-Sample text finding with its fix diff:
+Sample text finding with its fix diff, from `loadwise perf examples/slow.ts --all-findings` (the rule is [hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default)):
 
 ```text
-examples/slow.ts:7:48 [array-repeated-find #9ab891a8b8f7] medium: Each item can rescan the lookup array with find(), so cost grows with items times rows. Build `const byKey = new Map()` once (first match wins) and call `byKey.get(key)`; keep the original key-equality semantics.
-  Fix (examples/slow.ts:7):
-    - const names = visible.map(order => customers.find(customer => customer.id === order.customerId)?.name ?? 'Unknown');
-    + // Loadwise array-repeated-find: A Map answers each lookup in constant time,
-    + // where find scanned the whole array.
-    + const customersById = new Map(
-    +   customers
-    +     .map((customer) => [customer.id, customer] as const)
-    +     .filter(([key]) => !Number.isNaN(key))
-    +     .reverse(),
-    + );
-    + const names = visible.map(order => customersById.get(order.customerId)?.name ?? 'Unknown');
+examples/slow.ts:6:50 [array-repeated-membership #b6e872450d12] medium: Each includes() can rescan this array, so many lookups cost quadratic time. Build `const lookup = new Set(values)` once outside the iteration and call `lookup.has(value)` if membership is stable.
+  Fix (examples/slow.ts:6):
+    - const visible = orders.filter(order => allowed.includes(order.customerId));
+    + // Loadwise array-repeated-membership: A Set answers each membership test in
+    + // constant time, where includes scanned the whole array.
+    + const allowedSet = new Set(allowed);
+    + const visible = orders.filter(order => allowedSet.has(order.customerId));
 ```
 
 | Input                                   | Command after `npx loadwise perf`                                  | Needs a database                  |
@@ -525,7 +526,7 @@ SQLite rebuilds, SQL Server index builds, dialect discovery and which migration 
 
 <!-- loadwise:rules:end -->
 
-Only new migrations fail the run; older ones are contextual (counted, listed with `--include-contextual`, never exit 1). In CI, `--changed-since origin/main` enforces only migrations the branch adds or changes (plus untracked files) and needs a full-history checkout (`fetch-depth: 0`). For a project with existing migrations, accept them once:
+Only new migrations fail the run; older ones are contextual (counted, listed with `--all-findings`, never exit 1). In CI, `--changed-since origin/main` enforces only migrations the branch adds or changes (plus untracked files) and needs a full-history checkout (`fetch-depth: 0`). For a project with existing migrations, accept them once:
 
 ```sh
 npx loadwise rel migrations --write-baseline   # writes loadwise.migrations-baseline.json; commit it
@@ -600,7 +601,7 @@ npx loadwise sec polyglot src/        # ast-grep rules for Python, Go, Java, C#,
 
 Run `loadwise sec deps --help` or `loadwise sec polyglot --help` for the options specific to those checks.
 
-It accepts the source-check flags of `loadwise perf`, including `--format`, `--min-impact`, `--baseline`, `--write-baseline`, `--loadwise-config`, `--workspace`, `--policy`, `--json`, `--include-contextual`, `--ignore`, `--fail-on`, `--fix` with `--yes` or `--only` and `--no-comments` or `--no-format`, `--staged` and `--changed-since`. `--engine auto` (the default) and `--engine js` run TypeScript 6, and `--engine native` (alias `--native`) runs TypeScript 7. Engine coverage, contextual files and fix limits are in the [security guide](https://loadwise.mintlify.app/checkers/security).
+It accepts the source-check flags of `loadwise perf`, including `--format`, `--min-impact`, `--baseline`, `--write-baseline`, `--loadwise-config`, `--workspace`, `--policy`, `--json`, `--all-findings` (older name `--include-contextual`), `--ignore`, `--fail-on`, `--fix` with `--yes` or `--only` and `--no-comments` or `--no-format`, `--staged` and `--changed-since`. `--engine auto` (the default) and `--engine js` run TypeScript 6, and `--engine native` (alias `--native`) runs TypeScript 7. Engine coverage, contextual files and fix limits are in the [security guide](https://loadwise.mintlify.app/checkers/security).
 
 ## Rules
 

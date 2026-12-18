@@ -9,9 +9,34 @@ import {
   isServerAction,
 } from '../../performance/request/request-handlers.js';
 import { constInitializer } from '../../shared/analysis/ast-semantics.js';
+import {
+  upload,
+  expressRequest,
+  koaContext,
+  webRequest,
+  honoContext,
+  formData,
+  oakContext,
+  oakRouterContext,
+  oakModule,
+  nextRouteContext,
+  trpcOptions,
+  remixArguments,
+  nestDecorators,
+  parsingPipes,
+  routeMethods,
+  fastifyRequest,
+  requestUrl,
+  svelteKitEvent,
+  svelteKitLoadEvent,
+  universalLoadSinks,
+  adonisContext,
+  typedRequests,
+} from './source-containers.js';
 import { importedFrom } from '../bindings.js';
 import { exportedLocal, h3Helper, svelteKitHandler } from './meta-framework-sources.js';
 import type {
+  BindingElement,
   CallExpression,
   Decorator,
   Expression,
@@ -20,224 +45,8 @@ import type {
   ParameterDeclaration,
   SignatureDeclaration,
 } from 'typescript';
-import type { CheckerAdapter, ParameterSource, SinkKind, TaintContainer, TaintField } from '../../shared/types.js';
+import type { CheckerAdapter, ParameterSource, SinkKind, TaintContainer, Trace } from '../../shared/types.js';
 
-// A container field is either another container, or a tainted value: whole (an object of client
-// fields) or a scalar. Fields not listed (req.user, req.session, ctx.state, file.path) are server
-// data and stay clean.
-const whole: TaintField = { taint: 'whole' };
-const scalar: TaintField = { taint: 'scalar' };
-
-const upload: TaintContainer = { fields: { originalname: scalar, mimetype: scalar, buffer: scalar } };
-const expressRequest: TaintContainer = {
-  fields: {
-    body: whole,
-    query: whole,
-    params: whole,
-    headers: whole,
-    cookies: whole,
-    signedCookies: whole,
-    url: scalar,
-    originalUrl: scalar,
-    path: scalar,
-    hostname: scalar,
-    file: upload,
-    files: { element: upload, fields: {} },
-  },
-  calls: { get: scalar, header: scalar },
-};
-const koaRequest: TaintContainer = {
-  fields: {
-    body: whole,
-    query: whole,
-    headers: whole,
-    header: whole,
-    url: scalar,
-    originalUrl: scalar,
-    path: scalar,
-    querystring: scalar,
-    search: scalar,
-    rawBody: scalar,
-    href: scalar,
-    host: scalar,
-    hostname: scalar,
-    files: whole,
-  },
-  calls: { get: scalar },
-};
-const koaContext: TaintContainer = {
-  fields: { ...koaRequest.fields, params: whole, request: koaRequest, cookies: { calls: { get: scalar } } },
-  calls: { get: scalar },
-};
-const searchParams: TaintContainer = { calls: { get: scalar, getAll: whole } };
-const webRequest: TaintContainer = {
-  fields: {
-    url: scalar,
-    headers: { calls: { get: scalar } },
-    nextUrl: { fields: { searchParams, pathname: scalar, search: scalar } },
-  },
-  calls: { json: whole, formData: whole, text: scalar },
-};
-const honoContext: TaintContainer = {
-  fields: {
-    req: {
-      fields: { url: scalar, path: scalar },
-      calls: {
-        query: scalar,
-        queries: whole,
-        param: scalar,
-        json: whole,
-        header: scalar,
-        text: scalar,
-        parseBody: whole,
-        formData: whole,
-        valid: whole,
-      },
-    },
-  },
-};
-// A server action's `FormData` argument: every entry is client text.
-const formData: TaintContainer = { calls: { get: scalar, getAll: whole } };
-const oakContext: TaintContainer = {
-  fields: {
-    request: {
-      fields: {
-        url: { fields: { searchParams, pathname: scalar, search: scalar } },
-        headers: { calls: { get: scalar } },
-        body: { calls: { json: whole, text: scalar } },
-      },
-    },
-    cookies: { calls: { get: scalar } },
-  },
-};
-const oakRouterContext: TaintContainer = { fields: { ...oakContext.fields, params: whole } };
-const oakModule = /^(?:@oakserver\/oak|(?:jsr:)?@oak\/oak(?:@[^/]+)?(?:\/(context|router))?)$/;
-// The second argument of an App Router handler carries the dynamic route segments.
-const nextRouteContext: TaintContainer = { fields: { params: whole } };
-const trpcOptions: TaintContainer = { fields: { input: whole } };
-const remixArguments: TaintContainer = { fields: { request: webRequest, params: whole } };
-
-const nestDecorators: Record<string, ReadonlySet<string>> = {
-  '@nestjs/common': new Set([
-    'Body',
-    'Query',
-    'Param',
-    'Headers',
-    'HostParam',
-    'RawBody',
-    'Req',
-    'Request',
-    'UploadedFile',
-    'UploadedFiles',
-  ]),
-  '@nestjs/graphql': new Set(['Args']),
-  '@nestjs/websockets': new Set(['MessageBody']),
-};
-// A pipe that parses the value into a number, boolean, UUID, enum or date leaves no injectable
-// text.
-const parsingPipes = new Set([
-  'ParseIntPipe',
-  'ParseFloatPipe',
-  'ParseBoolPipe',
-  'ParseUUIDPipe',
-  'ParseEnumPipe',
-  'ParseDatePipe',
-]);
-const routeMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'all', 'use', 'head', 'options']);
-// Fastify derives `ip`, `ips` and `protocol` from X-Forwarded-* headers when `trustProxy` is on,
-// and `raw` is the Node request. `routerPath` is the matched route pattern, so it stays clean.
-const fastifyRequest: TaintContainer = {
-  fields: {
-    ...expressRequest.fields,
-    ip: scalar,
-    ips: whole,
-    protocol: scalar,
-    raw: { fields: { url: scalar, headers: whole } },
-  },
-  calls: expressRequest.calls,
-};
-// `origin` and `host` come from the deployment's `ORIGIN` setting or the Host header, not from a
-// link, and apps build same-site targets such as `${url.origin}/path` from them, so they stay clean.
-const requestUrl: TaintContainer = { fields: { searchParams, pathname: scalar, search: scalar, href: scalar } };
-const svelteKitEvent: TaintContainer = {
-  fields: {
-    request: webRequest,
-    params: whole,
-    url: requestUrl,
-    cookies: { calls: { get: scalar, getAll: whole } },
-  },
-};
-// A universal `load` gets no request or cookies, only the page's route params and URL.
-const svelteKitLoadEvent: TaintContainer = { fields: { params: whole, url: requestUrl } };
-// A universal load is bundled for the browser too, so it cannot reach SQL, `fs` or other
-// server-only sinks; it counts only for a fetch or a redirect, which it also runs on the server
-// during the first render.
-const universalLoadSinks = new Set<SinkKind>(['url', 'redirect']);
-const h3Event: TaintContainer = {
-  fields: {
-    node: { fields: { req: { fields: { url: scalar, headers: whole } } } },
-    context: { fields: { params: whole } },
-  },
-};
-// AdonisJS reads request data through `request` methods; `params` is also on the context itself.
-const adonisRequest: TaintContainer = {
-  calls: {
-    input: scalar,
-    param: scalar,
-    header: scalar,
-    cookie: scalar,
-    url: scalar,
-    completeUrl: scalar,
-    raw: scalar,
-    // An explicit key allowlist: its values are still client text, but it is not the whole body.
-    only: scalar,
-    except: whole,
-    all: whole,
-    body: whole,
-    qs: whole,
-    params: whole,
-    headers: whole,
-  },
-};
-const adonisContext: TaintContainer = { fields: { request: adonisRequest, params: whole } };
-const elysiaContext: TaintContainer = {
-  fields: {
-    body: whole,
-    query: whole,
-    params: whole,
-    headers: whole,
-    cookie: whole,
-    request: webRequest,
-    path: scalar,
-  },
-};
-const hapiRequest: TaintContainer = {
-  fields: {
-    payload: whole,
-    query: whole,
-    params: whole,
-    headers: whole,
-    state: whole,
-    path: scalar,
-    url: { fields: { searchParams, pathname: scalar } },
-  },
-};
-
-const typedRequests: Record<string, Record<string, TaintContainer>> = {
-  express: { Request: expressRequest },
-  fastify: { FastifyRequest: fastifyRequest },
-  koa: { Context: koaContext, ParameterizedContext: koaContext },
-  '@koa/router': { RouterContext: koaContext },
-  'koa-router': { RouterContext: koaContext },
-  hono: { Context: honoContext },
-  'next/server': { NextRequest: webRequest },
-  '@sveltejs/kit': { RequestEvent: svelteKitEvent },
-  h3: { H3Event: h3Event },
-  elysia: { Context: elysiaContext },
-  '@hapi/hapi': { Request: hapiRequest },
-  '@adonisjs/core/http': { HttpContext: adonisContext },
-  '@ioc:Adonis/Core/HttpContext': { HttpContextContract: adonisContext },
-};
 const routeHandlerNames = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
 function decoratorCall(decorator: Decorator) {
@@ -586,6 +395,196 @@ function parameterSource(
   const nest = nestSource(parameter, checker);
   if (nest !== undefined) return nest;
   return typedSource(parameter, checker) ?? shapeSource(parameter, fn, checker, sinkKind);
+}
+
+// What part of the request a traced value was read from, following CodeQL's request input kinds.
+// A third party (a link the visitor clicks, a form another site submits) controls the URL, the query
+// and route parameters and the body, but not the visitor's headers or cookies.
+export type RequestInputKind = 'parameter' | 'url' | 'body' | 'header' | 'cookie' | 'message';
+
+type TraceSource = Pick<Trace, 'label' | 'sourceNode' | 'sourceKind'>;
+
+const thirdPartyKinds: ReadonlySet<RequestInputKind> = new Set(['parameter', 'url', 'body']);
+
+// Field, method and decorator names of the request models above, by the kind of input they read.
+// `get` is absent: `req.get(name)` reads a header but `searchParams.get(name)` a parameter, so it
+// only counts through the container read before it.
+const requestMemberKinds: Readonly<Record<string, RequestInputKind>> = {
+  headers: 'header',
+  header: 'header',
+  getHeader: 'header',
+  getHeaders: 'header',
+  Headers: 'header',
+  HostParam: 'header',
+  host: 'header',
+  hostname: 'header',
+  ip: 'header',
+  ips: 'header',
+  protocol: 'header',
+  cookies: 'cookie',
+  signedCookies: 'cookie',
+  cookie: 'cookie',
+  getCookie: 'cookie',
+  state: 'cookie',
+  query: 'parameter',
+  queries: 'parameter',
+  querystring: 'parameter',
+  qs: 'parameter',
+  search: 'parameter',
+  searchParams: 'parameter',
+  params: 'parameter',
+  param: 'parameter',
+  input: 'parameter',
+  only: 'parameter',
+  except: 'parameter',
+  all: 'parameter',
+  getQuery: 'parameter',
+  getRouterParam: 'parameter',
+  getRouterParams: 'parameter',
+  Query: 'parameter',
+  Param: 'parameter',
+  Args: 'parameter',
+  url: 'url',
+  originalUrl: 'url',
+  path: 'url',
+  pathname: 'url',
+  href: 'url',
+  nextUrl: 'url',
+  completeUrl: 'url',
+  getRequestURL: 'url',
+  body: 'body',
+  rawBody: 'body',
+  payload: 'body',
+  json: 'body',
+  text: 'body',
+  formData: 'body',
+  parseBody: 'body',
+  file: 'body',
+  files: 'body',
+  readBody: 'body',
+  readRawBody: 'body',
+  readFormData: 'body',
+  readMultipartFormData: 'body',
+  Body: 'body',
+  RawBody: 'body',
+  MessageBody: 'body',
+  UploadedFile: 'body',
+  UploadedFiles: 'body',
+};
+
+function ownKind(name: string | undefined): RequestInputKind | undefined {
+  return name !== undefined && Object.hasOwn(requestMemberKinds, name) ? requestMemberKinds[name] : undefined;
+}
+
+// Hono's `c.req.valid(target)` returns what the validator for that target parsed, so the target names
+// the input; an unknown target leaves the kind unknown.
+const honoValidTargets: Readonly<Record<string, string>> = {
+  header: 'headers',
+  cookie: 'cookies',
+  query: 'query',
+  param: 'params',
+  json: 'json',
+  form: 'formData',
+};
+
+// `valid('header')` read as the name of the input it validated, or undefined for another call.
+function validTargetName(call: CallExpression): string | undefined {
+  const callee = ts.skipOuterExpressions(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== 'valid') return;
+  const target = call.arguments[0] && ts.skipOuterExpressions(call.arguments[0]);
+  const name = target && ts.isStringLiteralLike(target) ? target.text : undefined;
+  return (name !== undefined && Object.hasOwn(honoValidTargets, name) ? honoValidTargets[name] : undefined) ?? '';
+}
+
+// The member and call names read from the request root down to `node`: `req.query.next` gives
+// `query, next`, `c.req.header('x')` gives `req, header`, `getCookie(event, 'x')` gives `getCookie`.
+function accessNames(node: Node): string[] {
+  const value = ts.skipOuterExpressions(node);
+  if (ts.isPropertyAccessExpression(value)) return [...accessNames(value.expression), value.name.text];
+  if (ts.isElementAccessExpression(value)) {
+    const key = ts.skipOuterExpressions(value.argumentExpression);
+    return [...accessNames(value.expression), ...(ts.isStringLiteralLike(key) ? [key.text] : [])];
+  }
+  if (ts.isCallExpression(value)) {
+    const callee = ts.skipOuterExpressions(value.expression);
+    const validated = validTargetName(value);
+    if (validated !== undefined && ts.isPropertyAccessExpression(callee))
+      return [...accessNames(callee.expression), validated];
+    return ts.isIdentifier(callee) ? [callee.text] : accessNames(callee);
+  }
+  return [];
+}
+
+// `const { query: { next } } = req`: the request member names above the bound value, outermost first.
+function bindingNames(element: BindingElement): string[] {
+  const names: string[] = [];
+  let current: Node = element;
+  while (ts.isBindingElement(current)) {
+    const key = current.propertyName ?? current.name;
+    if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) names.unshift(key.text);
+    current = current.parent.parent;
+  }
+  return ts.isVariableDeclaration(current) && current.initializer
+    ? [...accessNames(current.initializer), ...names]
+    : names;
+}
+
+// A NestJS source is labelled with its decorator's exported name, whatever it is imported as.
+const decoratorLabel = /^@(\w+)\(/;
+
+// A whole parameter source: a NestJS decorator names its input; the others (a server action's form,
+// GraphQL arguments, a socket message) carry what the client sent as the body.
+function parameterKind(label: string): RequestInputKind {
+  return ownKind(decoratorLabel.exec(label)?.[1]) ?? 'body';
+}
+
+// A socket event payload comes from a client that opened the app's own socket, usually after login; a link or a
+// cross-site form cannot send one, so it is a `message`, not a `body`.
+function parameterSourceKind(parameter: ParameterDeclaration, label: string): RequestInputKind {
+  const fn = parameter.parent;
+  const socket = ts.isFunctionLike(fn) && socketSource(parameter, fn, fn.parameters.indexOf(parameter));
+  return socket && 'taint' in socket ? 'message' : parameterKind(label);
+}
+
+function sourceNames(source: Node): string[] | undefined {
+  if (ts.isBindingElement(source)) return bindingNames(source);
+  if (ts.isPropertyAccessExpression(source) || ts.isElementAccessExpression(source) || ts.isCallExpression(source))
+    return accessNames(source);
+}
+
+/**
+ * The kind of request input a trace starts at, or undefined when its source is not one Loadwise
+ * can name. The first name with a known kind decides, so `req.query.headers` is a parameter.
+ */
+export function requestInputKind(trace: TraceSource): RequestInputKind | undefined {
+  return classifiedSource(trace)?.kind;
+}
+
+// The kind of a trace's source and whether the name that decided it is the last one read.
+function classifiedSource(trace: TraceSource): { kind: RequestInputKind; whole: boolean } | undefined {
+  if (trace.sourceKind !== 'request') return;
+  const source = trace.sourceNode;
+  if (ts.isParameter(source)) return { kind: parameterSourceKind(source, trace.label), whole: false };
+  const names = sourceNames(source) ?? [];
+  const index = names.findIndex((name) => ownKind(name) !== undefined);
+  const kind = ownKind(names[index]);
+  return kind && { kind, whole: index === names.length - 1 };
+}
+
+/**
+ * `req.url`, `req.originalUrl`, `ctx.path`: the request target itself. A browser always sends it as a
+ * path on the site it asked, so only a client that writes its own absolute-form request line, not a
+ * link, can make it name another host.
+ */
+export function isRequestTarget(trace: TraceSource): boolean {
+  const source = classifiedSource(trace);
+  return source?.kind === 'url' && source.whole;
+}
+
+/** The URL, a query or route parameter, or the body: what a link or a cross-site form can set. */
+export function isThirdPartyControllable(trace: TraceSource): boolean {
+  const kind = requestInputKind(trace);
+  return kind !== undefined && thirdPartyKinds.has(kind);
 }
 
 export { parameterSource, nestSource, h3SourceCall, honoContext };

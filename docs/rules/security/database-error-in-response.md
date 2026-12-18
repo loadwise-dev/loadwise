@@ -18,6 +18,8 @@ GraphQL Yoga with `maskedErrors: false` is contextual when the project depends o
 
 Left out: h3 `createError({ statusMessage: err.message })`, because setting the status message from the error is h3's documented pattern and reporting it would flag most Nuxt error handlers (a known gap); Apollo and Mercurius, which do not mask resolver errors by default, so there is no setting to flag.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

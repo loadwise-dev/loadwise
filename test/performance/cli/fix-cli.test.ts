@@ -5,6 +5,7 @@ import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
@@ -13,6 +14,8 @@ const example = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
 function project(context: TestContext, source = example) {
   const root = tempDirectory(context, 'loadwise-fix-cli-');
   fs.writeFileSync(path.join(root, 'slow.ts'), source);
+  // The sample's rules are hidden by default; the fixes and rescans below need them shown.
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const run = (args: string[], command = 'perf') =>
     spawnSync(process.execPath, [bin, command, ...args], { cwd: root, encoding: 'utf8' });
   return Object.assign(run, { root });

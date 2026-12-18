@@ -60,8 +60,8 @@ interface ScanSessionOptions {
   settings(): LoadwiseSettings;
   log(text: string): void;
   logError(text: string): void;
-  /** A scan or one of its checkers failed, after the reason was logged. */
-  onFailure?(): void;
+  /** A scan or one of its checkers failed, after the reason was logged. `coverageGap` is set when the checker finished but skipped input. */
+  onFailure?(coverageGap?: string): void;
   onPolicyFiles?(files: readonly string[]): void;
   /** The reports changed: republish the folder's diagnostics. */
   onReports(): void;
@@ -271,6 +271,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   let policyObserver: AbortController | undefined;
   let scanning = false;
   let restartRequested = false;
+  // Edits to existing scripts cannot change what security reads beside the watcher (project files), so
+  // its slow rescan waits for a change that can. Set until a security run reports.
+  let securityFilesStale = true;
   let perfWatch: ActivePerfWatch | undefined;
   // Set when the watcher dies; full rescans take over until a config change restarts it.
   let watchUnavailable = false;
@@ -288,9 +291,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
   function logError(id: string, text: string): void {
     options.logError(name + ' / ' + id + ' — ' + text);
   }
-  function logFailure(id: string, text: string): void {
+  function logFailure(id: string, text: string, coverageGap?: string): void {
     logError(id, text);
-    options.onFailure?.();
+    options.onFailure?.(coverageGap);
   }
   function show(id: string, source: string, findings: Finding[], sharedMarkup = false): void {
     if (id === accessibility) {
@@ -386,7 +389,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     };
     const { findings, coverageNote } = await readFindings(script, task.args, root, scanSignal, env);
     if (scanSignal.aborted || disposed.signal.aborted) return;
-    if (coverageNote) logFailure(task.id, coverageNote);
+    if (coverageNote) logFailure(task.id, coverageNote, coverageNote);
+    if (task.id === sec) securityFilesStale = coverageNote !== undefined || !task.watchSecurity;
     show(
       task.id,
       task.source,
@@ -464,6 +468,21 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       throw error;
     }
   }
+  function securityResultStillFresh(task: ScanTask): boolean {
+    return Boolean(
+      task.id === sec && task.watchSecurity && !securityFilesStale && reports.has(sec) && reports.has(securityWatch),
+    );
+  }
+  // Forgets completed polyglot runs when the selection changed since they were recorded.
+  async function checkPolyglotSelection(scanSignal: AbortSignal) {
+    const before = await readPolyglotSelection(scanSignal);
+    if (scanSignal.aborted || disposed.signal.aborted) return before;
+    if (!before || before.content !== polyglotSelection) {
+      completedPolyglot.clear();
+      polyglotSelection = undefined;
+    }
+    return before;
+  }
   async function runScanTasks(
     tasks: readonly ScanTask[],
     script: string,
@@ -481,14 +500,11 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         clear(task.id);
         continue;
       }
+      if (securityResultStillFresh(task)) continue;
       if (!checkedSelection && task.args?.[1] === 'polyglot') {
         checkedSelection = true;
-        before = await readPolyglotSelection(scanSignal);
+        before = await checkPolyglotSelection(scanSignal);
         if (scanSignal.aborted || disposed.signal.aborted) return;
-        if (!before || before.content !== polyglotSelection) {
-          completedPolyglot.clear();
-          polyglotSelection = undefined;
-        }
       }
       try {
         if (task.args) {
@@ -624,7 +640,9 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     if (restart || filesAddedOrRemoved) savedKinds.clear();
     // Editing existing YAML can introduce or remove the folder's first Kubernetes workload.
     if (yamlChanged && !configless?.hasSources) configless = undefined;
-    if (restart || filesAddedOrRemoved || firstSaveOfKind(savedSource)) {
+    const newInputKind = firstSaveOfKind(savedSource);
+    if (restart || filesAddedOrRemoved || !sourceEditsOnly || newInputKind) securityFilesStale = true;
+    if (restart || filesAddedOrRemoved || newInputKind) {
       const recorded =
         !restart && filesAddedOrRemoved && createdFiles !== undefined && recordCreatedFiles(createdFiles);
       if (!recorded) invalidateInputs();

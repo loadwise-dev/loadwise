@@ -8,10 +8,11 @@ import {
 } from '../shared/analysis/ast-semantics.js';
 import { syntaxKindSet, ts } from '../shared/analysis/compiler.js';
 import { checkedStringArgument, replacedThroughAlias, STRING_METHODS } from './json-string-checks.js';
+import { isBehindValidatorMiddleware, ROUTE_VALIDATOR_REASON } from './route-validators.js';
 import { walkNodes } from './walk.js';
+import { bindingOf, bindsName, constObjectNamed } from './json-cast-bindings.js';
 import { constInitializerOf, findingAt, isAccess, isIgnoredSource, MAX_ALIAS_DEPTH } from './source-helpers.js';
 import type {
-  BindingName,
   AsExpression,
   CallExpression,
   Expression,
@@ -72,6 +73,13 @@ const UNCLAIMED_TARGETS = syntaxKindSet(() => [
 const LOCAL_REASON =
   'The value comes from parsed text or a response body, not directly from a request; check whether its source is trusted.';
 const GENERIC_REASON = 'The cast is to a type parameter, so the caller chooses the type and owns the check.';
+// Any caller chooses the request body, and a field of it reaching a string method fails as soon as
+// the caller sends another type there.
+const REQUEST_BODY_CONFIDENCE = {
+  confidence: 'confirmed' as const,
+  confidenceReason:
+    'The cast value is the request body, which any caller chooses, and one of its fields reaches a string method with no type check first.',
+};
 
 type JsonSource = 'request body' | 'parsed JSON' | 'response body';
 
@@ -90,11 +98,6 @@ function jsonBodyReceiver(node: Node): Expression | undefined {
   if (!ts.isCallExpression(node) || node.arguments.length > 0) return undefined;
   const callee = node.expression;
   return ts.isPropertyAccessExpression(callee) && callee.name.text === 'json' ? callee.expression : undefined;
-}
-
-function bindsName(name: BindingName, text: string): boolean {
-  if (ts.isIdentifier(name)) return name.text === text;
-  return name.elements.some((element) => !ts.isOmittedExpression(element) && bindsName(element.name, text));
 }
 
 // A handler receives its request as a parameter; a local `req` is usually a fetch response.
@@ -186,21 +189,6 @@ function isTypeParameterTarget(target: TypeNode, at: Node): boolean {
     if (ancestor.typeParameters?.some((parameter) => parameter.name.text === name)) return true;
   }
   return false;
-}
-
-// The innermost declaration `identifier` refers to in its file; undefined for a global.
-function bindingOf(identifier: Identifier, checker?: CheckerAdapter): Node | undefined {
-  // Boundary checks have a program. Use its index instead of scanning the same lexical scopes for every parse.
-  if (checker) {
-    const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
-    if (!declaration || declaration.getSourceFile() !== identifier.getSourceFile()) return;
-    return ts.findAncestor(declaration, ts.isImportDeclaration) ?? declaration;
-  }
-  for (let scope: Node | undefined = identifier.parent; scope; scope = scope.parent) {
-    const declaration = bindingInScope(scope, identifier.text);
-    if (declaration) return declaration;
-  }
-  return undefined;
 }
 
 // For `const { posix } = require('node:path')` the checker gives the binding element, while
@@ -319,88 +307,6 @@ function propertyValue(literal: Node, name: string): Node | undefined {
     const staticName =
       ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name));
     if (staticName && property.name.text === name) return property.initializer;
-  }
-  return undefined;
-}
-
-function declarationBinding(declarations: readonly Node[], text: string): Node | undefined {
-  return declarations.find(
-    (declaration) =>
-      (ts.isVariableDeclaration(declaration) || ts.isParameter(declaration)) && bindsName(declaration.name, text),
-  );
-}
-
-// `var` declarations hoist to the enclosing function or file, whatever block they sit in.
-function hoistedVarBinding(scope: Node, text: string): Node | undefined {
-  let found: Node | undefined;
-  const visit = (node: Node): void => {
-    if (found || (node !== scope && ts.isFunctionLike(node))) return;
-    if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) {
-      found = declarationBinding(node.declarations, text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(scope);
-  return found;
-}
-
-function statementBinding(statement: Statement, text: string): Node | undefined {
-  if (ts.isVariableStatement(statement)) return declarationBinding(statement.declarationList.declarations, text);
-  if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === text) {
-    return statement;
-  }
-  const clause = ts.isImportDeclaration(statement) ? statement.importClause : undefined;
-  if (!clause) return undefined;
-  const named = clause.namedBindings;
-  const importsName =
-    clause.name?.text === text ||
-    (named && ts.isNamespaceImport(named)
-      ? named.name.text === text
-      : named?.elements.some((item) => item.name.text === text));
-  return importsName ? statement : undefined;
-}
-
-function firstStatementBinding(statements: readonly Statement[], text: string): Node | undefined {
-  for (const statement of statements) {
-    const binding = statementBinding(statement, text);
-    if (binding) return binding;
-  }
-  return undefined;
-}
-
-// The declaration that `text` binds to directly inside one lexical scope, if any.
-function bindingInScope(scope: Node, text: string): Node | undefined {
-  if (ts.isFunctionLike(scope)) {
-    return declarationBinding(scope.parameters, text) ?? hoistedVarBinding(scope, text);
-  }
-  if (ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope)) {
-    const own = firstStatementBinding(scope.statements, text);
-    return own ?? (ts.isSourceFile(scope) ? hoistedVarBinding(scope, text) : undefined);
-  }
-  if (ts.isCaseBlock(scope))
-    return firstStatementBinding(
-      scope.clauses.flatMap((clause) => [...clause.statements]),
-      text,
-    );
-  if (ts.isCatchClause(scope)) {
-    return scope.variableDeclaration ? declarationBinding([scope.variableDeclaration], text) : undefined;
-  }
-  const isLoop = ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope);
-  const initializer = isLoop ? scope.initializer : undefined;
-  if (!initializer || !ts.isVariableDeclarationList(initializer)) return undefined;
-  return declarationBinding(initializer.declarations, text);
-}
-
-// Resolves `schema` to the innermost binding in scope at the reference, then accepts it only when it is
-// `const schema = { ... }`, so a shadowing parameter or variable never borrows another scope's schema.
-function constObjectNamed(identifier: Node): Node | undefined {
-  if (!ts.isIdentifier(identifier)) return undefined;
-  for (let scope: Node | undefined = identifier.parent; scope; scope = scope.parent) {
-    const declaration = bindingInScope(scope, identifier.text);
-    if (!declaration) continue;
-    if (!ts.isVariableDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return undefined;
-    const isConst = (declaration.parent.flags & ts.NodeFlags.Const) !== 0;
-    return isConst && declaration.initializer ? ts.skipOuterExpressions(declaration.initializer) : undefined;
   }
   return undefined;
 }
@@ -639,6 +545,68 @@ function callsStringMethodOnField(cast: AsExpression | TypeAssertion, checker: C
   return false;
 }
 
+// `typeof obj.id === 'string' && obj.id.trim().length > 0`: a guard can sit anywhere up the expression
+// that holds the call, not only around the call itself.
+function guardedAlongExpression(call: Expression, target: GuardTarget): boolean {
+  for (let child: Node = call, parent = call.parent; ts.isExpression(parent); child = parent, parent = parent.parent)
+    if (guardedStringUse(parent, child, target)) return true;
+  return false;
+}
+
+// `value.field.trim()` or `value?.field?.includes(x)` read straight off `value`, with no check of
+// the value or the field around the call: a caller that sends a number or an object there makes the
+// call throw.
+function callsStringMethodOnFieldOf(value: Expression): boolean {
+  const field = value.parent;
+  if (!ts.isExpression(field) || memberAccess(field)?.receiver !== value) return false;
+  const method = memberAccess(field.parent);
+  const call = field.parent.parent;
+  return (
+    method?.receiver === field &&
+    STRING_METHODS.has(method.name) &&
+    ts.isCallExpression(call) &&
+    call.expression === field.parent &&
+    !isNarrowedBranch(value) &&
+    !isNarrowedBranch(field) &&
+    !guardedAlongExpression(call, field.getText())
+  );
+}
+
+// The fields of the cast value that the code overwrites, such as `obj.id = 'safe'`, keyed by the position of
+// the write; undefined when the whole value or an unknown field is replaced.
+function fieldWrites(references: readonly Identifier[]): Map<string, number> | undefined {
+  const writes = new Map<string, number>();
+  for (const reference of references) {
+    const { access, key } = fieldAccess(reference);
+    if (!ts.isAssignmentTarget(access)) continue;
+    if (key === undefined) return undefined;
+    writes.set(key, Math.min(writes.get(key) ?? reference.pos, reference.pos));
+  }
+  return writes;
+}
+
+// A field of the cast value, read directly or through the `const` it is assigned to, reaches a string
+// method.
+function fieldReachesStringMethod(cast: AsExpression | TypeAssertion, checker: CheckerAdapter): boolean {
+  const value = outermostExpression(cast);
+  if (callsStringMethodOnFieldOf(value)) return true;
+  const binding = value.parent;
+  if (!ts.isVariableDeclaration(binding) || !ts.isIdentifier(binding.name) || !constInitializerOf(binding))
+    return false;
+  const scope = ts.findAncestor(binding, ts.isBlock) ?? binding.getSourceFile();
+  const references = referencesOf(binding.name, scope, checker);
+  const writes = fieldWrites(references);
+  if (!writes) return false;
+  // A read after the code wrote its own value into the field no longer shows the caller's value.
+  return references.some((reference) => {
+    const { key } = fieldAccess(reference);
+    const written = key === undefined ? undefined : writes.get(key);
+    return (
+      (written === undefined || reference.pos < written) && callsStringMethodOnFieldOf(outermostExpression(reference))
+    );
+  });
+}
+
 function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAdapter): Finding[] {
   if (!TYPESCRIPT_FILE.test(file) || isIgnoredSource(sourceFile, file)) return [];
   if (!/\bJSON\.parse\b|\.json\(\)|\.body\b/.test(sourceFile.text)) return [];
@@ -665,10 +633,18 @@ function checkJsonCasts(sourceFile: SourceFile, file: string, checker: CheckerAd
     );
     const contextualReason = isTypeParameterTarget(node.type, node)
       ? GENERIC_REASON
-      : origin.fromRequest || callsStringMethodOnField(node, checker)
-        ? undefined
-        : LOCAL_REASON;
-    findings.push(contextualReason ? { ...finding, contextualReason } : finding);
+      : isBehindValidatorMiddleware(node)
+        ? ROUTE_VALIDATOR_REASON
+        : origin.fromRequest || callsStringMethodOnField(node, checker)
+          ? undefined
+          : LOCAL_REASON;
+    // Confirmation is decided from the evidence alone; the settings withdraw it while a reason remains.
+    const confirmed = origin.fromRequest && fieldReachesStringMethod(node, checker);
+    findings.push({
+      ...finding,
+      ...(contextualReason && { contextualReason }),
+      ...(confirmed && REQUEST_BODY_CONFIDENCE),
+    });
   });
   return findings;
 }

@@ -1,3 +1,4 @@
+import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 import { isWhereOnlyOptions } from '../orm/typeorm-projection.js';
 import { requireReview, ts, ancestor, calleeCall, indentationAt, replaceNode } from './helpers.js';
 import type {
@@ -9,7 +10,6 @@ import type {
   MemberName,
   Node,
   PrefixUnaryExpression,
-  SyntaxKind,
   VariableDeclaration,
 } from 'typescript';
 import type { FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
@@ -46,10 +46,10 @@ function skipParentheses(node: Node): Node {
   return current;
 }
 
-const nullishComparisonTokens: readonly SyntaxKind[] = [
+const nullishComparisonTokens = syntaxKindSet(() => [
   ts.SyntaxKind.ExclamationEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
-];
+]);
 
 function isNegation(node: Node): node is PrefixUnaryExpression {
   return ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken;
@@ -66,7 +66,7 @@ function testedIdentifier(expression: Expression, allowBare: boolean): TestedIde
   } else if (ts.isCallExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === 'Boolean') {
     if (value.arguments.length !== 1) return;
     value = ts.skipOuterExpressions(value.arguments[0]);
-  } else if (ts.isBinaryExpression(value) && nullishComparisonTokens.includes(value.operatorToken.kind)) {
+  } else if (ts.isBinaryExpression(value) && nullishComparisonTokens.has(value.operatorToken.kind)) {
     comparison = value;
     value = ts.skipOuterExpressions(value.left);
   } else if (!allowBare) return;
@@ -75,7 +75,7 @@ function testedIdentifier(expression: Expression, allowBare: boolean): TestedIde
 
 // `if (x)` / `return !!x` / `return x != null` ... directly after `const x = ...`, with no other
 // use of `x` in the block.
-const logicalTokens: readonly SyntaxKind[] = [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken];
+const logicalTokens = syntaxKindSet(() => [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken]);
 
 function nextGuardTest(declaration: VariableDeclaration): TestedIdentifier | undefined {
   const statement = declaration.parent.parent;
@@ -102,7 +102,7 @@ function usedOnlyByNextGuard(declaration: VariableDeclaration): boolean {
 // entity.
 function usedOnlyAsCondition(awaited: Node): boolean {
   let value = skipParentheses(awaited);
-  while (ts.isBinaryExpression(value.parent) && logicalTokens.includes(value.parent.operatorToken.kind)) {
+  while (ts.isBinaryExpression(value.parent) && logicalTokens.has(value.parent.operatorToken.kind)) {
     value = skipParentheses(value.parent);
   }
   const use = value.parent;

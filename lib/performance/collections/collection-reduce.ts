@@ -77,6 +77,8 @@ const uiReduceReason =
   'Runs in a JSX component module over UI state rather than on a server request path. Review in a front-end context if the list can grow large.';
 const shortCallerListsReason =
   'Every call to this function in the project passes a short array literal here, so the accumulator copy stays bounded; assess only if a new caller passes stored data.';
+const handWrittenListReason =
+  'Reduces over a constant list written out by hand in source, so the accumulator copy stays bounded by that list; assess only if the list is later generated from data.';
 const jsonSchemaMembers = ['type', 'properties', 'required'];
 // The longest array literal a caller can pass and still count as a short, hand-written list.
 const maxCallerListLength = 16;
@@ -115,16 +117,12 @@ function hasSmallObjectEnumeration(input: Node, checker: CheckerAdapter): boolea
 }
 
 // A reduce over a short unchanged constant list copies a bounded accumulator.
-function hasSmallFixedInput(input: Node, checker: CheckerAdapter): boolean {
+function hasSmallFixedInput(input: Node, checker: CheckerAdapter, limit = constantListLimit): boolean {
   if (!ts.isIdentifier(input)) return false;
   const constant = unchangedConstant(input, checker);
   if (!constant || writtenBindings(constant.scope, checker).aliases.has(input.text)) return false;
   const list = ts.skipOuterExpressions(constant.binding.initializer);
-  return (
-    ts.isArrayLiteralExpression(list) &&
-    list.elements.length <= constantListLimit &&
-    !list.elements.some(ts.isSpreadElement)
-  );
+  return ts.isArrayLiteralExpression(list) && list.elements.length <= limit && !list.elements.some(ts.isSpreadElement);
 }
 
 // Object.keys/values/entries of a value whose declared interface or type literal lists few named
@@ -478,6 +476,7 @@ function boundedReduceReason(
     hasSmallDeclaredShape(input, checker)
   )
     return smallInputReason;
+  if (hasSmallFixedInput(input, checker, finiteDomainLimit)) return handWrittenListReason;
   if (selectsDeclaredFields(input, checker))
     return 'Projects fields from literal declarations computed at module load. Review if callers extend the lists at runtime.';
   const metadataReason = metadataReduceReason(input, checker);

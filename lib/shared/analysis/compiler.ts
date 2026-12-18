@@ -27,6 +27,21 @@ export function syntaxKindSet(read: () => readonly TypeScript.SyntaxKind[]) {
   };
 }
 
+// Same as syntaxKindSet, for tables that map a token to a value.
+export function syntaxKindMap<Value>(read: () => ReadonlyArray<readonly [TypeScript.SyntaxKind, Value]>) {
+  const byCompiler = new WeakMap<typeof TypeScript.SyntaxKind, ReadonlyMap<TypeScript.SyntaxKind, Value>>();
+  return {
+    get(kind: TypeScript.SyntaxKind): Value | undefined {
+      let entries = byCompiler.get(ts.SyntaxKind);
+      if (!entries) {
+        entries = new Map(read());
+        byCompiler.set(ts.SyntaxKind, entries);
+      }
+      return entries.get(kind);
+    },
+  };
+}
+
 function selectNativeSyntax(nativeSyntax: typeof TypeScript): void {
   if (nativeSelected && nativeSelected !== nativeSyntax) throw new Error('Run --native in a fresh process.');
   nativeSelected = nativeSyntax;

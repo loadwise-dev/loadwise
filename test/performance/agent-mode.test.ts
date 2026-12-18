@@ -10,6 +10,10 @@ import { parseReport, type CliReport } from '../types/cli-report.js';
 import { createRequire } from 'node:module';
 import * as ts from 'typescript';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -30,7 +34,8 @@ function tempRoot(context: TestContext) {
 function project(context: TestContext) {
   const root = tempRoot(context);
   fs.writeFileSync(path.join(root, 'slow.ts'), example);
-  const run = (args: string[]) => spawnSync(process.execPath, [bin, 'perf', ...args], { cwd: root, encoding: 'utf8' });
+  const run = (args: string[]) =>
+    spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', ...args])], { cwd: root, encoding: 'utf8' });
   const scan = () => parseReport(run(['slow.ts', '--json', '--engine', 'js']).stdout).findings;
   return { root, run, scan };
 }
@@ -209,7 +214,10 @@ test('--fix --only treats a change made by an earlier id in the run as success',
     ].join('\n'),
   );
   const run = (args: string[]) =>
-    spawnSync(process.execPath, [bin, 'perf', 'shared.ts', '--engine', 'js', ...args], { cwd: root, encoding: 'utf8' });
+    spawnSync(process.execPath, [bin, ...showReviewFirst(['perf', 'shared.ts', '--engine', 'js', ...args])], {
+      cwd: root,
+      encoding: 'utf8',
+    });
   const ids = parseReport(run(['--json']).stdout).findings.map(({ id }) => id);
   assert.deepEqual(ids, [ids[0], ids[0] + '-2']);
   const result = run(['--fix', '--only', ids.join(','), '--json']);
@@ -235,7 +243,7 @@ test('Prisma schema findings from a workspace scan can be fixed and rescanned in
   }
   const alpha = path.join(root, 'packages/alpha');
   const run = (cwd: string, ...args: string[]) =>
-    spawnSync(process.execPath, [bin, ...args], { cwd, encoding: 'utf8' });
+    spawnSync(process.execPath, [bin, ...showReviewFirst([...args])], { cwd, encoding: 'utf8' });
   const scan = (cwd: string, ...args: string[]) => {
     const result = run(cwd, ...args, '--json');
     assert.ok(result.status !== null && [0, 1].includes(result.status), result.stderr);
@@ -263,10 +271,14 @@ test('migration findings carry ids in JSON and text', (context) => {
   fs.mkdirSync(path.dirname(migration));
   fs.writeFileSync(migration, "SET lock_timeout = '5s';\nALTER TABLE orders DROP COLUMN legacy;\n");
   const run = (args: string[]) =>
-    spawnSync(process.execPath, [bin, 'perf', 'migrations', migration, '--dialect', 'postgres', ...args], {
-      cwd: root,
-      encoding: 'utf8',
-    });
+    spawnSync(
+      process.execPath,
+      [bin, ...showReviewFirst(['perf', 'migrations', migration, '--dialect', 'postgres', ...args])],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
+    );
   const [finding] = parseReport(run(['--json']).stdout).findings;
   assert.ok(finding.id);
   assert.match(finding.id, /^[0-9a-f]{12}$/);

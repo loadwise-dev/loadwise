@@ -32,6 +32,8 @@ The rule prefers silence when it cannot tell what ran:
 - A setter call in a callback that may run later is skipped when the state variable may be reassigned before then: after the callback is passed on, from another function, or in a loop around it.
 - A `let` or `var` setter that is reassigned is skipped unless every reassignment is `||=` or `??=` (which keep a function) or a later statement in a block that is running the setter call.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Set a copy instead.

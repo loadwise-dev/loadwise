@@ -26,6 +26,7 @@ const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 test('source fail-on thresholds apply after ignores while JSON keeps all remaining findings', (context) => {
   const directory = tempDirectory(context, 'loadwise-threshold-');
+  // The contract rule is never hidden by default; unreachable-code is a rule evidence admitted to default output.
   const pgDirectory = path.join(directory, 'node_modules', 'pg');
   fs.mkdirSync(pgDirectory, { recursive: true });
   const files = {
@@ -35,7 +36,8 @@ test('source fail-on thresholds apply after ignores while JSON keeps all remaini
       'const pool = new Pool();',
       'export async function handle() {',
       "  await pool.query('BEGIN');",
-      "  pool.query('SELECT 1');",
+      '  return;',
+      "  await pool.query('SELECT 1');",
       '}',
     ].join('\n'),
     'invalid.json': JSON.stringify({ prismaScopes: {} }),
@@ -47,7 +49,7 @@ test('source fail-on thresholds apply after ignores while JSON keeps all remaini
   }
   const sourceArgs = ['service.ts', '--json'];
   const transaction = 'pg-transaction-on-pool',
-    advisory = 'floating-promise';
+    advisory = 'unreachable-code';
   const thresholdCases: ThresholdCase[] = [
     { threshold: 'all', ignored: [], status: 1, expected: [transaction, advisory] },
     { threshold: 'contract', ignored: [], status: 1, expected: [transaction, advisory] },

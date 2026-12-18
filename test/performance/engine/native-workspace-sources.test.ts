@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { FileMap } from '../../types/project-files.js';
 import * as nativeRuntime from '../../../lib/performance/engine/native-runtime.js';
+import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -26,6 +27,7 @@ function write(directory: string, files: FileMap) {
 
 test('an uninstalled sibling workspace package resolves to its source on both engines', { skip }, (context) => {
   const directory = tempDirectory(context, 'loadwise-native-workspace-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   write(directory, {
     'package.json': '{"private":true,"workspaces":["packages/*"]}',
     // The root config covers every package and declares no alias for the sibling, as in a
@@ -54,6 +56,7 @@ test('an uninstalled sibling workspace package resolves to its source on both en
 test('each project resolves uninstalled sibling names in its own workspace', async (context) => {
   const { analyzeSources } = await import('../../../lib/performance/projects.js');
   const root = tempDirectory(context, 'loadwise-separate-workspaces-');
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   const configs = ['sync', 'async'].map((mode) => {
     const directory = path.join(root, mode);
     write(directory, {
@@ -75,6 +78,7 @@ test('each project resolves uninstalled sibling names in its own workspace', asy
 test('workspace source paths are memoized within a scan and looked up again by the next one', async (context) => {
   const { withWorkspaceSources } = await import('../../../lib/performance/engine/native-workspaces.js');
   const directory = tempDirectory(context, 'loadwise-native-workspace-memo-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   write(directory, {
     'package.json': '{"private":true,"workspaces":["packages/*"]}',
     'packages/app/package.json': '{"name":"@scope/app"}',

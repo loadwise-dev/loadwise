@@ -20,6 +20,8 @@ The Options API counts too: `defineComponent({ mounted() { ... } })` is flagged 
 
 `onMounted` counts when it is imported from `vue`, `@vue/runtime-core`, or Nuxt's `#imports` or `#app`, and when Nuxt auto-imports it: the name resolves to the global that Nuxt declares in `.nuxt/types/imports.d.ts`, so a Nuxt project must have run `nuxi prepare` (or a dev or build command). A function of that name the file declares itself does not count. The rule also reads `<script setup>` and `<script>` blocks of `.vue` components that the project's config includes.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

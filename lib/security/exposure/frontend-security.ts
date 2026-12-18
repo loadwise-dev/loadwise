@@ -8,14 +8,15 @@
 // imports, never by variable names. The browser has no request object, so a value counts as
 // untrusted when it traces to the URL, the referrer, cookies, a postMessage payload or a form
 // field; other dynamic values are contextual.
-import { ts, isDefaultLibrary } from '../../shared/analysis/compiler.js';
-import { staticMemberName } from '../../shared/analysis/ast-semantics.js';
+import { ts } from '../../shared/analysis/compiler.js';
+
 import { hasDomPurifyAt, isJsonScript, jsonScriptAdvice } from './react-html.js';
 import { projectDeclares } from './package-manifest.js';
 import { assessMessageListener } from './message-effects.js';
 import { checkHostMessageListener, reportMessageListener } from './message-listeners.js';
 import { carriesSensitiveKey, propertyKey, wildcardTargetOrigin } from './message-payload.js';
 import { storedCredentialKey } from './storage-keys.js';
+import { isUnresolvedVueElementRef } from './vue-element-refs.js';
 import {
   isAngularNativeElement,
   isAsyncStorage,
@@ -23,30 +24,35 @@ import {
   litUnsafeDirective,
   rendererHtmlProperty,
 } from './framework-sinks.js';
-import { moduleName } from '../bindings.js';
-import { calleeName } from '../../performance/schema/ts-helpers.js';
-import { declaredNameOf, typeAnnotationOf } from '../declarations.js';
-import { assessFirstArgument, literalValues, literalMemberValue, unwrapAwaited as unwrap } from './literals.js';
+
+import { assessFirstArgument } from './literals.js';
 import type {
   BinaryExpression,
   CallExpression,
-  ConditionalExpression,
-  ElementAccessExpression,
   Expression,
-  Identifier,
   JsxAttribute,
   Node,
   ObjectLiteralExpression,
-  PropertyAccessExpression,
   PropertyAssignment,
   ShorthandPropertyAssignment,
   SourceFile,
-  TemplateExpression,
 } from 'typescript';
-import type { CheckerAdapter, SecurityRuleContext, TypeAdapter } from '../../shared/types.js';
+import type { SecurityRuleContext } from '../../shared/types.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
+import {
+  ANGULAR_SANITIZER_MODULE,
+  assess,
+  declarationsOf,
+  declaredInDomInterface,
+  memberDeclarations,
+  moduleOfDeclaration,
+  originModule,
+  staticMemberRead,
+  unknownValue,
+  unwrap,
+} from './frontend-assessment.js';
+import type { Assessment, StaticMemberRead } from './frontend-assessment.js';
 
-const MAX_DEPTH = 4;
 const DOM_HTML_PROPS = new Set(['innerHTML', 'outerHTML']);
 const HTML_HOLDER_INTERFACES = new Set(['Element', 'InnerHTML', 'ShadowRoot']);
 const DOM_HTML_METHODS = new Map([
@@ -62,330 +68,17 @@ const ANGULAR_BYPASS_METHODS = new Set([
   'bypassSecurityTrustResourceUrl',
   'bypassSecurityTrustStyle',
 ]);
-const ANGULAR_SANITIZER_MODULE = '@angular/platform-browser';
-const MESSAGE_EVENT_INTERFACES = new Set(['MessageEvent']);
-const FORM_FIELD_INTERFACES = new Set(['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement']);
 const WINDOW_INTERFACES = new Set(['Window']);
 const WINDOW_HANDLER_INTERFACES = new Set(['WindowEventHandlers']);
 const STORAGE_INTERFACES = new Set(['Storage']);
-// Calls into these modules return escaped, sanitized or translated text.
-const SAFE_OUTPUT_MODULES = new Set([
-  'dompurify',
-  'isomorphic-dompurify',
-  'sanitize-html',
-  'xss',
-  'escape-html',
-  'html-escaper',
-  'lodash/escape',
-  'lodash.escape',
-  'i18next',
-  'react-i18next',
-  'vue-i18n',
-  '@ngx-translate/core',
-  'next-intl',
-  'react-intl',
-]);
-const ESCAPING_MODULES = new Set(['lodash', 'he', 'validator', ANGULAR_SANITIZER_MODULE]);
-const ESCAPE_METHODS = new Set(['escape', 'encode', 'sanitize']);
-const REMOTE_MODULES = new Set(['axios', 'ky', 'ofetch', 'node-fetch', 'cross-fetch', '@angular/common/http']);
-// Global members whose value an attacker can set through a link, a referrer or another page.
-const URL_CONTROLLED_PATHS = [
-  ...['location', 'window.location', 'self.location', 'document.location'].flatMap((base) =>
-    ['search', 'hash', 'href', 'pathname'].map((member) => `${base}.${member}`),
-  ),
-  'document.URL',
-  'document.documentURI',
-  'document.referrer',
-  'document.cookie',
-  'window.name',
-];
 const REACT_PACKAGES = ['react', 'preact'];
 const REACT_TYPES_PATH = /\/node_modules\/(?:@types\/)?(?:react|preact)\//;
 const STORAGE_ADVICE =
   'Store session credentials in `HttpOnly`, `Secure`, `SameSite` cookies instead, so scripts on the page cannot read them.';
 const DEVICE_STORAGE_ADVICE =
   'Keep credentials in the platform keystore instead, for example with `expo-secure-store` or `react-native-keychain`.';
-const REMOTE_REASON =
-  'Fetched data is usually trusted when it comes from your own backend; confirm it cannot carry user-supplied markup.';
-const UNKNOWN_REASON = 'The value is built at runtime; confirm it cannot contain untrusted input.';
 const WILDCARD_REASON =
   "Posting to '*' is harmless for public data; confirm the message carries nothing sensitive, or name the recipient origin.";
-
-// How far a value is from a trusted one: rank 0 is untrusted, 1 remote and 2 unknown; a reason
-// makes it contextual.
-interface Assessment {
-  rank: number;
-  label: string;
-  reason?: string;
-}
-
-const untrustedValue = (label: string): Assessment => ({ rank: 0, label });
-const remoteValue = (label: string): Assessment => ({ rank: 1, label, reason: REMOTE_REASON });
-const unknownValue: Assessment = { rank: 2, label: 'A runtime value', reason: UNKNOWN_REASON };
-
-function strongest(values: (Assessment | undefined)[]): Assessment | undefined {
-  return values
-    .filter((value): value is Assessment => value !== undefined)
-    .sort((left, right) => left.rank - right.rank)[0];
-}
-
-function declarationsOf(node: Node, context: SecurityRuleContext): readonly Node[] {
-  const symbol = ts.isShorthandPropertyAssignment(node.parent)
-    ? context.checker.getShorthandAssignmentValueSymbol(node.parent)
-    : context.checker.getSymbolAtLocation(node);
-  return symbol?.declarations ?? [];
-}
-
-function hasDefaultLibraryDeclaration(declarations: readonly Node[], context: SecurityRuleContext) {
-  return declarations.some((declaration) => isDefaultLibrary(context.checker, declaration.getSourceFile()));
-}
-
-function declaredInDefaultLibrary(node: Node, context: SecurityRuleContext) {
-  return hasDefaultLibraryDeclaration(declarationsOf(node, context), context);
-}
-
-// `innerHTML` or `postMessage` resolved to one of the DOM library interfaces: a real DOM receiver,
-// whatever it is named.
-function declaredInDomInterface(
-  declarations: readonly Node[],
-  context: SecurityRuleContext,
-  interfaces: ReadonlySet<string>,
-) {
-  return declarations.some((declaration) => {
-    const ownerName = declaredNameOf(declaration.parent);
-    if (ownerName === undefined || !interfaces.has(ownerName)) return false;
-    return isDefaultLibrary(context.checker, declaration.getSourceFile());
-  });
-}
-
-function declaredInitializer(identifier: Identifier, context: SecurityRuleContext): Expression | undefined {
-  const declaration = declarationsOf(identifier, context)[0];
-  // A destructured parameter, as in `const View = ({ html }) => ...`, has no initializer of its own;
-  // the enclosing variable holds the function, not the value.
-  const variable =
-    declaration && ts.isBindingElement(declaration)
-      ? ts.findAncestor(declaration, (node) => ts.isVariableDeclaration(node) || (ts.isParameter(node) && 'quit'))
-      : declaration;
-  return variable && ts.isVariableDeclaration(variable) ? variable.initializer : undefined;
-}
-
-function requiredModule(initializer: Expression | undefined): string | undefined {
-  const call = initializer && unwrap(initializer);
-  if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return;
-  if (call.expression.text !== 'require' || call.arguments.length !== 1) return;
-  const [specifier] = call.arguments;
-  return ts.isStringLiteralLike(specifier) ? moduleName(specifier.text) : undefined;
-}
-
-// The package an import or require binding comes from, read from the project's own syntax.
-function moduleOfDeclaration(declaration: Node | undefined): string | undefined {
-  if (!declaration) return;
-  if (ts.isImportSpecifier(declaration) || ts.isImportClause(declaration) || ts.isNamespaceImport(declaration)) {
-    const statement = ts.findAncestor(declaration, ts.isImportDeclaration);
-    return statement && ts.isStringLiteral(statement.moduleSpecifier)
-      ? moduleName(statement.moduleSpecifier.text)
-      : undefined;
-  }
-  if (ts.isVariableDeclaration(declaration)) return requiredModule(declaration.initializer);
-  if (!ts.isBindingElement(declaration)) return;
-  const variable = declaration.parent.parent;
-  return ts.isVariableDeclaration(variable) ? requiredModule(variable.initializer) : undefined;
-}
-
-// `private sanitizer: DomSanitizer` -> the module `DomSanitizer` is imported from, for `sanitizer`
-// and `this.sanitizer`.
-function annotatedModule(node: Node, context: SecurityRuleContext): string | undefined {
-  const memberOfThis =
-    ts.isPropertyAccessExpression(node) && node.expression.kind === ts.SyntaxKind.ThisKeyword ? node : undefined;
-  if (!ts.isIdentifier(node) && !memberOfThis) return;
-  const declaration = declarationsOf(memberOfThis ? memberOfThis.name : node, context)[0];
-  const annotation = declaration && typeAnnotationOf(declaration);
-  const typeName = annotation && ts.isTypeReferenceNode(annotation) ? annotation.typeName : undefined;
-  return typeName && ts.isIdentifier(typeName) ? moduleOfDeclaration(declarationsOf(typeName, context)[0]) : undefined;
-}
-
-function hasScalarType(node: Node, checker: CheckerAdapter) {
-  const scalarFlags =
-    ts.TypeFlags.NumberLike |
-    ts.TypeFlags.BooleanLike |
-    ts.TypeFlags.BigIntLike |
-    ts.TypeFlags.StringLiteral |
-    ts.TypeFlags.Null |
-    ts.TypeFlags.Undefined;
-  const isScalar = (type: TypeAdapter): boolean =>
-    type.isUnion() ? (type.types ?? []).every(isScalar) : Boolean(type.flags & scalarFlags);
-  return isScalar(checker.getTypeAtLocation(node));
-}
-
-// The module a value comes from: `DOMPurify.sanitize(x)`, `const { t } = useTranslation();
-// t('key')`,
-// `this.sanitizer.sanitize(...)` with an injected `DomSanitizer`.
-function originModule(expression: Expression, context: SecurityRuleContext, depth = 0): string | undefined {
-  const node = unwrap(expression);
-  if (!node || depth > MAX_DEPTH) return;
-  if (ts.isCallExpression(node)) return originModule(node.expression, context, depth + 1);
-  // `DOMPurify['sanitize']` names its member as surely as the dot form; `DOMPurify[name]` does not.
-  const access = ts.isPropertyAccessExpression(node) ? node : staticMemberRead(node)?.access;
-  if (access) return annotatedModule(node, context) ?? originModule(access.expression, context, depth + 1);
-  if (!ts.isIdentifier(node)) return;
-  const bound = moduleOfDeclaration(declarationsOf(node, context)[0]) ?? annotatedModule(node, context);
-  if (bound) return bound;
-  const initializer = declaredInitializer(node, context);
-  return initializer && originModule(initializer, context, depth + 1);
-}
-
-function isSafeOutputCall(call: CallExpression, context: SecurityRuleContext) {
-  const module = originModule(call.expression, context);
-  if (module && SAFE_OUTPUT_MODULES.has(module)) return true;
-  const method = staticMemberRead(unwrap(call.expression))?.name ?? calleeName(call);
-  if (method === 'replace' || method === 'replaceAll') return isMarkupEscapingReplace(call, method);
-  return !!module && !!method && ESCAPING_MODULES.has(module) && ESCAPE_METHODS.has(method);
-}
-
-// Only replacing every literal tag opener prevents HTML parsing. A match on an
-// ampersand, a substring or a named capture alone leaves tag openers untouched.
-function isMarkupEscapingReplace(call: CallExpression, name: 'replace' | 'replaceAll') {
-  const [pattern, replacement] = call.arguments;
-  if (!pattern || !replacement || !ts.isStringLiteralLike(replacement)) return false;
-  if (!/^(?:&(?:lt|LT|#0*60|#[xX]0*3[cC]);|\\u003[cC])$/.test(replacement.text)) return false;
-  if (ts.isStringLiteralLike(pattern)) return name === 'replaceAll' && pattern.text === '<';
-  return ts.isRegularExpressionLiteral(pattern) && /^\/(?:<|\[<\])\/[dimsuv]*g[dimsuv]*$/.test(pattern.text);
-}
-
-interface StaticMemberRead {
-  access: PropertyAccessExpression | ElementAccessExpression;
-  name: string;
-}
-
-function staticMemberRead(node: Node): StaticMemberRead | undefined {
-  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return;
-  const name = staticMemberName(node);
-  if (name !== undefined) return { access: node, name };
-}
-
-function memberDeclarations(member: StaticMemberRead, context: SecurityRuleContext): readonly Node[] {
-  const { access, name } = member;
-  if (ts.isPropertyAccessExpression(access)) return declarationsOf(access.name, context);
-  // A wrapped bracket key may have no symbol at its literal node. Resolve it on the receiver.
-  const receiver = context.checker.getTypeAtLocation(access.expression);
-  const receiverType = ts.isOptionalChain(access) ? context.checker.getNonNullableType(receiver) : receiver;
-  return receiverType.getProperty(name)?.declarations ?? [];
-}
-
-// `window.location.hash` -> { root: <window identifier>, path: 'window.location.hash' }.
-function memberChain(node: Expression, includeBracket = false) {
-  const names: string[] = [];
-  let current = unwrap(node);
-  while (ts.isPropertyAccessExpression(current) || (includeBracket && ts.isElementAccessExpression(current))) {
-    const name =
-      !includeBracket && ts.isPropertyAccessExpression(current) ? current.name.text : staticMemberName(current);
-    if (name === undefined || name.includes('.')) return;
-    names.unshift(name);
-    current = unwrap(current.expression);
-  }
-  return ts.isIdentifier(current) ? { root: current, path: [current.text, ...names].join('.') } : undefined;
-}
-
-function urlControlledLabel(node: Expression, context: SecurityRuleContext, includeBracket = false) {
-  const chain = memberChain(node, includeBracket);
-  if (!chain || !declaredInDefaultLibrary(chain.root, context)) return;
-  const matches = URL_CONTROLLED_PATHS.some((source) => chain.path === source || chain.path.startsWith(`${source}.`));
-  return matches ? `\`${chain.path}\`` : undefined;
-}
-
-function isMessageEventData(member: StaticMemberRead, context: SecurityRuleContext) {
-  if (member.name !== 'data') return false;
-  if (ts.isElementAccessExpression(member.access))
-    return declaredInDomInterface(memberDeclarations(member, context), context, MESSAGE_EVENT_INTERFACES);
-  const typeName = context.checker.getTypeAtLocation(member.access.expression).getSymbol()?.name;
-  return typeName === 'MessageEvent';
-}
-
-function assessMember(
-  node: PropertyAccessExpression | ElementAccessExpression,
-  context: SecurityRuleContext,
-  depth: number,
-): Assessment | undefined {
-  const label = untrustedMemberLabel(node, context);
-  if (label) return untrustedValue(label);
-  const member = staticMemberRead(node);
-  const value = member && literalMemberValue(node.expression, member.name, context.checker);
-  return value === null ? unknownValue : assess(value ?? node.expression, context, depth + 1);
-}
-
-function untrustedMemberLabel(node: PropertyAccessExpression | ElementAccessExpression, context: SecurityRuleContext) {
-  const urlLabel = urlControlledLabel(node, context, true);
-  if (urlLabel) return urlLabel;
-  const member = staticMemberRead(node);
-  if (!member) return;
-  if (isMessageEventData(member, context)) return 'The `postMessage` payload';
-  if (
-    member.name === 'value' &&
-    declaredInDomInterface(memberDeclarations(member, context), context, FORM_FIELD_INTERFACES)
-  )
-    return 'A form field value';
-}
-
-function assessIdentifier(identifier: Identifier, context: SecurityRuleContext, depth: number): Assessment | undefined {
-  const declarations = declarationsOf(identifier, context);
-  if (declarations.length === 0) return unknownValue;
-  if (declaredInDefaultLibrary(identifier, context))
-    return identifier.text === 'location' ? untrustedValue('`location`') : undefined;
-  const initializer = declaredInitializer(identifier, context);
-  return initializer ? assess(initializer, context, depth + 1) : unknownValue;
-}
-
-function isRemoteCall(call: CallExpression, context: SecurityRuleContext) {
-  const callee = unwrap(call.expression);
-  if (ts.isIdentifier(callee) && callee.text === 'fetch') return declaredInDefaultLibrary(callee, context);
-  const module = originModule(callee, context);
-  return module !== undefined && REMOTE_MODULES.has(module);
-}
-
-// Standard library calls (`decodeURIComponent`, `slice`, `JSON.parse`) pass their inputs through;
-// project functions are opaque, so they are never traced.
-function assessCall(call: CallExpression, context: SecurityRuleContext, depth: number): Assessment | undefined {
-  if (isSafeOutputCall(call, context)) return;
-  if (isRemoteCall(call, context)) return remoteValue('Fetched data');
-  const callee = unwrap(call.expression);
-  const method = staticMemberRead(callee);
-  if (!method && !ts.isIdentifier(callee)) return unknownValue;
-  const declarations = method ? memberDeclarations(method, context) : declarationsOf(callee, context);
-  if (!hasDefaultLibraryDeclaration(declarations, context)) return unknownValue;
-  const inputs = method ? [method.access.expression, ...call.arguments] : [...call.arguments];
-  return strongest(inputs.map((input) => assess(input, context, depth + 1)));
-}
-
-function assessCompound(
-  node: TemplateExpression | ConditionalExpression | BinaryExpression,
-  context: SecurityRuleContext,
-  depth: number,
-): Assessment | undefined {
-  const parts: Expression[] = ts.isTemplateExpression(node)
-    ? node.templateSpans.map((span) => span.expression)
-    : ts.isConditionalExpression(node)
-      ? [node.whenTrue, node.whenFalse]
-      : [node.left, node.right];
-  return strongest(parts.map((part) => assess(part, context, depth + 1)));
-}
-
-// undefined when the value is safe; otherwise { rank, label, reason? }: untrusted (no reason),
-// remote or unknown.
-function assess(expression: Expression, context: SecurityRuleContext, depth = 0): Assessment | undefined {
-  const node = unwrap(expression);
-  if (!node || depth > MAX_DEPTH) return unknownValue;
-  if (ts.isStringLiteralLike(node) || ts.isFunctionLike(node) || hasScalarType(node, context.checker)) return;
-  if (ts.isTemplateExpression(node) || ts.isConditionalExpression(node) || ts.isBinaryExpression(node))
-    return assessCompound(node, context, depth);
-  if (ts.isCallExpression(node)) return assessCall(node, context, depth);
-  if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node))
-    return strongest(literalValues(node).map((value) => assess(value, context, depth + 1)));
-  if (ts.isNewExpression(node))
-    return strongest([...(node.arguments ?? [])].map((argument) => assess(argument, context, depth + 1)));
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
-    return assessMember(node, context, depth);
-  return ts.isIdentifier(node) ? assessIdentifier(node, context, depth) : unknownValue;
-}
 
 interface SinkReport {
   ruleId: string;
@@ -422,7 +115,8 @@ function assignedText(assignment: BinaryExpression) {
 function isHtmlHolder(target: StaticMemberRead, context: SecurityRuleContext) {
   return (
     declaredInDomInterface(memberDeclarations(target, context), context, HTML_HOLDER_INTERFACES) ||
-    isAngularNativeElement(target.access.expression, context.checker)
+    isAngularNativeElement(target.access.expression, context.checker) ||
+    isUnresolvedVueElementRef(target.access.expression, context.checker)
   );
 }
 
@@ -671,4 +365,4 @@ export {
   untrustedMemberLabel,
   unwrap,
   urlControlledLabel,
-};
+} from './frontend-assessment.js';

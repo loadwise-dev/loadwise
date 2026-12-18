@@ -1,8 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { analyzeFile } from './analyze.js';
-import { analyzeFile as analyzeReliabilityFile } from '../reliability/analyze.js';
 import { withSourceScanInventories } from './scan-inventories.js';
 import {
   countsWithStandalone,
@@ -10,15 +8,33 @@ import {
   sweptFolders,
   type StandaloneOptions,
 } from '../reliability/standalone-sources.js';
-import { analyzeFile as analyzeAccessibilityFile } from '../accessibility/analyze.js';
 import { sourcePillarOf } from '../shared/rule-registry.js';
 import { CliUsageError } from '../shared/system/sentry.js';
 import { withoutEmitOptions } from './cli/emit-options.js';
-import { cacheFileText, cachePathTest, canonicalFileName, maximumCachedCharacters } from './probe-caches.js';
+import { cacheFileText, cachePathTest, canonicalFileName } from './probe-caches.js';
 import { batchRoots, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
 import { analyzesSchemaTooling, schemaToolingTracker } from './analysis/schema-tooling.js';
 import { emailPrograms } from './analysis/email-programs.js';
-import { collectUnresolvedPackages, missingPackageNotes, optionsWithFallbackJsx } from './analysis/missing-packages.js';
+import { missingPackageNotes, optionsWithFallbackJsx } from './analysis/missing-packages.js';
+import {
+  analysisOptions,
+  blockingConfigErrors,
+  createHost,
+  diagnosticText,
+  docMode,
+  noteMissingBases,
+  parseProjectConfig,
+  preReadSources,
+  uninstalledBaseConfigs,
+} from './project-host.js';
+import {
+  accessibilityAnalyzer,
+  analyzeProgram,
+  performanceAnalyzers,
+  reliabilityAnalyzer,
+  reliabilityAnalyzers,
+  scanProgram,
+} from './program-scan.js';
 import {
   compareFindings,
   isInScope,
@@ -31,36 +47,37 @@ import {
 } from './analysis/source-inputs.js';
 import type { ScanEntry, WorkspaceSourceOwnership } from './analysis/source-inputs.js';
 import { fileKey } from '../shared/system/file-key.js';
+import { recordJavaScriptBoundary, unpreparedFolderSources } from './analysis/config-folder-scope.js';
 import { relativeToWorkingDirectory } from '../shared/system/posix-path.js';
-import { isRecord } from '../shared/system/is-record.js';
-import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
-import { noteFlowSkips, recordUnparsedFile } from '../shared/reporting/flow-skips.js';
+import { noteFlowSkips } from '../shared/reporting/flow-skips.js';
 import { withCallNameInventory } from '../shared/analysis/caller-name-inventory.js';
 import * as components from '../shared/analysis/component-scripts.js';
-import { addComponentScriptFindings } from './analysis/component-script-findings.js';
-import { missingPackageBase, workspacePackagesAround } from '../shared/workspaces.js';
+import { workspacePackagesAround } from '../shared/workspaces.js';
+import { planReferences, unpreparedReferencesNote } from './analysis/unprepared-references.js';
 import { existingRootFiles } from '../shared/config-root-files.js';
-import {
-  locateDiagnostic,
-  remainingSyntaxFailures,
-  syntaxFailureMessage,
-} from '../shared/analysis/valid-javascript.js';
-import { cacheWorkspaceEntries, resolveWorkspaceSources, type WorkspaceEntryFinder } from './workspace-sources.js';
+import { cacheWorkspaceEntries } from './workspace-sources.js';
 import { createSharedLibs } from './shared-libs.js';
+import { entryRootOwners } from './analysis/root-owners.js';
+import { configuredConcurrency, workerCount, type ConcurrencySetting } from './parallel/concurrency.js';
+import { runInWorkers } from './parallel/program-pool.js';
+import { createThreadCaches, runProgramJob } from './parallel/program-job.js';
+import { mergeOutcome, settleProgram, type MergeTargets, type PendingProgram } from './parallel/program-merge.js';
+import { policyRecipeOf, portablePolicy } from './parallel/worker-policy.js';
+import { isLoaded as sqlParserLoaded } from './sql/pg-parser.js';
+import { currentSnapshot } from './schema/context.js';
+import { reviewFixesRequested } from '../shared/fix/review-fix-mode.js';
+import { watchesSourceReads } from '../shared/analysis/scan-cache-sources.js';
+import type { JobEnvironment, ProgramJob, ThreadCaches } from './parallel/program-job.js';
+import type { ProgramWorkerSettings } from './parallel/program-messages.js';
+import type { PillarName } from '../shared/types/pillar-name.js';
 import type { SharedLibs } from './shared-libs.js';
-import type { CompilerOptions, Diagnostic, ParsedCommandLine, Program, SourceFile } from 'typescript';
+import type { CompilerOptions, ParsedCommandLine } from 'typescript';
 import type { BatchedConfig, Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import type { PerformancePolicy } from './types/performance-policy.js';
-import type { AnalyzerSkips, ProgramScanOptions } from './types/program-scan.js';
+import type { AnalyzerSkips } from './types/program-scan.js';
 import type { SourceAnalyzer } from './types/source-analyzer.js';
 import { sourceSweepFiles, unscannedJavaScript, type LeftOutScope } from './analysis/unscanned-javascript.js';
-
-// The file-system probes a scan caches; they replace the compiler host's own.
-interface HostProbes {
-  fileExists(filename: string): boolean;
-  directoryExists(directory: string): boolean;
-  readFile(filename: string): string | undefined;
-}
+import type { HostProbes } from './project-host.js';
 
 // What a caller passes: one config or several, or explicit files; `onlyFiles` keeps just the
 // changed ones.
@@ -80,269 +97,6 @@ interface SourceScanOptions {
   preRead?: ReadonlyMap<string, string | undefined>;
   allowNoSourceFiles?: boolean;
 }
-import { fileURLToPath } from 'node:url';
-const compilerLibDirectory = path.dirname(fileURLToPath(import.meta.resolve('typescript')));
-const bundledLibPattern = /^lib(?:\.[\w.-]+)?\.d\.ts$/;
-const docMode = ts.JSDocParsingMode.ParseForTypeErrors;
-const noInputsCode = 18003;
-const emptyFilesListCode = 18002;
-
-const preReadConcurrency = 32;
-
-// Reads the project's source files concurrently before synchronous TypeScript program creation so
-// disk IO does not serialize across thousands of files.
-async function preReadSources({
-  project,
-  files = [],
-  onlyFiles,
-}: {
-  project?: string | string[];
-  files?: readonly string[];
-  onlyFiles?: SourceScanOptions['onlyFiles'];
-}): Promise<Map<string, string | undefined>> {
-  const candidates = new Map<string, string>();
-  const addCandidate = (filename: string) => {
-    if (!isSourceInput(filename)) return;
-    const resolved = path.resolve(filename);
-    // A filtered file can still supply types through the compiler host's on-demand reads.
-    if (onlyFiles && !onlyFiles(resolved)) return;
-    const canonical = canonicalFileName(resolved);
-    if (!candidates.has(canonical)) candidates.set(canonical, resolved);
-  };
-  if (files.length) {
-    for (const file of files) addCandidate(file);
-  } else {
-    try {
-      for (const { config } of scanEntries(project)) {
-        const parsed = ts.getParsedCommandLineOfConfigFile(
-          config,
-          {},
-          { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
-        );
-        for (const file of parsed?.fileNames ?? []) addCandidate(file);
-      }
-    } catch {
-      // Invalid or missing configs are surfaced by analyzeSources with its full error context.
-    }
-  }
-  const entries = [...candidates.entries()];
-  const result = new Map<string, string | undefined>();
-  let totalCharacters = 0;
-  let index = 0;
-  const worker = async () => {
-    while (index < entries.length) {
-      const [canonical, resolved] = entries[index++];
-      if (totalCharacters >= maximumCachedCharacters) break;
-      try {
-        const text = await fs.promises.readFile(resolved, 'utf8');
-        if (totalCharacters + text.length <= maximumCachedCharacters) {
-          totalCharacters += text.length;
-          result.set(canonical, text);
-        }
-      } catch {
-        // Unreadable files fall back to synchronous ts.sys.readFile.
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(preReadConcurrency, entries.length) }, worker));
-  return result;
-}
-
-function createHost(
-  settings: CompilerOptions,
-  sharedLibs: SharedLibs | undefined,
-  probes: HostProbes,
-  workspacePackages: ReadonlyMap<string, string> | undefined,
-  findWorkspaceEntry: WorkspaceEntryFinder,
-) {
-  const host = ts.createCompilerHost(settings);
-  Object.assign(host, probes);
-  host.jsDocParsingMode = docMode;
-  if (workspacePackages?.size) resolveWorkspaceSources(host, settings, workspacePackages, findWorkspaceEntry);
-  if (!sharedLibs) return host;
-  const loadSource = host.getSourceFile;
-  host.getSourceFile = (filename, languageOptions, onError, forceNew) => {
-    const isBundledLib =
-      bundledLibPattern.test(path.basename(filename)) && path.dirname(path.resolve(filename)) === compilerLibDirectory;
-    const isPackageDeclaration =
-      filename.endsWith('.d.ts') && (filename.includes('/node_modules/') || filename.includes('\\node_modules\\'));
-    if (!forceNew && (isBundledLib || isPackageDeclaration)) {
-      let snapshot = sharedLibs.snapshots.get(filename);
-      if (!snapshot) {
-        const contents = host.readFile(filename);
-        if (contents !== undefined) {
-          snapshot = ts.ScriptSnapshot.fromString(contents);
-          sharedLibs.snapshots.set(filename, snapshot);
-        }
-      }
-      if (snapshot) {
-        // The registry separates ASTs by compiler settings and module format, bounded to the most
-        // recent settings keys so large monorepos do not retain every bucket.
-        return sharedLibs.acquire(filename, settings, snapshot, languageOptions);
-      }
-    }
-    return loadSource(filename, languageOptions, onError, forceNew);
-  };
-  return host;
-}
-
-function withDiagnosticLocation(diagnostic: Diagnostic, message: string): string {
-  if (!diagnostic.file || diagnostic.start === undefined) return message;
-  const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
-  return diagnostic.file.fileName + '(' + (line + 1) + ',' + (character + 1) + ') ' + message;
-}
-
-function diagnosticText(diagnostic: Diagnostic): string {
-  return withDiagnosticLocation(diagnostic, ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-}
-
-// Projects written for TypeScript 5 keep options the bundled compiler deprecates; analysis is
-// unaffected.
-const analysisOptions: CompilerOptions = { noEmit: true, ignoreDeprecations: '6.0' };
-
-// A `types` entry that is not installed leaves only those globals unresolved; any other option
-// error is fatal.
-const missingTypeLibraryCode = 2688;
-
-function reportMissingTypeLibraries(diagnostics: readonly Diagnostic[]) {
-  const names = diagnostics.map((diagnostic) => /'([^']+)'/.exec(diagnosticText(diagnostic))?.[1]);
-  console.error(
-    `Note: type libraries not installed (${names.filter(Boolean).join(', ')}); analysis continued without them.`,
-  );
-}
-
-function uninstalledBaseConfigs(parsed: ParsedCommandLine): Diagnostic[] {
-  return parsed.errors.filter((diagnostic) => missingPackageBase(diagnostic) !== undefined);
-}
-
-// Each analyzer is { pillar, analyzeFile(program, sourceFile, policy) }.
-// With more than one, every finding is stamped with its pillar (see sourcePillarOf) so the caller can
-// split the report. A lone analyzer leaves the split to each finding's rule id.
-const performanceAnalyzers: SourceAnalyzer[] = [{ pillar: 'performance', analyzeFile }];
-const reliabilityAnalyzer: SourceAnalyzer = { pillar: 'reliability', analyzeFile: analyzeReliabilityFile };
-// Reliability needs the performance analyzer too, for the reliability rules it still finds.
-const reliabilityAnalyzers: SourceAnalyzer[] = [...performanceAnalyzers, reliabilityAnalyzer];
-// Nothing of accessibility lives in the performance analyzer, so `loadwise a11y` runs this one alone.
-const accessibilityAnalyzer: SourceAnalyzer = { pillar: 'accessibility', analyzeFile: analyzeAccessibilityFile };
-
-interface AnalyzerRun {
-  readonly program: Program;
-  readonly source: SourceFile;
-  readonly file: string;
-  readonly policy?: PerformancePolicy;
-  readonly skippedFiles?: SkippedFile[];
-  readonly analyzerSkips?: AnalyzerSkips;
-  readonly analyzers: SourceAnalyzer[];
-}
-
-function runAnalyzers({
-  program,
-  source,
-  file,
-  policy,
-  skippedFiles,
-  analyzerSkips,
-  analyzers,
-}: AnalyzerRun): Finding[] {
-  const findings: Finding[] = [];
-  for (const analyzer of analyzers) {
-    // One failing analyzer must not hide the findings of the other files or analyzers.
-    let analyzerFindings: Finding[];
-    try {
-      analyzerFindings = analyzer.analyzeFile(program, source, policy);
-    } catch (error) {
-      if (!skippedFiles) throw error;
-      const failure = error instanceof Error ? error.message : String(error);
-      recordSkippedFile(
-        analyzerSkips ? (analyzerSkips[analyzer.pillar] ??= []) : skippedFiles,
-        { file, reason: failure },
-        `The ${analyzer.pillar} analysis of ${file} failed (${failure}). Skipped that file for that analyzer.`,
-      );
-      continue;
-    }
-    for (const finding of analyzerFindings) {
-      finding.file = relativeToWorkingDirectory(finding.file ?? source.fileName);
-      if (Array.isArray(finding.related)) {
-        finding.related = finding.related.map((location: unknown) =>
-          isRecord(location) && typeof location.file === 'string' && path.isAbsolute(location.file)
-            ? { ...location, file: relativeToWorkingDirectory(location.file) }
-            : location,
-        );
-      }
-      if (analyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, analyzer.pillar);
-      findings.push(finding);
-    }
-  }
-  return findings;
-}
-
-function analyzeProgram(options: ProgramScanOptions): ScanResult {
-  return withSourceScanInventories(() => scanProgram(options));
-}
-
-function scanProgram({
-  program,
-  inputs = program.getRootFileNames(),
-  scanned = new Set<string>(),
-  policy,
-  unresolvedPackages = new Set<string>(),
-  analyzers = performanceAnalyzers,
-  skippedFiles,
-  analyzerFailures,
-  analyzerSkips,
-}: ProgramScanOptions): ScanResult {
-  const optionErrors = program.getOptionsDiagnostics();
-  const missingLibraries = optionErrors.filter((diagnostic) => diagnostic.code === missingTypeLibraryCode);
-  const fatalErrors = optionErrors.filter((diagnostic) => diagnostic.code !== missingTypeLibraryCode);
-  if (fatalErrors.length) throw new Error(fatalErrors.map(diagnosticText).join('\n'));
-  if (missingLibraries.length) reportMissingTypeLibraries(missingLibraries);
-  const findings: Finding[] = [];
-  const localFiles = new Set<SourceFile>();
-  const directory = program.getCurrentDirectory();
-  for (const filename of inputs.filter(isSourceInput)) {
-    const source = program.getSourceFile(filename);
-    if (!source) throw new Error('Unable to load source: ' + filename);
-    if (localFiles.has(source)) continue;
-    const analyze = (file: string) =>
-      runAnalyzers({
-        program,
-        source,
-        file,
-        policy,
-        skippedFiles: skippedFiles ?? analyzerFailures,
-        analyzerSkips,
-        analyzers,
-      });
-    if (addComponentScriptFindings(findings, { program, source, skippedFiles, unresolvedPackages }, analyze)) continue;
-    const syntaxErrors = remainingSyntaxFailures(
-      source.fileName,
-      program.getSyntacticDiagnostics(source),
-      locateDiagnostic,
-      source.text,
-    );
-    const file = relativeToWorkingDirectory(source.fileName);
-    // Without a list to record skips in (watch mode), invalid input still surfaces as an error.
-    if (syntaxErrors.length) {
-      const describe = (error: Diagnostic) => withDiagnosticLocation(error, syntaxFailureMessage(source, error));
-      if (!skippedFiles) throw new Error(syntaxErrors.map(describe).join('\n'));
-      const failures = syntaxErrors.map(({ code, start }) => ({
-        code,
-        line: source.getLineAndCharacterOfPosition(start).line,
-      }));
-      recordUnparsedFile(skippedFiles, source.fileName, failures, (index) => {
-        const reason = describe(syntaxErrors[index]);
-        return { skipped: { file, reason }, note: `${reason} Skipped that file, which does not parse.` };
-      });
-      continue;
-    }
-    collectUnresolvedPackages(program, source, unresolvedPackages);
-    for (const finding of analyze(file)) findings.push(components.toComponentFinding(finding, source.fileName));
-    // Symlinked entry paths can resolve their relative imports differently.
-    scanned.add(canonicalFileName(path.resolve(directory, source.fileName)));
-    localFiles.add(source);
-  }
-  return { scannedFiles: scanned.size, findings: findings.sort(compareFindings) };
-}
 
 // Reliability rules that need no types also run on source files outside every analyzed program.
 function standaloneReliabilityFindings(
@@ -356,6 +110,55 @@ function standaloneReliabilityFindings(
     if (analyzers.length > 1) finding.pillar = sourcePillarOf(finding.ruleId, reliabilityAnalyzer.pillar);
   }
   return findings;
+}
+
+/** What scanning programs on worker threads needs; a scan without it keeps every program on the main thread. */
+interface ParallelScan {
+  concurrency: ConcurrencySetting;
+  workerSettings: ProgramWorkerSettings;
+  environment: JobEnvironment;
+}
+
+function knownPillar(analyzer: SourceAnalyzer): PillarName | undefined {
+  if (analyzer === performanceAnalyzers[0] || analyzer === reliabilityAnalyzer || analyzer === accessibilityAnalyzer)
+    return analyzer.pillar;
+  // `loadwise sec` and the shared pass each wrap the one security analyzer.
+  return analyzer.pillar === 'security' ? analyzer.pillar : undefined;
+}
+
+// Programs move to worker threads only when a worker can rebuild everything the analyzers read: a known analyzer
+// per pillar and a policy whose functions the recipe recreates.
+function parallelScan({
+  policy,
+  analyzers = performanceAnalyzers,
+  analyzerSkips,
+}: SourceScanOptions): ParallelScan | undefined {
+  const concurrency = configuredConcurrency();
+  const policyRecipe = policyRecipeOf(policy);
+  if (concurrency === 'off' || !policyRecipe) return undefined;
+  const portable = portablePolicy(policy, policyRecipe);
+  const pillars = analyzers.map(knownPillar);
+  if (!portable || pillars.some((pillar) => pillar === undefined)) return undefined;
+  const reviewFixes = reviewFixesRequested();
+  const separatesAnalyzerSkips = analyzerSkips !== undefined;
+  return {
+    concurrency,
+    workerSettings: {
+      pillars: pillars.filter((pillar) => pillar !== undefined),
+      ...(policy && { policy: portable }),
+      reviewFixes,
+      separatesAnalyzerSkips,
+      snapshot: currentSnapshot(),
+      sqlParser: sqlParserLoaded(),
+      watchesReads: watchesSourceReads(),
+    },
+    environment: { analyzers, policy, reviewFixes, separatesAnalyzerSkips },
+  };
+}
+
+function sourceBytes(filename: string, preRead: SourceScanOptions['preRead']): number {
+  const text = preRead?.get(canonicalFileName(path.resolve(filename)));
+  return text?.length ?? fs.statSync(filename, { throwIfNoEntry: false })?.size ?? 0;
 }
 
 // `project` is one config or an array of them. `onlyFiles` limits reportable roots while retaining configured declarations;
@@ -378,11 +181,14 @@ function scanSources({
   preRead,
   allowNoSourceFiles,
 }: SourceScanOptions): ScanResult {
+  const parallel = parallelScan({ files, policy, analyzers, analyzerSkips });
   const findings: Finding[] = [];
   const scanned = new Set<string>();
   const configs = new Set<string>();
   const notedBases = new Set<string>();
   const notedRootFiles = new Set<string>();
+  // Sources of folders whose config only references configs that are not generated yet.
+  const unpreparedSources: string[] = [];
   // Folders scanned with a config that leaves JavaScript out.
   const scopesWithoutJs = new Map<string, LeftOutScope>();
   // Folders whose files no program may have analyzed, listed once the programs are done.
@@ -425,6 +231,20 @@ function scanSources({
   const batchedConfigs: BatchedConfig[] = [];
   const emails = emailPrograms();
   const findPackageDirectory = packageDirectoryFinder(probes.fileExists);
+  // Each config parses once: root ownership reads every entry's roots before the visits do.
+  const parsedConfigs = new Map<string, ParsedCommandLine | undefined>();
+  function parseConfig(filename: string): ParsedCommandLine | undefined {
+    if (parsedConfigs.has(filename)) return parsedConfigs.get(filename);
+    const parsed = parseProjectConfig(filename, probes);
+    parsedConfigs.set(filename, parsed);
+    return parsed;
+  }
+  const analyzesRoot = entryRootOwners(
+    entries,
+    parseConfig,
+    (file) => canonicalFileName(path.resolve(file)),
+    probes.readFile,
+  );
 
   // Every program re-parses the lib.*.d.ts files unless several configs share them.
   if (entries.length > 1 || sharesFilesAcrossConfigs) sharedLibs = createSharedLibs(docMode);
@@ -446,19 +266,47 @@ function scanSources({
     const { batches, retainedFacts } = config
       ? batchedInputs(roots, inputs, allInputs, config)
       : { batches: [inputs], retainedFacts: new Set<string>() };
+    // The batches of one config read the same lib and package declarations.
+    if (batches.length > 1) sharedLibs ??= createSharedLibs(docMode);
     for (const batch of batches) {
+      const programRoots = batches.length > 1 ? batchRoots(roots, allInputs, new Set(batch), retainedFacts) : roots;
+      const programInputs = config ? batch.filter((file) => analyzesRoot(config, file)) : batch;
+      // Schema tooling needs every use of a function, which one batch cannot prove; its advisories stay normal,
+      // but batched programs still record their uses so demotions from other configs are cleared.
+      const schemaUsesReferences = usesReferences || batches.length > 1;
+      const merges = usesReferences || mergesFindings || batches.length > 1;
+      const recordsEmails = !onlyFiles && !files.length && analyzesSchemaTooling(analyzers);
+      if (parallel) {
+        const { recordsFiles, enables } = schemaTooling.plan(schemaUsesReferences);
+        pending.push({
+          job: {
+            index: plannedPrograms++,
+            roots: programRoots,
+            inputs: programInputs,
+            settings,
+            workspacePackages,
+            virtualScripts: virtualScriptsOf(programRoots),
+            sharesLibs: sharedLibs !== undefined,
+            recordsSchemaToolingFiles: recordsFiles,
+            enablesSchemaTooling: enables,
+            recordsEmails,
+            sourceBytes: programRoots.reduce((total, root) => total + rootBytes(root), 0),
+          },
+          merges,
+          skipOffset: skippedFiles.length,
+        });
+        continue;
+      }
       const program = ts.createProgram(
-        batches.length > 1 ? batchRoots(roots, allInputs, new Set(batch), retainedFacts) : roots,
+        programRoots,
         settings,
         createHost(settings, sharedLibs, probes, workspacePackages, findWorkspaceEntry),
       );
-      // Schema tooling needs every use of a function, which one batch cannot prove; its advisories stay normal,
-      // but batched programs still record their uses so demotions from other configs are cleared.
-      schemaTooling.record(program, usesReferences || batches.length > 1);
-      if (!onlyFiles && !files.length && analyzesSchemaTooling(analyzers)) emails.record(program);
+      schemaTooling.record(program, schemaUsesReferences);
+      if (recordsEmails) emails.record(program);
       const { findings: programFindings } = scanProgram({
         program,
-        inputs: batch,
+        inputs: programInputs,
         scanned,
         policy,
         unresolvedPackages,
@@ -466,12 +314,63 @@ function scanSources({
         skippedFiles,
         analyzerSkips,
       });
-      for (const finding of programFindings) {
-        if (usesReferences || mergesFindings || batches.length > 1) {
-          const key = `${canonicalFileName(finding.file ?? '')}\0${finding.line}\0${finding.column}\0${finding.ruleId}\0${finding.message}`;
-          mergeFinding(referenceFindings, key, finding);
-        } else findings.push(finding);
-      }
+      for (const finding of programFindings) addFinding(finding, merges);
+    }
+  }
+
+  function addFinding(finding: Finding, merges: boolean): void {
+    if (!merges) {
+      findings.push(finding);
+      return;
+    }
+    const key = `${canonicalFileName(finding.file ?? '')}\0${finding.line}\0${finding.column}\0${finding.ruleId}\0${finding.message}`;
+    mergeFinding(referenceFindings, key, finding);
+  }
+
+  // Programs planned for worker threads wait here until the plan needs their results: a companion config reports only
+  // files the others left unscanned, and so does the final sweep.
+  const pending: PendingProgram[] = [];
+  let plannedPrograms = 0;
+  let mainThreadCaches: ThreadCaches | undefined;
+  const printedWorkerLines = new Set<string>();
+  const mergeTargets: MergeTargets = {
+    scanned,
+    unresolvedPackages,
+    skippedFiles,
+    analyzerSkips,
+    schemaTooling,
+    emails,
+    addFinding,
+  };
+  function rootBytes(root: string): number {
+    return componentScripts.read(root)?.length ?? sourceBytes(root, preRead);
+  }
+  function virtualScriptsOf(roots: readonly string[]): Array<[string, string]> {
+    return roots.flatMap((root): Array<[string, string]> => {
+      const script = componentScripts.read(root);
+      return script === undefined ? [] : [[canonicalFileName(path.resolve(root)), script]];
+    });
+  }
+  function scanOnMainThread(job: ProgramJob, environment: JobEnvironment) {
+    mainThreadCaches ??= { ...createThreadCaches(), ...probes, findWorkspaceEntry };
+    mainThreadCaches.sharedLibs ??= sharedLibs;
+    return runProgramJob(job, environment, mainThreadCaches);
+  }
+  function runPending(): void {
+    const programs = pending.splice(0);
+    if (!parallel || !programs.length) return;
+    const jobs = programs.map(({ job }) => job);
+    const workers = workerCount(
+      parallel.concurrency,
+      jobs.map(({ sourceBytes: bytes }) => bytes),
+    );
+    const results = workers ? runInWorkers(jobs, workers, parallel.workerSettings) : new Map();
+    let inserted = 0;
+    for (const program of programs) {
+      const outcome = settleProgram(program.job, results.get(program.job.index), printedWorkerLines, (job) =>
+        scanOnMainThread(job, parallel.environment),
+      );
+      inserted += mergeOutcome(outcome, program, mergeTargets, inserted);
     }
   }
 
@@ -504,57 +403,38 @@ function scanSources({
       return;
     }
     configs.add(canonical);
-    const parsed = ts.getParsedCommandLineOfConfigFile(
-      filename,
-      {},
-      {
-        ...ts.sys,
-        ...probes,
-        onUnRecoverableConfigFileDiagnostic(diagnostic) {
-          throw new Error(diagnosticText(diagnostic));
-        },
-      },
-      undefined,
-      undefined,
-      components.componentExtensions,
-    );
+    const parsed = parseConfig(filename);
     if (!parsed) throw new Error('Unable to read project: ' + filename);
     const missingBases = uninstalledBaseConfigs(parsed);
     const compilerOptions = optionsWithFallbackJsx(parsed, missingBases.length > 0);
     // `checkJs` turns JavaScript on when `allowJs` is unset. A discovered config that lists no inputs because it
     // leaves the JavaScript out still has that JavaScript checked, so TS18003 waits for the final source count.
     const allowsJs = parsed.options.allowJs ?? parsed.options.checkJs;
-    const configErrors = parsed.errors.filter(
-      (diagnostic) =>
-        !missingBases.includes(diagnostic) &&
-        !(diagnostic.code === noInputsCode && (allowNoSourceFiles || (!allowsJs && !explicit))) &&
-        !(diagnostic.code === emptyFilesListCode && allowNoSourceFiles),
-    );
+    const configErrors = blockingConfigErrors(parsed, missingBases, { allowNoSourceFiles, allowsJs, explicit });
     if (configErrors.length) throw new Error(configErrors.map(diagnosticText).join('\n'));
-    for (const diagnostic of missingBases) {
-      // Referenced projects usually share their bases, so each missing base is noted once.
-      const base = missingPackageBase(diagnostic);
-      if (base === undefined || notedBases.has(base)) continue;
-      notedBases.add(base);
-      console.error(
-        `Note: ${diagnosticText(diagnostic)} Checked with this config's own settings${compilerOptions !== parsed.options ? ' and JSX enabled' : ''} until it is installed.`,
-      );
+    noteMissingBases(missingBases, notedBases, parsed, compilerOptions);
+    const references = planReferences(
+      (parsed.projectReferences ?? []).map((reference) => ts.resolveProjectReferencePath(reference)),
+    );
+    // With nothing of its own and nothing generated to delegate to, the folder is checked with standalone defaults.
+    // Declarations such as an `env.d.ts` and files that do not exist yet leave it with nothing to analyze.
+    const hasOwnSources = parsed.fileNames.some(
+      (file) => (isSourceInput(file) || components.isComponentFile(file)) && probes.fileExists(file),
+    );
+    const checksFolder = references.unprepared.length > 0 && !references.followed.length && !hasOwnSources;
+    if (references.unprepared.length) {
+      console.error(unpreparedReferencesNote(filename, references.unprepared, checksFolder));
     }
-    if (parsed.projectReferences?.length) {
+    if (references.followed.length) {
       usesReferences = true;
       sharedLibs ??= createSharedLibs(docMode);
     }
-    for (const reference of parsed.projectReferences ?? []) {
-      visitConfig({ config: resolveConfig(ts.resolveProjectReferencePath(reference)), scope, explicit });
+    for (const reference of references.followed) {
+      visitConfig({ config: resolveConfig(reference), scope, explicit });
     }
-    // The companion jsconfig names the JavaScript the project checks, so its folder needs no fallback.
-    if (companion) scopesWithoutJs.delete(scope ?? path.dirname(filename));
-    else if (!allowsJs) {
-      const jsScope = scope ?? path.dirname(filename);
-      const leftOut = scopesWithoutJs.get(jsScope) ?? { configs: [], checksLeftOut: !explicit };
-      leftOut.configs.push(filename);
-      scopesWithoutJs.set(jsScope, leftOut);
-    }
+    const folder = { config: filename, scope, explicit, excludedRoots };
+    if (checksFolder) unpreparedSources.push(...unpreparedFolderSources(folder, components.isComponentFile));
+    recordJavaScriptBoundary(scopesWithoutJs, folder, { companion, allowsJs, checksFolder });
     // The companion jsconfig only adds what the tsconfig left out.
     const isNew = (filename: string) => !companion || !scanned.has(canonicalFileName(path.resolve(filename)));
     const rootFiles = existingRootFiles(filename, parsed.fileNames, probes.fileExists, notedRootFiles);
@@ -564,6 +444,8 @@ function scanSources({
         standaloneRoots.add(folder);
       }
     }
+    // A companion reports only what the configs before it left unscanned.
+    if (companion) runPending();
     scan(
       scopedProjectRoots(rootFiles, onlyFiles),
       compilerOptions,
@@ -583,6 +465,7 @@ function scanSources({
     ...(policy && { strictNullChecks: true }),
   };
   for (const entry of entries) visitConfig(entry);
+  runPending();
   const filesIn = sourceSweepFiles(scopesWithoutJs, standaloneRoots);
   if (files.length) {
     const paths = files.map((filename: string) => {
@@ -592,13 +475,19 @@ function scanSources({
       return path.resolve(filename);
     });
     scan(paths, standaloneOptions);
+    runPending();
   } else {
     const isScanned = (filename: string) => scanned.has(canonicalFileName(filename));
     const leftOut = unscannedJavaScript(scopesWithoutJs, isScanned, onlyFiles, filesIn);
     const configless = standaloneFiles.filter(
       (filename) => !isScanned(filename) && (!onlyFiles || onlyFiles(filename)),
     );
-    scan([...leftOut.files, ...configless], standaloneOptions);
+    const swept = new Set([...leftOut.files, ...configless]);
+    const unprepared = unpreparedSources.filter(
+      (filename) => !isScanned(filename) && !swept.has(filename) && (!onlyFiles || onlyFiles(filename)),
+    );
+    scan([...leftOut.files, ...configless, ...unprepared], standaloneOptions);
+    runPending();
     leftOut.note();
   }
   for (const note of missingPackageNotes(entries, workspaceFor, unresolvedPackages)) console.error(note);
@@ -637,7 +526,9 @@ export {
   analysisOptions,
   analyzeProgram,
   analyzeSources,
+  createHost,
   diagnosticText,
+  scanProgram,
   preReadSources,
   resolveConfig,
   sourceFileInputError,
@@ -646,3 +537,4 @@ export {
   reliabilityAnalyzers,
   accessibilityAnalyzer,
 };
+export type { HostProbes };

@@ -1,0 +1,422 @@
+{
+  "repo": "juice-shop",
+  "commit": "c9f99228d9d56afb5f5ca7925376292f7fa44b13",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "array-repeated-membership",
+      "file": "data/datacreator.ts",
+      "lineHash": "e4b9683c2040",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "lib/antiCheat.ts",
+      "lineHash": "737e416afcef",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "routes/vulnCodeSnippet.ts",
+      "lineHash": "6ea61458c36e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "routes/vulnCodeSnippet.ts",
+      "lineHash": "914c6d873d3a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "test/server/blueprint.unit.test.ts",
+      "lineHash": "0055016d0ff0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "routes/basketItems.ts",
+      "lineHash": "a0b0d17a6180",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-missing-filter",
+      "file": "routes/verify.ts",
+      "lineHash": "facd6c0bd6f3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "routes/chat.ts",
+      "lineHash": "3b364d8c91d9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "routes/nftMint.ts",
+      "lineHash": "2b6bcfe3f196",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "routes/order.ts",
+      "lineHash": "572d60eb71f2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "routes/web3Wallet.ts",
+      "lineHash": "699938a844a2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-crypto-in-async",
+      "file": "test/api/passkey.test.ts",
+      "lineHash": "566de8911a3f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/customizeApplication.ts",
+      "lineHash": "32f5d7c0a5e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/customizeApplication.ts",
+      "lineHash": "4e3cf9cc42b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
+      "lineHash": "2efe9a814e7f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
+      "lineHash": "42912a635c2a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
+      "lineHash": "5c3588f771ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
+      "lineHash": "a073711069d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
+      "lineHash": "b466967d3465",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/startup/restoreOverwrittenFilesWithOriginals.ts",
+      "lineHash": "bb7fb2ac27d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "lib/utils.ts",
+      "lineHash": "fca312c9789b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "routes/videoHandler.ts",
+      "lineHash": "f2c1fc8beaaf",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "routes/vulnCodeFixes.ts",
+      "lineHash": "98ef0af7ec2a",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "routes/vulnCodeFixes.ts",
+      "lineHash": "c7800a0e6df3",
+      "contextual": true,
+      "confidence": "confirmed"
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "rsn/rsnUtil.ts",
+      "lineHash": "73d331e1a432",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "rsn/rsnUtil.ts",
+      "lineHash": "831cb8970aeb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/metrics.test.ts",
+      "lineHash": "97f0d20386ff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/profile-image-upload.test.ts",
+      "lineHash": "667603c1096e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/profile-image-upload.test.ts",
+      "lineHash": "8bb44e086ed9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/profile-image-upload.test.ts",
+      "lineHash": "ade003c2485e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/promotion-video.test.ts",
+      "lineHash": "3285b811638f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/promotion-video.test.ts",
+      "lineHash": "459031586070",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/promotion-video.test.ts",
+      "lineHash": "48bcb910c36f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/promotion-video.test.ts",
+      "lineHash": "48bcb910c36f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/api/promotion-video.test.ts",
+      "lineHash": "88e68dedbeef",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "test/server/codingChallengeFixes.unit.test.ts",
+      "lineHash": "5c67e98c9d20",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "3ea4036964ca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "65a462bbceed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "6d1e69c439e9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "9d853917c87a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "b86438c8bd1b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "bd76c4f0dd76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "d8d6a0d1bb6c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "e467efce66cf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "data/datacreator.ts",
+      "lineHash": "e5c0687d9465",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "routes/order.ts",
+      "lineHash": "481ada0ad1ce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "orm-query-in-loop",
+      "file": "routes/order.ts",
+      "lineHash": "a446c76b0be4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "rsn/rsnUtil.ts",
+      "lineHash": "ba8de6d0cc86",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-missing-raw",
+      "file": "routes/address.ts",
+      "lineHash": "6c4bef83c741",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-missing-raw",
+      "file": "routes/address.ts",
+      "lineHash": "eeb48e870d66",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-missing-raw",
+      "file": "routes/passkey.ts",
+      "lineHash": "bcc0a5ff46c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sequelize-missing-raw",
+      "file": "routes/securityQuestion.ts",
+      "lineHash": "1dab5967a625",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "test/api/passkey.test.ts",
+      "lineHash": "93ee944701a3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "routes/address.ts",
+      "lineHash": "eeb48e870d66",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "routes/authenticatedUsers.ts",
+      "lineHash": "0b9ce5a2ce1c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "routes/memory.ts",
+      "lineHash": "e180fc35a587",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-list-query",
+      "file": "routes/passkey.ts",
+      "lineHash": "bcc0a5ff46c5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "lib/antiCheat.ts",
+      "lineHash": "c234e50a0a6b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "routes/vulnCodeFixes.ts",
+      "lineHash": "196f45a09e19",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

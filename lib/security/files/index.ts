@@ -10,6 +10,8 @@ import { checkComponentMarkup } from './component-markup.js';
 import { checkTemplateUrlBindings } from './template-url-bindings.js';
 import { isServerTemplateFile } from './server-template-markup.js';
 import { checkGithubActions, isGithubActionsFile } from './github-actions.js';
+import { workflowRepositories } from './workflow-repository.js';
+import type { WorkflowRepositories } from './workflow-repository.js';
 import { checkCiPlatforms, isCiPlatformFile } from './ci-platforms.js';
 import { checkKubernetes, isKubernetesCandidate, kubernetesRule } from './kubernetes.js';
 import { checkWebServerConfig, isWebServerConfig } from './nginx.js';
@@ -82,12 +84,12 @@ function kubernetesScanFilter(settings?: LoadwiseSettings, ignoredRules: readonl
     !ignored && yamlFile.test(file) && settings?.isRuleEnabled(kubernetesRule, process.cwd(), file) !== false;
 }
 
-function findingsFor(file: string, absolute: string, text: string): FileFinding[] {
+function findingsFor(file: string, absolute: string, text: string, repository: FileRepository): FileFinding[] {
   return [
-    ...checkSecrets(file, text),
+    ...checkSecrets(file, text, repository.repositories.relativePath(absolute, repository.scanRoot)),
     ...(isDockerfile(file) ? checkDockerfile(file, text, hasLockfileBeside(absolute)) : []),
     ...(isComposeFile(file) ? checkCompose(text, file) : []),
-    ...checkGithubActions(file, text),
+    ...(isGithubActionsFile(file) ? checkGithubActions(file, text, repository.repositories.workflow(absolute)) : []),
     ...checkCiPlatforms(file, text),
     ...(isTerraformFile(file) ? checkTerraform(text) : []),
     ...(isJenkinsfile(file) ? checkJenkinsfile(text) : []),
@@ -156,6 +158,15 @@ function templateChecksFor(file: string, shouldCheckMarkup?: PathPredicate, shou
   return { raw, urls, readCheck: raw && urls ? 'both' : raw ? 'raw' : urls ? 'url' : undefined } as const;
 }
 
+// The scan's repository facts and the requested root that holds the file, which places it outside a repository.
+interface FileRepository {
+  repositories: WorkflowRepositories;
+  scanRoot: string | undefined;
+}
+
+const lockFileName = 'actions.lock';
+const workflowsFolder = path.join('.github', 'workflows');
+
 interface ProjectFileScan {
   isChangedFile?: PathPredicate;
   isIgnored?: (file: string, subtree?: boolean) => boolean;
@@ -177,6 +188,7 @@ function filesToRead(
     shouldCheckKubernetes = kubernetesScanFilter(),
   }: ProjectFileScan,
   unverifiedPaths: Set<string>,
+  lockFiles: Map<string, string>,
 ) {
   const {
     files,
@@ -192,13 +204,16 @@ function filesToRead(
     unverifiedPaths.add(reportPath(file));
   }
   const topLevelConfig = topLevelFiles.filter(isScannedConfigFile);
+  const readPath = (file: string) => {
+    const parent = trackedDirectories?.get(path.dirname(file));
+    return parent ? path.join(parent, path.basename(file)) : file;
+  };
+  // Only a lock file the scan itself may read (tracked, or untracked when requested) pins workflow actions.
+  for (const file of files)
+    if (path.basename(file) === lockFileName && path.dirname(path.resolve(file)).endsWith(workflowsFolder))
+      lockFiles.set(path.resolve(file), readPath(file));
   function readable(selected: readonly string[]) {
-    return selected
-      .filter((file) => !isSkippedFile(file))
-      .map((file) => {
-        const parent = trackedDirectories?.get(path.dirname(file));
-        return [file, parent ? path.join(parent, path.basename(file)) : file] as const;
-      });
+    return selected.filter((file) => !isSkippedFile(file)).map((file) => [file, readPath(file)] as const);
   }
   if (isChangedFile) {
     // A changed-file scan already has a small candidate set and needs no repository-wide token
@@ -278,11 +293,20 @@ function hasInfrastructureFiles(root: string) {
 // Selected workspaces can share repository-level configuration files.
 function scanProjectFiles(roots: readonly string[], scope: ProjectFileScan = {}): ScanResult {
   const unverifiedPaths = new Set<string>();
-  return scanFiles(
-    roots.flatMap((root) => filesToRead(root, scope, unverifiedPaths)),
-    scope,
-    unverifiedPaths,
-  );
+  const lockFiles = new Map<string, string>();
+  const entries = roots.flatMap((root) => filesToRead(root, scope, unverifiedPaths, lockFiles));
+  return scanFiles(entries, scope, unverifiedPaths, workflowRepositories(lockFiles), roots);
+}
+
+// The deepest requested root that holds the file.
+function scanRootOf(absolute: string, roots: readonly string[]): string | undefined {
+  return roots
+    .map((root) => path.resolve(root))
+    .filter((root) => {
+      const relative = path.relative(root, absolute);
+      return !relative.startsWith('..') && !path.isAbsolute(relative);
+    })
+    .sort((left, right) => right.length - left.length)[0];
 }
 
 function scanDockerfiles(paths: readonly string[], isIgnored?: PathPredicate): ScanResult {
@@ -301,6 +325,8 @@ function scanFiles(
   entries: readonly (readonly [string, string])[],
   { shouldCheckMarkup, shouldCheckUrlBindings, shouldCheckKubernetes = kubernetesScanFilter() }: ProjectFileScan,
   unverifiedPaths = new Set<string>(),
+  repositories = workflowRepositories(),
+  roots: readonly string[] = [],
 ): ScanResult {
   const findings: ReturnType<typeof completeFinding>[] = [];
   const skippedFiles = new Map<string, SkippedFile>();
@@ -313,7 +339,8 @@ function scanFiles(
     if (text === undefined) continue;
     unverifiedPaths.delete(file);
     scannedFiles++;
-    const fileFindings = findingsFor(file, absolute, text);
+    const repository = { repositories, scanRoot: scanRootOf(absolute, roots) };
+    const fileFindings = findingsFor(file, absolute, text, repository);
     if (checks.urls) fileFindings.push(...checkTemplateUrlBindings(file, text, noteSkip));
     const configuration = checks.raw ? checkComponentMarkup(file, text) : undefined;
     if (configuration) {

@@ -10,6 +10,8 @@ import {
 import { referencesOf } from './auth-crypto/shared.js';
 import { importedFrom } from './bindings.js';
 import { agentRedirectClient, otherRedirectClient } from './redirect-clients.js';
+import { configuredHostReason, followsConfiguredHost } from './request-forgery/configured-host.js';
+import { guardedDispatcherReason, usesGuardedDispatcher } from './request-forgery/guarded-dispatcher.js';
 import type { CallExpression, Expression, ObjectLiteralExpression } from 'typescript';
 import type { SecurityRuleContext } from '../shared/types.js';
 import { hasBitFlag } from '../shared/analysis/ast-helpers.js';
@@ -20,9 +22,22 @@ const navigationParameter =
   /^(?:to|link|url|uri|host|hostname|origin|endpoint|(?:next|destination|target|redirect|return|callback|continue|forward).*)$/i;
 const queryDataReason =
   'The request has a fixed HTTP destination and only known encoded query fields vary. Confirm the endpoint does not use those fields to select a redirect.';
+const pathDataReason =
+  'The request has a fixed HTTP destination and only whole path segments and known encoded query fields vary. Confirm the endpoint does not use those values to select a redirect.';
+const pathSegmentField = 'path segment';
+const originPrefix = /^https?:\/\/[^/?#\\@\s]+/i;
 
 // Fetch options that change neither the destination nor whether redirects are followed.
-const destinationNeutralFetchOptions = new Set(['headers', 'body', 'signal', 'cache', 'credentials', 'keepalive']);
+// `next` is Next.js's caching option.
+const destinationNeutralFetchOptions = new Set([
+  'headers',
+  'body',
+  'signal',
+  'cache',
+  'credentials',
+  'keepalive',
+  'next',
+]);
 const maxFixedValueDepth = 8;
 
 interface QueryField {
@@ -126,13 +141,56 @@ function configObject(expression: Expression | undefined, context: SecurityRuleC
   return uses.every(passedToClient) ? initializer : value;
 }
 
+// The fields of an object literal passed to URLSearchParams. A spread of `condition && { name: value }`
+// or `condition ? { name: value } : {}` adds fields with fixed names too.
+function plainQueryFields(fields: ObjectLiteralExpression): QueryField[] | undefined {
+  const result: QueryField[] = [];
+  for (const property of fields.properties) {
+    if (ts.isSpreadAssignment(property)) {
+      const conditional = conditionalFields(property.expression);
+      if (!conditional) return;
+      result.push(...conditional);
+      continue;
+    }
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
+    const name = staticPropertyName(property.name);
+    if (name === undefined) return;
+    result.push({ name, value: ts.isPropertyAssignment(property) ? property.initializer : property.name });
+  }
+  return result;
+}
+
+function conditionalFields(expression: Expression): QueryField[] | undefined {
+  const value = unwrapExpression(expression);
+  const branches =
+    ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+      ? [value.right]
+      : ts.isConditionalExpression(value)
+        ? [value.whenTrue, value.whenFalse]
+        : undefined;
+  if (!branches) return;
+  const result: QueryField[] = [];
+  for (const branch of branches) {
+    const object = unwrapExpression(branch);
+    if (!ts.isObjectLiteralExpression(object)) return;
+    const found = plainQueryFields(object);
+    if (!found) return;
+    result.push(...found);
+  }
+  return result;
+}
+
+// `new URLSearchParams({...})` or its `.toString()`: values are percent-encoded and the names are fixed.
 function encodedQueryObject(expression: Expression, context: SecurityRuleContext): QueryField[] | undefined {
   const value = unwrapExpression(expression);
   const { checker } = context;
-  if (!ts.isCallExpression(value) || value.arguments.length !== 0) return;
-  const method = unwrapExpression(value.expression);
-  if (!ts.isPropertyAccessExpression(method) || method.name.text !== 'toString') return;
-  const receiver = unwrapExpression(method.expression);
+  let receiver = value;
+  if (ts.isCallExpression(value)) {
+    if (value.arguments.length !== 0) return;
+    const method = unwrapExpression(value.expression);
+    if (!ts.isPropertyAccessExpression(method) || method.name.text !== 'toString') return;
+    receiver = unwrapExpression(method.expression);
+  }
   const constructor = ts.isIdentifier(receiver) ? constInitializer(receiver, checker) : receiver;
   if (!constructor || !ts.isNewExpression(constructor) || constructor.arguments?.length !== 1) return;
   if (!isUnshadowedGlobal(unwrapExpression(constructor.expression), 'URLSearchParams', checker)) return;
@@ -152,40 +210,92 @@ function encodedQueryObject(expression: Expression, context: SecurityRuleContext
       return;
   }
   const fields = unwrapExpression(constructor.arguments[0]);
-  if (!ts.isObjectLiteralExpression(fields)) return;
-  const result: QueryField[] = [];
-  for (const property of fields.properties) {
-    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return;
-    const name = staticPropertyName(property.name);
-    if (name === undefined) return;
-    result.push({ name, value: ts.isPropertyAssignment(property) ? property.initializer : property.name });
-  }
-  return result;
+  return ts.isObjectLiteralExpression(fields) ? plainQueryFields(fields) : undefined;
 }
 
-function encodedQueryFields(expression: Expression, context: SecurityRuleContext): QueryField[] | undefined {
+// A slash before and a slash or query start after make the span a whole path segment that is not the
+// path's tail. Only percent-encoding stops the value itself from adding a `?`, `#` or `/`.
+function isWholePathSegment(before: string, after: string) {
+  return before.endsWith('/') && (after.startsWith('/') || after.startsWith('?'));
+}
+
+// The argument of `encodeURIComponent(value)`, the one call that escapes every URL delimiter.
+function encodedValue(expression: Expression, context: SecurityRuleContext): Expression | undefined {
+  const encoded = unwrapExpression(expression);
+  if (!ts.isCallExpression(encoded) || encoded.arguments.length !== 1) return;
+  if (!isUnshadowedGlobal(unwrapExpression(encoded.expression), 'encodeURIComponent', context.checker)) return;
+  return encoded.arguments[0];
+}
+
+interface TemplateFields {
+  fields: QueryField[];
+  hasPathSegment: boolean;
+}
+
+// The values of a template with a fixed http(s) origin: whole path segments, then a query made of
+// `name=${encodeURIComponent(value)}` pairs or one URLSearchParams object.
+function templateFields(expression: Expression, context: SecurityRuleContext): TemplateFields | undefined {
   const template = scalar(expression, context);
   if (!template || !ts.isTemplateExpression(template)) return;
-  const prefix = template.head.text;
-  const queryStart = prefix.indexOf('?');
-  const fixed = queryStart >= 0 ? URL.parse(prefix.slice(0, queryStart)) : undefined;
-  if (!fixed || (fixed.protocol !== 'http:' && fixed.protocol !== 'https:') || prefix.includes('#')) return;
-  const final = template.templateSpans.at(-1);
-  if (final?.literal.text !== '') return;
-  if (template.templateSpans.length === 1 && prefix.slice(queryStart) === '?')
-    return encodedQueryObject(template.templateSpans[0].expression, context);
-
+  const origin = originPrefix.exec(template.head.text);
+  if (!origin) return;
   const fields: QueryField[] = [];
-  let separator = prefix.slice(queryStart);
-  for (const span of template.templateSpans) {
-    const name = /^[?&]([A-Za-z_][\w.-]*)=$/.exec(separator)?.[1];
-    const encoded = unwrapExpression(span.expression);
-    if (!name || !ts.isCallExpression(encoded) || encoded.arguments.length !== 1) return;
-    if (!isUnshadowedGlobal(unwrapExpression(encoded.expression), 'encodeURIComponent', context.checker)) return;
-    fields.push({ name, value: encoded.arguments[0] });
-    separator = span.literal.text;
+  let text = template.head.text.slice(origin[0].length);
+  let inQuery = false;
+  const spans = template.templateSpans;
+  for (const [index, span] of spans.entries()) {
+    if (text.includes('#')) return;
+    const queryStart = inQuery ? -1 : text.indexOf('?');
+    if (queryStart >= 0) {
+      inQuery = true;
+      text = text.slice(queryStart);
+    }
+    const isLast = index === spans.length - 1;
+    const encoded = encodedValue(span.expression, context);
+    if (!inQuery) {
+      if (!encoded || !isWholePathSegment(text, span.literal.text)) return;
+      fields.push({ name: pathSegmentField, value: encoded });
+    } else if (text === '?' && isLast && span.literal.text === '') {
+      const object = encodedQueryObject(span.expression, context);
+      if (!object) return;
+      fields.push(...object);
+    } else {
+      const name = /^[?&]([A-Za-z_][\w.-]*)=$/.exec(text)?.[1];
+      if (!name || !encoded) return;
+      fields.push({ name, value: encoded });
+    }
+    text = span.literal.text;
   }
-  return fields;
+  if (text.includes('#') || (inQuery && text !== '')) return;
+  return { fields, hasPathSegment: fields.some(({ name }) => name === pathSegmentField) };
+}
+
+function redirectPolicyKey(client: string) {
+  if (client === 'axios') return 'maxRedirects';
+  return client === 'got' ? 'followRedirect' : 'redirect';
+}
+
+function disablesRedirects(client: string, value: Expression | undefined) {
+  if (!value) return false;
+  if (client === 'axios') return ts.isNumericLiteral(value) && Number(value.text) === 0;
+  if (client === 'got') return value.kind === ts.SyntaxKind.FalseKeyword;
+  return client === 'fetch' && ts.isStringLiteralLike(value) && ['manual', 'error'].includes(value.text);
+}
+
+function hasDestinationNeutralOptions(call: CallExpression, client: string) {
+  const options = call.arguments[1];
+  if (!options) return true;
+  return (
+    client === 'fetch' &&
+    ts.isObjectLiteralExpression(options) &&
+    options.properties.every(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        (staticPropertyName(property.name) === 'method'
+          ? ts.isStringLiteralLike(property.initializer)
+          : destinationNeutralFetchOptions.has(staticPropertyName(property.name) ?? '')),
+    )
+  );
 }
 
 export function checkSsrfRedirectCall(call: CallExpression, context: SecurityRuleContext) {
@@ -207,42 +317,38 @@ export function checkSsrfRedirectCall(call: CallExpression, context: SecurityRul
       return scalar(value, context);
     }
   };
-  const key = target.client === 'axios' ? 'maxRedirects' : target.client === 'got' ? 'followRedirect' : 'redirect';
-  const value = setting(key);
   const gotBudget = target.client === 'got' ? setting('maxRedirects') : undefined;
   if (
-    (value &&
-      ((target.client === 'axios' && ts.isNumericLiteral(value) && Number(value.text) === 0) ||
-        (target.client === 'got' && value.kind === ts.SyntaxKind.FalseKeyword) ||
-        (target.client === 'fetch' && ts.isStringLiteralLike(value) && ['manual', 'error'].includes(value.text)))) ||
+    disablesRedirects(target.client, setting(redirectPolicyKey(target.client))) ||
     (gotBudget && ts.isNumericLiteral(gotBudget) && Number(gotBudget.text) === 0)
   )
     return;
-  const fields = encodedQueryFields(url, context);
+  const template = templateFields(url, context);
+  const fields = template?.fields;
   const traces = fields?.map(({ name, value }) => ({ name, trace: context.taint.trace(value, 'url') }));
   const navigation = traces?.find(({ name, trace }) => trace && navigationParameter.test(name));
   const unresolvedNavigation = fields?.some(
     ({ name, value }) => navigationParameter.test(name) && !isFixedValue(value, context),
   );
   // Options on clients such as Axios and Got can contribute independent query fields.
-  const simpleOptions =
-    !call.arguments[1] ||
-    (target.client === 'fetch' &&
-      ts.isObjectLiteralExpression(call.arguments[1]) &&
-      call.arguments[1].properties.every(
-        (property) =>
-          ts.isPropertyAssignment(property) &&
-          (staticPropertyName(property.name) === 'method'
-            ? ts.isStringLiteralLike(property.initializer)
-            : destinationNeutralFetchOptions.has(staticPropertyName(property.name) ?? '')),
-      ));
+  const simpleOptions = hasDestinationNeutralOptions(call, target.client);
   const trace = navigation?.trace ?? context.taint.trace(url, 'url') ?? traces?.find(({ trace }) => trace)?.trace;
   if (!trace) return;
+  const dataReason =
+    fields && !navigation && !unresolvedNavigation && simpleOptions && !configFirst
+      ? template.hasPathSegment
+        ? pathDataReason
+        : queryDataReason
+      : undefined;
+  const redirectReason =
+    (usesGuardedDispatcher(call, context) ? guardedDispatcherReason : undefined) ??
+    dataReason ??
+    (followsConfiguredHost(url, context) ? configuredHostReason : undefined);
   context.report(
     call,
     'ssrf-redirect-bypass',
     'This request uses a request-derived URL without a visible policy disabling automatic redirects. Check each redirect destination or disable automatic redirects for this client.',
-    fields && !navigation && !unresolvedNavigation && simpleOptions && !configFirst ? queryDataReason : undefined,
+    redirectReason,
     { taint: trace },
   );
 }

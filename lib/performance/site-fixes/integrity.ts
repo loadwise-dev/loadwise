@@ -1,3 +1,4 @@
+import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 import {
   hasMultilineTemplate,
   ts,
@@ -35,7 +36,6 @@ import type {
   ShorthandPropertyAssignment,
   SourceFile,
   Statement,
-  SyntaxKind,
   VariableDeclaration,
   VariableStatement,
 } from 'typescript';
@@ -296,7 +296,7 @@ function transactionOnPool({ node, sourceFile, text }: SiteFixInput): FixResult 
 // ---- pool-created-per-request-or-item ----
 
 const closingMethods = new Set(['end', 'close', 'quit', 'disconnect', '$disconnect', 'destroy']);
-const declarationKinds = new Set<SyntaxKind>([
+const declarationKinds = syntaxKindSet(() => [
   ts.SyntaxKind.VariableDeclaration,
   ts.SyntaxKind.Parameter,
   ts.SyntaxKind.BindingElement,

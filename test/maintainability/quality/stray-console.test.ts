@@ -599,3 +599,67 @@ test('skips helper modules only reachable from CLI or script entrypoints, while 
   writeSource(importedCommandRoot, 'src/app.module.ts', "import './commands/backup.handler';\n");
   assert.equal(check(importedCommandRoot, 'admin/make-json-backup.ts', backupHelper).length, 1);
 });
+
+test('skips calls behind a logging switch fixed at false, not a mutable one', (context) => {
+  const root = project(context);
+  const source = [
+    serverImport,
+    'const DEBUG = false;',
+    'let verbose = false;',
+    'export abstract class Calculator {',
+    '  protected static readonly ENABLE_LOGGING = false;',
+    '  protected static LIVE_LOGGING = false;',
+    '  run() {',
+    "    if (Calculator.ENABLE_LOGGING) console.log('a');",
+    "    if (Calculator.LIVE_LOGGING) console.log('b');",
+    "    if (DEBUG) console.log('c');",
+    "    if (verbose) console.log('d');",
+    "    if (!DEBUG) console.log('e');",
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(
+    check(root, 'src/server/calculator.ts', source).map((finding) => finding.line),
+    [10, 12, 13],
+  );
+});
+
+test('skips a program that ends the process from its own top-level code, not a shutdown hook', (context) => {
+  const root = project(context);
+  const program = `${serverImport}async function main() {\n  console.log('checked');\n  return 0;\n}\nmain().then((code) => process.exit(code));\n`;
+  assert.deepEqual(check(root, 'src/server/migrate-status.ts', program), []);
+  const hook = `${serverImport}process.on('SIGTERM', () => process.exit(0));\nconsole.log('listening');\n`;
+  assert.deepEqual(
+    check(root, 'src/server/main.ts', hook).map((finding) => finding.line),
+    [3],
+  );
+});
+
+test('does not treat a conditional exit in a startup callback as a terminal program', (context) => {
+  const root = project(context);
+  const source = `${serverImport}http.createServer().listen(3000, (error) => {\n  if (error) process.exit(1);\n});\nconsole.log('listening');\n`;
+  assert.deepEqual(
+    check(root, 'src/server/main.ts', source).map((finding) => finding.line),
+    [5],
+  );
+});
+
+test('does not treat an exit inside a deferred callback as a terminal program', (context) => {
+  const root = project(context);
+  for (const deferred of ['setTimeout(() => process.exit(0), 1000);', "server.on('close', () => process.exit(0));"]) {
+    const source = `${serverImport}declare const server: any;\n${deferred}\nconsole.log('listening');\n`;
+    assert.deepEqual(
+      check(root, 'src/server/main.ts', source).map((finding) => finding.line),
+      [4],
+    );
+  }
+  const iife = `${serverImport}(async () => {\n  process.exit(0);\n})();\nconsole.log('done');\n`;
+  assert.deepEqual(check(root, 'src/server/run.ts', iife), []);
+});
+
+test('skips a benchmark script by file name', (context) => {
+  const root = project(context);
+  const source = `${serverImport}console.table({ a: 1 });\n`;
+  assert.deepEqual(check(root, 'packages/devtools/src/benchmark.ts', source), []);
+  assert.equal(check(root, 'packages/devtools/src/benchmarking.ts', source).length, 1);
+});

@@ -1,3 +1,4 @@
+import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 import { ts, calleeCall, freshName, indentationAt, isPlainReference, requireReview, textOf } from './helpers.js';
 import type { CallExpression, Node, PropertyAccessExpression, PropertyAssignment } from 'typescript';
 import type { FixResult, SiteFixInput } from '../../shared/types.js';
@@ -18,7 +19,11 @@ const typedExtensions = /\.[cm]?tsx?$/i;
 // would keep a revoked token or a removed role working until the TTL ends.
 const accessStateWords = /revok|role|permission|tokenVersion|banned|blocked|suspend|disabled|isActive|deactivat/i;
 
-const literalKinds = new Set([ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword]);
+const literalKinds = syntaxKindSet(() => [
+  ts.SyntaxKind.TrueKeyword,
+  ts.SyntaxKind.FalseKeyword,
+  ts.SyntaxKind.NullKeyword,
+]);
 
 function isLiteral(node: Node): boolean {
   return ts.isStringLiteralLike(node) || ts.isNumericLiteral(node) || literalKinds.has(node.kind);

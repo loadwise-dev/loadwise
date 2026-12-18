@@ -1,0 +1,170 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/apply-release-plan/src/get-changelog-entry.ts",
+    "line": 106,
+    "verdict": "fp",
+    "note": "The major/minor/patch arrays hold promises already started at lines 46-54 and 94-102, so the three awaits only collect results that are running concurrently; Promise.all over them would not be faster."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/get-github-info/src/dataloader.ts",
+    "line": 114,
+    "verdict": "tp",
+    "note": "The GitHub GraphQL fetch has no signal or timeout, so a stalled GitHub response hangs changelog generation in `changeset version` (and the CI job running it) for the undici defaults rather than failing fast."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/ci.yml",
+    "line": 124,
+    "verdict": "fp",
+    "note": "codecov/codecov-action@v7.1.1 is locked to a commit SHA in .github/workflows/actions.lock:68, and the lint-workflows job verifies it with `gh actions-lock --verify` (ci.yml:61), so the tag cannot silently move."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish.yml",
+    "line": 97,
+    "verdict": "fp",
+    "note": "changesets/action is the project's own organisation, and its v2.1.2 ref is locked to a commit in .github/workflows/actions.lock:63 enforced by `gh actions-lock --verify`."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/ci.yml",
+    "line": 66,
+    "verdict": "fp",
+    "note": "zizmorcore/zizmor-action@v0.8.1 is pinned to a commit in .github/workflows/actions.lock:85, which CI verifies at ci.yml:61, so the mutable tag is not trusted at runtime."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish.yml",
+    "line": 121,
+    "verdict": "fp",
+    "note": "changesets/action/publish is maintained by the same changesets organisation and its ref is locked to a commit SHA in .github/workflows/actions.lock:63."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/logger/src/index.ts",
+    "line": 33,
+    "verdict": "fp",
+    "note": "`...args: Array<any>` in warn() is a console pass-through into util.format, which itself takes any; nothing is returned, so unknown would change no caller's checking."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/apply-release-plan/src/index.ts",
+    "line": 313,
+    "verdict": "fp",
+    "note": "This is not server code: apply-release-plan runs inside the changesets CLI, these stderr lines are user-facing explanation immediately followed by `throw e` (line 319), and no log pipeline exists to route them."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/changelog-github/src/index.ts",
+    "line": 44,
+    "verdict": "tp",
+    "note": "readEnvFile is a verbatim copy of get-github-info/src/env.ts:5, and changelog-github already depends on @changesets/get-github-info, so the helper could be exported once."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/apply-release-plan/src/get-changelog-entry.ts",
+    "line": 16,
+    "verdict": "tp",
+    "note": "getChangelogEntry takes six positional parameters plus an options object, including adjacent `release` and `releases` and two option-ish objects, which is easy to misorder at the call site."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/assemble-release-plan/src/determine-dependents.ts",
+    "line": 104,
+    "verdict": "tp",
+    "note": "The devDependencies branch sits inside switch, if, for and else within the map callback, five levels deep as reported; the `continue`/else-if chain at lines 88-90 could become a guard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/cli/src/commands/version/index.ts",
+    "line": 28,
+    "verdict": "tp",
+    "note": "version() interleaves ignore/config validation, snapshot handling, pre-mode checks, applying the release plan and the git commit in one function of 15 branches, which can be split into named steps."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/logger/src/index.ts",
+    "line": 21,
+    "verdict": "fp",
+    "note": "`...args: Array<any>` in info() only forwards to util.format, which accepts any; with a void return there is nothing for a narrower type to protect."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/pre/src/index.ts",
+    "line": 27,
+    "verdict": "fp",
+    "note": "readPreState is library code run by the changesets CLI; printing the unparsable pre.json contents to stderr is diagnostic output for the user right before the rethrow at line 29."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/apply-release-plan/src/version-package.ts",
+    "line": 154,
+    "verdict": "tp",
+    "note": "getVersionRangeType is identical to the exported function in packages/get-version-range-type/src/index.ts:1, a published workspace package made for exactly this helper."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/git/src/index.ts",
+    "line": 114,
+    "verdict": "tp",
+    "note": "for over commitInfos, if commitSha, if parentSha nests four levels with an empty else; `if (!info.commitSha) continue` flattens it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/cli/src/commands/publish/index.ts",
+    "line": 144,
+    "verdict": "tp",
+    "note": "publish() at branch complexity 37 mixes artifact-dir and pre-state checks, chunked publishing, OTP prompting, git tagging and reporting in one ~180-line function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/logger/src/index.ts",
+    "line": 29,
+    "verdict": "fp",
+    "note": "`...args: Array<any>` in success() forwards straight to util.format and console.log; unknown[] would accept the same arguments and change nothing downstream."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/get-dependents-graph/src/get-dependency-graph.ts",
+    "line": 139,
+    "verdict": "fp",
+    "note": "CLI-run library code with no server context: the message goes to the terminal of the user running changesets, and the TODO at line 138 asks for returning errors, not for a logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/apply-release-plan/src/index.ts",
+    "line": 39,
+    "verdict": "tp",
+    "note": "getFormatter is a verbatim copy of write/src/index.ts:8; both wrap @changesets/format, so one shared helper there would keep the two in sync."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/assemble-release-plan/src/index.ts",
+    "line": 201,
+    "verdict": "tp",
+    "note": "for over packages, if preVersion, if !existingRelease nests four levels inside the exit-mode if; extracting the per-package bump would flatten it."
+  }
+]

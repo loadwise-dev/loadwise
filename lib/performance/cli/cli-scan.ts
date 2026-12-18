@@ -88,6 +88,7 @@ import {
   sourcePolicy,
   workspaceTarget,
 } from './cli-policy.js';
+import { describePolicy, performanceRuleFilter } from '../parallel/worker-policy.js';
 import type {
   CheckWithPillarsInput,
   ExitCodeReporter,
@@ -243,6 +244,9 @@ async function runCodeCheck(
   };
   const policyFilename = sourcePolicy(values.policy, values.settings).filename;
   const runsPerformance = pillar.command === 'perf' || withCommands.includes('perf');
+  const performanceRules = { runsPerformance, ignore: values.ignore, directory, watch: values.watch };
+  // Only a scan of the whole project can tell that a declared security model matches no code.
+  const completeScan = !scope && !parsedValues.workspace.length && !namedFiles.length;
   const policyForSettings = (settings: typeof values.settings) => ({
     ...sourcePolicy(values.policy, settings).read(),
     ruleOptions: settings.ruleOptions,
@@ -253,14 +257,17 @@ async function runCodeCheck(
     // Security rules that hand a finding to another rule read these, as they do under `loadwise sec`.
     isRuleEnabled: settings.isRuleEnabled,
     ignoredRules: values.ignore,
-    performanceRuleEnabled: (ruleId: string, filename: string) =>
-      runsPerformance &&
-      !values.ignore.includes(ruleId) &&
-      // One-shot scans already omit ignored roots before running any source analyzer.
-      (!values.watch || !settings.isIgnored?.(directory, filename)) &&
-      settings.isRuleEnabled(ruleId, directory, filename),
+    completeScan,
+    performanceRuleEnabled: performanceRuleFilter(settings, performanceRules),
   });
   const policy = policyForSettings(values.settings);
+  // A watch reloads the settings, which a worker thread could not follow.
+  if (!values.watch)
+    describePolicy(policy, {
+      settingsDirectory: directory,
+      explicitConfig: parsedValues['loadwise-config'],
+      performanceRules,
+    });
   if (withCommands.length)
     return withTaintLimits(() =>
       checkWithPillars({

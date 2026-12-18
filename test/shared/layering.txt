@@ -17,6 +17,7 @@ accessibility/frame-spread-shape.ts -> security/bindings.ts
 accessibility/frame-viewport.ts -> reliability/walk.ts
 accessibility/frame-viewport.ts -> security/bindings.ts
 accessibility/template-file.ts -> performance/analysis/review-context.ts
+maintainability/analysis/file-facts-cache.ts -> security/deps/osv.ts
 maintainability/cli.ts -> performance/cli/scan-outcome.ts
 maintainability/cli/apply-fix.ts -> editor/apply-fix.ts
 maintainability/cli/apply-fix.ts -> editor/apply-fix.ts
@@ -83,8 +84,15 @@ performance/frontend/vue-index-key.ts -> accessibility/markup.ts
 performance/frontend/vue-index-key.ts -> accessibility/template-binding-scope.ts
 performance/frontend/vue-index-key.ts -> accessibility/template-elements.ts
 performance/migrations/cli.ts -> reliability/rule-ids.ts
-performance/projects.ts -> accessibility/analyze.ts
-performance/projects.ts -> reliability/analyze.ts
+performance/parallel/finding-plans.ts -> reliability/error-cause-plan.ts
+performance/parallel/finding-plans.ts -> reliability/throw-string-plan.ts
+performance/parallel/program-job.ts -> security/project-model-warnings.ts
+performance/parallel/program-job.ts -> security/taint/limits.ts
+performance/parallel/program-merge.ts -> security/project-model-warnings.ts
+performance/parallel/program-merge.ts -> security/taint/limits.ts
+performance/parallel/worker-analyzers.ts -> security/analyze.ts
+performance/program-scan.ts -> accessibility/analyze.ts
+performance/program-scan.ts -> reliability/analyze.ts
 performance/projects.ts -> reliability/standalone-sources.ts
 performance/query-loops/service-call-resolution.ts -> reliability/manifest-snapshot.ts
 performance/request/axios-idempotency-interceptors.ts -> security/bindings.ts
@@ -191,6 +199,7 @@ security/cli.ts -> performance/cli/cli-policy.ts
 security/cli.ts -> performance/cli/fix-cli.ts
 security/cli.ts -> performance/cli/scan-outcome.ts
 security/cli.ts -> performance/engine/native.ts
+security/cli.ts -> performance/parallel/worker-policy.ts
 security/cli.ts -> performance/projects.ts
 security/cli.ts -> performance/projects.ts
 security/cli.ts -> performance/types/source-analyzer.ts
@@ -201,7 +210,7 @@ security/exposure/backend-security-mastery.ts -> performance/request/node-fs-con
 security/exposure/backend-security-mastery.ts -> performance/request/server-app-start.ts
 security/exposure/backend-security-mastery.ts -> performance/request/server-app-start.ts
 security/exposure/framework-error-responses.ts -> performance/request/request-handlers.ts
-security/exposure/frontend-security.ts -> performance/schema/ts-helpers.ts
+security/exposure/frontend-assessment.ts -> performance/schema/ts-helpers.ts
 security/exposure/mass-assignment-libraries.ts -> performance/sql/mysql-tokens.ts
 security/exposure/mass-assignment-libraries.ts -> performance/types/mysql-statements.ts
 security/exposure/mass-assignment.ts -> performance/analysis/package-types.ts
@@ -231,7 +240,7 @@ security/injection/command.ts -> performance/datastores/pg-fragments.ts
 security/injection/escape-replace.ts -> performance/collections/repeated.ts
 security/injection/mysql-object-placeholder.ts -> performance/query-loops/query-results.ts
 security/injection/mysql-object-placeholder.ts -> performance/request/http-options-writes.ts
-security/injection/sql.ts -> performance/datastores/pg-fragments.ts
+security/injection/sql-fixed-text.ts -> performance/datastores/pg-fragments.ts
 security/pg-dynamic-query.ts -> performance/datastores/pg-fragments.ts
 security/pg-dynamic-query.ts -> performance/datastores/pg-integrity.ts
 security/pg-identifier-guards.ts -> performance/datastores/pg-fragments.ts
@@ -300,6 +309,9 @@ security/site-fixes/secret-comparison.ts -> performance/site-fixes/helpers.ts
 security/site-fixes/template-autoescape.ts -> performance/site-fixes/helpers.ts
 security/taint/sources.ts -> performance/request/request-handlers.ts
 security/taint/summaries.ts -> performance/analysis/call-syntax.ts
+shared/agent/excerpt-redaction.ts -> security/provider-credentials.ts
+shared/agent/model-suggestions.ts -> security/project-model-barriers.ts
+shared/agent/model-suggestions.ts -> security/project-model-coverage.ts
 shared/analysis/ast-helpers.ts -> performance/types/method-call.ts
 shared/analysis/ast-semantics.ts -> security/bindings.ts
 shared/analysis/component-scripts.ts -> accessibility/markup.ts
@@ -315,8 +327,11 @@ shared/analysis/function-summaries.ts -> performance/schema/ts-helpers.ts
 shared/analysis/function-summaries.ts -> security/bindings.ts
 shared/analysis/function-summaries.ts -> security/request-forgery/shared.ts
 shared/analysis/function-summaries.ts -> security/taint/guards.ts
-shared/analysis/function-summaries.ts -> security/taint/sources.ts
 shared/analysis/function-summaries.ts -> security/taint/url-parts.ts
+shared/analysis/function-summary-members.ts -> security/request-forgery/shared.ts
+shared/analysis/function-summary-members.ts -> security/taint/guards.ts
+shared/analysis/function-summary-requests.ts -> security/request-forgery/shared.ts
+shared/analysis/function-summary-requests.ts -> security/taint/sources.ts
 shared/analysis/function-syntax.ts -> security/request-forgery/shared.ts
 shared/analysis/function-syntax.ts -> security/taint/summaries.ts
 shared/analysis/hot-path-graph.ts -> performance/analysis/review-context.ts
@@ -328,6 +343,7 @@ shared/analysis/scan-cache.ts -> maintainability/cli/scan-arguments.ts
 shared/analysis/scan-cache.ts -> security/deps/lockfiles.ts
 shared/analysis/scan-cache.ts -> security/deps/osv.ts
 shared/analysis/sibling-configs.ts -> performance/analysis/review-context.ts
+shared/baseline-command.ts -> security/deps/scan.ts
 shared/check.ts -> editor/check-setup-hint.ts
 shared/cli-dispatch.ts -> accessibility/cli.ts
 shared/cli-dispatch.ts -> maintainability/cli.ts
@@ -365,6 +381,7 @@ shared/reporting/pillar-rules.ts -> performance/rule-ids.ts
 shared/reporting/pillar-rules.ts -> reliability/rule-ids.ts
 shared/reporting/pillar-rules.ts -> security/rule-ids.ts
 shared/reporting/pillars.ts -> accessibility/frontend-detect.ts
+shared/reporting/pillars.ts -> performance/parallel/concurrency.ts
 shared/reporting/pillars.ts -> security/files/index.ts
 shared/reporting/source-report.ts -> performance/analysis/review-context.ts
 shared/reporting/source-report.ts -> performance/cli/changed-lines.ts
@@ -374,6 +391,8 @@ shared/reporting/source-report.ts -> performance/schema/context.ts
 shared/reporting/source-report.ts -> performance/site-fix.ts
 shared/reporting/source-report.ts -> security/deps/scan.ts
 shared/reporting/source-report.ts -> security/rule-ids.ts
+shared/reporting/spawn-checker.ts -> performance/parallel/concurrency.ts
+shared/reporting/unused-dismissals.ts -> maintainability/cli/review-directive.ts
 shared/rule-registry.ts -> accessibility/rule-ids.ts
 shared/rule-registry.ts -> maintainability/rule-ids.ts
 shared/rule-registry.ts -> performance/rule-ids.ts

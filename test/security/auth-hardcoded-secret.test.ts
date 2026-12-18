@@ -1,4 +1,6 @@
-import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { lint, lintBothWays } from './helpers.js';
 import { withProgram } from '../performance/helpers.js';
@@ -6,9 +8,33 @@ import type { Finding, ProgramAdapter } from '../../lib/shared/types.js';
 import type { FileMap } from '../types/project-files.js';
 import { findSourceFile } from '../types/source-files.js';
 import { analyzeFile } from '../../lib/security/analyze.js';
+import { providerTokenEvidence } from '../../lib/shared/review-first-rules.js';
+import { generatedPrivateKeys } from './generated-keys.js';
+import { tempProject } from '../shared/temp-project.js';
+import { defaultFindingsOf, visibleFindingsOf } from './exposure-helpers.js';
+import type { LocatedFinding } from '../types/security.js';
+
+const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 // Fixture URLs are assembled at run time so this file holds no credential URI that a secret scanner matches.
 const userInfo = (user: string, password: string) => [user, password].join(':');
+
+// Confirmation depends on the file's path from its repository root, so these scans run on a project outside this
+// repository, whose test folder would make every fixture a sample.
+function scannedSecretFindings(context: TestContext, files: Record<string, string>, file: string): Finding[] {
+  const root = tempProject(context, {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { types: [] }, include: ['**/*.ts'] }),
+    ...files,
+  });
+  const result = spawnSync(process.execPath, [cli, 'sec', '--json', '--include-contextual'], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_NO_CACHE: '1' },
+  });
+  const findings: Finding[] = JSON.parse(result.stdout).findings;
+  return findings.filter((finding) => finding.ruleId === 'hardcoded-secret' && finding.file === file);
+}
 
 function secretFindings(source: string, files: FileMap = {}) {
   return lint(source, files).filter((finding: Finding) => finding.ruleId === 'hardcoded-secret');
@@ -37,6 +63,56 @@ test('known credential shapes are reported in strings and templates', () => {
     [1, 2, 3, 4, 5, 6].map((line) => [line, false]),
   );
   assert.equal(untyped.filter((finding: Finding) => finding.ruleId === 'hardcoded-secret').length, 6);
+});
+
+test('provider tokens and complete keys are confirmed; truncated keys, placeholders and named values are not', (context) => {
+  const { rsaPkcs8, ed25519 } = generatedPrivateKeys();
+  const source = [
+    `export const stripe = '${stripeKey}';`,
+    `export const pem = '-----BEGIN RSA PRIVATE KEY-----\\n${privateKeyBody}\\n-----END RSA PRIVATE KEY-----';`,
+    "export const config = { jwtSecret: 'Xk9$mP2vQ7wLz4Rt' };",
+    `export const rsa = ${JSON.stringify(rsaPkcs8)};`,
+    `export const ed = ${JSON.stringify(ed25519)};`,
+    `export const privateKeyDataHolder = ${JSON.stringify(rsaPkcs8)};`,
+    `export const certificate = { samplePrivateKey: ${JSON.stringify(ed25519)} };`,
+  ].join('\n');
+  const findings = scannedSecretFindings(context, { 'main.ts': source }, 'main.ts');
+  assert.deepEqual(
+    findings.map((finding: Finding) => [finding.line, finding.confidence]),
+    [
+      [1, 'confirmed'],
+      [2, undefined],
+      [3, undefined],
+      [4, 'confirmed'],
+      [5, 'confirmed'],
+      [6, undefined],
+      [7, undefined],
+    ],
+  );
+  assert.equal(findings[0].confidenceReason, providerTokenEvidence);
+  assert.match(findings[3].confidenceReason ?? '', /complete key/);
+});
+
+test('the final visibility policy hides unconfirmed findings that carry no contextual reason', () => {
+  // The virtual program lives under the repository's test/ folder, a sample path, so nothing here is confirmed.
+  const source = [
+    `export const stripe = '${stripeKey}';`,
+    "export const config = { jwtSecret: 'Xk9$mP2vQ7wLz4Rt' };",
+  ].join('\n');
+  const lines = (findings: LocatedFinding[]) => findings.map((finding) => finding.line);
+  assert.deepEqual(lines(defaultFindingsOf('hardcoded-secret', source)), [1, 2]);
+  assert.deepEqual(lines(visibleFindingsOf('hardcoded-secret', source)), []);
+});
+
+test('a provider token in an example, demo or fixture file is reported but not confirmed', (context) => {
+  const source = `export const stripe = '${stripeKey}';`;
+  const filenames = ['examples/client.ts', 'demo/app.ts', 'src/client.example.ts', 'fixtures/keys.ts', 'src/client.ts'];
+  const confidences = filenames.map((filename) => {
+    const findings = scannedSecretFindings(context, { [filename]: source }, filename);
+    assert.equal(findings.length, 1, filename);
+    return findings[0].confidence;
+  });
+  assert.deepEqual(confidences, [undefined, undefined, undefined, undefined, 'confirmed']);
 });
 
 test('known credential shapes are not reported for placeholders, short values and prose', () => {

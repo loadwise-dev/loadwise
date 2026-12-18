@@ -23,9 +23,11 @@ When a quoted value contains a backslash before a single quote, raw clauses are 
 
 Literal raw join and APPLY targets may include a parenthesized joined-table group or a derived SELECT, and names bound by a `WITH` list in that raw SQL are not treated as physical tables. Known sources inside these groups produce contextual findings. Function arguments and unrelated raw expressions are outside this table-target check.
 
-Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
+Contextual findings are excluded from the default security exit status. Use `--all-findings` to include them in the report and apply the configured failure threshold.
 
 The checker inspects readable inline join builders and union branches, including single fluent builder callbacks, simple conditionals, and unexported single-use local builder bindings. Query builders that escape or are modified separately require their own review.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

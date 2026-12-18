@@ -1,0 +1,497 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "src/tracker/errors.ts",
+    "line": 57,
+    "code": "c5a474d92168",
+    "verdict": "fp",
+    "note": "Runs once per queued error item, not per element of a hot collection; the payload differs each iteration and the size check at line 58 needs the serialized body."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/app/(main)/boards/BoardProvider.tsx",
+    "line": 150,
+    "code": "e4ced31348e0",
+    "verdict": "tp",
+    "note": "The provider value is a fresh object literal each render and consumers across the board tree re-render whenever BoardProvider re-renders for any reason."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 172,
+    "code": "491394006493",
+    "verdict": "tp",
+    "note": "@@index([websiteId]) at line 172 is a strict prefix of @@index([websiteId, createdAt]) at line 173, so it only adds write cost on the high-volume website_event table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "src/lib/params.ts",
+    "line": 85,
+    "code": "0d8b417b412c",
+    "verdict": "fp",
+    "note": "arr.concat runs once per filter key of a single request, so the accumulator holds at most a few dozen filters and quadratic copying is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "src/queries/sql/replays/saveRecording.ts",
+    "line": 36,
+    "code": "fa6435d07727",
+    "verdict": "tp",
+    "note": "gzipSync of the JSON-serialized rrweb event chunk runs on the event loop inside the async replay ingest path, and replay chunks can be large and frequent."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "src/app/api/share/[slug]/route.ts",
+    "line": 114,
+    "code": "33e06488c066",
+    "verdict": "tp",
+    "note": "Line 113 and 114 await filterEntityIds for websites, pixels and links one after another although each is independent, so the share request pays the sum of the DB lookups."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "src/app/(main)/websites/[websiteId]/(reports)/attribution/Attribution.tsx",
+    "line": 65,
+    "code": "4282def21df6",
+    "verdict": "tp",
+    "note": "AttributionTable is declared inside the Attribution component and used as a JSX element, so every render creates a new component type and remounts the table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "src/lib/password.ts",
+    "line": 12,
+    "code": "8c5c5ab415f6",
+    "verdict": "tp",
+    "note": "compareSync (bcryptjs, cost 10) blocks the event loop on each login via checkPassword called from src/app/api/auth/login/route.ts, stalling concurrent requests."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/app/share/ShareProvider.tsx",
+    "line": 97,
+    "code": "4dc757c9e638",
+    "verdict": "tp",
+    "note": "The context value is a new object literal spreading share on every ShareProvider render, so all share consumers re-render each time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 430,
+    "code": "2e84955510fa",
+    "verdict": "tp",
+    "note": "@@index([sessionId]) at line 430 is a strict prefix of @@index([sessionId, chunkIndex]) at line 435 on the high-write session_replay table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "src/app/api/share/[slug]/route.ts",
+    "line": 84,
+    "code": "54188a295732",
+    "verdict": "tp",
+    "note": "Lines 84 and 87 await independent pixel and link ownership filters serially after the websites one, so the team share path pays the sum of the lookups."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "password-hash-sync-in-async",
+    "file": "src/lib/password.ts",
+    "line": 8,
+    "code": "0ff806ced736",
+    "verdict": "tp",
+    "note": "hashSync (bcryptjs, cost 10) blocks the event loop for tens of milliseconds whenever a password is created or changed through a request handler."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/app/(main)/dashboard/DashboardProvider.tsx",
+    "line": 108,
+    "code": "e4ced31348e0",
+    "verdict": "tp",
+    "note": "DashboardProvider builds the same inline value object each render, so every BoardContext consumer re-renders on any provider re-render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 173,
+    "code": "b11d4cf480f0",
+    "verdict": "tp",
+    "note": "@@index([websiteId, createdAt]) at line 173 is a leading prefix of @@index([websiteId, createdAt, urlPath]) at line 174, so it is redundant write cost on website_event."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 450,
+    "code": "491394006493",
+    "verdict": "tp",
+    "note": "@@index([websiteId]) is a leading prefix of @@unique([websiteId, visitId]) at line 449, which already serves websiteId lookups."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "src/permissions/website.ts",
+    "line": 122,
+    "code": "5e2db5382efe",
+    "verdict": "fp",
+    "note": "Only the billing check for websites the user already passes is awaited, and getBillingAccess (src/lib/load.ts:89) returns immediately outside CLOUD_MODE; in cloud it is a cached account lookup, so the fan-out is cheap."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "src/lib/clickhouse.ts",
+    "line": 742,
+    "code": "8cfd0ef42912",
+    "verdict": "tp",
+    "note": "findUnique throws a template string, so the failure has no stack trace and fails instanceof Error checks in callers."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "scripts/test-api.ts",
+    "line": 287,
+    "code": "cdb72d92e8a7",
+    "verdict": "fp",
+    "note": "This is a CLI test-harness script; the expected failure is an assertDisposableTarget validation message that is printed and mapped to exit code 2, so a stack trace adds nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "src/app/api/send/route.ts",
+    "line": 35,
+    "code": "2c4ddb78d28c",
+    "verdict": "fp",
+    "note": "collectError (src/lib/errors/collect.ts:119) wraps its whole body in its own try/catch and always resolves with a response, so the returned promise never rejects past the route catch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/tracker/index.ts",
+    "line": 529,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Tracker cache-refresh request is best-effort telemetry; ignoring a failure leaves disabled and cache unchanged, which is the safe default on a visitor page."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "src/lib/fetch.ts",
+    "line": 24,
+    "code": "2d5a710d466e",
+    "verdict": "fp",
+    "note": "lib/fetch.ts is the browser-side fetch helper used by React hooks; a stalled browser request does not hold server resources and the user can navigate away."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "src/permissions/board.ts",
+    "line": 82,
+    "code": "0dc0e0b9eb34",
+    "verdict": "fp",
+    "note": "Board entity ids come from the rows and columns of one user-authored board, so the count is a handful of components and each check is a short lookup."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/lib/auth.ts",
+    "line": 126,
+    "code": "ae559f64f297",
+    "verdict": "fp",
+    "note": "The Redis expire is a best-effort session TTL refresh and failure is logged; the session is still valid, so continuing is intentional."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "src/store/version.ts",
+    "line": 20,
+    "code": "1caa7530483c",
+    "verdict": "fp",
+    "note": "Browser-side update check against a fixed UPDATES_URL in a client store; a hung request only leaves the optional update notice unset."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/app/(main)/websites/[websiteId]/search-console/SearchConsoleTable.tsx",
+    "line": 85,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Parsing an absolute URL fails for already-relative values, and the code deliberately falls back to the original value as the display path."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/lib/auth.ts",
+    "line": 63,
+    "code": "17e177897e0d",
+    "verdict": "fp",
+    "note": "Fire-and-forget lastUsedAt bookkeeping for API keys; a failure is logged and must not fail the authenticated request."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/cd.yml",
+    "line": 37,
+    "code": "34af17e3556a",
+    "verdict": "tp",
+    "note": "docker/login-action@v3 in the release workflow is a mutable tag in a job with packages: write that pushes images, so a compromised tag could publish malicious images."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "src/queries/sql/revenue/getRevenueMetrics.ts",
+    "line": 449,
+    "code": "c76ac00ef103",
+    "verdict": "fp",
+    "note": "toClickHouseStringArray is only called with the static constants PAID_AD_PARAMS and LLM, SEARCH, SOCIAL, EMAIL domain lists (lines 381-404), never user input, so the missing backslash escape is unreachable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "src/lib/crypto.ts",
+    "line": 17,
+    "code": "0f6c5925a22d",
+    "verdict": "fp",
+    "note": "getKey derives an AES key from the server secret for token encryption (src/lib/jwt.ts:17), not a user password, so the high-entropy secret makes the iteration count a non-issue."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "src/lib/request.ts",
+    "line": 46,
+    "code": "3894c398a10f",
+    "verdict": "tp",
+    "note": "The /\\d+$/ test on query keys runs before authentication. A 15k-character key of digits ending in a letter blocks the event loop for about 236 ms in Node, and an attacker can repeat the request."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "src/app/login/LoginForm.tsx",
+    "line": 28,
+    "code": "c2a916bed199",
+    "verdict": "fp",
+    "note": "The value is a 5 minute partial 2FA token (login/route.ts:45) usable only for the second factor step, kept in sessionStorage to survive the redirect; it is not a session credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "src/app/api/auth/login/route.ts",
+    "line": 16,
+    "code": "841f71a5042f",
+    "verdict": "tp",
+    "note": "The login route has no per-IP or per-account attempt limit, unlike the 2FA verify routes that use lib/two-factor/rate-limit.ts, so passwords can be brute forced."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/ci.yml",
+    "line": 22,
+    "code": "328da51145bf",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v4 is referenced by a mutable tag in CI, so a retagged release would run unreviewed code with repository access."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "src/app/api/2fa/setup/initiate/route.ts",
+    "line": 16,
+    "code": "841f71a5042f",
+    "verdict": "fp",
+    "note": "The route requires an authenticated session and only generates a TOTP secret; it takes no password or code to guess, so a login rate limit does not apply."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/cd.yml",
+    "line": 109,
+    "code": "238e3f79eaa3",
+    "verdict": "tp",
+    "note": "docker/build-push-action@v5 is pinned only to a mutable tag in the job that pushes release images to GHCR."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "src/app/api/admin/teams/[teamId]/2fa/route.ts",
+    "line": 8,
+    "code": "4809ab5bee72",
+    "verdict": "fp",
+    "note": "This admin route sets the twoFactorRequired flag for a team after a canEnforceTwoFactorAuthForTeam permission check; it accepts no credentials or codes to brute force."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/cd.yml",
+    "line": 120,
+    "code": "238e3f79eaa3",
+    "verdict": "tp",
+    "note": "docker/build-push-action@v5 is pinned only to a mutable tag in the job that pushes release images to Docker Hub."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "src/app/api/2fa/setup/cancel/route.ts",
+    "line": 5,
+    "code": "841f71a5042f",
+    "verdict": "fp",
+    "note": "The cancel route deletes the caller own unconfirmed 2FA setup behind authentication and accepts no secret or code, so there is nothing to brute force."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+    "line": 217,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The node div carries onClick={handleClick} with no role, tabIndex or key handler, so keyboard and screen reader users cannot select a journey node."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "src/app/layout.tsx",
+    "line": 23,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "This html element is only the DISABLE_UI placeholder with an empty body, so there is no content for a screen reader to pronounce; the real layout at line 36 sets lang=\"en\"."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "src/lib/format.ts",
+    "line": 1,
+    "code": "814ac0a1b716",
+    "verdict": "tp",
+    "note": "node:punycode is deprecated (DEP0040) and emits a runtime warning on current Node; toUnicode should come from the URL API or a userland package."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/queries/sql/heatmap/extractHeatmapEvents.ts",
+    "line": 59,
+    "code": "851ad811bffd",
+    "verdict": "fp",
+    "note": "The flagged line is a flat guarded assignment inside a for loop with early continues; the nesting is shallow guard clauses and reads linearly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "src/app/share/ShareProvider.tsx",
+    "line": 45,
+    "code": "18cad632dec1",
+    "verdict": "tp",
+    "note": "getSharePath is duplicated verbatim in src/app/share/[slug]/[[...path]]/SharePage.tsx:50, so a change to share path parsing must be made twice."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/app/(main)/websites/[websiteId]/WebsiteHeader.tsx",
+    "line": 1,
+    "code": "30ce84b43335",
+    "verdict": "tp",
+    "note": "Icon is imported from @umami/react-zen but never used in WebsiteHeader."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "src/lib/clickhouse.ts",
+    "line": 1,
+    "code": "f23906dfdad4",
+    "verdict": "tp",
+    "note": "src/lib/clickhouse.ts mixes client setup, filter building, cohort and date SQL and three large property filter builders, and could be split by responsibility."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/lib/crypto.ts",
+    "line": 33,
+    "code": "c48d55f75367",
+    "verdict": "tp",
+    "note": "encrypt and decrypt take value and secret as any, which disables type checking on key material and callers."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/app/api/record/route.ts",
+    "line": 107,
+    "code": "841f71a5042f",
+    "verdict": "tp",
+    "note": "POST in the record route has many branches covering size checks, parsing, validation, auth and persistence in one handler, which is hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "tsconfig.json",
+    "line": 19,
+    "code": "8170b5e040a2",
+    "verdict": "tp",
+    "note": "tsconfig sets \"strict\": true but then disables strictNullChecks, so null and undefined mistakes are not caught across the codebase."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "src/queries/prisma/user.ts",
+    "line": 209,
+    "code": "4e773ecc06e3",
+    "verdict": "tp",
+    "note": "The delete path returns transaction([...]).then(async ...) from an async function, mixing then chains with await; it duplicates the pattern at line 203 and could use await."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "src/lib/detect.ts",
+    "line": 168,
+    "code": "1fbd3697636b",
+    "verdict": "fp",
+    "note": "Deliberate one-time operator warning when an opted-in ASN database cannot load, with the fallback returning null; the comment at line 161 documents it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "src/queries/sql/events/getEventDataNumericSeries.ts",
+    "line": 24,
+    "code": "dcd016dbc751",
+    "verdict": "tp",
+    "note": "relationalQuery takes six positional parameters, which is easy to misorder at call sites that forward args."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "src/tracker/index.ts",
+    "line": 297,
+    "code": "2db87cdae25f",
+    "verdict": "fp",
+    "note": "Indexing window by a configured global callback name requires an assertion through unknown, and the result is checked with typeof callback === function before use."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "src/lib/request.ts",
+    "line": 45,
+    "code": "48d4ca18199d",
+    "verdict": "fp",
+    "note": "The loop body is a single flat condition that copies dynamic filter params, so the extra nesting is incidental and not hard to follow."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "src/app/(main)/websites/[websiteId]/replays/ReplaysTable.tsx",
+    "line": 11,
+    "code": "4eac94adbe91",
+    "verdict": "tp",
+    "note": "formatDuration is duplicated identically in sessions/SessionReplaysTable.tsx:6, so duration formatting changes must be made twice."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/app/(main)/websites/[websiteId]/WebsiteHeader.tsx",
+    "line": 1,
+    "code": "30ce84b43335",
+    "verdict": "tp",
+    "note": "Text is imported from @umami/react-zen but never used in WebsiteHeader."
+  }
+]

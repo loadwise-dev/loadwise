@@ -19,6 +19,8 @@ The rule resolves the receiver to the built-in string method. The missing-backsl
 
 The check carries earlier escape evidence through a built-in array `map` only when a direct callback returns its sole parameter unchanged.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Use `replaceAll` or a regex with the `g` flag. Escape backslashes before the delimiter, for example `text.replaceAll('\\', '\\\\').replaceAll('|', '\\|')`, or use the target format's own escaping function (`JSON.stringify`, an HTML escaper, a parameterized query).

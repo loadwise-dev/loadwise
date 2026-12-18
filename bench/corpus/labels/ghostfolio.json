@@ -1,0 +1,785 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 269,
+    "code": "8a5996ff493f",
+    "verdict": "tp",
+    "note": "Index on dataSource is a strict prefix of @@unique([dataSource, symbol]) at schema.prisma:264, so it is pure write overhead."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/api/src/services/data-provider/manual/manual.service.ts",
+    "line": 209,
+    "code": "9fe873ce8d17",
+    "verdict": "fp",
+    "note": "scraperResults holds one entry per manual-source profile with a scraper, a handful at most, so the find per profile is trivial next to the HTTP scrapes."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/api/src/services/data-provider/manual/manual.service.ts",
+    "line": 161,
+    "code": "36779b45cb79",
+    "verdict": "fp",
+    "note": "Per-symbol findFirst is deliberate (comment at manual.service.ts:157 says distinct would load all market data) and runs in Promise.all over the few manual symbols."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-crypto-in-async",
+    "file": "apps/api/src/services/api-key/api-key.service.ts",
+    "line": 44,
+    "code": "45fd58e3371f",
+    "verdict": "tp",
+    "note": "hashApiKey runs pbkdf2Sync with 100000 iterations (api-key.service.ts:11) and is called on every API-key authenticated request (line 33), blocking the event loop for tens of ms each time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "prisma/schema.prisma",
+    "line": 46,
+    "code": "3f58d824afc1",
+    "verdict": "fp",
+    "note": "Account.platformId FK has no index, but Platform rows are admin-managed and almost never deleted, and Account is small, so the scan is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "apps/api/src/app/endpoints/asset-profiles/asset-profiles.service.ts",
+    "line": 426,
+    "code": "1836fbe84360",
+    "verdict": "tp",
+    "note": "Admin asset-profiles list counts activities and watchedBy relations per page row; Prisma aggregates over the whole Order table, which grows with all users' activities."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "apps/api/src/services/benchmark/benchmark.service.ts",
+    "line": 183,
+    "code": "8fbe90fa4f82",
+    "verdict": "fp",
+    "note": "deleteBenchmark loads a single SymbolProfile row on a rare admin action; the unused Json columns cost nothing meaningful."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/api/src/services/symbol-profile/symbol-profile.service.ts",
+    "line": 62,
+    "code": "f945e77e081b",
+    "verdict": "tp",
+    "note": "Loads every active SymbolProfile with all its activities and each activity's user for the data-gathering job (data-gathering.service.ts:544), which is far more than the caller needs."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "apps/api/src/services/data-provider/data-provider.service.ts",
+    "line": 938,
+    "code": "bb2ad0703734",
+    "verdict": "fp",
+    "note": "Concatenates results from one search per data provider (under ten), so the quadratic copy is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/api/src/services/data-provider/data-provider.service.ts",
+    "line": 814,
+    "code": "9a26f74b8079",
+    "verdict": "fp",
+    "note": "Loop is over the few derived currencies, each stringifying a small response; cache writes need distinct payloads anyway."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/api/src/services/activities/activities.service.ts",
+    "line": 431,
+    "code": "b91add15fa03",
+    "verdict": "fp",
+    "note": "Select is only symbolProfileId and the call precedes a delete of the same rows; row counts per user filter are small and this is a rare action."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 71,
+    "code": "190325fd621b",
+    "verdict": "tp",
+    "note": "@@index([accountId]) is a prefix of @@unique([accountId, userId, date]) at schema.prisma:70 so it is redundant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/api/src/services/queues/data-gathering/data-gathering.service.ts",
+    "line": 161,
+    "code": "6a944fbd477c",
+    "verdict": "fp",
+    "note": "Sequential upsert per asset profile in a background gathering job with per-item try/catch; each upsert has different data and counts are in the hundreds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "prisma/schema.prisma",
+    "line": 261,
+    "code": "788391148b72",
+    "verdict": "fp",
+    "note": "SymbolProfile.userId FK unindexed, but user deletion is rare and SymbolProfile is a small table, so the cascade scan is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "apps/api/src/app/endpoints/users/users.service.ts",
+    "line": 99,
+    "code": "ee98652b3098",
+    "verdict": "tp",
+    "note": "Admin users list selects _count of accounts and activities; Prisma aggregates over the entire Order table, which scales with all activities rather than the page size."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "apps/api/src/services/benchmark/benchmark.service.ts",
+    "line": 154,
+    "code": "8fbe90fa4f82",
+    "verdict": "fp",
+    "note": "addBenchmark loads one SymbolProfile row on a rare admin action; extra Json columns are immaterial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "apps/api/src/app/endpoints/data-providers/ghostfolio/ghostfolio.service.ts",
+    "line": 401,
+    "code": "bb2ad0703734",
+    "verdict": "fp",
+    "note": "Concatenates search results from the handful of data providers, so copying is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/api/src/services/exchange-rate-data/exchange-rate-data.service.ts",
+    "line": 527,
+    "code": "b054e484d8ac",
+    "verdict": "fp",
+    "note": "Runs once at startup/refresh to build the currency list and selects only currency; row count is the number of accounts, which is modest."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 298,
+    "code": "9ff862ee7a9a",
+    "verdict": "tp",
+    "note": "@@index([name]) is a prefix of @@unique([name, userId]) at schema.prisma:297 so it is redundant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/api/src/app/endpoints/asset-profiles/asset-profiles.service.ts",
+    "line": 1041,
+    "code": "6e8ba46c8087",
+    "verdict": "fp",
+    "note": "Iterates the fixed currency pairs list (getCurrencyPairs, a few dozen), one count each in Promise.all in an admin view."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-foreign-key",
+    "file": "prisma/schema.prisma",
+    "line": 295,
+    "code": "788391148b72",
+    "verdict": "fp",
+    "note": "Tag is a tiny table and user deletion is rare, so the missing userId FK index has no practical cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/api/src/services/exchange-rate-data/exchange-rate-data.service.ts",
+    "line": 544,
+    "code": "89ba3b796809",
+    "verdict": "fp",
+    "note": "Runs at currency preparation time and selects only currency from SymbolProfile; the table is small enough that in-memory distinct is harmless."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "prisma/schema.prisma",
+    "line": 54,
+    "code": "061851c0fee5",
+    "verdict": "tp",
+    "note": "@@index([id]) is a prefix of the composite primary key @@id([id, userId]) at schema.prisma:52 so it is redundant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/api/src/app/admin/admin.service.ts",
+    "line": 43,
+    "code": "2e199c48322d",
+    "verdict": "fp",
+    "note": "Maps over the few configured data sources (under ten), one count each in Promise.all in an admin overview."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/api/src/app/endpoints/asset-profiles/asset-profiles.service.ts",
+    "line": 1068,
+    "code": "ca2c308c3b18",
+    "verdict": "fp",
+    "note": "Promise.all spans the fixed currency pairs list, a few dozen entries, not user-sized input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/client/src/app/services/import-activities.service.ts",
+    "line": 468,
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "The thrown literal is caught by the import dialog, which reads .message and .activities, so the shape is intentional and no stack is needed for user-facing validation errors."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/api/src/services/queues/data-gathering/data-gathering.service.ts",
+    "line": 380,
+    "code": "37627f32e072",
+    "verdict": "tp",
+    "note": "The catch around DB writes logs only error?.message (data-gathering.service.ts:380) and returns, losing the stack for unexpected failures."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/api/src/services/activities/activities.service.ts",
+    "line": 1009,
+    "code": "0c9ce650ef42",
+    "verdict": "tp",
+    "note": "gatherSymbols is not awaited or caught (activities.service.ts:1009); if the queue/Redis fails the rejection is unhandled, despite the comment saying background is intended."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/api/src/services/data-provider/data-provider.service.ts",
+    "line": 664,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Empty catch wraps JSON.parse of a cache entry; on failure the loop falls through to itemsToFetch.push at line 668, which is the intended fallback."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "return-in-finally",
+    "file": "apps/api/src/services/data-provider/data-provider.service.ts",
+    "line": 460,
+    "code": "777040d691dd",
+    "verdict": "tp",
+    "note": "return in finally (data-provider.service.ts:460) overrides any throw from the catch block and is the lint-banned no-unsafe-finally pattern."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/api/src/app/endpoints/asset-profiles/asset-profiles.service.ts",
+    "line": 91,
+    "code": "9cf9181e06e0",
+    "verdict": "tp",
+    "note": "Returned promise from symbolProfileService.add is not awaited inside the try (asset-profiles.service.ts:91), so a rejection bypasses the catch that maps P2002 conflicts."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/api/src/services/data-provider/manual/manual.service.ts",
+    "line": 205,
+    "code": "ccca8967d872",
+    "verdict": "fp",
+    "note": "Promise.all spans symbolProfiles of the MANUAL source with scrapers, a handful of entries, not unbounded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/client/src/app/services/import-activities.service.ts",
+    "line": 403,
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "Same intentional literal thrown to the import dialog which reads .message and .activities."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/api/src/services/redis-cache/redis-cache.service.ts",
+    "line": 110,
+    "code": "37627f32e072",
+    "verdict": "fp",
+    "note": "Health check logs the message of a timeout/connection failure and returns false; the message is the useful content and the stack adds nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/api/src/app/portfolio/calculator/portfolio-calculator.ts",
+    "line": 2414,
+    "code": "d6bf4723ab26",
+    "verdict": "tp",
+    "note": "addJobToQueue is not awaited or caught (portfolio-calculator.ts:2414); a Redis failure causes an unhandled rejection that can crash the process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/api/src/services/user/user.service.ts",
+    "line": 679,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Best-effort cleanup during user deletion in user.service.ts; each step tolerates missing rows and the final user delete still surfaces real failures."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/api/src/app/endpoints/symbols/symbols.controller.ts",
+    "line": 55,
+    "code": "68e5b7d86e72",
+    "verdict": "tp",
+    "note": "lookup promise is returned without await inside try (symbols.controller.ts:55), so the catch that maps failures to a generic 500 never runs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/api/src/app/endpoints/data-providers/ghostfolio/ghostfolio.service.ts",
+    "line": 121,
+    "code": "e2795076597f",
+    "verdict": "fp",
+    "note": "Promise.all spans one request per data provider (under ten), not unbounded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/client/src/app/services/import-activities.service.ts",
+    "line": 378,
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "Same intentional literal thrown to the import dialog which reads .message and .activities."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/api/src/services/data-provider/yahoo-finance/yahoo-finance.service.ts",
+    "line": 253,
+    "code": "30679323e7d3",
+    "verdict": "tp",
+    "note": "Catch logs only error.message and returns {} (yahoo-finance.service.ts:253), hiding the stack of mapping errors as well as network ones."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/api/src/app/admin/admin.controller.ts",
+    "line": 91,
+    "code": "308cbde98735",
+    "verdict": "tp",
+    "note": "gatherRecentMarketData is not awaited or caught (admin.controller.ts:91); a failure in the long job becomes an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/api/src/services/prisma/prisma.service.ts",
+    "line": 30,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Empty catch around JSON.parse of the optional LOG_LEVELS env var; undefined falls back to defaults at line 32."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/api/src/app/endpoints/asset-profiles/asset-profiles.service.ts",
+    "line": 111,
+    "code": "14a792618677",
+    "verdict": "tp",
+    "note": "symbolProfileService.add is returned unawaited inside try (asset-profiles.service.ts:111), so the P2002 handler in the catch at line 115 is bypassed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/api/src/app/endpoints/data-providers/ghostfolio/ghostfolio.service.ts",
+    "line": 205,
+    "code": "e2795076597f",
+    "verdict": "fp",
+    "note": "Promise.all spans one request per data provider (under ten), not unbounded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/client/src/app/services/import-activities.service.ts",
+    "line": 308,
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "Same intentional literal thrown to the import dialog which reads .message and .activities."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/api/src/services/data-provider/rapid-api/rapid-api.service.ts",
+    "line": 122,
+    "code": "30679323e7d3",
+    "verdict": "tp",
+    "note": "Catch logs only error.message (rapid-api.service.ts:122); parsing errors on fgi.now.value would lose their stack."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/api/src/services/data-provider/data-provider.service.ts",
+    "line": 809,
+    "code": "d0c797b85208",
+    "verdict": "tp",
+    "note": "redisCacheService.set returns the cache promise and is neither awaited nor caught (redis-cache.service.ts:148), so a Redis failure is an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/api/src/services/benchmark/benchmark.service.ts",
+    "line": 106,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Empty catch around the cache read falls through to calculateAndCacheBenchmarks at line 109, which is the intended fallback."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "apps/client/src/app/services/token-storage.service.ts",
+    "line": 19,
+    "code": "f815cf5507b2",
+    "verdict": "tp",
+    "note": "JWT is also written to sessionStorage, readable by any XSS script."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "apps/api/src/app/endpoints/users/user.controller.ts",
+    "line": 199,
+    "code": "a17c9aaa61e8",
+    "verdict": "fp",
+    "note": "User settings merged with lodash merge into a fresh object, but data comes from a validated DTO and lodash merge ignores __proto__; the claim does not hold."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "apps/client/localhost.pem",
+    "line": 1,
+    "code": "f908016d4cb9",
+    "verdict": "fp",
+    "note": "localhost.pem is a development-only self-signed localhost certificate used by the dev server, not a production secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-image.yml",
+    "line": 34,
+    "code": "dcfde6115508",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v4 is a mutable tag in a workflow that pushes images with Docker Hub secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "apps/client/src/app/components/admin-overview/admin-overview.component.ts",
+    "line": 379,
+    "code": "66e1e9d248b9",
+    "verdict": "tp",
+    "note": "couponCode += characters.charAt(Math.floor(Math.random() * characters.length)) -- redeemable Premium coupon codes are bearer secrets generated with a non-CSPRNG; crypto.getRandomValues is the right source. Changed after a blind second review."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "frontend-storage-secret-token",
+    "file": "apps/client/src/app/services/token-storage.service.ts",
+    "line": 16,
+    "code": "fbddca8e30c0",
+    "verdict": "tp",
+    "note": "JWT is written to localStorage when staySignedIn is set, so any XSS can read it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/extract-locales.yml",
+    "line": 33,
+    "code": "af19df673d0e",
+    "verdict": "tp",
+    "note": "peter-evans/create-pull-request@v7 is a mutable tag used with a write-capable token in extract-locales.yml."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-image.yml",
+    "line": 38,
+    "code": "65fb684a0e16",
+    "verdict": "tp",
+    "note": "docker/login-action@v4 is a mutable tag receiving Docker Hub credentials, so pinning matters."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-image.yml",
+    "line": 44,
+    "code": "aff2da50eee5",
+    "verdict": "tp",
+    "note": "docker/build-push-action@v7 is a mutable tag that builds and pushes release images."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "libs/ui/src/lib/accounts-table/accounts-table.component.html",
+    "line": 373,
+    "code": "06f66cac9017",
+    "verdict": "tp",
+    "note": "Row click on mat-row opens the account dialog with no tabindex or key handler, so keyboard users cannot open details."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/client/src/app/pages/faq/overview/faq-overview-page.html",
+    "line": 40,
+    "code": "3571b334023a",
+    "verdict": "tp",
+    "note": "The link text is just \"here\" in faq-overview-page.html:40, which is ambiguous in a screen reader link list."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "apps/client/src/app/pages/portfolio/fire/fire-page.html",
+    "line": 6,
+    "code": "4ab1b4ac1ff3",
+    "verdict": "tp",
+    "note": "h4 follows an h2 in fire-page.html with no h3, skipping a level."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "apps/client/src/index.html",
+    "line": 15,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "viewport has user-scalable=no and maximum-scale=1 in index.html:16, which blocks pinch zoom."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/client/src/app/pages/portfolio/fire/fire-page.html",
+    "line": 118,
+    "code": "44f21f45edc1",
+    "verdict": "tp",
+    "note": "The safe-withdrawal-rate select has only surrounding sentence text and no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-button-missing-type",
+    "file": "apps/client/src/app/components/admin-overview/admin-overview.html",
+    "line": 296,
+    "code": "3ee301544aa5",
+    "verdict": "tp",
+    "note": "Button sits inside an ngForm form (admin-overview.html:258) with no type, so it defaults to submit."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/client/src/app/app.component.html",
+    "line": 18,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The system-message div has only a click handler (app.component.html:20) with no role, tabindex or key handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/client/src/app/pages/faq/saas/saas-page.html",
+    "line": 99,
+    "code": "742dc45b8d9a",
+    "verdict": "tp",
+    "note": "Link text \"here\" for a student-discount mailto link is ambiguous out of context."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "libs/ui/src/lib/currency-selector/currency-selector.component.html",
+    "line": 8,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The input sits inside a mat-form-field with a mat-label in every consumer (e.g. create-or-update-account-dialog.html:25), which labels it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/client/src/app/components/portfolio-summary/portfolio-summary.component.html",
+    "line": 295,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The cash-breakdown toggle is a div with click only, not focusable and no role."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/client/src/app/pages/pricing/pricing-page.html",
+    "line": 328,
+    "code": "7524bc46f878",
+    "verdict": "tp",
+    "note": "Mailto link text \"here\" is ambiguous in a link list."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "libs/ui/src/lib/assistant/assistant.html",
+    "line": 8,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The search input in assistant.html:8 has only a placeholder and no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "libs/ui/src/lib/activities-table/activities-table.component.html",
+    "line": 558,
+    "code": "06f66cac9017",
+    "verdict": "tp",
+    "note": "Activity rows open a dialog on click only (activities-table.component.html:561) with no keyboard access."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "apps/client/src/app/components/user-account-settings/user-account-settings.html",
+    "line": 74,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "Link text \"here\" for the translation file link is ambiguous out of context."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "libs/ui/src/lib/symbol-autocomplete/symbol-autocomplete.component.html",
+    "line": 1,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "<input matInput [formControl]=\"control\" [matAutocomplete]=...> -- the custom MatFormFieldControl puts its id on the gf-symbol-autocomplete host, so mat-label's `for` targets a non-labelable element and the real input has no accessible name. Changed after a blind second review."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "libs/common/src/lib/interfaces/simplewebauthn.interface.ts",
+    "line": 190,
+    "code": "73dcf8085163",
+    "verdict": "fp",
+    "note": "AuthenticatorDevice lives in a vendored copy of simplewebauthn types (simplewebauthn.interface.ts) kept to mirror the upstream type surface, so an unused export is intentional."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "apps/api/src/services/import/import.service.ts",
+    "line": 1055,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "// @ts-ignore with no reason on the assetProfile property (import.service.ts:1055) hides a real type mismatch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "focused-test-committed",
+    "file": "apps/api/src/app/portfolio/calculator/roi/portfolio-calculator-baln-buy.spec.ts",
+    "line": 171,
+    "code": "e527acb2038a",
+    "verdict": "tp",
+    "note": "All four tests in this spec use it.only (lines 53, 171, 198, 225); no other tests are skipped within the file but the committed focus is accidental."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/api/src/services/data-provider/data-provider.service.ts",
+    "line": 664,
+    "code": "b320b0d5d981",
+    "verdict": "tp",
+    "note": "The catch {} at data-provider.service.ts:664 sits four levels deep inside nested if/try blocks in the loop."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "libs/common/tsconfig.lib.json",
+    "line": 2,
+    "code": "ce377012eae4",
+    "verdict": "fp",
+    "note": "libs/common/tsconfig.lib.json only extends ./tsconfig.json, and the repo-wide base (tsconfig.base.json:28) sets strict false by design with strictNullChecks on, so this file does not itself disable strict."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/api/src/app/endpoints/accesses/access.controller.ts",
+    "line": 154,
+    "code": "b7df14c45dd9",
+    "verdict": "tp",
+    "note": "deleteAccess here is duplicated by accesses.controller.ts:126, a parallel controller with the same delete logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "libs/ui/src/lib/trend-indicator/index.ts",
+    "line": 1,
+    "code": "8aa4c5742e53",
+    "verdict": "fp",
+    "note": "trend-indicator/index.ts is imported via the @ghostfolio/ui/* path alias (tsconfig.base.json:24) by benchmark.component.ts:55."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/api/src/services/data-provider/data-enhancer/trackinsight/trackinsight.service.ts",
+    "line": 173,
+    "code": "1e9c9ad9dd20",
+    "verdict": "tp",
+    "note": "Double cast through unknown on response.sectors (trackinsight.service.ts:173) disables type checking where a proper type would do."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/api/src/interceptors/performance-logging/performance-logging.interceptor.ts",
+    "line": 54,
+    "code": "81fbf5a99cdf",
+    "verdict": "fp",
+    "note": "The decorator wrapper must handle both sync and async results of the wrapped method, so the then chain is deliberate and not mixing styles in a plain async body."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "libs/ui/src/lib/services/data.service.ts",
+    "line": 103,
+    "code": "1f3c112145d1",
+    "verdict": "tp",
+    "note": "DataService has 72 methods, more than double the limit of 30, in one client class."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/api/src/services/data-provider/data-provider.module.ts",
+    "line": 61,
+    "code": "5789ed42a96e",
+    "verdict": "fp",
+    "note": "useFactory in data-provider.module.ts:61 must take one injected parameter per provider, so the long list is dictated by Nest DI."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/api/src/app/portfolio/calculator/portfolio-calculator.ts",
+    "line": 251,
+    "code": "94f299e83b20",
+    "verdict": "tp",
+    "note": "computeSnapshot is a very large function with many branches and complexity 24, hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/client/src/app/pages/portfolio/activities/import-activities-dialog/import-activities-dialog.component.ts",
+    "line": 1,
+    "code": "1459e31ffe32",
+    "verdict": "fp",
+    "note": "615 lines is barely over the 600 limit for a single dialog component with one responsibility."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "apps/api/src/helper/object.helper.ts",
+    "line": 5,
+    "code": "8efa9e6d5dff",
+    "verdict": "tp",
+    "note": "Parameter typed as Object accepts anything and is indexed with strings in object.helper.ts:5, so it should be a Record or object."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "apps/api/src/app/portfolio/calculator/portfolio-calculator.ts",
+    "line": 1322,
+    "code": "ef2ea4fe0c19",
+    "verdict": "fp",
+    "note": "The console.log calls are inside if (PortfolioCalculator.ENABLE_LOGGING) which is a static readonly false (portfolio-calculator.ts:86), so they never run in production."
+  }
+]

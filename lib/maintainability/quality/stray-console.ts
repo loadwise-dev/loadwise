@@ -27,7 +27,7 @@ const STDERR_METHODS = new Set(['warn', 'error', 'trace']);
 // Files that are run once by hand or by a tool, where printing is the point. Matched against the
 // project-relative path the scan reports, so directories above the project root never count.
 const NON_PRODUCTION_PATH =
-  /(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|bench|benchmarks?|examples?|playground|stories)\/|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/i;
+  /(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/i;
 // Frontend folders hold code that runs in a browser, which this rule leaves alone.
 const FRONTEND_PATH = /(?:^|\/)(?:client|frontend|web|browser|public|static|ui|components|views|hooks|composables)\//i;
 const BROWSER_GLOBALS = new Set(['window', 'document']);
@@ -184,6 +184,47 @@ function unwrapParentheses(expression: Expression): Expression {
   return ts.isParenthesizedExpression(expression) ? unwrapParentheses(expression.expression) : expression;
 }
 
+function isStaticReadonlyFalse(member: ts.ClassElement, name: string): boolean {
+  return (
+    ts.isPropertyDeclaration(member) &&
+    ts.isIdentifier(member.name) &&
+    member.name.text === name &&
+    hasModifier(member, ts.SyntaxKind.StaticKeyword) &&
+    hasModifier(member, ts.SyntaxKind.ReadonlyKeyword) &&
+    member.initializer?.kind === ts.SyntaxKind.FalseKeyword
+  );
+}
+
+// A logging switch fixed at `false` in this file (`const DEBUG = false`, `static readonly LOG = false`) never runs
+// the code it guards. Neither form can be reassigned, so the literal is the value at every read.
+function isConstantFalse(expression: Expression, sourceFile: SourceFile): boolean {
+  if (ts.isIdentifier(expression)) {
+    return (
+      !hasLocalBinding(expression, expression.text, sourceFile) &&
+      sourceFile.statements.some(
+        (statement) =>
+          ts.isVariableStatement(statement) &&
+          hasBitFlag(statement.declarationList.flags, ts.NodeFlags.Const) &&
+          statement.declarationList.declarations.some(
+            (declaration) =>
+              ts.isIdentifier(declaration.name) &&
+              declaration.name.text === expression.text &&
+              declaration.initializer?.kind === ts.SyntaxKind.FalseKeyword,
+          ),
+      )
+    );
+  }
+  if (!ts.isPropertyAccessExpression(expression) || !ts.isIdentifier(expression.expression)) return false;
+  const className = expression.expression.text;
+  if (hasLocalBinding(expression.expression, className, sourceFile)) return false;
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isClassDeclaration(statement) &&
+      statement.name?.text === className &&
+      statement.members.some((member) => isStaticReadonlyFalse(member, expression.name.text)),
+  );
+}
+
 function devPolarity(condition: Expression, sourceFile: SourceFile): DevPolarity | undefined {
   const expression = unwrapParentheses(condition);
   if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
@@ -199,6 +240,7 @@ function devPolarity(condition: Expression, sourceFile: SourceFile): DevPolarity
     if (operator === ts.SyntaxKind.BarBarToken && sides.every((side) => side === 'dev-when-true'))
       return 'dev-when-true';
   }
+  if (isConstantFalse(expression, sourceFile)) return 'dev-when-true';
   const text = expression.getText(sourceFile).replaceAll(/\s+/g, '');
   if (DEV_WHEN_TRUE.test(text)) return 'dev-when-true';
   return DEV_WHEN_FALSE.test(text) ? 'dev-when-false' : undefined;
@@ -308,10 +350,65 @@ function isProcessExitStatement(statement: Node): boolean {
   );
 }
 
+function isProcessSignalRegistration(node: Node): boolean {
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
+  const { expression, name } = node.expression;
+  return (
+    ts.isIdentifier(expression) && expression.text === 'process' && ['on', 'once', 'addListener'].includes(name.text)
+  );
+}
+
+// An exit inside a branch only ends the process on some runs, so the server may stay up.
+function isConditionalBranch(node: Node): boolean {
+  return (
+    ts.isIfStatement(node) ||
+    ts.isConditionalExpression(node) ||
+    (ts.isBinaryExpression(node) &&
+      [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(
+        node.operatorToken.kind,
+      ))
+  );
+}
+
+const promiseContinuations = new Set(['then', 'catch', 'finally']);
+
+// A function that runs as the statement executes: an immediately invoked one, or the continuation of a promise the
+// statement started. A callback handed to a timer or an event emitter may never run, so an exit inside it proves nothing.
+function runsWithModuleBody(fn: Node): boolean {
+  if (!ts.isFunctionLike(fn)) return false;
+  let parent = fn.parent;
+  while (ts.isParenthesizedExpression(parent)) parent = parent.parent;
+  if (!ts.isCallExpression(parent)) return false;
+  if (ts.skipOuterExpressions(parent.expression) === fn) return true;
+  const callee = parent.expression;
+  return ts.isPropertyAccessExpression(callee) && promiseContinuations.has(callee.name.text);
+}
+
+// A module that exports nothing and ends the process from its own top-level code (`main().then(code =>
+// process.exit(code))`) is a program run from a terminal. A shutdown hook in a server entry does not count.
+function exitsFromModuleBody(sourceFile: SourceFile): boolean {
+  const exportsSomething = sourceFile.statements.some(
+    (statement) =>
+      ts.isExportDeclaration(statement) ||
+      ts.isExportAssignment(statement) ||
+      hasModifier(statement, ts.SyntaxKind.ExportKeyword),
+  );
+  if (exportsSomething) return false;
+  return sourceFile.statements.some(
+    (statement) =>
+      ts.isExpressionStatement(statement) &&
+      searchNodes(statement, (node): WalkStep => {
+        if (isProcessSignalRegistration(node) || isConditionalBranch(node)) return 'skip-children';
+        if (ts.isFunctionLike(node) && !runsWithModuleBody(node)) return 'skip-children';
+        return ts.isCallExpression(node) && isProcessMember(node.expression, 'exit') ? 'stop' : undefined;
+      }),
+  );
+}
+
 // Shebangs and argument parsing mark a program run from a terminal, where printing is the
 // point; DOM globals mark code that runs in a browser.
 function hasNonServerBehaviour(sourceFile: SourceFile): boolean {
-  if (sourceFile.text.startsWith('#!')) return true;
+  if (sourceFile.text.startsWith('#!') || exitsFromModuleBody(sourceFile)) return true;
   let found = false;
   walkNodes(sourceFile, (node) => {
     if (!found && (isProcessMember(node, 'argv') || isBrowserGlobalUse(node))) found = true;

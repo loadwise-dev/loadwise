@@ -1,0 +1,23 @@
+{
+  "repo": "NodeGoat",
+  "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "service-query-in-loop",
+      "file": "app/data/allocations-dao.js",
+      "lineHash": "9b16530839f6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "session-memory-store",
+      "file": "server.js",
+      "lineHash": "09780e122a8c",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

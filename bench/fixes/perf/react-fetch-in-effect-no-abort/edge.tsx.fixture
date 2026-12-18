@@ -1,0 +1,9 @@
+import { useEffect } from 'react';
+
+export function Panel({ render }: { render: (value: unknown) => void }) {
+  // load once on mount
+  useEffect(() => {
+    fetch('/api/data').then((response) => response.json()).then(render); // trailing note
+  }, [render]);
+  return null;
+}

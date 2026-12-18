@@ -247,6 +247,32 @@ function effectCleanup(body: Block, cleanup: string): TextEdit {
   return { start: close, end: close, text: `${prefix}  return () => ${cleanup};${eol}${indent}` };
 }
 
+// New statements take the indentation of the body's first statement so the edit matches the file's style.
+function effectBodyIndentation(body: Block, sourceFile: SourceFile): string {
+  const { text } = sourceFile;
+  const first = body.statements[0];
+  const firstStart = first?.getStart(sourceFile);
+  const ownLine = firstStart !== undefined && lineStart(text, firstStart) > body.getStart(sourceFile);
+  return ownLine ? indentationAt(text, firstStart) : indentationAt(text, body.end - 1) + '  ';
+}
+
+const readOnlyMethods = /^(?:GET|HEAD|OPTIONS)$/i;
+
+// Aborting a write on unmount can cancel the write itself, so only a request that is known to read gets a controller.
+// A method that is not a read-only literal may write.
+function mayWrite(options: Expression | undefined): boolean {
+  if (!options || !ts.isObjectLiteralExpression(options)) return false;
+  return options.properties.some((property) => {
+    const name = property.name;
+    if (!name || !(ts.isIdentifier(name) || ts.isStringLiteralLike(name)) || name.text !== 'method') return false;
+    return (
+      !ts.isPropertyAssignment(property) ||
+      !ts.isStringLiteralLike(property.initializer) ||
+      !readOnlyMethods.test(property.initializer.text)
+    );
+  });
+}
+
 function reactFetchAbortFix({ node, sourceFile, text }: SiteFixInput): FixResult | undefined {
   if (!node || !sourceFile || text === undefined) return;
   const fetchCall = calleeCall(node);
@@ -257,6 +283,7 @@ function reactFetchAbortFix({ node, sourceFile, text }: SiteFixInput): FixResult
     fetchCall.arguments.length > 2
   )
     return;
+  if (mayWrite(fetchCall.arguments[1] && ts.skipOuterExpressions(fetchCall.arguments[1]))) return;
   const effectCall = ts.findAncestor(
     fetchCall,
     (candidate): candidate is CallExpression =>
@@ -284,7 +311,11 @@ function reactFetchAbortFix({ node, sourceFile, text }: SiteFixInput): FixResult
   const signal = `signal: ${controller}.signal`;
   const edits: TextEdit[] = [];
   const openBrace = callback.body.getStart(sourceFile) + 1;
-  edits.push({ start: openBrace, end: openBrace, text: `\n  const ${controller} = new AbortController();` });
+  edits.push({
+    start: openBrace,
+    end: openBrace,
+    text: `\n${effectBodyIndentation(callback.body, sourceFile)}const ${controller} = new AbortController();`,
+  });
   if (fetchCall.arguments.length === 1) {
     edits.push(addOptionsArgument(fetchCall, signal, text));
   } else {

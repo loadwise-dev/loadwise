@@ -1,0 +1,418 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/arkos/src/components/arkos-gateway/arkos-gateway.ts",
+    "line": 396,
+    "verdict": "fp",
+    "note": "The listener is attached to the per-connection socket object, which is discarded with all its listeners on disconnect; nothing accumulates on a long-lived emitter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "examples/tic-tac-toe-websockets/frontend-js/src/index.html",
+    "line": 12,
+    "verdict": "tp",
+    "note": "The socket.io CDN script sits in the head without defer, and its only consumer is the type=module script at line 524, which runs after deferred scripts, so defer would be safe and parsing is blocked today."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "sandbox/arkos/v-1-5/src/modules/user/user.router.ts",
+    "line": 39,
+    "verdict": "fp",
+    "note": "Sandbox playground route that throws on purpose to exercise the error handler; the dead res.send() after the injected throw is scratch code, not shipped."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/arkos/cli.js",
+    "line": 29,
+    "verdict": "fp",
+    "note": "The child is spawned from process.execPath, the running Node binary itself, so the missing-binary or permission spawn failure the rule describes cannot realistically occur."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "packages/docs/src/pages/components/companies-logos.tsx",
+    "line": 17,
+    "verdict": "tp",
+    "note": "logos.map returns a bare <div> with no key; the list is static so no state bug follows, but React still warns and the key is missing as the rule states."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/create-arkos/src/utils/helpers/package-json.helpers.ts",
+    "line": 4,
+    "verdict": "fp",
+    "note": "getLatestVersion is only referenced from its unit test (package-json.helpers.test.ts); create-arkos src/index.ts imports only getProcjetPackageJsonDependecies, so this fetch never runs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/arkos/src/components/arkos-gateway/arkos-gateway.ts",
+    "line": 366,
+    "verdict": "tp",
+    "note": "The disconnect callback awaits clearRateLimitForSocket (line 369) outside the try block, so a failing store.clear (e.g. a Redis tier) rejects a promise socket.io ignores."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "packages/arkos/src/utils/cli/dev.ts",
+    "line": 134,
+    "verdict": "fp",
+    "note": "The handler calls cleanup(), which ends with process.exit(0) (dev.ts:128), so the process does not keep running; only the exit code is zero."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.service.ts",
+    "line": 350,
+    "verdict": "fp",
+    "note": "req.files is produced by multer .array(field, maxCount) with maxCount defaulting to 30 (file-upload.service.ts:52), so the Promise.all is bounded per request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "sandbox/arkos/v-1-7/src/server.ts",
+    "line": 229,
+    "verdict": "fp",
+    "note": "Sandbox socket test runner that prints PASS/FAIL lines; reporting err.message for an assertion failure is the intended output, not lost production diagnostics."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 90,
+    "verdict": "fp",
+    "note": "handleMultipleUpload() returns a multer middleware whose call returns undefined, not a promise; the async callback's own rejection is a different issue than the one claimed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "packages/arkos/src/utils/cli/export-auth-action.ts",
+    "line": 83,
+    "verdict": "fp",
+    "note": "The handler calls cleanup(), which ends with process.exit(0) (export-auth-action.ts:77), so the process does not keep running in an unknown state."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 102,
+    "verdict": "fp",
+    "note": "req.files comes from multer .array(field, maxCount) with maxCount defaulting to 30 (file-upload.service.ts:149), bounding the parallel processFile calls."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/arkos/scripts/write-correction-version-after-build.ts",
+    "line": 65,
+    "verdict": "fp",
+    "note": "Single-file fs read/replace/write in a build script; the fs error message already carries the code and path, and the stack of a sync fs call adds nothing actionable."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/arkos/src/components/arkos-gateway/arkos-gateway.ts",
+    "line": 373,
+    "verdict": "fp",
+    "note": "errorHandlers is [] here, so handleArkosGatewayErrors (utils/helpers.ts:9) never reaches an await and finishes synchronously; there is no pending work for the caller to outrun."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.service.ts",
+    "line": 344,
+    "verdict": "fp",
+    "note": "req.files is limited by multer's maxCount (default 30, file-upload.service.ts:52), so the image processing fan-out is bounded per request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/arkos/src/components/arkos-gateway/arkos-gateway.ts",
+    "line": 358,
+    "verdict": "fp",
+    "note": "errorHandlers is [] here, so handleArkosGatewayErrors (utils/helpers.ts:9) runs to completion synchronously without awaiting anything."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 96,
+    "verdict": "fp",
+    "note": "req.files is limited by multer's maxCount (default 30, file-upload.service.ts:149), so the Promise.all over processImage is bounded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/arkos/src/components/arkos-gateway/utils/multi-tier-arkos-gateway-store.ts",
+    "line": 16,
+    "verdict": "tp",
+    "note": "Slower tiers' increment() calls are fired without await or .catch, so a Redis tier failure becomes an unhandled rejection; setIfNotExists at line 44 shows the intended .catch pattern."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": "packages/arkos/.github/workflows/npm-publish-beta.yml",
+    "line": 51,
+    "verdict": "fp",
+    "note": "This workflow lives under packages/arkos/.github/workflows, which GitHub Actions never executes in this monorepo; only the root .github/workflows runs."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "error-stack-in-response",
+    "file": "packages/arkos/src/modules/error-handler/error-handler.controller.ts",
+    "line": 74,
+    "verdict": "fp",
+    "note": "sendDevelopmentError only runs when ARKOS_BUILD !== 'true', and both 'arkos build' and 'arkos start' set ARKOS_BUILD=true (utils/cli/start.ts:26), so stacks are not sent in production."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 254,
+    "verdict": "tp",
+    "note": "updateFile builds uploadPath from req.params.fileType and probes it at line 254 before the allow-list switch at line 260, feeding the out-of-root mkdir at line 256."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/deploy-docs.yml",
+    "line": 18,
+    "verdict": "tp",
+    "note": "The deploy job hands SSH_PRIVATE_KEY for the VPS to webfactory/ssh-agent referenced by a mutable tag in the root workflow that actually runs on push to main."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 67,
+    "verdict": "tp",
+    "note": "fs.promises.mkdir(uploadPath, {recursive:true}) runs on a path built from the unvalidated fileType param before the allow-list switch at line 70, letting a decoded ../ create directories anywhere writable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": "packages/arkos/.github/workflows/npm-publish.yml",
+    "line": 51,
+    "verdict": "fp",
+    "note": "This workflow lives under packages/arkos/.github/workflows, which GitHub Actions does not run for this repository, so the unpinned action never executes."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 65,
+    "verdict": "tp",
+    "note": "fs.promises.access probes a path built from the raw fileType param before the switch at line 70 validates it, and its failure triggers the recursive mkdir at line 67 outside the upload root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/arkos/src/modules/file-upload/file-upload.controller.ts",
+    "line": 256,
+    "verdict": "tp",
+    "note": "updateFile repeats the pattern: mkdir recursive on a path from unvalidated fileType (line 256) before the switch at line 260, so an encoded ../ escapes the upload directory."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "documentation/src/components/hero-section.tsx",
+    "line": 260,
+    "verdict": "tp",
+    "note": "The copy-command div has only onClick, no role, tabIndex or key handler, so keyboard users cannot copy the install command."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "documentation/src/routes/__root.tsx",
+    "line": 70,
+    "verdict": "tp",
+    "note": "The root <html suppressHydrationWarning> has no lang and neither HeadContent nor RootProvider sets one, so the docs site has no declared language."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "examples/tic-tac-toe-websockets/frontend-react/src/components/tic-tac-toe.tsx",
+    "line": 219,
+    "verdict": "tp",
+    "note": "The username input has only placeholder text and no label or aria-label; the adjacent button text does not name it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/docs/src/utils/arkos-features.tsx",
+    "line": 31,
+    "verdict": "tp",
+    "note": "The feature screenshot <img> has no alt attribute at all, so screen readers fall back to the file name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "examples/tic-tac-toe-websockets/frontend-react/src/components/tic-tac-toe.tsx",
+    "line": 284,
+    "verdict": "tp",
+    "note": "Board cells are divs with onClick only and no role, tabIndex or key handler, so the game cannot be played from the keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/docs/src/utils/arkos-features.tsx",
+    "line": 189,
+    "verdict": "tp",
+    "note": "Feature screenshot <img> without alt, so assistive tech announces the URL instead of a description or skipping it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/docs/src/pages/components/hero-section.tsx",
+    "line": 59,
+    "verdict": "tp",
+    "note": "The copy-command div in the old docs hero uses onClick with no role, tabIndex or key handler, so it is mouse-only."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/docs/src/utils/arkos-features.tsx",
+    "line": 149,
+    "verdict": "tp",
+    "note": "Feature screenshot <img> in the docs feature list has no alt attribute, so screen readers announce its file name instead of a description."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "documentation/src/routes/(home)/learn/tutorials/$.tsx",
+    "line": 145,
+    "verdict": "fp",
+    "note": "This is the click-outside backdrop of a panel that also closes on Escape (keydown listener at line 132) and via close controls at lines 187 and 205, so keyboard users are not blocked."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/docs/src/utils/arkos-features.tsx",
+    "line": 252,
+    "verdict": "tp",
+    "note": "Feature screenshot <img> without alt attribute, announced by file name to screen reader users."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/arkos/src/utils/__tests__/initialize-app.test.ts",
+    "line": 44,
+    "verdict": "fp",
+    "note": "Test mock using `this` inside a function expression; the next line `this as any` makes the suppressed implicit-this error self-evident, so a reason adds nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/arkos/src/components/arkos-gateway/utils/multi-tier-arkos-gateway-store.ts",
+    "line": 41,
+    "verdict": "tp",
+    "note": "for over tiers, if acquired, for over tiers, if t !== tier reaches four levels; an early continue on !acquired removes a level."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/arkos/src/utils/arkos-router/arkos-router-openapi-manager.ts",
+    "line": 154,
+    "verdict": "tp",
+    "note": "validateMultipartFormDocs mixes per-upload-type checks (single, array, fields) with property validation in one function of about 20 branches."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/arkos/src/utils/arkos-router/route-config-registry.ts",
+    "line": 17,
+    "verdict": "fp",
+    "note": "handler is only used as an identity key in the static Map (lines 15, 18); it is never invoked here, so a narrower callable signature would not add checking."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/arkos/src/modules/error-handler/error-handler.controller.ts",
+    "line": 27,
+    "verdict": "tp",
+    "note": "The framework error handler hand-formats console.error with an ANSI [Error] prefix while the package ships its own sheu logger with levels and timestamps, used for fatal errors in server.ts:22."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "integrations/websockets-client/script/bundler.ts",
+    "line": 334,
+    "verdict": "tp",
+    "note": "rewriteImports is a verbatim copy of the same method in packages/arkos/src/utils/bundler.ts, so fixes to one bundler will miss the other."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "sandbox/arkos/v-1-5/src/modules/user/user.router.ts",
+    "line": 54,
+    "verdict": "fp",
+    "note": "Sandbox type-compatibility experiment: the array exists only to check that handlers type-check as RequestHandler | ErrorRequestHandler, so it is intentionally unread."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/arkos/src/types/index.ts",
+    "line": 176,
+    "verdict": "fp",
+    "note": "BaseUser extends Record<string, any> deliberately so user models can carry arbitrary Prisma fields; unknown would force casts on every extra field consumers read."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "sandbox/arkos/v1-4/src/modules/user/schemas/update-user.schema.ts",
+    "line": 2,
+    "verdict": "fp",
+    "note": "Generated schema inside a sandbox app scaffold (sandbox/arkos/v1-4); the stray import comes from the generator template, not hand-written code someone maintains here."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/arkos/src/utils/cli/utils/template-generator/templates/class-validator-dto-generator.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "At 1194 lines the class mixes model DTO generation (create/update/query/base) with auth DTOs (login, signup, updateMe, updatePassword), which split cleanly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "integrations/websockets-client/script/bundler.ts",
+    "line": 334,
+    "verdict": "tp",
+    "note": "Seven positional parameters including four adjacent strings (fileDir, rootOutDir, rootDir, ext) are easy to swap at the call site."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "packages/arkos/src/utils/helpers/query-parser.helpers.ts",
+    "line": 14,
+    "verdict": "tp",
+    "note": "parseDoubleUnderscore is declared at line 14 and referenced nowhere else in the file; only the same-named option key exists at line 11."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/arkos/src/app.ts",
+    "line": 71,
+    "verdict": "tp",
+    "note": "applyArkosRouterProxy(express()) is forced to Arkos via `as any as Arkos`, hiding whether the proxy really provides the Arkos surface."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/arkos/src/components/arkos-gateway/types.ts",
+    "line": 7,
+    "verdict": "tp",
+    "note": "@ts-ignore on a multi-line import of internal socket.io helper types gives no reason, so readers cannot tell which name is missing or whether it still is."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/arkos/src/modules/base/base.service.ts",
+    "line": 386,
+    "verdict": "tp",
+    "note": "if requiresPasswordHashing, if Array, for, if shouldHashPassword nests four levels; an early return when hashing is not required removes one."
+  }
+]

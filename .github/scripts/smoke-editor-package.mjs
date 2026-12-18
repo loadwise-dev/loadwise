@@ -35,6 +35,8 @@ const python = path.join(project, 'scan.py');
 fs.writeFileSync(python, 'import re\nfor item in items:\n    re.compile("ab")\n');
 const scan = spawnSync(process.execPath, [cli, 'perf', 'polyglot', python, '--json'], {
   cwd: project,
+  // The packaged scan must report this rule, which the strict default hides.
+  env: { ...process.env, LOADWISE_SHOW_UNPROVEN_RULES: '1' },
   encoding: 'utf8',
   timeout: 30_000,
 });
@@ -62,6 +64,12 @@ assert.equal(JSON.parse(parallel.stdout).scannedFiles, parallelFileCount);
 const analysis = path.join(project, 'analysis');
 fs.mkdirSync(analysis);
 fs.writeFileSync(path.join(analysis, 'tsconfig.json'), '{}');
+// The strict default hides this rule. An explicit `error` level shows it to the CLI scan and the language server alike
+// and lets it set the exit code, which `warn` never does.
+fs.writeFileSync(
+  path.join(analysis, 'loadwise.config.json'),
+  JSON.stringify({ rules: { 'array-repeated-membership': 'error' } }),
+);
 const source = path.join(analysis, 'slow.ts');
 fs.copyFileSync(path.join(extension, 'server/examples/slow.ts'), source);
 const native = spawnSync(process.execPath, [cli, 'perf', '--native', '--json'], {

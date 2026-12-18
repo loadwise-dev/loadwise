@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { lintBothWays, lintWithoutTypes, parseSecReport, stubs } from './helpers.js';
 import type { Finding } from '../../lib/shared/types.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 const ruleId = 'regex-from-input';
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -89,6 +90,7 @@ test('the escaping fix turns a pattern search into a literal match, so it needs 
   const files = {
     ...stubs.express,
     'tsconfig.json': '{"files":["app.ts"]}',
+    'loadwise.config.json': reviewFirstOptInConfig,
     'app.ts': source,
   };
   for (const [name, content] of Object.entries(files)) {

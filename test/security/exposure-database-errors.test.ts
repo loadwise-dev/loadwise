@@ -183,3 +183,44 @@ test('generic messages, mapped errors, 4xx and non-database tries are clean', ()
   ];
   for (const source of clean) assert.equal(findingsOf(ruleId, source).length, 0, source);
 });
+
+test('a global filter that excludes InternalServerErrorException makes the finding contextual', () => {
+  const preamble =
+    "import { InternalServerErrorException, BadRequestException, HttpException } from '@nestjs/common';\n";
+  const filter = `export class AllExceptionsFilter {
+    catch(exception: unknown) {
+      if (exception instanceof HttpException && !(exception instanceof InternalServerErrorException)) return 1;
+      return 2;
+    }
+  }`;
+  const registration = 'declare const app: any;\napp.useGlobalFilters(new AllExceptionsFilter());';
+  const unregistered = 'declare const app: any;\napp.listen(3000);';
+  const run = (extra: string) =>
+    findingsOf(
+      ruleId,
+      preamble +
+        extra +
+        '\n' +
+        inCatch('await prisma.user.create({});', 'throw new InternalServerErrorException(err.message);'),
+      { 'filter.ts': filter },
+    );
+  const withClass = (setup: string) => run(`${filter}\n${setup}`);
+  assert.deepEqual(
+    withClass(registration).map((finding) => !!finding.contextualReason),
+    [true],
+  );
+  assert.deepEqual(
+    withClass(unregistered).map((finding) => !!finding.contextualReason),
+    [false],
+  );
+  const mappedOnly = filter.replace('!(exception instanceof InternalServerErrorException)', 'true');
+  assert.deepEqual(
+    findingsOf(
+      ruleId,
+      preamble +
+        `${mappedOnly}\n${registration}\n` +
+        inCatch('await prisma.user.create({});', 'throw new InternalServerErrorException(err.message);'),
+    ).map((finding) => !!finding.contextualReason),
+    [false],
+  );
+});

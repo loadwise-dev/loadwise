@@ -2,15 +2,18 @@
 // a literal allowlist, equality with a literal, `typeof value === 'number'`,
 // `Number.isInteger(value)`, or a `switch` case over literals. Every guard is recognised from
 // project syntax, so it applies the same with or without types.
-import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
-import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
+import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression } from '../../shared/analysis/ast-semantics.js';
+import { mayBeThenableType } from '../../shared/analysis/thenable-type.js';
 import { literalListValues, staticAccessPath, stringConversionOperand } from '../pg-identifier-guards.js';
 import { filenameValidation, excludedFilenameParts, excludesFilenamePart } from './filename-guard.js';
 import { sinkValidation } from './sink-alphabets.js';
 import { guardBoundary } from './guard-boundary.js';
+import { isPathRewritten, isReassigned } from './path-rewrites.js';
+import { alwaysOverwrites, assignmentsTo, fieldWritesTo, stableDeclarationKind } from './assignment-index.js';
+import type { FieldWrite } from './assignment-index.js';
 import type {
-  BinaryExpression,
+  CallExpression,
   CaseClause,
   ConditionalExpression,
   Expression,
@@ -18,10 +21,10 @@ import type {
   Node,
   Statement,
   SyntaxKind,
-  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, SinkKind, SymbolAdapter } from '../../shared/types.js';
 import type { EvidenceTest, SubjectTest } from '../types/condition-guards.js';
+import type { ValidatorResult } from '../../shared/project-models.js';
 
 const scalarTypeofResults = new Set(['number', 'boolean', 'bigint']);
 const numberChecks = new Set(['isInteger', 'isSafeInteger', 'isFinite']);
@@ -219,302 +222,6 @@ function guardedBy(child: Node, parent: Node, accepted: ConditionTest, rejected:
   return ts.isBlock(parent) && precedingGuard(parent.statements, child, rejected);
 }
 
-// `before` limits the check to writes that already happened at that source position, so a later reassignment does
-// not change what an earlier use denotes.
-function isReassigned(
-  scope: Node,
-  symbol: SymbolAdapter,
-  checker: CheckerAdapter,
-  properties = false,
-  before?: number,
-): boolean {
-  function isSubject(node: Expression) {
-    let value = unwrapExpression(node);
-    while (properties && (ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value))) {
-      value = unwrapExpression(value.expression);
-    }
-    return ts.isIdentifier(value) && checker.getSymbolAtLocation(value) === symbol;
-  }
-  return !!(function visit(node: Node): boolean | undefined {
-    if (before !== undefined && node.pos >= before) return;
-    if (ts.isIdentifier(node) && node.text === symbol.name && ts.isAssignmentTarget(node)) {
-      const assigned = ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node);
-      if (assigned === symbol) return true;
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-      isSubject(node.left)
-    )
-      return true;
-    if (
-      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken) &&
-      isSubject(node.operand)
-    )
-      return true;
-    return ts.forEachChild(node, visit);
-  })(scope);
-}
-
-// Writes that can store the right-hand value in the variable.
-const valueAssignmentOperators = syntaxKindSet(() => [
-  ts.SyntaxKind.EqualsToken,
-  ts.SyntaxKind.PlusEqualsToken,
-  ts.SyntaxKind.BarBarEqualsToken,
-  ts.SyntaxKind.QuestionQuestionEqualsToken,
-  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
-]);
-
-const assignmentIndexes = new WeakMap<CheckerAdapter, WeakMap<Node, Map<Node, BinaryExpression[]>>>();
-
-// The `=`, `+=`, `||=`, `??=` and `&&=` writes to `declaration` inside `scope`, in source order. The
-// writes of a scope are indexed once per checker, so resolving each `let` of a long function or
-// module does not walk the whole scope again.
-function assignmentsTo(declaration: Node, scope: Node, checker: CheckerAdapter): BinaryExpression[] {
-  let byScope = assignmentIndexes.get(checker);
-  if (!byScope) assignmentIndexes.set(checker, (byScope = new WeakMap()));
-  let byDeclaration = byScope.get(scope);
-  if (!byDeclaration) {
-    byDeclaration = new Map();
-    const writes = byDeclaration;
-    (function visit(node: Node): void {
-      if (
-        ts.isBinaryExpression(node) &&
-        valueAssignmentOperators.has(node.operatorToken.kind) &&
-        ts.isIdentifier(node.left)
-      ) {
-        const symbol = checker.getSymbolAtLocation(node.left);
-        const written = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
-        if (written && !writes.has(written)) writes.set(written, []);
-        if (written) writes.get(written)?.push(node);
-      }
-      ts.forEachChild(node, visit);
-    })(scope);
-    byScope.set(scope, byDeclaration);
-  }
-  return byDeclaration.get(declaration) ?? [];
-}
-
-/** A write to one field of an object binding; `name` is undefined for a computed key. */
-interface FieldWrite {
-  path: (string | undefined)[];
-  assignment: BinaryExpression;
-}
-
-const fieldWriteIndexes = new WeakMap<CheckerAdapter, WeakMap<Node, Map<Node, FieldWrite[]>>>();
-
-function writtenFieldName(target: Expression): string | undefined {
-  if (ts.isPropertyAccessExpression(target)) return target.name.text;
-  if (!ts.isElementAccessExpression(target)) return;
-  const key = ts.skipOuterExpressions(target.argumentExpression);
-  return ts.isStringLiteralLike(key) || ts.isNumericLiteral(key) ? key.text : undefined;
-}
-
-// The `object.field = value` and `object['field'] = value` writes (also `+=`, `||=`, `??=`, `&&=`)
-// to fields of `declaration` inside `scope`, in source order. `const` pins only the binding, so a
-// literal initializer is not the whole value once a field is written. Indexed once per scope, as
-// `assignmentsTo` is.
-function fieldWritesTo(declaration: Node, scope: Node, checker: CheckerAdapter): FieldWrite[] {
-  let byScope = fieldWriteIndexes.get(checker);
-  if (!byScope) fieldWriteIndexes.set(checker, (byScope = new WeakMap()));
-  let byDeclaration = byScope.get(scope);
-  if (!byDeclaration) {
-    byDeclaration = new Map();
-    const writes = byDeclaration;
-    (function visit(node: Node): void {
-      if (
-        ts.isBinaryExpression(node) &&
-        valueAssignmentOperators.has(node.operatorToken.kind) &&
-        (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))
-      ) {
-        const path = [writtenFieldName(node.left)];
-        let object = ts.skipOuterExpressions(node.left.expression);
-        while (ts.isPropertyAccessExpression(object) || ts.isElementAccessExpression(object)) {
-          path.unshift(writtenFieldName(object));
-          object = ts.skipOuterExpressions(object.expression);
-        }
-        const symbol = ts.isIdentifier(object) ? checker.getSymbolAtLocation(object) : undefined;
-        const written = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
-        if (written && !writes.has(written)) writes.set(written, []);
-        if (written) writes.get(written)?.push({ path, assignment: node });
-      }
-      ts.forEachChild(node, visit);
-    })(scope);
-    byScope.set(scope, byDeclaration);
-  }
-  return byDeclaration.get(declaration) ?? [];
-}
-
-// A plain `=` statement in the declaration's own block runs whenever the declaration does. A write
-// inside an `if`, a loop or a callback, or a `||=`, may not run, so the field keeps its earlier value.
-function alwaysOverwrites(assignment: BinaryExpression, declaration: VariableDeclaration) {
-  return (
-    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    ts.isExpressionStatement(assignment.parent) &&
-    assignment.parent.parent === declaration.parent.parent.parent
-  );
-}
-
-// A parameter, a `const`, a `let` with an initializer, or a name destructured from one: 'fixed', or
-// 'let' when it is stable only if no write other than its initializer exists.
-// A `var` initializer inside a loop rewrites the one function-wide binding, so `var` stays out.
-function stableDeclarationKind(declaration: Node): 'fixed' | 'let' | undefined {
-  let current: Node = declaration;
-  while (ts.isBindingElement(current)) current = current.parent.parent;
-  if (ts.isParameter(current)) return 'fixed';
-  if (!ts.isVariableDeclaration(current)) return;
-  if (hasBitFlag(current.parent.flags, ts.NodeFlags.Const)) return 'fixed';
-  return hasBitFlag(current.parent.flags, ts.NodeFlags.Let) && current.initializer ? 'let' : undefined;
-}
-
-function isPathPrefix(prefix: readonly string[], full: readonly string[]): boolean {
-  return prefix.length <= full.length && prefix.every((segment, index) => segment === full[index]);
-}
-
-function accessPathPrefix(
-  node: Expression,
-): { root: Identifier; path: readonly string[]; hasDynamic: boolean } | undefined {
-  const staticPath = staticAccessPath(node);
-  if (staticPath) return { ...staticPath, hasDynamic: false };
-  let current = unwrapExpression(node);
-  const path: string[] = [];
-  let hasDynamic = false;
-  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
-    if (ts.isPropertyAccessExpression(current)) {
-      path.unshift(current.name.text);
-    } else {
-      const key = ts.skipOuterExpressions(current.argumentExpression);
-      if (ts.isStringLiteralLike(key)) path.unshift(key.text);
-      else {
-        path.length = 0;
-        hasDynamic = true;
-      }
-    }
-    current = unwrapExpression(current.expression);
-  }
-  return ts.isIdentifier(current) ? { root: current, path, hasDynamic } : undefined;
-}
-
-function objectLiteralCopiesKey(source: Expression, key: string): boolean {
-  const value = unwrapExpression(source);
-  if (!ts.isObjectLiteralExpression(value)) return true;
-  return value.properties.some((property) => {
-    if (ts.isSpreadAssignment(property)) return true;
-    const name = property.name;
-    if (!name || (!ts.isIdentifier(name) && !ts.isStringLiteralLike(name))) return true;
-    return name.text === key;
-  });
-}
-
-function isObjectAssignTarget(
-  node: Node,
-  remainingForTarget: (expr: Expression) => readonly string[] | undefined,
-): boolean {
-  if (!ts.isCallExpression(node) || node.arguments.length < 2) return false;
-  const callee = unwrapExpression(node.expression);
-  if (
-    !ts.isPropertyAccessExpression(callee) ||
-    callee.name.text !== 'assign' ||
-    !ts.isIdentifier(callee.expression) ||
-    callee.expression.text !== 'Object'
-  )
-    return false;
-  const remaining = remainingForTarget(node.arguments[0]);
-  if (!remaining) return false;
-  if (!remaining.length) return true;
-  const targetKey = remaining[0];
-  return node.arguments.slice(1).some((arg) => objectLiteralCopiesKey(arg, targetKey));
-}
-
-// A direct assignment in the declaring function before an inline callback is created
-// precedes its local guard. A sibling function can run later regardless of source order.
-function precedesCallback(node: Node, scope: Node, callback: Node | undefined): boolean {
-  if (!callback || node.end > callback.pos || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)))
-    return false;
-  const statement = node.parent;
-  return ts.isExpressionStatement(statement) && ts.isBlock(statement.parent) && statement.parent.parent === scope;
-}
-
-function isPathRewritten(
-  scope: Node,
-  symbol: SymbolAdapter,
-  path: readonly string[],
-  checker: CheckerAdapter,
-  { range, callback }: { range?: { start: number; end: number }; callback?: Node },
-): boolean {
-  if (!path.length && !range) return isReassigned(scope, symbol, checker);
-  const aliases = new Map<SymbolAdapter, readonly string[]>();
-  (function collectAliases(node: Node): void {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const rhs = staticAccessPath(unwrapExpression(node.initializer));
-      if (
-        rhs &&
-        rhs.path.length < path.length &&
-        checker.getSymbolAtLocation(rhs.root) === symbol &&
-        isPathPrefix(rhs.path, path)
-      ) {
-        const aliasSymbol = checker.getSymbolAtLocation(node.name);
-        if (aliasSymbol) aliases.set(aliasSymbol, path.slice(rhs.path.length));
-      }
-    }
-    ts.forEachChild(node, collectAliases);
-  })(scope);
-
-  const remainingForTarget = (expr: Expression): readonly string[] | undefined => {
-    const access = accessPathPrefix(unwrapExpression(expr));
-    if (!access) return;
-    const rootSymbol = checker.getSymbolAtLocation(access.root);
-    if (!rootSymbol) return;
-    const targetPath = rootSymbol === symbol ? path : aliases.get(rootSymbol);
-    if (!targetPath) return;
-    if (rootSymbol !== symbol && access.path.length === 0 && !access.hasDynamic) return;
-    if (access.hasDynamic) {
-      return access.path.length < targetPath.length && isPathPrefix(access.path, targetPath) ? [] : undefined;
-    }
-    return isPathPrefix(access.path, targetPath) ? targetPath.slice(access.path.length) : undefined;
-  };
-
-  const matchesGuardedPrefix = (expr: Expression): boolean =>
-    remainingForTarget(expr) !== undefined && !precedesCallback(expr.parent, scope, callback);
-
-  return !!(function visit(node: Node): boolean | undefined {
-    if (range && (node.end <= range.start || node.pos >= range.end)) return;
-    if (range && (node.pos < range.start || node.end > range.end)) return ts.forEachChild(node, visit);
-    if (
-      range &&
-      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-      ts.isAssignmentTarget(node) &&
-      matchesGuardedPrefix(node)
-    )
-      return true;
-    if (ts.isIdentifier(node) && ts.isAssignmentTarget(node)) {
-      const assigned = ts.isShorthandPropertyAssignment(node.parent)
-        ? checker.getShorthandAssignmentValueSymbol(node.parent)
-        : checker.getSymbolAtLocation(node);
-      if (assigned === symbol) return true;
-    }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-      matchesGuardedPrefix(node.left)
-    )
-      return true;
-    if (
-      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken) &&
-      matchesGuardedPrefix(node.operand)
-    )
-      return true;
-    if (path.length && isObjectAssignTarget(node, remainingForTarget)) return true;
-    return ts.forEachChild(node, visit);
-  })(scope);
-}
-
 function isPathRewrittenBetween(subject: Expression, guard: Node, use: Node, checker: CheckerAdapter): boolean {
   const access = staticAccessPath(subject);
   const symbol = access && checker.getSymbolAtLocation(access.root);
@@ -613,6 +320,122 @@ function isGuardedByCondition(use: Node, evidence: EvidenceTest): boolean {
   return false;
 }
 
+/**
+ * The result a project-declared validator returns for a safe argument at `argumentIndex`: true,
+ * false, or 'returns' when it throws on an unsafe one. Undefined when `call` is not such a validator.
+ */
+type DeclaredValidatorResult = (call: CallExpression, argumentIndex: number) => ValidatorResult | undefined;
+
+// `isAllowed(value)` or `await isAllowed(value)`: the call and every run-time position the guarded value takes in it.
+function callOnSubject(node: Expression, isSubject: SubjectTest) {
+  let call = unwrapExpression(node);
+  if (ts.isAwaitExpression(call)) call = unwrapExpression(call.expression);
+  if (!ts.isCallExpression(call)) return;
+  const argumentIndexes = subjectPositions(call, isSubject);
+  return argumentIndexes.length ? { call, argumentIndexes } : undefined;
+}
+
+// A spread of an array literal moves the arguments after it by its length; a spread of any other value hides
+// which position every later argument takes, so none of them counts.
+function subjectPositions(call: CallExpression, isSubject: SubjectTest): number[] {
+  const positions: number[] = [];
+  let position = 0;
+  for (const argument of call.arguments) {
+    if (ts.isSpreadElement(argument)) {
+      const spread = unwrapExpression(argument.expression);
+      if (!ts.isArrayLiteralExpression(spread) || spread.elements.some(ts.isSpreadElement)) return positions;
+      position += spread.elements.length;
+      continue;
+    }
+    if (isSubject(argument)) positions.push(position);
+    position++;
+  }
+  return positions;
+}
+
+function validatorResultAt(
+  checked: { call: CallExpression; argumentIndexes: readonly number[] },
+  validatorResult: DeclaredValidatorResult,
+  expected: ValidatorResult,
+) {
+  return checked.argumentIndexes.some((argumentIndex) => validatorResult(checked.call, argumentIndex) === expected);
+}
+
+// `assertAllowed(value); use(value)`: an earlier statement of a block around the use, which runs
+// before it and leaves the function by throwing when the value is rejected.
+function assertingValidatorCall(use: Node, isSubject: SubjectTest, validatorResult: DeclaredValidatorResult) {
+  for (
+    let child = use, parent = use.parent;
+    parent && !ts.isFunctionLike(child);
+    child = parent, parent = parent.parent
+  ) {
+    if (!ts.isBlock(parent) && !ts.isSourceFile(parent)) continue;
+    for (const statement of parent.statements) {
+      if (statement === child) break;
+      if (!ts.isExpressionStatement(statement)) continue;
+      const checked = callOnSubject(statement.expression, isSubject);
+      if (checked && validatorResultAt(checked, validatorResult, 'returns')) return checked.call;
+    }
+  }
+}
+
+// A condition can hold several validator calls, and only some of them decide whether the use runs,
+// so each candidate is confirmed on its own before it is named as the guard.
+function conditionValidatorCall(use: Node, isSubject: SubjectTest, validatorResult: DeclaredValidatorResult) {
+  const candidates = new Set<CallExpression>();
+  const accepts = (only?: CallExpression): EvidenceTest => {
+    return (condition, truth) => {
+      const checked = callOnSubject(condition, isSubject);
+      if (!checked || (only && checked.call !== only)) return false;
+      if (!validatorResultAt(checked, validatorResult, truth)) return false;
+      candidates.add(checked.call);
+      return true;
+    };
+  };
+  if (!isGuardedByCondition(use, accepts())) return;
+  return [...candidates].find((candidate) => isGuardedByCondition(use, accepts(candidate)));
+}
+
+// A promise that is not awaited is always truthy and rejects only after the code has moved on, so
+// a validator that returns one, even only sometimes, has checked nothing by the time the value is used.
+function isPendingResult(call: CallExpression, checker: CheckerAdapter): boolean {
+  if (!mayBeThenableType(checker.getTypeAtLocation(call), checker)) return false;
+  let outer: Node = call.parent;
+  while (ts.isParenthesizedExpression(outer)) outer = outer.parent;
+  return !ts.isAwaitExpression(outer);
+}
+
+/**
+ * The call to a project-declared validator that the use of `subject` runs behind: a condition that
+ * must hold (`if (!isAllowed(value)) return`), or an earlier asserting statement. As with the built-in
+ * guards, the value must not be rewritten in the function.
+ */
+function declaredValidatorGuard(
+  subject: Expression,
+  use: Node,
+  checker: CheckerAdapter,
+  validatorResult: DeclaredValidatorResult,
+): CallExpression | undefined {
+  const access = staticAccessPath(subject);
+  if (!access) return;
+  const symbol = checker.getSymbolAtLocation(access.root);
+  const declaration = symbol?.valueDeclaration;
+  const kind = declaration && stableDeclarationKind(declaration);
+  if (!symbol || !declaration || !kind) return;
+  const isSubject = createSubject(symbol, access.path, checker);
+  const settledResult: DeclaredValidatorResult = (call, argumentIndex) =>
+    isPendingResult(call, checker) ? undefined : validatorResult(call, argumentIndex);
+  const guard =
+    assertingValidatorCall(use, isSubject, settledResult) ?? conditionValidatorCall(use, isSubject, settledResult);
+  if (!guard) return;
+  const scope = ts.findAncestor(declaration, (node) => ts.isFunctionLike(node) || ts.isSourceFile(node));
+  const unchanged =
+    !!scope &&
+    (kind === 'fixed' || !isReassigned(scope, symbol, checker)) &&
+    !isPathRewritten(scope, symbol, access.path, checker, { callback: ts.findAncestor(guard, ts.isFunctionLike) });
+  return unchanged ? guard : undefined;
+}
+
 function samePureExpression(left: Expression, right: Expression, checker: CheckerAdapter): boolean {
   const a = ts.skipOuterExpressions(left);
   const b = ts.skipOuterExpressions(right);
@@ -675,6 +498,7 @@ function conditionalAllowlistBranches(
 
 export {
   conditionalAllowlistBranches,
+  declaredValidatorGuard,
   isBuiltinReference,
   isGuardedUse,
   isGuardedByCondition,
@@ -684,4 +508,4 @@ export {
   fieldWritesTo,
   alwaysOverwrites,
 };
-export type { FieldWrite };
+export type { DeclaredValidatorResult, FieldWrite };

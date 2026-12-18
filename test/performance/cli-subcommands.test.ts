@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { MAX_EVIDENCE_BYTES } from '../../lib/performance/evidence/read-evidence-file.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 const root = packageRoot;
 const bin = path.join(root, 'dist/bin/loadwise.js');
@@ -15,6 +16,13 @@ const fakeSubcommands = pathToFileURL(path.join(import.meta.dirname, 'fake-subco
 
 function run(args: string[], nodeOptions: string[] = [], checker = 'perf') {
   return spawnSync(process.execPath, [...nodeOptions, bin, checker, ...args], { cwd: root, encoding: 'utf8' });
+}
+
+// A config that shows the rules hidden by default, for scans of the repository's examples.
+function optInConfig(context: TestContext) {
+  const filename = path.join(tempDirectory(context, 'loadwise-subcommands-config-'), 'loadwise.config.json');
+  fs.writeFileSync(filename, reviewFirstOptInConfig);
+  return ['--loadwise-config', filename];
 }
 
 function snapshotFile(context: TestContext, contents: object) {
@@ -46,8 +54,8 @@ test('perf migrations still dispatches, after a note naming rel migrations', () 
   assert.deepEqual(JSON.parse(result.stdout), { command: 'migrations', argv: ['--json', 'extra'] });
 });
 
-test('source scans never load the migrations or db modules', () => {
-  const result = run(['examples/slow.ts'], ['--import', fakeSubcommands]);
+test('source scans never load the migrations or db modules', (context) => {
+  const result = run(['examples/slow.ts', ...optInConfig(context)], ['--import', fakeSubcommands]);
   assert.equal(result.status, 1, result.stderr);
   assert.doesNotMatch(result.stderr, /fake loaded/);
 });
@@ -110,15 +118,16 @@ test('--schema validates the snapshot before scanning', (context) => {
   assert.equal(run(['examples/indexed.ts', '--schema', path.join(root, 'missing-snapshot.json')]).status, 2);
 });
 
-test('findings carry a rewrite of the flagged code in text and JSON', () => {
-  const json = run(['examples/slow.ts', '--json']);
+test('findings carry a rewrite of the flagged code in text and JSON', (context) => {
+  const optIn = optInConfig(context);
+  const json = run(['examples/slow.ts', '--json', ...optIn]);
   assert.equal(json.status, 1, json.stderr);
   const [membership] = JSON.parse(json.stdout).findings;
   assert.equal(membership.ruleId, 'array-repeated-membership');
   assert.equal(membership.example.language, 'typescript');
   assert.match(membership.example.code, /new Set\(allowedIds\)/);
   assert.equal(typeof membership.example.note, 'string');
-  const text = run(['examples/slow.ts']);
+  const text = run(['examples/slow.ts', ...optIn]);
   assert.deepEqual(membership.fix.changes, [
     {
       file: 'examples/slow.ts',

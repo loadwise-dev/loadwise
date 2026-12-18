@@ -1,0 +1,226 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "src/client/hooks/useJobs.ts",
+    "line": 27,
+    "verdict": "fp",
+    "note": "setMany only spreads over the cardIds of one job, which are a handful of cards, so the copying stays tiny."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "api/trackers.js",
+    "line": 38,
+    "verdict": "fp",
+    "note": "The comment on line 31 states the intent: on fetch failure it logs a warning and falls back to the last cached EasyPrivacy filters, and callers handle a null result."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "api/social-presence.js",
+    "line": 271,
+    "verdict": "fp",
+    "note": "A failed lookup leaves profile undefined and the function returns the entry with checked: false (line 279), which records the failure for the caller."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "api/social-presence.js",
+    "line": 76,
+    "verdict": "fp",
+    "note": "A failed X page fetch deliberately falls back to confirmX(handle) on line 79, which performs the second lookup and rethrows non-404 errors."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker.yml",
+    "line": 154,
+    "verdict": "tp",
+    "note": "docker/login-action@v4 receives GITHUB_TOKEN in a build job that has packages: write and security-events: write, pinned only to a mutable tag (zizmor's unpinned-uses is disabled in .github/zizmor.yml)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker.yml",
+    "line": 175,
+    "verdict": "tp",
+    "note": "aquasecurity/trivy-action@v0.36.0 runs from a mutable tag inside the image build job that holds packages: write and security-events: write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker.yml",
+    "line": 259,
+    "verdict": "tp",
+    "note": "docker/login-action@v4 receives GITHUB_TOKEN and later DOCKERHUB_PASSWORD in the merge job with packages: write, pinned only to a mutable tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/ci.yml",
+    "line": 155,
+    "verdict": "fp",
+    "note": "The docker-smoke job in ci.yml runs with workflow-level contents: read, no secrets and persist-credentials: false, so a moved setup-buildx tag gains nothing worth stealing."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 41,
+    "verdict": "tp",
+    "note": "The final node slim stage never sets USER, so the server and the Chromium it launches against arbitrary user-supplied URLs run as root."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "public/error.html",
+    "line": 11,
+    "verdict": "tp",
+    "note": "The logo img inside the home link has no alt, so screen readers read the CDN path (w256) before 'Web-Check'; it needs alt=\"\"."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/client/components/misc/AdditionalResources.tsx",
+    "line": 344,
+    "verdict": "tp",
+    "note": "The span's onClick opens the resource's own site, an action only reachable by mouse; keyboard users can only activate the surrounding anchor, which goes to a different URL."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "src/client/components/misc/ViewRaw.tsx",
+    "line": 95,
+    "verdict": "tp",
+    "note": "The link to the generated JSON Hero results is labelled only 'here'."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "public/placeholder.html",
+    "line": 11,
+    "verdict": "tp",
+    "note": "The 404 page's logo img has no alt, so screen readers announce the CDN path; it needs alt=\"\" beside the visible Web-Check text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "src/client/components/Results/Archives.tsx",
+    "line": 21,
+    "verdict": "tp",
+    "note": "The Wayback Machine link's accessible name is only 'here'; the destination is in the surrounding text, not the link."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "src/data/glossary.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "glossary.ts is one data dictionary of term definitions grouped by category; its size is content, not mixed responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/client/utils/logger.ts",
+    "line": 55,
+    "verdict": "tp",
+    "note": "useJobs.ts:2 imports the named logJobOutcome and nothing imports the default export, so it is a redundant second export."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/client/components/Results/TraceRoute.tsx",
+    "line": 33,
+    "verdict": "tp",
+    "note": "data: any lets the traceroute response flow untyped into routes.filter/map below; the card could declare the result shape it renders."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "api/sitemap.js",
+    "line": 1,
+    "verdict": "fp",
+    "note": "api/*.js handlers are discovered with readdirSync and loaded with dynamic import in server.js:45 and :105, so they are never statically imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "server.js",
+    "line": 248,
+    "verdict": "fp",
+    "note": "printMessage prints the startup banner to the operator console once at boot; it is intentional CLI-style output, not request logging."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/client/utils/settings.ts",
+    "line": 12,
+    "verdict": "fp",
+    "note": "isSetting is imported and used by src/components/settings/Settings.astro:42, which the scanner did not count."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/client/components/Results/TraceRoute.tsx",
+    "line": 33,
+    "verdict": "tp",
+    "note": "actionButtons: any on the same signature disables checking for a prop that is just a rendered node and could be typed as ReactNode."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "api/redirects.js",
+    "line": 1,
+    "verdict": "fp",
+    "note": "api/*.js handlers are discovered with readdirSync and loaded with dynamic import in server.js:45 and :105, so they are never statically imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/client/utils/parse-json.ts",
+    "line": 32,
+    "verdict": "tp",
+    "note": "registry.ts:1 imports the named parseJson and nothing imports the default export, so it is a redundant second export."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/client/components/Results/SocialTags.tsx",
+    "line": 29,
+    "verdict": "tp",
+    "note": "data: any lets the social-tags payload flow untyped into the tags.* reads below; the card could declare the tag fields it renders."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "api/subdomains.js",
+    "line": 1,
+    "verdict": "fp",
+    "note": "api/*.js handlers are discovered with readdirSync and loaded with dynamic import in server.js:45 and :105, so they are never statically imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/data/checks/index.ts",
+    "line": 118,
+    "verdict": "fp",
+    "note": "relatedChecks is imported and called by src/components/check/CheckPage.astro:7 and :33."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/client/components/Results/SocialTags.tsx",
+    "line": 29,
+    "verdict": "tp",
+    "note": "actionButtons: any on the same signature disables checking for a prop that is only rendered and could be typed as ReactNode."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "api/robots-txt.js",
+    "line": 1,
+    "verdict": "fp",
+    "note": "api/*.js handlers are discovered with readdirSync and loaded with dynamic import in server.js:45 and :105, so they are never statically imported."
+  }
+]

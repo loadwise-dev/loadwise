@@ -10,6 +10,7 @@ import { cliEntryPath, packageRoot } from '../shared/package-root.js';
 import { temporarySibling, writeResolvedFileAtomic } from '../shared/system/atomic-write.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
+import { normalizeSlashes } from '../shared/system/posix-path.js';
 import { editorServerCli, editorServerVersion } from './setup-server.js';
 
 const version = '2.0.0';
@@ -107,14 +108,14 @@ function insertFirst(source: string, opening: number, item: string, indent: stri
 function patchTaskFile(directory: string, file: string, source: string, cli: string): string {
   const task = workspaceTask(directory, undefined, cli);
   if (!source.trim()) return JSON.stringify({ version, tasks: [task] }, null, 2) + '\n';
-  const parsed = ts.parseConfigFileTextToJson(file, source);
+  const parsed = ts.parseConfigFileTextToJson(normalizeSlashes(file), source);
   if (parsed.error || !isRecord(parsed.config)) throw new Error(`Expected a JSONC object in ${file}.`);
   const config = parsed.config;
   if (config.version !== undefined && config.version !== version)
     throw new Error(`Expected tasks version ${version} in ${file}.`);
   const tasks: unknown = config.tasks;
   if (tasks !== undefined && !Array.isArray(tasks)) throw new Error(`Expected a tasks array in ${file}.`);
-  const syntax = ts.parseJsonText(file, source);
+  const syntax = ts.parseJsonText(normalizeSlashes(file), source);
   const root = syntax.statements[0]?.expression;
   if (!root || !ts.isObjectLiteralExpression(root)) throw new Error(`Expected a JSONC object in ${file}.`);
   const withVersion = (text: string) =>
@@ -294,7 +295,7 @@ function workspaceRunner(directory: string, matches: (cli: string) => boolean): 
   try {
     if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return;
     if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
-    const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, 'utf8'));
+    const { config, error } = ts.parseConfigFileTextToJson(normalizeSlashes(file), fs.readFileSync(file, 'utf8'));
     if (error || config?.version !== version || !Array.isArray(config.tasks)) return;
     for (const entry of config.tasks) {
       const cli = generatedWorkspaceCli(directory, entry);

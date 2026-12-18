@@ -21,6 +21,7 @@ export const checkOptions = {
   config: { type: 'string' },
   ignore: { type: 'string', multiple: true, default: [] },
   workspace: { type: 'string', multiple: true, default: [] },
+  'report-unused-dismissals': { type: 'boolean' },
   'report-crashes': { type: 'boolean' },
 } satisfies ParseArgsOptionsConfig;
 
@@ -36,6 +37,7 @@ export const recognizedCommands = new Set([
   'fix',
   'explain',
   'report-fp',
+  'baseline',
   'lsp',
   'editor',
   'agent',

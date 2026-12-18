@@ -11,6 +11,7 @@ import { anyNodeModules } from '../shared/fixtures/fix-verification/package-stub
 import { withProgram } from '../performance/helpers.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { tempDirectory } from '../shared/temp-project.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 const typeormStub = [
   'export declare class QueryRunner {',
@@ -64,6 +65,48 @@ test('a private cleanup for the same timer property warrants verifying the insta
   assert.equal(scan(source.replace('record: Entry', 'record: Other'))[0].contextualReason, undefined);
 });
 
+test('a public cleanup through a loop variable for the same timer property warrants verifying the instance', () => {
+  const source = `
+    interface Runtime { timer: ReturnType<typeof setInterval> | null }
+    interface Other { timer: ReturnType<typeof setInterval> | null }
+    class Service {
+      private runtimes = new Map<string, Runtime>();
+      private others = new Map<string, Other>();
+      start() { for (const runtime of this.runtimes.values()) runtime.timer = setInterval(() => {}, 100); }
+      stop() { for (const runtime of this.runtimes.values()) if (runtime.timer) clearInterval(runtime.timer); }
+    }`;
+  assert.ok(scan(source)[0].contextualReason);
+  assert.equal(
+    scan(
+      source.replace(
+        'for (const runtime of this.runtimes.values()) if',
+        'for (const runtime of this.others.values()) if',
+      ),
+    )[0].contextualReason,
+    undefined,
+  );
+});
+
+test('interval-not-cleared leaves a timer whose callback exits the process, but not one that only logs', () => {
+  const exiting = `
+    function inline() { setInterval(() => process.exit(0), 1000); }
+    function named() { const stop = () => { log(); process.exit(0); }; setInterval(stop, 1000); }`;
+  assert.deepEqual(ruleIds(exiting), []);
+  const conditional = (body: string) => `function poll(alive: () => boolean) { setInterval(() => { ${body} }, 1000); }`;
+  for (const body of [
+    'if (!alive()) process.exit(0);',
+    'alive() && process.exit(0);',
+    'alive() ? 0 : process.exit(0);',
+  ])
+    assert.deepEqual(ruleIds(conditional(body)), ['interval-not-cleared']);
+  assert.deepEqual(ruleIds('function poll() { setInterval(() => console.log(1), 1000); }'), ['interval-not-cleared']);
+});
+
+test('interval-not-cleared is kept when the exit sits in a function the callback only defines', () => {
+  const nested = 'function poll() { setInterval(() => { const stop = () => process.exit(0); log(stop); }, 1000); }';
+  assert.deepEqual(ruleIds(nested), ['interval-not-cleared']);
+});
+
 function ruleIds(source: string): string[] {
   return scan(source).map(({ ruleId }) => ruleId);
 }
@@ -76,6 +119,7 @@ function lines(...rows: string[]): string {
 async function fixedHunks(context: TestContext, source: string) {
   await loadBuilders();
   const directory = tempDirectory(context, 'loadwise-leak-fix-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   const file = path.join(directory, 'main.ts');
   fs.writeFileSync(file, source);
   const [finding] = scan(source, file);
@@ -604,6 +648,7 @@ test('no fix is offered when a returned promise would outlive the finally block'
 
 test('rel --json reports a leaked file handle with a reviewable fix', (context) => {
   const directory = tempDirectory(context, 'loadwise-leak-cli-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.writeFileSync(
     path.join(directory, 'tsconfig.json'),
     JSON.stringify({

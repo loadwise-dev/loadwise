@@ -9,16 +9,26 @@ import { listProjectFiles, searchTrackedText } from '../../lib/security/files/pr
 import type { TestContext } from 'node:test';
 import type { LocatedFinding } from '../types/security.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
+import { reviewFirstOptInConfig, withReviewFirstOptIn } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const tsconfig = '{"compilerOptions":{"types":[]},"include":["*.ts"]}';
 const rootDockerfile = 'FROM node:22\nCMD ["node"]\n';
 const syntheticToken = 'ghp_' + 'q7Zr3KvX9mBw2LdT5nYc8HfJ4sGa1PeU6oIy';
 
+// The checked rules are hidden by default. A fixture's own config gains the opt-in; otherwise the repository
+// carries an opt-in config that Git never lists.
 function repository(context: TestContext, files: Record<string, string>) {
-  const root = tempProject(context, files, { isolate: false, prefix: 'loadwise-scope-' });
+  const ownConfig = 'loadwise.config.json' in files;
+  const root = tempProject(context, ownConfig ? withReviewFirstOptIn(files) : files, {
+    isolate: false,
+    prefix: 'loadwise-scope-',
+  });
   spawnSync('git', ['-C', root, 'init', '-q']);
   spawnSync('git', ['-C', root, 'add', '-f', '.']);
+  if (ownConfig) return root;
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
+  fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\nloadwise.config.json\n');
   return root;
 }
 
@@ -170,6 +180,7 @@ test('inside a monorepo the git top-level config files are checked once, without
     Dockerfile: rootDockerfile,
     'docs/Dockerfile': rootDockerfile,
     'apps/api/tsconfig.json': tsconfig,
+    'apps/api/loadwise.config.json': reviewFirstOptInConfig,
     'apps/api/a.ts': 'export const a = 1;\n',
     'apps/api/Dockerfile': rootDockerfile,
   });
@@ -315,12 +326,24 @@ test('a tracked source folder named like build output is scanned; build output a
   assert.ok(!files.includes('dist/settings.yaml'));
 });
 
+// Windows with core.symlinks=false checks a link out as a text file holding its target; Git still records mode 120000.
+test('a file Git records as a symbolic link is left out like a link on disk', (context) => {
+  const root = repository(context, { 'settings.yaml': 'name: app\n', 'static/mocha.js': '../node_modules/mocha.js' });
+  const blob = spawnSync('git', ['-C', root, 'hash-object', '-w', '--', 'static/mocha.js'], { encoding: 'utf8' });
+  spawnSync('git', ['-C', root, 'rm', '-q', '--cached', '--', 'static/mocha.js']);
+  const link = `120000,${blob.stdout.trim()},static/mocha.js`;
+  spawnSync('git', ['-C', root, 'update-index', '--add', '--cacheinfo', link]);
+  const files = listProjectFiles(root).files.map((file) => path.relative(root, file).split(path.sep).join('/'));
+  assert.deepEqual(files, ['settings.yaml']);
+});
+
 test('a project inside an examples folder keeps its security findings; its own examples stay contextual', (context) => {
   const root = path.join(tempDirectory(context, 'loadwise-examples-'), 'examples', 'app');
   const insecure =
     "import https from 'node:https';\nexport const agent = new https.Agent({ rejectUnauthorized: false });\n";
   for (const [name, text] of Object.entries({
     'package.json': '{}',
+    'loadwise.config.json': reviewFirstOptInConfig,
     'tsconfig.json': '{"compilerOptions":{"types":[]},"include":["src"]}',
     'src/agent.ts': insecure,
     'src/examples/demo.ts': insecure,

@@ -493,3 +493,34 @@ test(
     assert.ok(reports.filter((finding) => finding !== reader).every((finding) => !finding.contextualReason));
   },
 );
+
+test('json-parse-unguarded: parse context from a signature check, an awaited try call or a schema parse', () => {
+  const header = 'declare const process: any;\ndeclare function verifySignature(input: unknown): Promise<void>;\n';
+  const signed = `${header}export async function post(req: any) { const rawBody = await req.text(); await verifySignature({ rawBody }); return JSON.parse(rawBody); }`;
+  const unsigned = signed.replace('await verifySignature({ rawBody }); ', '');
+  assert.match(parse(signed)[0].contextualReason ?? '', /signature/);
+  assert.equal(parse(unsigned)[0].contextualReason, undefined);
+
+  const callback = `declare const fs: any;\ndeclare function withFile(path: string, use: (path: string) => Promise<unknown>): Promise<unknown>;
+export async function read(path: string) { try { return await withFile(path, async (file) => JSON.parse(await fs.readFile(file, 'utf8'))); } catch { return {}; } }`;
+  const unawaited = callback.replace('return await withFile', 'return withFile');
+  assert.match(parse(callback)[0].contextualReason ?? '', /awaited inside try/);
+  assert.equal(parse(unawaited)[0].contextualReason, undefined);
+
+  const schema = `declare const fs: any;\ndeclare const Manifest: { parse(value: unknown): unknown };
+export async function load(path: string) { const raw = JSON.parse(await fs.readFile(path, 'utf8')); return Manifest.parse(raw); }`;
+  const unchecked = schema.replace('Manifest.parse(raw)', 'raw');
+  assert.match(parse(schema)[0].contextualReason ?? '', /throwing schema/);
+  assert.equal(parse(unchecked)[0].contextualReason, undefined);
+});
+
+test('json-parse-unguarded: an awaited array callback does not reach the surrounding catch', () => {
+  const source = (loop: string) => `declare const fs: any;
+export async function load(paths: string[]) { try { await paths.${loop}(async (path) => { JSON.parse(await fs.readFile(path, 'utf8')); }); } catch {} }`;
+  for (const loop of ['forEach', 'map'])
+    assert.deepEqual(
+      parse(source(loop)).map((finding) => finding.contextualReason),
+      [undefined],
+      loop,
+    );
+});

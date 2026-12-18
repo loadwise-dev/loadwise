@@ -1,0 +1,7 @@
+export function Toolbar({ save }: { save: () => void }) {
+  return (
+    <form>
+      <button type="button" onClick={save}>Save</button>
+    </form>
+  );
+}

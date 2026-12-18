@@ -4,6 +4,7 @@ import path from 'node:path';
 import { findLockfile, readLockfilePackages, manifestLocation } from './lockfiles.js';
 import { findVulnerabilities, packageKey } from './osv.js';
 import { severityLevel, highestSeverity, fixedVersion, advisoryGroups } from './advisory.js';
+import { advisoryMatchesInstalled } from './fixed-version.js';
 import type { Finding } from '../../shared/types.js';
 import type { DependencyCoverage, DependencyPathTrace, Lockfile, LockfilePackage } from '../types/lockfile.js';
 import type { OsvVulnerability, VulnerabilityLookupOptions } from '../types/osv-vulnerability.js';
@@ -95,9 +96,16 @@ function buildFinding(
     severity: highestSeverity(group.map(severityLevel)),
     summary: group[0].summary,
     url: advisoryUrl + group[0].id,
+    // A locked release inside this alias group's own affected data is a known vulnerability, not a guess.
+    matchesInstalled: advisoryMatchesInstalled(group, entry.name, entry.version, entry.ecosystem),
   }));
-  const severity = highestSeverity(advisories.map((advisory) => advisory.severity));
-  const impactLevel = highestSeverity(advisories.map((advisory) => advisory.severity ?? 'medium'));
+  // A confirmed finding takes its severity and impact only from the advisories that confirm it, so an advisory
+  // whose affected data does not hold the locked version cannot raise a confirmed finding's impact.
+  const confirmedAdvisories = advisories.filter((advisory) => advisory.matchesInstalled);
+  const rated = confirmedAdvisories.length ? confirmedAdvisories : advisories;
+  const severity = highestSeverity(rated.map((advisory) => advisory.severity));
+  const impactLevel = highestSeverity(rated.map((advisory) => advisory.severity ?? 'medium'));
+  const partlyConfirmed = confirmedAdvisories.length > 0 && confirmedAdvisories.length < advisories.length;
   const fixed = fixedVersion(vulnerabilities, entry.name, entry.version, entry.ecosystem);
   const aliases = [...new Set(entry.declarations.map(({ name }) => name).filter((name) => name !== entry.name))];
   const location = (entry.direct && manifestLocation(entry.declarations)) || {
@@ -107,7 +115,7 @@ function buildFinding(
   const ids = advisories.map(({ id }) => id).join(', ');
   const message =
     `${entry.name}@${entry.version} has ${advisories.length} known ${advisories.length === 1 ? 'vulnerability' : 'vulnerabilities'} ` +
-    `(${ids}), highest known severity ${severity ?? 'unknown'}. ${fixAdvice(entry, aliases, fixed, lockfile)}`;
+    `(${ids}), highest ${partlyConfirmed ? 'confirmed' : 'known'} severity ${severity ?? 'unknown'}. ${fixAdvice(entry, aliases, fixed, lockfile)}`;
   const packageDetails = {
     name: entry.name,
     version: entry.version,
@@ -128,8 +136,19 @@ function buildFinding(
     impactLevel,
     package: packageDetails,
     fixedVersion: fixed,
-    advisories: advisories.map((advisory) => ({ ...advisory, severity: advisory.severity ?? 'unknown' })),
+    advisories: advisories.map(({ matchesInstalled: _matchesInstalled, ...advisory }) => ({
+      ...advisory,
+      severity: advisory.severity ?? 'unknown',
+    })),
   };
+  // A confirmed finding stays in the default output; an unparsable version or range leaves it hidden by the strict
+  // default.
+  if (confirmedAdvisories.length) {
+    finding.confidence = 'confirmed';
+    finding.confidenceReason = partlyConfirmed
+      ? `The locked version ${entry.version} is inside the affected versions of ${confirmedAdvisories.map(({ id }) => id).join(', ')}; the other advisories do not establish it.`
+      : `The locked version ${entry.version} is inside the advisory's affected versions.`;
+  }
   const traces = entry.dependencyPathTraces;
   if (traces?.length) {
     deferPathField(finding, 'message', () => {

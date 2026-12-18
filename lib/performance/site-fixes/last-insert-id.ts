@@ -119,7 +119,7 @@ function resolvesLikeNode(sourceFile: SourceFile, load: SiteFixInput['load']): b
 }
 
 function compilerOptionsNeedExtensions(configFile: string, text: string): boolean {
-  const parsed: unknown = ts.parseConfigFileTextToJson(configFile, text).config;
+  const parsed: unknown = ts.parseConfigFileTextToJson(normalizeSlashes(configFile), text).config;
   const options = isRecord(parsed) ? parsed.compilerOptions : undefined;
   if (!isRecord(options)) return false;
   return [options.module, options.moduleResolution].some(

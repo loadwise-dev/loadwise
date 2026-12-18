@@ -589,3 +589,33 @@ async function run() { return hashSync('sample', 10); }
 export { result };`,
   );
 });
+
+test('a sync call in an existing async map callback is rewritten for review, as the writes overlap', (context) => {
+  const [finding] = fixesFor(
+    context,
+    fsRule,
+    `import fs from 'node:fs';
+export async function saveAll(items: { path: string; body: string }[]) {
+  await Promise.all(items.map(async (item) => {
+    fs.writeFileSync(item.path, item.body);
+  }));
+}`,
+  );
+  assert.ok(finding, 'rule should report');
+  assert.equal(finding.fix?.requiresReview, true);
+});
+
+test('a sync call in a for-of loop of an async function stays a safe fix', (context) => {
+  const [finding] = fixesFor(
+    context,
+    fsRule,
+    `import fs from 'node:fs';
+export async function saveAll(items: { path: string; body: string }[]) {
+  for (const item of items) {
+    fs.writeFileSync(item.path, item.body);
+  }
+}`,
+  );
+  assert.ok(finding?.fix, 'rule should report a fix');
+  assert.notEqual(finding.fix.requiresReview, true);
+});

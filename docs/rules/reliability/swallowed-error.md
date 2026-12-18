@@ -20,7 +20,9 @@ An empty catch at the end of a function is accepted when the `try` ends with a v
 
 The rule is meant for authored source, so it skips copied bundles: static assets, vendored and compiled directories, and JavaScript files with a bundle banner. A bundle banner is a leading `/*! For license information please see <name>.LICENSE.txt */` comment, or a `/*!` or `@license` comment that starts with a name and version number. A plain license comment, or one that only mentions license information, is not enough to skip a file.
 
-Use `--include-contextual` to review lower-priority cases such as a rejection observer that still forwards the original promise, optional warmup, or logged cache cleanup after a successful operation. Check that callers still see the original failure and that stale data is acceptable.
+Use `--all-findings` to review lower-priority cases such as a rejection observer that still forwards the original promise, optional warmup, or logged cache cleanup after a successful operation. Check that callers still see the original failure and that stale data is acceptable.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Example from the editor
 

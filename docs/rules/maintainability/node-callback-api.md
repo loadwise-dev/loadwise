@@ -19,6 +19,8 @@ A call such as `fs.readFile(path, 'utf8', (err, text) => ...)`, `dns.lookup(host
 
 It stays quiet for `fs/promises` and `fs.promises`, sync forms, calls whose result is kept, calls without an inline function as the last argument, callbacks that pass their error to the enclosing function's own callback (such as a custom `lookup` hook for an http agent, which must keep the callback contract), `fs.exists` (reported by [deprecated-node-api](deprecated-node-api.md)) and `child_process.exec`/`execFile`, whose callback is often used to read the output of a failed command.
 
+This rule is hidden by default because it is often wrong without project context that Loadwise cannot see. Show its findings with `--all-findings`, or set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review
 
 Use `node:fs/promises` or `node:dns/promises`, or wrap a crypto or zlib function once with `util.promisify`, then `await` it inside `try`/`catch`:

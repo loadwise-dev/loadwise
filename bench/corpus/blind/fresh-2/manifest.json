@@ -1,0 +1,54 @@
+{
+  "repos": [
+    {
+      "name": "uptime-kuma",
+      "url": "https://github.com/louislam/uptime-kuma.git",
+      "commit": "43ee942d84296e34a64399821987b7abe77d9356"
+    },
+    {
+      "name": "lrunlin-blog",
+      "url": "https://github.com/Lrunlin/blog.git",
+      "commit": "55dc39c6c74e922faa59451c4041b590cb88de84"
+    },
+    {
+      "name": "devterms",
+      "url": "https://github.com/aelew/devterms.git",
+      "commit": "60a285a308a36baba4b77b582898ca7226ba633a"
+    },
+    {
+      "name": "dokploy",
+      "url": "https://github.com/Dokploy/dokploy.git",
+      "commit": "baa65162a0b15f4e1930114d24496f05ad0ab0db"
+    },
+    {
+      "name": "nest-admin",
+      "url": "https://github.com/buqiyuan/nest-admin.git",
+      "commit": "40be7066d14141783a952c9b24693bb428fee15f"
+    },
+    {
+      "name": "express-session",
+      "url": "https://github.com/expressjs/session.git",
+      "commit": "30e5f8ad74e16dd7edb512cad03d1d92ce394ee0"
+    },
+    {
+      "name": "koa-session",
+      "url": "https://github.com/koajs/session.git",
+      "commit": "968ae94b8a1f3f8ed53cb1e6dbab1c1c6704329f"
+    },
+    {
+      "name": "ink",
+      "url": "https://github.com/vadimdemedes/ink.git",
+      "commit": "011b1d1eea07ef16cfd0c2c8e1e8ef45ef03f098"
+    },
+    {
+      "name": "h3",
+      "url": "https://github.com/h3js/h3.git",
+      "commit": "ce221eac342d83b63cc7e731f4aac569b9154751"
+    },
+    {
+      "name": "web-check",
+      "url": "https://github.com/Lissy93/web-check.git",
+      "commit": "e2421fa49ac55b9f6f5fa5695948f66a12f6c85b"
+    }
+  ]
+}

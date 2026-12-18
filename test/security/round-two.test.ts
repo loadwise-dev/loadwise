@@ -8,6 +8,12 @@ import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import type { SecReport } from '../types/security.js';
 import { tempProject } from '../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 interface BaselineFile {
   pillars: Record<string, { findings: Finding[] }>;
@@ -16,7 +22,7 @@ interface BaselineFile {
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 function fixture(context: TestContext) {
-  return tempProject(
+  return optedInProject(
     context,
     {
       'tsconfig.json': '{"files":["app.ts"]}',
@@ -86,6 +92,8 @@ test('unattended security fixes leave ValidationPipe whitelisting for individual
 
 test('combined and standalone security reports honor workspace selection for file checks', (context) => {
   const directory = fixture(context);
+  // Default visibility: the Dockerfile finding is hidden, so --include-contextual lists it and it never counts.
+  fs.rmSync(path.join(directory, 'loadwise.config.json'));
   fs.writeFileSync(path.join(directory, 'package.json'), '{"workspaces":["packages/*"]}');
   for (const name of ['first', 'second']) {
     const workspace = path.join(directory, 'packages', name);
@@ -99,7 +107,16 @@ test('combined and standalone security reports honor workspace selection for fil
     ['check', '--only', 'perf,sec'],
     ['check', '--only', 'sec'],
   ]) {
-    const runResult = run(directory, ...args, '--workspace', 'first', '--json', '--fail-on', 'contract');
+    const runResult = run(
+      directory,
+      ...args,
+      '--workspace',
+      'first',
+      '--json',
+      '--include-contextual',
+      '--fail-on',
+      'contract',
+    );
     assert.equal(runResult.status, 0, runResult.stderr);
     const { security }: { security: SecReport } = JSON.parse(runResult.stdout);
     assert.equal(security.scannedFiles, 1);

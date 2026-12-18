@@ -12,6 +12,7 @@ import type { FixableFinding } from '../types/findings.js';
 import type { FileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { quoteArgument } from '../../lib/shared/system/shell-argument.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
 import { tempDirectory } from './temp-project.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -19,7 +20,7 @@ const example = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
 
 function project(context: TestContext, files: FileMap) {
   const directory = tempDirectory(context, 'loadwise-combined-fix-');
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, text] of Object.entries(withReviewFirstOptIn(files))) {
     const file = path.join(directory, name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
@@ -704,7 +705,7 @@ test('a failed file replacement preserves previous file contents and cleans up s
   assert.throws(() => applyBulkFixes(edits, directory), /replacement failed/);
   assert.equal(read('first.txt'), 'one');
   assert.equal(read('second.txt'), 'two');
-  assert.deepEqual(fs.readdirSync(directory).sort(), ['first.txt', 'second.txt']);
+  assert.deepEqual(fs.readdirSync(directory).sort(), ['first.txt', 'loadwise.config.json', 'second.txt']);
 });
 
 test('transient EPERM errors during file replacement are retried before succeeding', (context) => {

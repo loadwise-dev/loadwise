@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { reviewFirstOptInConfig } from '../show-review-first.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +46,8 @@ function terminalFixture(context: TestContext) {
     fs.writeFileSync(path.join(directory, 'package.json'), '{}');
     fs.writeFileSync(path.join(directory, 'tsconfig.json'), '{"files":["entry.ts"]}');
     fs.writeFileSync(path.join(directory, 'entry.ts'), source);
+    // `fix` has no --include-contextual option, so the review-first rules in the sample are shown by config.
+    fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
     return directory;
   }
 

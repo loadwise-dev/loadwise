@@ -151,6 +151,7 @@ test('does not report work in an uncalled local helper of a transaction callback
 });
 
 import { scanWithFixes, onlyChange, requireOnlyChange } from '../site-fix-helpers.js';
+import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
 
 const fixHeader = ["import { DataSource } from 'typeorm';", 'declare const dataSource: DataSource;'];
 
@@ -283,6 +284,7 @@ test('fix --yes leaves both sides of a transaction boundary intact', (context) =
     'globals.d.ts': 'declare function fetch(url: string, options: { signal: AbortSignal }): Promise<{ ok: boolean }>;',
     'node_modules/typeorm/index.d.ts': files['node_modules/typeorm/index.d.ts'],
     'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', types: [] }, include: ['*.ts'] }),
+    'loadwise.config.json': reviewFirstOptInConfig,
   });
   const cli = path.join(import.meta.dirname, '../../../bin/loadwise.js');
   const result = spawnSync(process.execPath, [cli, 'fix', '--yes'], { cwd: root, encoding: 'utf8' });

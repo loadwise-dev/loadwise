@@ -8,6 +8,12 @@ import type { TestContext } from 'node:test';
 import type { Finding } from '../../../lib/shared/types.js';
 import { proveBarrelSubpaths, readSource } from '../../../lib/performance/frontend/barrel-subpaths.js';
 import { tempProject } from '../../shared/temp-project.js';
+import { withReviewFirstOptIn } from '../../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const tsconfig = JSON.stringify({
@@ -27,8 +33,10 @@ function run(root: string, args: readonly string[], env: NodeJS.ProcessEnv = {})
 
 function performanceFindings(root: string): Finding[] {
   const result = run(root, ['perf', '-p', 'tsconfig.json', '--json', '--include-contextual']);
-  assert.equal(result.status, 1, result.stderr);
   const report: { findings: Finding[] } = JSON.parse(result.stdout);
+  // Listed contextual findings never count toward the exit code.
+  const counted = report.findings.some((finding) => !finding.contextualReason);
+  assert.equal(result.status, counted ? 1 : 0, result.stderr);
   return report.findings;
 }
 
@@ -75,7 +83,7 @@ function barrelProject(
 ) {
   const source =
     'import { debounce as delay, /* keep this note */ throttle as limit, type Timing as Options, type "Other-Timing" as OtherOptions } from "lodash";\nexport { delay, limit };\nexport type { Options, OtherOptions };\n';
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'package.json': packageJson,
     'tsconfig.json': tsconfig,
     'widget.tsx': source,
@@ -158,7 +166,7 @@ test('barrel preview skips resolution for runtime re-exports of unrelated names'
 
 test('barrel preview respects explicit runtime exports and defers ambiguous stars', (context) => {
   const source = 'import { format as formatDate, parse as parseDate } from "date-fns";\n';
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'package.json': packageJson,
     'widget.tsx': source,
     'node_modules/date-fns/package.json': JSON.stringify({
@@ -199,7 +207,7 @@ test('barrel preview respects explicit runtime exports and defers ambiguous star
 test('barrel preview checks the emitted import condition under Preserve and Bundler', (context) => {
   const source = 'import { format as formatDate } from "date-fns";\n';
   const packageFolder = 'node_modules/date-fns';
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'package.json': packageJson,
     'widget.tsx': source,
     [`${packageFolder}/index.js`]: 'export { format } from "date-fns/internal-format";\n',
@@ -233,7 +241,7 @@ test('barrel preview checks the emitted import condition under Preserve and Bund
 });
 
 test('list tracking previews use explicit item IDs and preserve existing directives', (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'package.json': packageJson,
     'tsconfig.json': tsconfig,
     'component.ts': [
@@ -290,7 +298,7 @@ test('list tracking previews use explicit item IDs and preserve existing directi
 });
 
 test('Vue-only projects report previews through standalone and combined scans', (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'View.vue': '<template><span v-for="item of items" v-bind:id="item.id" /></template>',
   });
   const combined = run(root, ['perf', '--with=a11y', '--json']);
@@ -333,7 +341,7 @@ test('Vue-only projects report previews through standalone and combined scans', 
 });
 
 test('Vue tracking reports honor review comments on the same or previous line', (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'View.vue': [
       '<template>',
       '  <!-- loadwise-reviewed vue-v-for-missing-key -- previous line -->',
@@ -366,7 +374,7 @@ test('Vue tracking reports honor review comments on the same or previous line', 
 });
 
 test('Vue tracking defers when object bindings or dynamic arguments could supply a key', (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'View.vue': [
       '<template>',
       '  <div v-for="row in rows" v-bind="{ key: row.id }" />',
@@ -388,7 +396,7 @@ test('Vue tracking defers when object bindings or dynamic arguments could supply
 });
 
 test('explicit Vue scans keep project-wide schema and security findings out of scope', (context) => {
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'View.vue': '<template><span v-for="item of items" :id="item.id" /></template>',
     'prisma/schema.prisma': [
       'datasource db {',
@@ -425,7 +433,7 @@ test('explicit Vue scans keep project-wide schema and security findings out of s
 });
 
 test('barrel proofs evict old parses as new package paths are visited', (context) => {
-  const root = tempProject(context, { 'index.js': 'export {};' });
+  const root = optedInProject(context, { 'index.js': 'export {};' });
   const firstPath = path.join(root, 'index.js');
   const first = readSource(firstPath);
   assert.ok(first);
@@ -439,7 +447,7 @@ test('barrel proofs evict old parses as new package paths are visited', (context
 });
 
 test('barrel proofs reuse the parse of an unchanged package file and parse it again after any change', (context) => {
-  const root = tempProject(context, { 'index.js': 'export { a } from "./a.js";\n' });
+  const root = optedInProject(context, { 'index.js': 'export { a } from "./a.js";\n' });
   const barrelFile = path.join(root, 'index.js');
   const first = readSource(barrelFile);
   assert.ok(first);

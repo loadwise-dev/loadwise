@@ -334,6 +334,75 @@ function logsRejection(callback: ArrowFunction | FunctionExpression): boolean {
   });
 }
 
+// `logger.error('failed', { err })` hands the rejection to the logger inside a context object.
+function logsRejectionInContext(callback: ArrowFunction | FunctionExpression): boolean {
+  const error = callback.parameters[0]?.name;
+  if (!error || !ts.isIdentifier(error) || ts.isBlock(callback.body)) return false;
+  const logger = withoutWrappers(callback.body);
+  if (!ts.isCallExpression(logger)) return false;
+  return logger.arguments.some(
+    (argument) =>
+      ts.isObjectLiteralExpression(argument) &&
+      argument.properties.some(
+        (property) =>
+          (ts.isShorthandPropertyAssignment(property) && property.name.text === error.text) ||
+          (ts.isPropertyAssignment(property) &&
+            ts.isIdentifier(property.initializer) &&
+            property.initializer.text === error.text),
+      ),
+  );
+}
+
+// A detached task (not awaited, not returned) that logs its own rejection is the usual shape of
+// secondary bookkeeping, but only the author knows whether the caller needs its result.
+function detachedTaskLogsFailure(call: CallExpression, callback: ArrowFunction | FunctionExpression): boolean {
+  if (!logsRejection(callback) && !logsRejectionInContext(callback)) return false;
+  const statement = outermostExpression(call).parent;
+  return ts.isExpressionStatement(statement) && enclosingFunction(statement) !== undefined;
+}
+
+const resourceReleaseMethods = new Set(['cancel', 'close', 'destroy', 'release', 'disconnect']);
+// Streams, sockets and handles whose release only frees the resource. `subscription.cancel()` or
+// `order.close()` can be a business operation whose failure matters, so other receivers stay reported.
+const resourceTypes = new Set([
+  'ReadableStream',
+  'ReadableStreamDefaultReader',
+  'ReadableStreamBYOBReader',
+  'WritableStream',
+  'WritableStreamDefaultWriter',
+  'Readable',
+  'Writable',
+  'Duplex',
+  'Transform',
+  'Socket',
+  'WebSocket',
+  'FileHandle',
+  'PoolClient',
+]);
+const resourceReceiverName = /(?:reader|writer|stream|socket|filehandle)$/i;
+
+function isResourceReceiver(receiver: Expression, checker?: CheckerAdapter): boolean {
+  const target = withoutWrappers(receiver);
+  if (ts.isIdentifier(target) && resourceReceiverName.test(target.text)) return true;
+  try {
+    return resourceTypes.has(checker?.getTypeAtLocation(target).getSymbol()?.name ?? '');
+  } catch {
+    return false;
+  }
+}
+
+// `await reader.cancel().catch(() => {})` releases a stream or socket whose result was already obtained.
+function releasesResource(receiver: Expression, checker?: CheckerAdapter): boolean {
+  const call = withoutWrappers(receiver);
+  if (!ts.isCallExpression(call) || call.arguments.length) return false;
+  const callee = withoutWrappers(call.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    resourceReleaseMethods.has(callee.name.text) &&
+    isResourceReceiver(callee.expression, checker)
+  );
+}
+
 function rejectionCallback(call: CallExpression, method: string): ArrowFunction | FunctionExpression | undefined {
   if (method !== 'catch' && method !== 'then') return;
   const callback = call.arguments[method === 'catch' ? 0 : 1];
@@ -372,6 +441,7 @@ export function swallowedRejection(
   if (hasExplanatoryLeadingComment(sourceFile, callback.pos) || hasExplanatoryLeadingComment(sourceFile, receiver.end))
     return;
   if (!isRejectionHandler(receiver, checker)) return;
+  if (kind === 'empty' && node.expression.name.text === 'catch' && releasesResource(receiver, checker)) return;
   if (node.expression.name.text === 'catch' && ts.isBlock(callback.body) && handlesRejection(node, receiver, checker))
     return;
   const position = sourceFile.getLineAndCharacterOfPosition(callback.getStart(sourceFile));
@@ -381,6 +451,10 @@ export function swallowedRejection(
     column: position.character + 1,
     ruleId: 'swallowed-error',
     message: (kind === 'empty' ? 'This catch callback is empty.' : 'This catch callback only logs the error.') + advice,
-    contextualReason: rejectionContext(node, receiver, checker),
+    contextualReason:
+      rejectionContext(node, receiver, checker) ??
+      (kind === 'logs' && detachedTaskLogsFailure(node, callback)
+        ? 'This detached task logs its own failure. Verify that the caller does not depend on its result.'
+        : undefined),
   };
 }

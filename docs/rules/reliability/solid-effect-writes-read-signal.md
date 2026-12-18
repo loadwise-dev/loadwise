@@ -20,6 +20,8 @@ Not reported: a write inside an `if`, a loop or a callback; a write that a `retu
 
 Only callbacks passed to recognised Solid setters contribute reads from a function argument. This excludes reads in deferred callbacks, within `untrack` or after a setter updater has suspended. For `createMemo(compute, initialValue, options)`, the third argument controls equality. Literal Solid 1.x effect initial values can include object properties with quoted and numeric keys.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Derive the value with `createMemo` instead of copying it into another signal, read it with `untrack`, or guard the write so it settles.

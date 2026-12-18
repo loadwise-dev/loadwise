@@ -4,6 +4,7 @@ import { hasEffectDestroyedFreshNodeCleanup, isStoredReceiverAlias } from './eff
 import { isFixedEmitterLoop, visitsChildPipes } from './fixed-emitter-loop.js';
 import { isFreshLoopSocket } from './fresh-loop-socket.js';
 import { isFreshMappedElement } from './fresh-mapped-elements.js';
+import { isRequestOwnedReadStream, isRequestOwnedStreamCall } from './request-owned-streams.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { isRequestLocalEmitter } from './request-local-emitters.js';
 import { isFrameworkUnmountHook } from '../frontend/lifecycle-frameworks.js';
@@ -20,7 +21,6 @@ import {
   ARRAY_LOOP_METHODS,
   containsMatchingNode,
   enclosingLoop,
-  identifiersByName,
   isGlobalMethodCall,
   valueSymbol,
 } from './phase5-ast.js';
@@ -33,10 +33,10 @@ import type {
   Node,
   PropertyAccessExpression,
   SourceFile,
-  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
 
+const REACT_EFFECT_HOOKS = new Set(['useEffect', 'useLayoutEffect']);
 const EVENT_ADD_METHODS = new Set(['on', 'addListener', 'addEventListener']);
 const EVENT_REMOVE_METHODS = new Set(['off', 'removeListener', 'removeEventListener', 'removeAllListeners']);
 const UNMOUNT_HOOKS = new Set(['onBeforeUnmount', 'onUnmounted']);
@@ -98,6 +98,7 @@ function isSameEvent(cleanEvent: Expression, regEvent: Expression): boolean {
     : cleanupEvent.getText() === registrationEvent.getText();
 }
 
+const DERIVING_LIST_METHODS = new Set(['map', 'flatMap', 'filter']);
 const MAX_ALIAS_HOPS = 3;
 
 // Follows `const alias = value` a few steps, so `const bus = emitter` and `emitter` compare as one emitter.
@@ -164,7 +165,17 @@ function matchesCleanupTarget(
   const cleanupHandler = ts.skipOuterExpressions(cleanHandler);
   const registrationHandler = ts.skipOuterExpressions(regHandler);
   if (ts.isArrowFunction(registrationHandler) || ts.isFunctionExpression(registrationHandler)) return false;
+  // `this.onData.bind(this)` makes a new function on every call, so matching text removes nothing.
+  if (isBindCall(registrationHandler)) return false;
   return cleanupHandler.getText() === registrationHandler.getText();
+}
+
+function isBindCall(expression: Expression): boolean {
+  return (
+    ts.isCallExpression(expression) &&
+    ts.isPropertyAccessExpression(expression.expression) &&
+    expression.expression.name.text === 'bind'
+  );
 }
 
 function hasUnmountCleanup(
@@ -201,6 +212,21 @@ function isLiteralList(node: Expression | undefined): boolean {
     value !== undefined &&
     ts.isArrayLiteralExpression(value) &&
     value.elements.every((element) => ts.isStringLiteralLike(element) || ts.isNumericLiteral(element))
+  );
+}
+
+// `['a', 'b'].flatMap((name) => [name + '.hot', name + '.cold'])`: computed once from literals, so it is as
+// fixed as the literal list it starts from.
+function isDerivedLiteralList(node: Expression | undefined): boolean {
+  const value = unwrapExpression(node);
+  if (value === undefined || isLiteralList(value)) return value !== undefined;
+  if (!ts.isCallExpression(value) || !ts.isPropertyAccessExpression(value.expression)) return false;
+  const [callback] = value.arguments;
+  return (
+    DERIVING_LIST_METHODS.has(value.expression.name.text) &&
+    value.arguments.length === 1 &&
+    ts.isArrowFunction(callback) &&
+    isDerivedLiteralList(value.expression.expression)
   );
 }
 
@@ -267,7 +293,7 @@ function isConstantList(expression: Expression, checker: CheckerAdapter): boolea
     const list = declaration.parent;
     if ((list.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
     if (list.parent.parent === sourceFile && !hasModuleSyntax(sourceFile)) return false;
-    if (declaration.getSourceFile() !== sourceFile || !isLiteralList(declaration.initializer)) return false;
+    if (declaration.getSourceFile() !== sourceFile || !isDerivedLiteralList(declaration.initializer)) return false;
     if (
       ts.isVariableStatement(list.parent) &&
       list.parent.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
@@ -317,172 +343,7 @@ function repeatingLoop(node: Node, checker: CheckerAdapter): Node | undefined {
   return loop;
 }
 
-const READ_STREAM_LOCAL_METHODS = new Set(['on', 'addListener', 'once', 'destroy', 'pipe']);
-const TEARDOWN_EVENTS = new Set(['close', 'aborted']);
-const TEARDOWN_SUBSCRIBE_METHODS = new Set(['on', 'once', 'addListener']);
-
-function directMemberCall(node: Node | undefined): CallExpression | undefined {
-  return node && ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) ? node.expression : undefined;
-}
-
-function destroyCallbackTarget(callback: Node): Identifier | undefined {
-  if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return;
-  const body = callback.body;
-  const destroy = ts.isBlock(body)
-    ? body.statements.length === 1 && directMemberCall(body.statements[0])
-    : ts.isCallExpression(body) && body;
-  if (
-    !destroy ||
-    destroy.questionDotToken ||
-    destroy.arguments.length ||
-    !ts.isPropertyAccessExpression(destroy.expression)
-  )
-    return;
-  const target = destroy.expression;
-  if (!target.questionDotToken && target.name.text === 'destroy' && ts.isIdentifier(target.expression))
-    return target.expression;
-}
-
-function isDisconnectHelperBody(callee: Identifier, checker: CheckerAdapter): boolean {
-  let symbol = valueSymbol(callee, checker);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-  const declaration = symbol?.valueDeclaration;
-  const fn =
-    declaration && ts.isFunctionLike(declaration)
-      ? declaration
-      : declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
-        ? unwrapExpression(declaration.initializer)
-        : undefined;
-  if (!fn || !ts.isFunctionLike(fn) || !('body' in fn) || !fn.body || fn.parameters.length < 2) return false;
-  const body = fn.body;
-  const targetParam = fn.parameters[0].name;
-  const destroyParam = fn.parameters[1].name;
-  if (!ts.isIdentifier(targetParam) || !ts.isIdentifier(destroyParam)) return false;
-  const targetSymbol = valueSymbol(targetParam, checker);
-  const destroySymbol = valueSymbol(destroyParam, checker);
-  if (!targetSymbol || !destroySymbol) return false;
-  return containsMatchingNode(
-    body,
-    (node) => {
-      if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
-      const access = node.expression;
-      if (!TEARDOWN_SUBSCRIBE_METHODS.has(access.name.text) || !ts.isIdentifier(access.expression)) return false;
-      if (valueSymbol(access.expression, checker) !== targetSymbol) return false;
-      const [event, cb] = node.arguments;
-      if (!event || !ts.isStringLiteralLike(event) || !TEARDOWN_EVENTS.has(event.text) || !cb) return false;
-      return containsMatchingNode(
-        cb,
-        (inner) =>
-          ts.isCallExpression(inner) &&
-          ts.isIdentifier(inner.expression) &&
-          valueSymbol(inner.expression, checker) === destroySymbol,
-        false,
-      );
-    },
-    false,
-  );
-}
-
-function requestTeardownDestination(
-  statement: Node,
-  handler: NonNullable<ReturnType<typeof enclosingRequestHandler>>,
-  checker: CheckerAdapter,
-): Identifier | undefined {
-  const condition = ts.isIfStatement(statement) ? unwrapExpression(statement.expression) : undefined;
-  const cleanup = directMemberCall(statement) ?? (condition && ts.isCallExpression(condition) ? condition : undefined);
-  if (!cleanup || cleanup.questionDotToken) return;
-  const callee = cleanup.expression;
-  if (ts.isPropertyAccessExpression(callee) && !callee.questionDotToken && callee.name.text === 'once') {
-    const [event, callback] = cleanup.arguments;
-    if (!event || !ts.isStringLiteralLike(event) || !callback || !ts.isIdentifier(callee.expression)) return;
-    const owner = valueSymbol(callee.expression, checker)?.valueDeclaration;
-    if (!owner || (owner !== handler.parameters[0] && owner !== handler.parameters[1])) return;
-    if (event.text !== 'close' && (event.text !== 'aborted' || owner !== handler.parameters[0])) return;
-    return destroyCallbackTarget(callback);
-  }
-  if (ts.isIdentifier(callee) && cleanup.arguments.length >= 2) {
-    const [ownerArg, callback] = cleanup.arguments;
-    if (!ownerArg || !ts.isIdentifier(ownerArg) || !callback) return;
-    const owner = valueSymbol(ownerArg, checker)?.valueDeclaration;
-    if (!owner || (owner !== handler.parameters[0] && owner !== handler.parameters[1])) return;
-    if (!isDisconnectHelperBody(callee, checker)) return;
-    return destroyCallbackTarget(callback);
-  }
-}
-
-function enclosingChainedStatement(call: CallExpression): Node {
-  let current: Node = call;
-  while (
-    ts.isPropertyAccessExpression(current.parent) &&
-    current.parent.expression === current &&
-    ts.isCallExpression(current.parent.parent) &&
-    current.parent.parent.expression === current.parent
-  ) {
-    current = current.parent.parent;
-  }
-  return current.parent;
-}
-
-function isRequestOwnedReadStream(
-  call: CallExpression,
-  declaration: VariableDeclaration,
-  receiver: Identifier,
-  handler: NonNullable<ReturnType<typeof enclosingRequestHandler>>,
-  checker: CheckerAdapter,
-): boolean {
-  const body = handler.body;
-  const statement = declaration.parent.parent;
-  const registrationStatement = enclosingChainedStatement(call);
-  if (
-    !ts.isBlock(body) ||
-    !ts.isVariableStatement(statement) ||
-    statement.parent !== body ||
-    !ts.isExpressionStatement(registrationStatement) ||
-    registrationStatement.parent !== body
-  )
-    return false;
-  const start = body.statements.indexOf(statement);
-  const registration = body.statements.indexOf(registrationStatement);
-  if (start < 0 || registration <= start) return false;
-  const symbol = valueSymbol(receiver, checker);
-  const hasTeardown = body.statements.slice(start + 1, registration).some((candidate) => {
-    const target = requestTeardownDestination(candidate, handler, checker);
-    return target !== undefined && valueSymbol(target, checker) === symbol;
-  });
-  if (!hasTeardown) return false;
-  return (identifiersByName(body).get(receiver.text) ?? []).every((reference) => {
-    if (reference === declaration.name || valueSymbol(reference, checker) !== symbol) return true;
-    const member = reference.parent;
-    if (
-      !ts.isPropertyAccessExpression(member) ||
-      member.expression !== reference ||
-      !READ_STREAM_LOCAL_METHODS.has(member.name.text)
-    )
-      return false;
-    const use = member.parent;
-    if (!ts.isCallExpression(use) || use.expression !== member) return false;
-    const terminal = enclosingChainedStatement(use);
-    return ts.isExpressionStatement(terminal) || (ts.isArrowFunction(use.parent) && use.parent.body === use);
-  });
-}
-
-function isRequestOwnedStreamCall(
-  callee: PropertyAccessExpression,
-  call: CallExpression,
-  handler: NonNullable<ReturnType<typeof enclosingRequestHandler>>,
-  checker: CheckerAdapter,
-): boolean {
-  const receiver = callee.expression;
-  if (!ts.isIdentifier(receiver)) return false;
-  const declaration = valueSymbol(receiver, checker)?.valueDeclaration;
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isVariableStatement(declaration.parent.parent))
-    return false;
-  if ((declaration.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
-  const init = declaration.initializer ? unwrapExpression(declaration.initializer) : undefined;
-  const callInit = init && ts.isAwaitExpression(init) ? unwrapExpression(init.expression) : init;
-  if (!callInit || !ts.isCallExpression(callInit)) return false;
-  return isRequestOwnedReadStream(call, declaration, receiver, handler, checker);
-}
+const TERMINAL_EVENTS = new Set(['close', 'end', 'finish']);
 
 function isFreshReceiver(
   callee: PropertyAccessExpression,
@@ -530,6 +391,50 @@ function isFreshReceiver(
     handler !== undefined &&
     ts.findAncestor(call, ts.isFunctionLike) === handler &&
     ts.findAncestor(declaration, ts.isFunctionLike) === handler
+  );
+}
+
+// Whether `expression` reads a binding declared inside `loop`, such as the loop variable, so a call like
+// `open(id)` can return a different emitter each iteration. `getSharedBus()` cannot show that.
+function readsIterationBinding(expression: Expression, loop: Node, checker: CheckerAdapter): boolean {
+  return containsMatchingNode(expression, (node) => {
+    if (!ts.isIdentifier(node)) return false;
+    const declaration = valueSymbol(node, checker)?.valueDeclaration;
+    return (
+      declaration !== undefined &&
+      declaration.getSourceFile() === loop.getSourceFile() &&
+      declaration.pos >= loop.pos &&
+      declaration.end <= loop.end
+    );
+  });
+}
+
+// `close`, `end` and `finish` fire once and retire the emitter, so a listener for one on an emitter this
+// iteration obtained for itself goes away with that emitter. Only a constructor or a call fed by the
+// iteration shows the emitter is the iteration's own rather than one shared instance.
+function isTerminalListenerOnLoopLocal(
+  callee: PropertyAccessExpression,
+  call: CallExpression,
+  loop: Node | undefined,
+  hook: Node | undefined,
+  checker: CheckerAdapter,
+): boolean {
+  const receiver = callee.expression;
+  const [event] = call.arguments;
+  if (!loop || hook || !ts.isIdentifier(receiver) || !event || !ts.isStringLiteralLike(event)) return false;
+  if (!TERMINAL_EVENTS.has(event.text)) return false;
+  const declaration = valueSymbol(receiver, checker)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
+  if ((declaration.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
+  if (enclosingLoop(declaration) !== loop) return false;
+  const allocation = unwrapExpression(declaration.initializer);
+  const allocatedCall =
+    allocation && ts.isAwaitExpression(allocation) ? unwrapExpression(allocation.expression) : allocation;
+  if (!allocatedCall) return false;
+  if (ts.isNewExpression(allocatedCall)) return true;
+  return (
+    ts.isCallExpression(allocatedCall) &&
+    allocatedCall.arguments.some((argument) => readsIterationBinding(argument, loop, checker))
   );
 }
 
@@ -587,46 +492,115 @@ function isBoundedLoopRegistration(
   );
 }
 
+// A class registers in one method and removes the same event and handler in another (`init` and `reset`).
+function isRemovedByOtherClassMember(call: CallExpression, checker: CheckerAdapter): boolean {
+  const context = thisClassMember(call);
+  if (!context) return false;
+  return context.owner.members.some(
+    (member) =>
+      member !== context.member &&
+      ts.isMethodDeclaration(member) &&
+      member.body !== undefined &&
+      hasListenerCleanup(member.body, call, true, checker),
+  );
+}
+
 function isRequestScopedEmitter(callee: PropertyAccessExpression): boolean {
   return ts.isIdentifier(callee.expression) && REQUEST_SCOPED_EMITTERS.has(callee.expression.text);
+}
+
+// `useEffect(() => { ... }, [])` with no cleanup of any kind: the callback runs once when the component mounts.
+// A cleanup that fails to remove this listener is a different bug and stays firm.
+function runsOncePerMount(hook: Node): boolean {
+  const effect = hook.parent;
+  if (containsMatchingNode(hook, (node) => ts.isReturnStatement(node) && node.expression !== undefined)) return false;
+  if (!ts.isCallExpression(effect) || effect.arguments.length !== 2 || effect.arguments[0] !== hook) return false;
+  const callee = ts.skipOuterExpressions(effect.expression);
+  const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : '';
+  const dependencies = ts.skipOuterExpressions(effect.arguments[1]);
+  return REACT_EFFECT_HOOKS.has(name) && ts.isArrayLiteralExpression(dependencies) && !dependencies.elements.length;
+}
+
+interface ListenerSite {
+  call: CallExpression;
+  callee: PropertyAccessExpression;
+  hook: Node | undefined;
+  loop: Node | undefined;
+  handler: ReturnType<typeof enclosingRequestHandler>;
+}
+
+function isHandlerOnlyLocalEmitter(site: ListenerSite, checker: CheckerAdapter): boolean {
+  const { call, callee, hook, loop, handler } = site;
+  if (loop || hook || !handler) return false;
+  return isRequestOwnedStreamCall(callee, call, handler, checker) || isRequestLocalEmitter(callee, handler, checker);
+}
+
+// Registrations whose target is bounded, freshly created or owned by the request, so it goes away with it.
+function isSelfContainedTarget(site: ListenerSite, checker: CheckerAdapter): boolean {
+  const { call, callee, hook, loop, handler } = site;
+  if (loop && !hook && !handler && isBoundedLoopRegistration(call, callee, loop, checker)) return true;
+  if (isFreshReceiver(callee, call, hook, handler, checker)) return true;
+  if (isHandlerOnlyLocalEmitter(site, checker)) return true;
+  if (callsOwnRegistryMethod(callee)) return true;
+  if (isTerminalListenerOnLoopLocal(callee, call, loop, hook, checker)) return true;
+  return !!handler && !loop && !hook && isRequestScopedEmitter(callee);
+}
+
+function hasHookCleanup(site: ListenerSite, checker: CheckerAdapter): boolean {
+  const { call, callee, hook, loop } = site;
+  if (!hook) return false;
+  if (isNonEscapingLocalTarget(callee, hook, checker)) return true;
+  if (hasEffectDestroyedFreshNodeCleanup(hook, callee, loop, checker)) return true;
+  const enclosingFn = ts.findAncestor(hook.parent, ts.isFunctionLike);
+  return !!enclosingFn && hasUnmountCleanup(enclosingFn, call, hook, checker);
+}
+
+function hasRegistrationCleanup(site: ListenerSite, checker: CheckerAdapter): boolean {
+  const { call, hook } = site;
+  const cleanupScope = hook ?? ts.findAncestor(call, ts.isFunctionLike);
+  if (cleanupScope && hasListenerCleanup(cleanupScope, call, Boolean(hook), checker)) return true;
+  if (!hook && isRemovedByOtherClassMember(call, checker)) return true;
+  if (cleanupScope && removesStoredSubscription(call, cleanupScope, checker)) return true;
+  return hasHookCleanup(site, checker);
+}
+
+function hookReviewReason(site: ListenerSite, hook: Node, checker: CheckerAdapter): string | undefined {
+  const { call, callee, loop } = site;
+  if (!loop && callee.name.text === 'on' && usesHookDisposer(call, hook, checker))
+    return 'The hook uses the subscription result for cleanup. Verify that it unsubscribes this listener.';
+  if (!loop && callee.name.text === 'addEventListener' && removesVueRefListener(call, hook, checker))
+    return 'The unmount hook removes the listener through the same ref. Check that it still points at the mounted target.';
+  if (runsOncePerMount(hook))
+    return 'This effect has an empty dependency array, so it registers once per mount. It only accumulates if the component is remounted; verify that it stays mounted.';
+  return undefined;
+}
+
+function leakReviewReason(site: ListenerSite, checker: CheckerAdapter): string | undefined {
+  const { call, hook, loop } = site;
+  if (hook) return hookReviewReason(site, hook, checker);
+  if (loop && visitsChildPipes(loop, call, checker))
+    return 'This loop visits each output pipe of a newly spawned child once. Verify that the pipes remain distinct.';
+  return undefined;
 }
 
 function checkNodeEventListenerLeak(call: CallExpression, context: PerformanceRuleContext): void {
   const callee = ts.skipOuterExpressions(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || !EVENT_ADD_METHODS.has(callee.name.text)) return;
   if (callee.name.text === 'addEventListener' && hasOnceOrSignalOption(call)) return;
-  const hook = enclosingHookCallback(call, context.checker);
-  const loop = repeatingLoop(call, context.checker);
-  const handler = enclosingRequestHandler(call);
-  if (!hook && !loop && !handler) return;
-  if (loop && !hook && !handler && isBoundedLoopRegistration(call, callee, loop, context.checker)) return;
-  if (isFreshReceiver(callee, call, hook, handler, context.checker)) return;
-  if (!loop && !hook && handler && isRequestOwnedStreamCall(callee, call, handler, context.checker)) return;
-  if (!loop && !hook && handler && isRequestLocalEmitter(callee, handler, context.checker)) return;
-  if (callsOwnRegistryMethod(callee)) return;
-  if (handler && !loop && !hook && isRequestScopedEmitter(callee)) return;
-  const cleanupScope = hook ?? ts.findAncestor(call, ts.isFunctionLike);
-  if (cleanupScope && hasListenerCleanup(cleanupScope, call, Boolean(hook), context.checker)) return;
-  if (cleanupScope && removesStoredSubscription(call, cleanupScope, context.checker)) return;
-  if (hook && isNonEscapingLocalTarget(callee, hook, context.checker)) return;
-  if (hook && hasEffectDestroyedFreshNodeCleanup(hook, callee, loop, context.checker)) return;
-  if (hook) {
-    const enclosingFn = ts.findAncestor(hook.parent, ts.isFunctionLike);
-    if (enclosingFn && hasUnmountCleanup(enclosingFn, call, hook, context.checker)) return;
-  }
-  let reason: string | undefined;
-  if (hook && !loop && callee.name.text === 'on' && usesHookDisposer(call, hook, context.checker))
-    reason = 'The hook uses the subscription result for cleanup. Verify that it unsubscribes this listener.';
-  if (hook && !loop && callee.name.text === 'addEventListener' && removesVueRefListener(call, hook, context.checker))
-    reason =
-      'The unmount hook removes the listener through the same ref. Check that it still points at the mounted target.';
-  if (!hook && loop && visitsChildPipes(loop, call, context.checker))
-    reason = 'This loop visits each output pipe of a newly spawned child once. Verify that the pipes remain distinct.';
+  const site: ListenerSite = {
+    call,
+    callee,
+    hook: enclosingHookCallback(call, context.checker),
+    loop: repeatingLoop(call, context.checker),
+    handler: enclosingRequestHandler(call),
+  };
+  if (!site.hook && !site.loop && !site.handler) return;
+  if (isSelfContainedTarget(site, context.checker) || hasRegistrationCleanup(site, context.checker)) return;
   context.report(
     call,
     'node-event-listener-leak',
     'Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.',
-    reason,
+    leakReviewReason(site, context.checker),
   );
 }
 

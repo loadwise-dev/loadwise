@@ -20,6 +20,8 @@ The rule follows `const` aliases of numeric literals and checks the effective op
 
 For PostgreSQL, the checker also reads inline query objects with `text` and `values`. It ignores placeholders inside quoted text or comments and checks a bound value only when it can identify its position and the placeholder supplies the whole offset expression.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

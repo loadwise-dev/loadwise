@@ -117,4 +117,30 @@ function applyReviewDirectives(findings: Finding[], root: string): Map<string, s
   return sourceLines;
 }
 
-export { applyReviewDirectives, supportsReviewDirective };
+/** One `// loadwise-reviewed` comment found in a source file. */
+interface ReviewDirective {
+  ruleId: string;
+  reason: string;
+  /** The line of the comment itself, counted from 1. It dismisses a finding on the next line, or on line 1 when it is line 1. */
+  line: number;
+}
+
+// Lists the comments `applyReviewDirectives` would honour, whether or not a finding sits below them.
+function listReviewDirectives(file: string, text: string): ReviewDirective[] {
+  const scriptKind = scriptKinds[path.extname(file).toLowerCase()];
+  const source = text.replace(/^\uFEFF/, '');
+  if (scriptKind === undefined || !source.includes('-reviewed')) return [];
+  const entry = reviewedSource(source, scriptKind);
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind);
+  const directives: ReviewDirective[] = [];
+  entry.lines.forEach((rawLine, index) => {
+    const line = rawLine.replace(/\r$/, '');
+    const match = directive.exec(line);
+    if (match && isLineComment(sourceFile, entry.lineStarts[index] + line.indexOf('//')))
+      directives.push({ ruleId: match[1], reason: match[2], line: index + 1 });
+  });
+  return directives;
+}
+
+export { applyReviewDirectives, listReviewDirectives, supportsReviewDirective };
+export type { ReviewDirective };

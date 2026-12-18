@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { analyzePolyglot } from '../../lib/maintainability/polyglot.js';
+import { CliUsageError, isExpectedCliError } from '../../lib/shared/system/sentry.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { relatedFilesOf, type CliJsonReport } from '../types/polyglot-report.js';
 import { nativeOnly } from '../shared/optional-ast-grep.js';
@@ -123,6 +124,16 @@ test(
     assert.deepEqual(unparsable.map(({ file }) => file).sort(), ['capped.go', 'extreme.go']);
   },
 );
+
+test('an input path over the parser command limit is an expected CLI error', nativeOnly, async (context) => {
+  const { root } = fixture(context);
+  const longName = 'a'.repeat(15000) + '.py';
+  await assert.rejects(analyzePolyglot({ root, files: [longName] }), (error: unknown) => {
+    assert.ok(error instanceof CliUsageError);
+    assert.ok(isExpectedCliError(error));
+    return true;
+  });
+});
 
 test('oversized Go retries share a deadline across batches and reset for a new scan', nativeOnly, async (context) => {
   const { root, files, write } = fixture(context);
@@ -744,3 +755,26 @@ test(
     assert.deepEqual([...new Set(report.findings.map((finding: Finding) => finding.file))], ['deep.go']);
   },
 );
+
+test('a parser binary that cannot start marks its batch unparsed instead of failing the scan', async (t) => {
+  const { scanBatchOrSkip } = await import('../../lib/maintainability/polyglot.js');
+  const { createDuplicateIndex } = await import('../../lib/maintainability/polyglot-duplicates.js');
+  const root = tempDirectory(t, 'loadwise-missing-parser-');
+  const unparsable: { file: string; parseError: string }[] = [];
+  await scanBatchOrSkip(
+    path.join(root, 'missing', 'ast-grep.exe'),
+    { args: ['scan'], language: 'Python', rules: '' },
+    {
+      root,
+      files: ['app.py'],
+      findings: [],
+      duplicates: createDuplicateIndex(),
+      unparsable,
+      parameterLimit: () => 5,
+      retryLargeGo: async () => undefined,
+    },
+  );
+  assert.equal(unparsable.length, 1);
+  assert.equal(unparsable[0].file, 'app.py');
+  assert.match(unparsable[0].parseError, /could not start the ast-grep parser .*ENOENT/);
+});

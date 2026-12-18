@@ -5,6 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { tempProject } from '../shared/temp-project.js';
 import type { Finding } from '../../lib/shared/types.js';
+import { withReviewFirstOptIn } from '../shared/show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 test('reviewed callback edit logs a rejected timer without assuming a class property is in scope', (context) => {
   const source = `class Worker {
@@ -18,7 +24,7 @@ test('reviewed callback edit logs a rejected timer without assuming a class prop
 }
 new Worker().start();
 `;
-  const root = tempProject(context, {
+  const root = optedInProject(context, {
     'main.ts': source,
     'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022' } }),
   });

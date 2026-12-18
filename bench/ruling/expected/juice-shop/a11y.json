@@ -1,0 +1,149 @@
+{
+  "repo": "juice-shop",
+  "commit": "c9f99228d9d56afb5f5ca7925376292f7fa44b13",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-button-missing-type",
+      "file": "frontend/src/app/photo-wall/photo-wall.component.html",
+      "lineHash": "37ce8784bf32",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "frontend/src/app/address/address.component.html",
+      "lineHash": "2a624331617b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "frontend/src/app/challenge-solved-notification/challenge-solved-notification.component.html",
+      "lineHash": "df35ecc07e75",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "frontend/src/app/score-board/components/challenge-card/challenge-card.component.html",
+      "lineHash": "42f2136d15a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-html-missing-lang",
+      "file": "frontend/src/assets/private/threejs-demo.html",
+      "lineHash": "0fe0bb445f51",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/administration/administration.component.html",
+      "lineHash": "50ca7c41dcfc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/faucet/faucet.component.html",
+      "lineHash": "180b82d3b7cb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/faucet/faucet.component.html",
+      "lineHash": "3f567a1603b3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/nft-unlock/nft-unlock.component.html",
+      "lineHash": "7dd49f4fdc82",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/privacy-policy/privacy-policy.component.html",
+      "lineHash": "8b128db3c619",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/recycle/recycle.component.html",
+      "lineHash": "11de1599f282",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/recycle/recycle.component.html",
+      "lineHash": "ddfe4cd07443",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/score-board/score-board.component.html",
+      "lineHash": "c66505ecde2e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/token-sale/token-sale.component.html",
+      "lineHash": "7e8db0436d5a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-img-missing-alt",
+      "file": "frontend/src/app/web3-sandbox/web3-sandbox.component.html",
+      "lineHash": "6a207277c2aa",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-input-missing-autocomplete",
+      "file": "frontend/src/app/forgot-password/forgot-password.component.html",
+      "lineHash": "d406da66a763",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-input-missing-autocomplete",
+      "file": "frontend/src/app/login/login.component.html",
+      "lineHash": "2c0673b5fdf1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-input-missing-autocomplete",
+      "file": "frontend/src/app/register/register.component.html",
+      "lineHash": "b3681e53532f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "frontend/src/app/chatbot/chat-input-box/chat-input-box.component.html",
+      "lineHash": "1a30b1e9bbdb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "frontend/src/app/mat-search-bar/mat-search-bar.component.html",
+      "lineHash": "62546411180b",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

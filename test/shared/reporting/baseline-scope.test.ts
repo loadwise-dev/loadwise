@@ -10,6 +10,12 @@ import type { TestContext } from 'node:test';
 import type { FileMap } from '../../types/project-files.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { tempProject } from '../temp-project.js';
+import { withReviewFirstOptIn } from '../show-review-first.js';
+
+// Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+function optedInProject(...[context, files, options]: Parameters<typeof tempProject>) {
+  return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
+}
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -28,7 +34,7 @@ const complexFunction = (name: string) =>
   ].join('\n');
 
 function project(context: TestContext, files: FileMap) {
-  return tempProject(context, files, { isolate: false, prefix: 'loadwise-baseline-scope-' });
+  return optedInProject(context, files, { isolate: false, prefix: 'loadwise-baseline-scope-' });
 }
 
 function loadwise(cwd: string, ...args: string[]) {

@@ -29,8 +29,9 @@ test('generated-source advisories stay retrievable and contract thresholds are i
   assert.equal(basic.status, 0, basic.stderr);
   assert.deepEqual(parseReport(basic.stdout).findings, []);
   assert.equal(parseReport(basic.stdout).contextualFindingCount, 1);
+  // A listed contextual finding never counts toward the exit code.
   const expanded = run('--include-contextual', '--fail-on', 'all');
-  assert.equal(expanded.status, 1, expanded.stderr);
+  assert.equal(expanded.status, 0, expanded.stderr);
   assert.match(String(parseReport(expanded.stdout).findings[0]?.contextualReason), /generated/);
   assert.equal(run('--include-contextual').status, 0);
 });

@@ -4,6 +4,7 @@
     "ruleId": "swallowed-error",
     "file": "server/src/repositories/machine-learning.repository.ts",
     "line": 180,
+    "code": "5445f60d5514",
     "verdict": "fp",
     "note": "tries each candidate url and throws when all fail"
   },
@@ -12,6 +13,7 @@
     "ruleId": "swallowed-error",
     "file": "server/src/services/api.service.ts",
     "line": 45,
+    "code": "f4c8e5014ae6",
     "verdict": "fp",
     "note": "logged fallback to a default when the index file is missing"
   },
@@ -20,6 +22,7 @@
     "ruleId": "filter-for-existence",
     "file": "server/src/services/session.service.ts",
     "line": 59,
+    "code": "701918f080c0",
     "verdict": "tp",
     "note": "filter().length === 0 used only as an existence check"
   },
@@ -28,14 +31,16 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/cli/src/commands/asset.ts",
     "line": 434,
-    "verdict": "tp",
-    "note": "upload fetch with no timeout or signal"
+    "code": "5335aca7feb7",
+    "verdict": "fp",
+    "note": "Uploads a whole photo or video of arbitrary size as the request body. A fixed overall deadline would abort legitimate slow uploads, and undici's idle timeouts already end a stalled connection. Same as the typebot presigned upload and the medusa SDK upload helper. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "rel",
     "ruleId": "http-call-without-timeout",
     "file": "server/src/repositories/server-info.repository.ts",
     "line": 72,
+    "code": "1270fee38c56",
     "verdict": "tp",
     "note": "server fetch with no timeout"
   },
@@ -44,6 +49,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "server/src/app.common.ts",
     "line": 68,
+    "code": "099647e8c86e",
     "verdict": "fp",
     "note": "runs once at bootstrap"
   },
@@ -52,6 +58,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "server/src/repositories/map.repository.ts",
     "line": 229,
+    "code": "6b53f826c6df",
     "verdict": "fp",
     "note": "geodata files are loaded once at startup"
   },
@@ -60,6 +67,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "server/src/repositories/map.repository.ts",
     "line": 325,
+    "code": "3b8b079f0207",
     "verdict": "fp",
     "note": "geodata files are loaded once at startup"
   },
@@ -68,6 +76,7 @@
     "ruleId": "node-sync-fs-in-async",
     "file": "server/src/repositories/map.repository.ts",
     "line": 400,
+    "code": "6b53f826c6df",
     "verdict": "fp",
     "note": "geodata files are loaded once at startup"
   },
@@ -76,6 +85,7 @@
     "ruleId": "password-hash-sync-in-async",
     "file": "server/src/repositories/crypto.repository.ts",
     "line": 22,
+    "code": "8b49b17a1ee5",
     "verdict": "tp",
     "note": "bcrypt compareSync on the login path"
   },
@@ -84,6 +94,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "server/src/repositories/machine-learning.repository.ts",
     "line": 174,
+    "code": "e273f65fd17c",
     "verdict": "tp",
     "note": "return response.json() inside try, a parse rejection skips the per-url catch"
   },
@@ -92,6 +103,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "web/src/lib/managers/timeline-manager/timeline-month.svelte.ts",
     "line": 119,
+    "code": "29203fc0d453",
     "verdict": "tp",
     "note": "concat of the accumulator across timeline days"
   },
@@ -100,6 +112,7 @@
     "ruleId": "committed-secret",
     "file": "deployment/.env",
     "line": 2,
+    "code": "8182be7f692b",
     "verdict": "fp",
     "note": "value is an op:// 1Password reference, not a secret"
   },
@@ -108,6 +121,7 @@
     "ruleId": "committed-secret",
     "file": "packages/e2e-auth-server/test-keys.ts",
     "line": 1,
+    "code": "6c7459516acb",
     "verdict": "fp",
     "note": "throwaway key pair for the e2e auth test server only"
   },
@@ -116,6 +130,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "packages/e2e-auth-server/Dockerfile",
     "line": 1,
+    "code": "5172546e1696",
     "verdict": "fp",
     "note": "test-only e2e auth server image"
   },
@@ -124,6 +139,7 @@
     "ruleId": "hardcoded-secret",
     "file": "server/src/services/notification-admin.service.ts",
     "line": 74,
+    "code": "eccf4c640417",
     "verdict": "fp",
     "note": "sample data for an email template preview, not a credential"
   },
@@ -132,6 +148,7 @@
     "ruleId": "open-redirect",
     "file": "server/src/controllers/asset-media.controller.ts",
     "line": 134,
+    "code": "7240034e265e",
     "verdict": "fp",
     "note": "relative literal prefix, only the query varies"
   },
@@ -140,6 +157,7 @@
     "ruleId": "open-redirect",
     "file": "server/src/controllers/asset-media.controller.ts",
     "line": 159,
+    "code": "491515b11a55",
     "verdict": "fp",
     "note": "redirect target is a relative path derived from the request path with a validated size"
   },
@@ -148,6 +166,7 @@
     "ruleId": "open-redirect",
     "file": "server/src/controllers/oauth.controller.ts",
     "line": 34,
+    "code": "9ec9ba881505",
     "verdict": "fp",
     "note": "redirect is built from a fixed mobile redirect constant"
   },
@@ -156,6 +175,7 @@
     "ruleId": "path-traversal",
     "file": "server/src/repositories/storage.repository.ts",
     "line": 159,
+    "code": "ed89703d7928",
     "verdict": "fp",
     "note": "filename is validated by a strict regex DTO upstream"
   },
@@ -164,6 +184,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "server/src/services/shared-link.service.ts",
     "line": 42,
+    "code": "56d86a1f764e",
     "verdict": "tp",
     "note": "shared link password compared with !=="
   },
@@ -172,6 +193,7 @@
     "ruleId": "secret-in-log",
     "file": "server/src/commands/reset-admin-password.command.ts",
     "line": 37,
+    "code": "77d1e19c4038",
     "verdict": "fp",
     "note": "CLI intentionally prints the new admin password to the operator"
   },
@@ -180,6 +202,7 @@
     "ruleId": "secret-in-log",
     "file": "server/src/middleware/logging.interceptor.ts",
     "line": 42,
+    "code": "93382618a271",
     "verdict": "fp",
     "note": "replacer masks every password key"
   },
@@ -188,6 +211,7 @@
     "ruleId": "weak-password-hash",
     "file": "server/src/services/shared-link.service.ts",
     "line": 275,
+    "code": "5ba5cbbe30a8",
     "verdict": "fp",
     "note": "sha256 builds a link token from id and password, it is not stored as the password hash"
   },
@@ -196,6 +220,7 @@
     "ruleId": "password-hash-sync-in-async",
     "file": "server/src/services/auth.service.ts",
     "line": 132,
+    "code": "0c1f5db036cf",
     "verdict": "tp",
     "note": "compareSync bcrypt blocks loop in changePassword"
   },
@@ -204,6 +229,7 @@
     "ruleId": "plaintext-password-storage",
     "file": "server/src/services/shared-link.service.ts",
     "line": 101,
+    "code": "0b1ffd1b9f1b",
     "verdict": "tp",
     "note": "shared link password stored and compared in plaintext"
   },
@@ -212,6 +238,7 @@
     "ruleId": "plaintext-password-storage",
     "file": "server/src/services/shared-link.service.ts",
     "line": 138,
+    "code": "0b1ffd1b9f1b",
     "verdict": "tp",
     "note": "shared link password updated in plaintext"
   },
@@ -220,6 +247,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "server/src/controllers/auth.controller.ts",
     "line": 30,
+    "code": "0be6f1c37622",
     "verdict": "tp",
     "note": "immich login has no throttler anywhere"
   },
@@ -228,6 +256,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "server/src/controllers/maintenance.controller.ts",
     "line": 46,
+    "code": "0be6f1c37622",
     "verdict": "tp",
     "note": "maintenance token login has no throttle"
   },
@@ -236,6 +265,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "server/src/controllers/shared-link.controller.ts",
     "line": 69,
+    "code": "0be6f1c37622",
     "verdict": "tp",
     "note": "password-protected shared link login unthrottled"
   },
@@ -244,6 +274,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "server/src/maintenance/maintenance-worker.controller.ts",
     "line": 108,
+    "code": "e5fb3b1e5792",
     "verdict": "tp",
     "note": "maintenance login unthrottled"
   },
@@ -252,6 +283,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "packages/plugin-sdk/src/cli.ts",
     "line": 20,
+    "code": "1c1ca3466b07",
     "verdict": "fp",
     "note": "dev CLI reading local manifest file"
   },
@@ -260,6 +292,7 @@
     "ruleId": "promise-return-escapes-catch",
     "file": "server/src/repositories/server-info.repository.ts",
     "line": 78,
+    "code": "e273f65fd17c",
     "verdict": "tp",
     "note": "response.json() rejection skips catch that wraps the error"
   },
@@ -268,6 +301,7 @@
     "ruleId": "stream-pipe-unhandled-error",
     "file": "server/src/controllers/integrity-admin.controller.ts",
     "line": 92,
+    "code": "db6989a8e7de",
     "verdict": "tp",
     "note": "CSV stream piped to res with no error handler"
   },
@@ -276,6 +310,7 @@
     "ruleId": "stray-console",
     "file": "server/src/utils/storage.ts",
     "line": 43,
+    "code": "6be6a5ce3ade",
     "verdict": "tp",
     "note": "The server storage path resolver emits a raw console warning when it falls back to an alternate backup state directory."
   },
@@ -284,6 +319,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "server/src/emails/components/futo.layout.tsx",
     "line": 3,
+    "code": "bdb2817a7a07",
     "verdict": "tp",
     "note": "A bare ts-expect-error suppresses the email preset import error without explaining the module or declaration mismatch."
   },
@@ -292,6 +328,7 @@
     "ruleId": "double-type-assertion",
     "file": "server/src/dtos/memory.dto.ts",
     "line": 105,
+    "code": "1c0fe73100b1",
     "verdict": "tp",
     "note": "The mapper asserts persisted entity.data through unknown to MemoryData without validating the shape before returning it."
   },
@@ -300,6 +337,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "web/src/app.html",
     "line": 8,
+    "code": "309504fbcc6e",
     "verdict": "tp",
     "note": "The main SvelteKit web document sets maximum-scale=1 in the top-level viewport metadata."
   },
@@ -308,6 +346,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "web/src/app.html",
     "line": 2,
+    "code": "015a76159342",
     "verdict": "tp",
     "note": "The main SvelteKit web document omits the language attribute. The server page transform substitutes fonts only."
   },
@@ -316,6 +355,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "server/src/services/media.service.ts",
     "line": 615,
+    "code": "33873a0ae1b6",
     "verdict": "tp",
     "note": "The first transcode failure is logged as a message and handled through fallback or a failed job result without the stack."
   },
@@ -324,6 +364,7 @@
     "ruleId": "throw-non-error",
     "file": "web/src/lib/utils/navigation.ts",
     "line": 133,
+    "code": "fffc49ce51ec",
     "verdict": "tp",
     "note": "Unrecognized navigation requests throw a template string rather than an Error, losing the stack from the invalid route."
   },
@@ -332,6 +373,7 @@
     "ruleId": "auth-route-without-rate-limit",
     "file": "server/src/controllers/auth.controller.ts",
     "line": 53,
+    "code": "654d86089472",
     "verdict": "fp",
     "note": "Initial administrator registration is guarded by setup availability and closes after an administrator exists. It creates the first credential and has no existing credential verification loop."
   },
@@ -340,6 +382,7 @@
     "ruleId": "async-promise-executor",
     "file": "e2e/src/utils.ts",
     "line": 668,
+    "code": "22fe710a0d5c",
     "verdict": "fp",
     "note": "The executor starts a timer that rejects the outer promise after the timeout, so callers settle even if isQueueEmpty rejects; this is an e2e test helper."
   },
@@ -348,6 +391,7 @@
     "ruleId": "interval-not-cleared",
     "file": "web/src/lib/managers/memory-manager.svelte.ts",
     "line": 236,
+    "code": "dbb8b587ebd2",
     "verdict": "fp",
     "note": "The private hourly refresh is scheduled only by the constructor of the single module-level memoryManager at line 241. The app disables SSR in routes/+layout.ts. The timer belongs to the browser app lifetime, with no repeated per-view registration."
   },
@@ -356,6 +400,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "packages/e2e-auth-server/auth-server.ts",
     "line": 71,
+    "code": "c63b6be3a0dc",
     "verdict": "fp",
     "note": "The test auth server signs a logout event used only by the OAuth end-to-end spec. It is a fixture for back-channel logout, outside the application credential flow."
   },
@@ -364,6 +409,7 @@
     "ruleId": "github-actions-unpinned-action",
     "file": ".github/workflows/org-pr-require-conventional-commit.yml",
     "line": 10,
+    "code": "83b272acd4ba",
     "verdict": "tp",
     "note": "The PR title check calls a reusable workflow in the organization’s devtools repository at the mutable main branch."
   },
@@ -372,6 +418,7 @@
     "ruleId": "explicit-any",
     "file": "server/src/types.ts",
     "line": 640,
+    "code": "58aea8a8dcb0",
     "verdict": "fp",
     "note": "The variadic any[] fallback lets ClassConstructor<unknown> constrain the tuple in ClassConstructorsToInstances without fixing constructor parameters."
   },
@@ -380,6 +427,7 @@
     "ruleId": "double-type-assertion",
     "file": "server/src/services/workflow-execution.service.ts",
     "line": 405,
+    "code": "b76d773a1d40",
     "verdict": "tp",
     "note": "targetType is asserted through unknown to arbitrary T."
   },
@@ -388,6 +436,7 @@
     "ruleId": "large-module",
     "file": "server/src/services/sync.service.ts",
     "line": 1,
+    "code": "56fc9447bc8e",
     "verdict": "tp",
     "note": "The synchronization service exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -396,6 +445,7 @@
     "ruleId": "deep-control-flow",
     "file": "server/src/services/library.service.ts",
     "line": 357,
+    "code": "e48d6c30e579",
     "verdict": "tp",
     "note": "update checks invalid paths inside the path loop and two import checks."
   },
@@ -404,6 +454,7 @@
     "ruleId": "high-branch-complexity",
     "file": "server/src/services/metadata.service.ts",
     "line": 229,
+    "code": "c6665c009c6d",
     "verdict": "tp",
     "note": "handleMetadataExtraction contains six ifs and ten ternaries."
   },
@@ -412,6 +463,7 @@
     "ruleId": "duplicate-implementation",
     "file": "server/src/services/notification-admin.service.ts",
     "line": 27,
+    "code": "3214c234e1b4",
     "verdict": "tp",
     "note": "sendTestEmail has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -420,14 +472,16 @@
     "ruleId": "http-call-without-timeout",
     "file": "web/src/lib/utils/license-utils.ts",
     "line": 25,
-    "verdict": "tp",
-    "note": "Activation key fetch waits for a remote licensing service without a deadline."
+    "code": "33b53572843e",
+    "verdict": "fp",
+    "note": "Browser fetch in the SvelteKit web app, triggered by the user activating a licence. A stalled request holds no server resources, the same as the other browser fetches labelled fp. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "rel",
     "ruleId": "unbounded-promise-all",
     "file": "web/src/lib/utils/file-uploader.ts",
     "line": 109,
+    "code": "37e89ade13bb",
     "verdict": "fp",
     "note": "The file upload promises are submitted through an ExecutorQueue configured for two concurrent uploads."
   },
@@ -436,6 +490,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "web/src/lib/components/AssetViewerEvents.svelte",
     "line": 24,
+    "code": "ab624952a1d6",
     "verdict": "fp",
     "note": "Svelte onMount returns the disposer from BaseEventManager.on, which invokes every registered cleanup."
   }

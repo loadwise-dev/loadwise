@@ -1,0 +1,920 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/openapi/src/openapi-snippet/openapi-to-har.js",
+    "line": 62,
+    "code": "8d964a1491ef",
+    "verdict": "fp",
+    "note": "Clones a small HAR template once per request-body media type while generating API doc snippets; the clone is required because headers are mutated per copy and the input is tiny."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/repository/PostgresTableRecordRepository.ts",
+    "line": 7214,
+    "code": "adf7ea7afc0b",
+    "verdict": "fp",
+    "note": "The loop runs once per many-many link field and each field queries its own junction table; per-field rows are already batched with where in sourceIds (line 7212)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/nextjs-app/src/features/app/blocks/view/grid/components/SelectionStatistic.tsx",
+    "line": 489,
+    "code": "37f98fa1d173",
+    "verdict": "fp",
+    "note": "CopiedOverlay is a stateless aria-hidden span shown for 1.2s after a copy; remounting it loses no state or focus and costs a trivial span."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-layout-thrashing",
+    "file": "packages/sdk/src/components/cell-value/hooks/useTagVisibility.ts",
+    "line": 30,
+    "code": "104a1e7de10f",
+    "verdict": "fp",
+    "note": "useTagVisibility is not imported anywhere: cell-value/index.ts does not re-export hooks/ and no file calls the hook, so the reflow loop never runs."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/nestjs-backend/src/features/user/last-visit/last-visit.service.ts",
+    "line": 59,
+    "code": "b70a2b1cda4b",
+    "verdict": "fp",
+    "note": "onApplicationBootstrap runs once per process and registers one listener per node kind; listeners are meant to live for the app lifetime."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/db-main-prisma/prisma/postgres/migrations/20240308114704_initial_database/migration.sql",
+    "line": 374,
+    "code": "bc3ea6ff7577",
+    "verdict": "tp",
+    "note": "reference_to_field_id_idx on (to_field_id) is still declared (schema.prisma @@index([toFieldId])) next to the unique (to_field_id, from_field_id) index that already serves to_field_id lookups."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "pg-query-in-loop",
+    "file": "packages/v2/adapter-db-postgres-pg/src/schemaCoordination.ts",
+    "line": 644,
+    "code": "da4aa85940fe",
+    "verdict": "fp",
+    "note": "Each iteration takes a per-table advisory lock in caller-supplied order inside one transaction; ordered sequential acquisition is the point (deadlock avoidance) and tableIds is a handful of tables."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/query-builder/computed/ComputedTableRecordQueryBuilder.ts",
+    "line": 3120,
+    "code": "739a20100dc1",
+    "verdict": "fp",
+    "note": "selectAll() is on the derived table rankedRows, which only projects val and pos (lines 3107-3110), so no extra columns are read."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "packages/ui-lib/src/async-message.tsx",
+    "line": 16,
+    "code": "68d46cacab91",
+    "verdict": "fp",
+    "note": "AsyncMessage is exported from ui-lib/src/index.ts but imported nowhere in the repo, so the race cannot occur in the app."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "file": "packages/sdk/src/components/cell-value/hooks/useTagVisibility.ts",
+    "line": 50,
+    "code": "c207c619fadd",
+    "verdict": "fp",
+    "note": "Same unused hook as useTagVisibility.ts:30: nothing imports useTagVisibility, so the resize listener is never attached."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/sdk/src/components/expand-record/ExpandRecordWrap.tsx",
+    "line": 69,
+    "code": "c7291dc5036d",
+    "verdict": "fp",
+    "note": "The only consumer is useModalRefElement (useModalRefElement.ts:5), which reads a stable useRef; ExpandRecordWrap has no state of its own, so the new object rarely forces extra work."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/v2/benchmark-node/src/create-record.bench.ts",
+    "line": 224,
+    "code": "f635050221db",
+    "verdict": "fp",
+    "note": "Benchmark setup seeds fixture tables once before measurements; the serial awaits are outside the timed code and seeding in sequence is deliberate."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/repository/PostgresTableRecordRepository.ts",
+    "line": 8097,
+    "code": "adf7ea7afc0b",
+    "verdict": "fp",
+    "note": "Locks target rows per table in sorted table order (lines 8086-8088) with FOR NO KEY UPDATE; each table is a different relation, so the per-table query is needed and the order prevents deadlocks."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/nextjs-app/src/features/app/blocks/base/base-side-bar/BaseNodeAddResourceButton.tsx",
+    "line": 178,
+    "code": "e5f6f0cdbcd7",
+    "verdict": "tp",
+    "note": "ImportTableMenuItems contains interactive DropdownMenuItems and is rendered as <ImportTableMenuItems /> (line 241), so any re-render of the button remounts the menu items and drops their highlight/focus."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/nextjs-app/src/features/app/blocks/view/calendar/components/Calendar.tsx",
+    "line": 190,
+    "code": "2f729205239e",
+    "verdict": "tp",
+    "note": "The effect cleanup (line 214-219) removes the buttons but never the mouseleave listeners, so each effect rerun on surviving .fc-day elements stacks another listener pair holding detached buttons."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/db-main-prisma/prisma/postgres/migrations/20240919032636_add_comment/migration.sql",
+    "line": 29,
+    "code": "650815b372fc",
+    "verdict": "tp",
+    "note": "comment_subscription_table_id_record_id_idx duplicates the unique index on the same columns (line 32) and is still declared in schema.prisma (@@index([tableId, recordId]))."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/v2/adapter-table-repository-postgres/src/integration/undo-redo/shared/undoRedoDbTestKit.ts",
+    "line": 223,
+    "code": "b64736adb371",
+    "verdict": "fp",
+    "note": "Integration test kit helper listing every column of a small fixture table for assertions; full rows are what the test compares."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/sdk/src/context/table/LinkViewProvider.tsx",
+    "line": 99,
+    "code": "48febcd267c8",
+    "verdict": "tp",
+    "note": "AnchorContext has 17 useContext consumers and the sibling providers are memoized (lines 76-84), but this inline object is recreated whenever LinkViewProvider re-renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/nestjs-backend/src/features/base/base-data-db-move.service.ts",
+    "line": 97,
+    "code": "bc3283970248",
+    "verdict": "tp",
+    "note": "toEndpointSummary does an independent prisma findUnique per endpoint (line 527); the source and target summaries could run together like the Promise.all just above (line 88)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "packages/v2/adapter-table-repository-postgres/src/schema/rules/field/ReferenceRule.ts",
+    "line": 111,
+    "code": "b393d9991bf7",
+    "verdict": "tp",
+    "note": "Checks each expected reference with its own query keyed by the same to_field_id; one query with from_field_id in (...) would replace N round trips per validated field."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/nextjs-app/src/features/app/blocks/base/base-side-bar/BaseNodeAddResourceButton.tsx",
+    "line": 70,
+    "code": "718c7cc61ffe",
+    "verdict": "tp",
+    "note": "AddTableMenuItems holds an interactive DropdownMenuItem and is rendered as <AddTableMenuItems /> (line 239), so a parent re-render remounts it and loses menu item focus."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/nextjs-app/src/features/app/blocks/view/calendar/components/Calendar.tsx",
+    "line": 184,
+    "code": "79c53958c6db",
+    "verdict": "tp",
+    "note": "Same effect as line 190: the mouseover listener is never removed in the cleanup, so it accumulates on day cells that survive an effect rerun."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/db-data-prisma/prisma/schema.prisma",
+    "line": 61,
+    "code": "d82036db7bb2",
+    "verdict": "tp",
+    "note": "@@index([taskId]) on ComputedUpdateOutboxSeed is a leading prefix of @@unique([taskId, tableId, recordId]) on line 60, so it only adds write cost on a hot outbox table."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/v2/benchmark-node/src/record-update-retention.profile.ts",
+    "line": 270,
+    "code": "0f30805eef27",
+    "verdict": "fp",
+    "note": "Benchmark verification step that deliberately reads every column to hash all persisted cells; the full row is required."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "plugins/src/components/EnvProvider.tsx",
+    "line": 15,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "EnvProviderInner only re-renders when useSearchParams changes, which would change the value anyway, so memoizing would not save consumer renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/nextjs-app/src/features/app/blocks/view/grid/utils/copyAndPaste.ts",
+    "line": 62,
+    "code": "983595706e01",
+    "verdict": "fp",
+    "note": "Both getters await the same already-started copyDataPromise (line 35), so the second await resolves immediately and nothing is serialized."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/repository/PostgresTableRecordRepository.ts",
+    "line": 8260,
+    "code": "adf7ea7afc0b",
+    "verdict": "fp",
+    "note": "The loop is one query per FK-host table group, already batched by keys (line 8259); different groups query different tables."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "apps/nextjs-app/src/features/app/blocks/base/base-side-bar/BaseNodeTree.tsx",
+    "line": 724,
+    "code": "d5c791369801",
+    "verdict": "fp",
+    "note": "ItemStatus is a stateless status dot with no hooks or focusable content; remounting it per render loses nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/nestjs-backend/src/features/base-node/base-node.listener.ts",
+    "line": 51,
+    "code": "b70a2b1cda4b",
+    "verdict": "fp",
+    "note": "onApplicationBootstrap runs once and registers one listener per resource event; they are intended to live for the whole process."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/db-main-prisma/prisma/postgres/migrations/20260121100000_add_base_share/migration.sql",
+    "line": 25,
+    "code": "f8c15bb2d1dd",
+    "verdict": "tp",
+    "note": "base_share_base_id_idx (base_id) is a prefix of base_share_base_id_node_id_key added in 20260403000000_base_share_nullable_node_id/migration.sql:8, and schema.prisma still keeps both."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/nestjs-backend/src/features/airtable-import/test-scripts/airtable-import-smoke.mjs",
+    "line": 87,
+    "code": "91b8c1594731",
+    "verdict": "fp",
+    "note": "Manual Airtable import smoke-test script run by a developer against a local backend; the SSE import stream is intentionally long-running."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "uncaught-exception-continues",
+    "file": "apps/nestjs-backend/src/bootstrap.ts",
+    "line": 112,
+    "code": "03dc038c1344",
+    "verdict": "tp",
+    "note": "The uncaughtException handler only logs and keeps the server running in an unknown state; since the unhandledRejection handler rethrows (line 109), those also end here and never exit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/nestjs-backend/src/features/share/guard/auth.guard.ts",
+    "line": 78,
+    "code": "b823cc3d500e",
+    "verdict": "tp",
+    "note": "A rejection from authGuard.validate skips the catch at line 112, so the client gets the generic auth error instead of the intended UNAUTHORIZED_SHARE exception."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/nestjs-backend/src/features/import/open-api/import-csv-chunk.processor.ts",
+    "line": 332,
+    "code": "03a0f5055815",
+    "verdict": "fp",
+    "note": "handleChunkMessage wraps its awaits in try/catch (import-csv-chunk.processor.ts:426-471) and writeCatastrophicChunkErrors catches internally, so the listener's promise does not reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/sdk/src/components/grid/hooks/useSelection.ts",
+    "line": 155,
+    "code": "73741a18442a",
+    "verdict": "fp",
+    "note": "The switch is in a void click handler that only acts on selectable header/row regions; other region types are deliberately ignored and nothing reads an undefined result."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/nestjs-backend/src/features/trash/trash.service.ts",
+    "line": 2748,
+    "code": "2c9534276bf5",
+    "verdict": "fp",
+    "note": "PerformanceCacheService.del catches and logs its own errors (performance-cache/service.ts:267-274), so the floating call cannot reject; it is a best-effort cache invalidation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/nestjs-backend/src/features/setting/open-api/setting-open-api.service.ts",
+    "line": 618,
+    "code": "32c406cc3c46",
+    "verdict": "tp",
+    "note": "The catch logs only error.message and returns false, so the stack and cause of a failed provider attachment test are lost."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/nestjs-backend/src/features/plugin/official/official-plugin-init.service.ts",
+    "line": 110,
+    "code": "782627a401ea",
+    "verdict": "fp",
+    "note": "Reads a bundled official plugin image from the repo at startup in non-test runs; a read error on a shipped asset is not a realistic failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/v2/benchmark-node/src/computed-cte-batch.bench.ts",
+    "line": 122,
+    "code": "52c189e848e4",
+    "verdict": "fp",
+    "note": "Benchmark helper calling a local in-process bench server; no external upstream can hang."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/nestjs-backend/src/features/v2/computed-outbox-trigger/computed-outbox-wakeup.handler.ts",
+    "line": 385,
+    "code": "3dd4771a8eac",
+    "verdict": "tp",
+    "note": "A rejection from settleUnclaimedEligibility (it awaits wakeupPublisher.publish) skips the catch at line 427, so handleAdmittedFailure never runs for it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/v2/headless-http/src/openApiCompatRoutes.ts",
+    "line": 1803,
+    "code": "8c8d28e35dfb",
+    "verdict": "fp",
+    "note": "Hono awaits route handlers and sends their rejections to its onError handler, so this async callback's promise is not ignored."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/core/src/models/field/formatting/index.ts",
+    "line": 113,
+    "code": "6ab7fc7b85bc",
+    "verdict": "fp",
+    "note": "Returning undefined for String/Boolean is intended: callers (formula.field.ts:25, rollup.field.ts:25) store it as optional formatting, which those types don't have."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/nestjs-backend/src/features/notification/notification.service.ts",
+    "line": 581,
+    "code": "5869bd288a4b",
+    "verdict": "tp",
+    "note": "sendCommonNotify awaits user lookups, DB writes and email options with no try/catch (notification.service.ts:386-470), so a failure becomes an unhandled rejection from this floating call."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/nestjs-backend/src/features/base/base.service.ts",
+    "line": 1826,
+    "code": "8be68926f1d6",
+    "verdict": "tp",
+    "note": "The catch logs only the message for a failed template thumbnail generation and continues, losing the stack."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/nestjs-backend/src/features/export/open-api/export-open-api.service.ts",
+    "line": 75,
+    "code": "c29524be2a02",
+    "verdict": "fp",
+    "note": "The source is a PassThrough the export only ends or destroys without an error (export-open-api.service.ts:200-260), and client disconnects are handled by the close listener at line 69."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/nestjs-backend/src/features/auth/turnstile/turnstile.service.ts",
+    "line": 93,
+    "code": "1938413382af",
+    "verdict": "tp",
+    "note": "Server-side Turnstile verification on the sign-in path calls Cloudflare with no timeout; a slow upstream holds the login request for minutes."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/v2/adapter-table-repository-postgres/src/projection/DomainEventOutboxWorker.ts",
+    "line": 490,
+    "code": "b6f50ee62bcd",
+    "verdict": "fp",
+    "note": "The catch exists to handle inbox lookup failure; routing a markSucceeded rejection into markFailed('inbox_lookup_failed') would be wrong, so letting it propagate is correct."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/nestjs-backend/src/features/collaborator/collaborator.service.ts",
+    "line": 218,
+    "code": "fea730775d43",
+    "verdict": "fp",
+    "note": "emitAsync goes to @nestjs/event-emitter @OnEvent handlers, which suppress and log errors by default, so this deliberate fire-and-forget event does not reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/nestjs-backend/src/features/base/base-import-processor/base-import-attachments.processor.ts",
+    "line": 170,
+    "code": "193d7482d949",
+    "verdict": "tp",
+    "note": "The catch logs only err.message for a failed attachment upload and moves on, dropping the stack needed to diagnose storage errors."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/nestjs-backend/src/features/setting/open-api/admin-open-api.service.ts",
+    "line": 164,
+    "code": "0679cc9f2170",
+    "verdict": "fp",
+    "note": "snapshotStream has an error listener (line 159) and res has one (line 172), so pipe errors are listened for."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/nestjs-backend/src/features/airtable-import/test-scripts/airtable-import-smoke.mjs",
+    "line": 38,
+    "code": "7a739afae0c1",
+    "verdict": "fp",
+    "note": "Developer smoke-test script against a local backend; not server code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/nestjs-backend/src/features/user/last-visit/last-visit.service.ts",
+    "line": 646,
+    "code": "fea730775d43",
+    "verdict": "fp",
+    "note": "Fire-and-forget emit to @OnEvent listeners, which @nestjs/event-emitter wraps to suppress and log errors by default, so the promise does not reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/nestjs-backend/src/features/builtin-assets-init/builtin-assets-init.service.ts",
+    "line": 299,
+    "code": "782627a401ea",
+    "verdict": "fp",
+    "note": "fullPath comes from walking the builtin assets directory at startup, so the file exists and a read error is not a realistic failure; sharp failures are caught via metadata()."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "apps/nestjs-backend/src/utils/share-password-hash.ts",
+    "line": 33,
+    "code": "9c23e9f76b30",
+    "verdict": "fp",
+    "note": "The legacy SHA-256 only verifies cookies issued before the upgrade; new cookies use an HMAC (line 21) and stored records use scrypt."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prisma-raw-unsafe-dynamic",
+    "file": "apps/nestjs-backend/src/features/collaborator/collaborator.service.ts",
+    "line": 617,
+    "code": "752772699b55",
+    "verdict": "fp",
+    "note": "builder.toQuery() is a knex builder whose offset/limit values are escaped by knex, so the request value is not spliced in raw."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/nestjs-backend/src/features/plugin/plugin.controller.ts",
+    "line": 90,
+    "code": "9e2ce2ef6b3f",
+    "verdict": "fp",
+    "note": "The plugin token exchange needs the plugin secret plus a one-time random authCode deleted on use (plugin-auth.service.ts:229-236), so it cannot be brute forced like a password."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "apps/nestjs-backend/src/middleware/session-csrf.middleware.ts",
+    "line": 99,
+    "code": "bfa1329877ac",
+    "verdict": "tp",
+    "note": "/\\/+$/ is applied to the attacker-controlled request path; a long run of slashes followed by another character makes each start position rescan the run, so the work is quadratic up to the header size limit."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "nest-validation-without-whitelist",
+    "file": "apps/nestjs-backend/src/bootstrap.ts",
+    "line": 30,
+    "code": "f96558f316b3",
+    "verdict": "fp",
+    "note": "The backend validates with ZodValidationPipe (330 uses) and has no class-validator DTOs, so the global ValidationPipe whitelist never applies."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "apps/nestjs-backend/src/features/base-share/base-share.service.ts",
+    "line": 236,
+    "code": "b03f3fdfa6e3",
+    "verdict": "tp",
+    "note": "Share passwords are written as plain text from the request body; share-password-hash.ts:41-60 notes that nothing writes the hashed record format yet."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "apps/nestjs-backend/src/features/attachments/attachments.controller.ts",
+    "line": 62,
+    "code": "6871866cb633",
+    "verdict": "fp",
+    "note": "The token is the signed per-file read token embedded in attachment <img>/download URLs, which cannot carry headers; a presigned-URL design."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "dockers/.env",
+    "line": 13,
+    "code": "ac128a4adbac",
+    "verdict": "fp",
+    "note": "dockers/.env holds local docker-compose placeholder credentials (all values are teable-style defaults), not a production secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-verify-without-algorithms",
+    "file": "apps/nestjs-backend/src/features/share/strategies/jwt.strategy.ts",
+    "line": 17,
+    "code": "adb35b8d45ed",
+    "verdict": "fp",
+    "note": "The secret provider resolves an HMAC string secret verified via JwtService (teable-jwt.service.ts:184-199); jsonwebtoken 9 only accepts HS algorithms for a string secret, so the header cannot pick none or RS."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "dockers/teable/Dockerfile",
+    "line": 98,
+    "code": "61fb28e5e214",
+    "verdict": "tp",
+    "note": "The runner stage never sets USER; it creates nodejs:1001 and chowns /app, but scripts/start.sh starts node directly without gosu, so the app runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/v2/adapter-table-repository-postgres/src/schema/visitors/FieldTypeConversionVisitor.ts",
+    "line": 1211,
+    "code": "6d4d3299480c",
+    "verdict": "fp",
+    "note": "The result is passed through quoteLiteral (line 222) before reaching SQL, so the escaping gap can only change to_char output for a backslash in a bracketed date-format literal; no injection."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-push.yml",
+    "line": 115,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 is a mutable tag in a workflow that holds the GHCR push token."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/nestjs-backend/src/features/auth/mobile-auth/mobile-auth.controller.ts",
+    "line": 123,
+    "code": "8b3973ed5370",
+    "verdict": "fp",
+    "note": "isValidRedirectPath (auth/utils.ts:50-58) resolves the target against a placeholder origin and rejects anything that leaves it, which covers //, backslash and control-character tricks."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "apps/nestjs-backend/src/features/setting/open-api/setting-open-api.service.ts",
+    "line": 634,
+    "code": "6dbe7de9828b",
+    "verdict": "fp",
+    "note": "token here is the attachment token naming a stored test file (an id), not a credential; the signed URL itself is not logged."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "apps/nestjs-backend/src/features/mail-sender/mail-sender.service.ts",
+    "line": 155,
+    "code": "099fc8996ff5",
+    "verdict": "fp",
+    "note": "SHA-256 over the SMTP config is an in-memory transporter cache key, not password storage."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prisma-raw-unsafe-dynamic",
+    "file": "apps/nestjs-backend/src/features/space/space.service.ts",
+    "line": 612,
+    "code": "8a35f586c0a4",
+    "verdict": "fp",
+    "note": "dataQuery is a knex builder; pageSize goes through knex limit() escaping before toQuery(), so no raw value reaches the SQL text."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-verify-without-algorithms",
+    "file": "apps/nestjs-backend/src/features/auth/strategies/jwt.strategy.ts",
+    "line": 22,
+    "code": "adb35b8d45ed",
+    "verdict": "fp",
+    "note": "Same HMAC string-secret provider as share/strategies/jwt.strategy.ts:21; jsonwebtoken 9 restricts string secrets to HS algorithms."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-push.yml",
+    "line": 168,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 is a mutable tag in the docker push workflow that has registry credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "apps/nestjs-backend/src/features/setting/open-api/setting-open-api.service.ts",
+    "line": 689,
+    "code": "ac0baf14f53f",
+    "verdict": "fp",
+    "note": "token is the attachment storage token of a test file, an identifier rather than a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-verify-without-algorithms",
+    "file": "apps/nestjs-backend/src/features/base-share/strategies/jwt.strategy.ts",
+    "line": 17,
+    "code": "adb35b8d45ed",
+    "verdict": "fp",
+    "note": "Same HMAC string-secret provider; jsonwebtoken 9 rejects none and asymmetric algorithms for a string secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-push.yml",
+    "line": 172,
+    "code": "bbcce53d4b4d",
+    "verdict": "tp",
+    "note": "docker/metadata-action@v5 is a mutable tag in a job that pushes images with registry credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "apps/nestjs-backend/src/features/setting/open-api/setting-open-api.service.ts",
+    "line": 683,
+    "code": "6de15304cfed",
+    "verdict": "fp",
+    "note": "token is the attachment storage token of a test file, an identifier rather than a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/integration-tests.yml",
+    "line": 66,
+    "code": "b175990d7fdf",
+    "verdict": "tp",
+    "note": "coverallsapp/github-action@v2 is a mutable third-party tag that runs with the repo token in CI."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "apps/nestjs-backend/src/features/attachments/attachments-crop.processor.ts",
+    "line": 66,
+    "code": "648e4cc8c4f8",
+    "verdict": "fp",
+    "note": "The attachment token is the attachments-table identifier (findUnique where token, line 59), not an access credential."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/sdk/src/components/member-selector/components/DepartmentItem.tsx",
+    "line": 30,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "div with role=button and onClick has no tabIndex or key handler, so keyboard users cannot reach or activate the department item."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/sdk/src/components/grid/components/editor/EditorContainer.tsx",
+    "line": 397,
+    "code": "8da7c71b3a8d",
+    "verdict": "tp",
+    "note": "The hidden 0-size input is the editor's default focus target, so screen readers land on an unlabeled edit field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "apps/nextjs-app/src/features/app/components/collaborator-manage/components/Invite.tsx",
+    "line": 88,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "This field collects other people's emails to invite; autocomplete=email would suggest the user's own address, and WCAG 1.3.5 covers only the user's own data."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-viewport-zoom-disabled",
+    "file": "apps/nextjs-app/src/pages/_app.tsx",
+    "line": 83,
+    "code": "93cc4884ab26",
+    "verdict": "tp",
+    "note": "maximum-scale=1.0 and user-scalable=no in the global _app viewport block pinch zoom on every page."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/nextjs-app/src/features/app/components/field-setting/field-ai-config/FieldAiConfig.tsx",
+    "line": 179,
+    "code": "dd81c962305d",
+    "verdict": "tp",
+    "note": "span role=button with tabIndex=0 has only onClick, so Enter/Space on the focused remove-config control does nothing."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/nextjs-app/src/features/app/blocks/admin/setting/components/BrandingLogo.tsx",
+    "line": 48,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The file input has class hidden (display:none) and is opened programmatically, so it is not in the accessibility tree and needs no label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-input-missing-autocomplete",
+    "file": "apps/nextjs-app/src/features/app/components/collaborator/share/common/EmailContent.tsx",
+    "line": 109,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "Same invite-by-email field as Invite.tsx: it takes other users' addresses, so an email autocomplete token would be wrong."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/nextjs-app/src/features/app/blocks/space/component/upload-panel/UploadPanelDialog.tsx",
+    "line": 213,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "role=button div in the toast has tabIndex=0 but only onClick (the eslint-disable on line 212 confirms it), so keyboard users cannot activate it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/sdk/src/components/editor/attachment/upload-attachment/AttachmentItem.tsx",
+    "line": 178,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The visible rename input for an attachment name has no label or aria-label, so screen readers announce a blank edit field."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/sdk/src/components/grid-enhancements/editor/GridSelectEditor.tsx",
+    "line": 173,
+    "code": "8da7c71b3a8d",
+    "verdict": "tp",
+    "note": "The zero-size input is the default focus target when the select editor is closed, so assistive tech focuses an unlabeled edit field."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/v2/core/src/commands/shared/recordWriteScope.spec.ts",
+    "line": 12,
+    "code": "2af61d3c8155",
+    "verdict": "tp",
+    "note": "TableRecord appears only in this import line of the spec."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/nestjs-backend/src/features/space/data-db-preflight.service.ts",
+    "line": 622,
+    "code": "cfd91e901bab",
+    "verdict": "tp",
+    "note": "The awaited findMany is chained with .then(find) inside an async method, mixing await and then where a plain await plus find would read directly."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/repository/PostgresTableRecordQueryRepository.ts",
+    "line": 546,
+    "code": "5535c7b9eb96",
+    "verdict": "fp",
+    "note": "this.db is cast through unknown to Kysely<DynamicDB> because record tables are created at runtime and cannot be typed statically; this is the standard Kysely pattern for dynamic schemas."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/v2/e2e/src/link-many-many-noop-junction-order-concurrency.e2e.spec.ts",
+    "line": 293,
+    "code": "1dba7cf3b6f5",
+    "verdict": "tp",
+    "note": "waitForT1AtGate is copied identically in link-many-many-noop-junction-order-concurrency, link-one-many-noop-inverse-cache-concurrency and link-one-many-noop-release-concurrency e2e specs."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/v2/core/src/domain/shared/graph/topologicalSort.ts",
+    "line": 75,
+    "code": "8434c7aefadc",
+    "verdict": "tp",
+    "note": "while > for > if > if reaches four levels inside the queue loop; the sorted-insert block could be a named helper."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "apps/nextjs-app/src/features/app/blocks/view/kanban/components/KanbanStack.tsx",
+    "line": 45,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore for the CSS custom property gives no reason; a CSSProperties cast would remove the need."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "apps/nestjs-backend/src/features/airtable-import/airtable-import.service.ts",
+    "line": 129,
+    "code": "c57387ee3c26",
+    "verdict": "tp",
+    "note": "1833-line service with 31 methods covering clients, views, records, attachments, link/lookup/rollup/formula field creation and AI config."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/openapi/src/base/collaborator-delete.ts",
+    "line": 3,
+    "code": "518c45fc940c",
+    "verdict": "tp",
+    "note": "base/collaborator-delete.ts imports from the ../space barrel, which reaches back into ../base through get-base-list.ts, forming a real barrel import cycle."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/computed/worker/ComputedUpdateWorker.ts",
+    "line": 1909,
+    "code": "f109edbef766",
+    "verdict": "tp",
+    "note": "processComputedTask has 22 branches across cancellation, continuation and tracing paths in one method."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "apps/nestjs-backend/src/utils/i18n.ts",
+    "line": 16,
+    "code": "18779c6978e0",
+    "verdict": "tp",
+    "note": "Leftover console.debug path-probing output in backend startup code bypasses the Nest logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "apps/nestjs-backend/src/features/audit/audit.decorator.ts",
+    "line": 88,
+    "code": "037d36806d4c",
+    "verdict": "fp",
+    "note": "(...args: any[]) is needed so decorator callbacks with specific parameter types stay assignable; unknown[] would break them by parameter contravariance, and the line has an eslint-disable."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "packages/v2/e2e/src/createTable.e2e.spec.ts",
+    "line": 317,
+    "code": "b5a89d1338f9",
+    "verdict": "tp",
+    "note": "attachment from the first seedAttachment call is never read; the block repeats ensureAttachmentTables/seedAttachment below and uses seededAttachment."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/v2/adapter-table-repository-postgres/src/record/computed/ComputedUpdatePlanner.ts",
+    "line": 1,
+    "code": "d1f46b98cf04",
+    "verdict": "tp",
+    "note": "1882 lines of code in one planner module, far above the 600-line limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/nestjs-backend/src/features/import/open-api/import-open-api-v2.service.ts",
+    "line": 559,
+    "code": "9a181bee5765",
+    "verdict": "tp",
+    "note": "Three optional trailing positional params (maxRowCount, projection, onProgress) are easy to misorder or skip with undefined."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/v2/e2e/src/conditional-lookup.e2e.spec.ts",
+    "line": 3,
+    "code": "439b17eaf653",
+    "verdict": "tp",
+    "note": "createFieldOkResponseSchema appears only in the import list of this spec."
+  }
+]

@@ -7,6 +7,7 @@ import { movedRules } from './rule-ids.js';
 import { libraryCall } from './bindings.js';
 import { createFileContext } from './file-context.js';
 import { createTaint } from './taint/index.js';
+import { declaredProtectionReason, observeTaint, projectModels } from './project-models.js';
 import { hotPathOf } from '../shared/analysis/hot-path-graph.js';
 import * as pgDynamicQuery from './pg-dynamic-query.js';
 import * as queryPolicy from './scope/query-policy.js';
@@ -87,6 +88,8 @@ function createAnalyzer(modules: readonly SecurityCheckModule[]) {
     let hasReviewComments: boolean | undefined;
     const fileContext = createFileContext(sourceFile);
     let taint: TaintApi | undefined;
+    // Undefined unless the config declares project functions under `security.models`.
+    const models = projectModels(program, policy);
     const libraryCalls = new WeakMap<CallExpression | NewExpression, LibraryCall | undefined>();
     const compilerOptions = policy ? program.getCompilerOptions() : undefined;
     const context: SecurityRuleContext = {
@@ -105,7 +108,7 @@ function createAnalyzer(modules: readonly SecurityCheckModule[]) {
       },
       // Built on first use: most files have no sink.
       get taint() {
-        return (taint ??= createTaint(program));
+        return (taint ??= models ? observeTaint(createTaint(program)) : createTaint(program));
       },
       // details.taint (a trace result) becomes finding.trace; other details are copied onto the
       // finding.
@@ -118,6 +121,9 @@ function createAnalyzer(modules: readonly SecurityCheckModule[]) {
         hasReviewComments ??= reviewMarkers.some((marker) => sourceFile.text.includes(marker));
         const reason =
           (hasReviewComments && reviewedReason(sourceFile, line, ruleId)) ||
+          // A declared function that covers the finding is named ahead of the rule's own context.
+          (models &&
+            declaredProtectionReason(models, { node, ruleId, trace: details?.taint, program, taint: context.taint })) ||
           contextualReason ||
           (movedRuleIds.has(ruleId)
             ? repeatedReviewContext(node, ruleId, checker, sourceFile)

@@ -1,0 +1,10 @@
+export function run(work: () => void): void {
+  try {
+    work();
+  } catch (error) {
+    console.error(error);
+  } finally {
+    // nothing to clean up
+    return;
+  }
+}

@@ -12,6 +12,8 @@ fixable: inline
 
 An async function returns a typed promise directly from the `try` block of a `try`/`catch`. A rejection can bypass that catch.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Use `return await` when the local catch owns the failure. If a `.then()` callback returns a promise and the following `.catch()` calls another operation, that operation can be a retry or a fallback even if its result is discarded. When the local catch can recover, Loadwise makes the finding contextual and withholds the edit so that the downstream handler can still run.

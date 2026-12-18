@@ -16,9 +16,11 @@ Window listeners are read in three forms: `window.addEventListener('message', ..
 
 Literal bracket names such as `window['postMessage'](...)`, `window['addEventListener'](...)` and `event['origin']` are read like dot names. A listener that reads the event through a computed key is not reported.
 
-Use `--include-contextual` to see sender-validation advice for listeners whose only proven effects are browser console output or a bounded iframe dimension update. A listener that grows application state, uses an unbounded dimension, or has another unverified effect remains in the default report. Check the sender independently of what the listener does with the message.
+Use `--all-findings` to see sender-validation advice for listeners whose only proven effects are browser console output or a bounded iframe dimension update. A listener that grows application state, uses an unbounded dimension, or has another unverified effect remains in the default report. Check the sender independently of what the listener does with the message.
 
 A development-only route loader does not change a listener's visibility. An import can render the route component independently of the loader, and scoped or batched scans can omit that import.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

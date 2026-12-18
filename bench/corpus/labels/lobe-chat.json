@@ -1,0 +1,992 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/utils/src/managedProcess.ts",
+    "line": 363,
+    "code": "93c19bf98fd0",
+    "verdict": "fp",
+    "note": "Only runs once per live managed root (a handful of child processes) against one process-table snapshot, so the find is roots times rows with a tiny root count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "src/features/EditLock/useEditLock.ts",
+    "line": 261,
+    "code": "75544ba2e612",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at useEditLock.ts:265-272 that removes the focus listener along with online and pagehide."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-process-in-async",
+    "file": "packages/style-equivalence/src/selftest/sourceCorpus/run.ts",
+    "line": 79,
+    "code": "8de1b0e231bd",
+    "verdict": "fp",
+    "note": "Dev-only self-test runner (selftest/sourceCorpus) doing one git rev-parse before long browser work; blocking the loop for it is harmless."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/style-equivalence/src/shape/probe.ts",
+    "line": 69,
+    "code": "ab8c07c5b7d0",
+    "verdict": "fp",
+    "note": "Template-string code generation for a probe page; JSON.stringify of a short key per request is microseconds and has to be per element."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "src/features/Electron/titlebar/TabBar/TabItem.tsx",
+    "line": 197,
+    "code": "b62edf2b9648",
+    "verdict": "fp",
+    "note": "The effect returns springX.on(...) at line 197, which is framer-motion unsubscribe, so the listener is cleaned on dependency change and unmount."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/local-file-shell/src/git/worktrees.ts",
+    "line": 397,
+    "code": "32a866715b0e",
+    "verdict": "fp",
+    "note": "One existsSync on a single path in a rare interrupted-worktree recovery branch; cost is negligible and no concurrent work is starved."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/database/src/repositories/agentTransfer/index.ts",
+    "line": 488,
+    "code": "fd74a7c01848",
+    "verdict": "fp",
+    "note": "Each task needs its own remapped config and identifier, the loop runs inside a transaction over tasks being transferred for one agent, so the count is small and a batch would need a CASE rewrite."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/local-file-shell/src/shell/deviceOperation.ts",
+    "line": 76,
+    "code": "5ed541c4589d",
+    "verdict": "fp",
+    "note": "Entries are tiny tombstones intentionally kept to fence delayed RPCs for the process lifetime (comment above executeDeviceOperation); one entry per Native operation on a single device process."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "apps/server/src/services/user/notify.ts",
+    "line": 23,
+    "code": "149e6f927e4b",
+    "verdict": "fp",
+    "note": "The loop chunks recipients into MAX_USERS_PER_REQUEST batches of a best-effort notification with a 3s timeout; the number of chunks is tiny and sequential order is acceptable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/components/DragUploadZone/DragUploadProvider.tsx",
+    "line": 149,
+    "code": "aa57bf2e7b6b",
+    "verdict": "tp",
+    "note": "The provider is mounted app-wide and builds a fresh value object on every render, so all drag-context consumers re-render whenever the parent re-renders even if nothing changed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/database/migrations/0062_add_more_index.sql",
+    "line": 13,
+    "code": "6c2aa3af4e07",
+    "verdict": "tp",
+    "note": "document_chunks already has primary key (document_id, chunk_id) in 0022_add_documents.sql:7, so the single-column document_id index is a redundant prefix; it is also kept in schemas/rag.ts:127."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "apps/server/src/services/agentRuntime/__tests__/OperationTraceRecorder.test.ts",
+    "line": 495,
+    "code": "4253f8003705",
+    "verdict": "fp",
+    "note": "Test helper that deliberately round-trips through JSON to simulate the real store (comment at line 493); not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "apps/server/src/services/redis/steerQueue.test.ts",
+    "line": 116,
+    "code": "ef566564e61d",
+    "verdict": "fp",
+    "note": "Test fake of a Redis script over a handful of in-memory batches; quadratic copying is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "src/features/Workspace/WorkspaceSlugBoundary.tsx",
+    "line": 38,
+    "code": "cc4ba521608e",
+    "verdict": "fp",
+    "note": "Not-found fallback in a client-routed SPA behind login; crawler discovery is irrelevant and navigate(\"/\") is the router API for an error page."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/secret-channel/src/asc/hpke.ts",
+    "line": 98,
+    "code": "e1c998f5ca48",
+    "verdict": "fp",
+    "note": "Two in-memory HPKE key deserializations that take microseconds; overlapping them gains nothing measurable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/database/src/models/acceptanceFlow.ts",
+    "line": 867,
+    "code": "7ae1ae451066",
+    "verdict": "fp",
+    "note": "Edges and plan arrays are one acceptance flow with a few dozen entries at most, so the find per edge is not a real cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "src/features/EditLock/useEditLock.ts",
+    "line": 262,
+    "code": "ff48e6b267e3",
+    "verdict": "fp",
+    "note": "Same effect as useEditLock.ts:261; the cleanup at lines 265-272 removes pagehide as well."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-process-in-async",
+    "file": "apps/desktop/src/main/modules/screenCapture/WindowSourceService.ts",
+    "line": 67,
+    "code": "feb71c04f8bb",
+    "verdict": "tp",
+    "note": "execFileSync of the macOS get-windows helper runs in an async function in the Electron main process (WindowSourceService.ts:67), blocking the main event loop while enumerating windows."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/memory-user-memory/src/providers/existingUserMemory.ts",
+    "line": 288,
+    "code": "cf311afa8b7b",
+    "verdict": "fp",
+    "note": "Each memory needs its own metadata serialized into its own XML node, so there is no hoistable single serialization."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "src/components/CodeEditorPane/index.tsx",
+    "line": 322,
+    "code": "dd0682c0b5fa",
+    "verdict": "fp",
+    "note": "The listeners are registered on the CodeMirror instance created for this component in an init path; they die with the instance when the editor is destroyed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "apps/desktop/src/main/controllers/HeteroSessionCtr.ts",
+    "line": 120,
+    "code": "04ca6ff1cf5d",
+    "verdict": "fp",
+    "note": "Single existsSync before a directory walk that is already async; one sync stat is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "drizzle-query-in-loop",
+    "file": "packages/database/src/models/verifyCriterion.ts",
+    "line": 154,
+    "code": "bcfbee3ec9ac",
+    "verdict": "fp",
+    "note": "Inserts a row per criterion with a computed source id inside one transaction for a few criteria of one context; counts are small and values differ per row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/python-interpreter/src/worker.ts",
+    "line": 173,
+    "code": "88c47e907295",
+    "verdict": "fp",
+    "note": "Loop over a one-entry fontFiles object (STSong.ttf only), so there is no real sequential fan-out."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "src/features/Acceptance/Viewer/AcceptanceScope.tsx",
+    "line": 39,
+    "code": "3394d34ac8e6",
+    "verdict": "tp",
+    "note": "The provider is a stateless wrapper that rebuilds { acceptanceId, embedded } on every render, so every consumer re-renders when the parent does; a useMemo is a trivial fix."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/database/migrations/0042_improve_agent_index.sql",
+    "line": 1,
+    "code": "679a6e10ccfc",
+    "verdict": "tp",
+    "note": "agents_knowledge_bases has primary key (agent_id, knowledge_base_id) in 0006_add_knowledge_base.sql:18, so the agent_id index added here is a redundant leading prefix."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "apps/server/src/services/bot/__tests__/mergeMessages.test.ts",
+    "line": 93,
+    "code": "910fc60e9e89",
+    "verdict": "fp",
+    "note": "Test intentionally uses JSON.stringify/parse to exercise Message.toJSON wire serialization (comment lines 91-92)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/model-runtime/src/providers/google/index.test.ts",
+    "line": 894,
+    "code": "0d4914c226f7",
+    "verdict": "fp",
+    "note": "Test stream reader collecting a few chunks; quadratic concat over a handful of items."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-navigation-without-link",
+    "file": "src/features/WorkspaceSetting/AdminOnly.tsx",
+    "line": 37,
+    "code": "1d542f70b64f",
+    "verdict": "fp",
+    "note": "Forbidden page for non-admins; it deliberately does a full-page reload to \"/\" and crawler discovery or open-in-new-tab do not matter here."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "src/store/stats/action.ts",
+    "line": 98,
+    "code": "5a842c33030f",
+    "verdict": "tp",
+    "note": "The two countMessages calls are independent network requests awaited one after another, so the stats widget waits for the sum of both; Promise.all fixes it directly."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "src/features/LobeBench/experimentResults.ts",
+    "line": 224,
+    "code": "ad5d426d06d2",
+    "verdict": "fp",
+    "note": "Contenders and runs are the few entries of one experiment, so runs.find per contender is trivial."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "src/store/chat/slices/topic/action.ts",
+    "line": 309,
+    "code": "ef61983bf5fb",
+    "verdict": "tp",
+    "note": "refreshMessages is declared async (message/actions/query.ts:66) and is called without await or catch, so a failed refresh becomes an unhandled rejection after the topic was already saved."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/agent-tracing/src/store/file-store.ts",
+    "line": 142,
+    "code": "43a5e5d0ea34",
+    "verdict": "fp",
+    "note": "Reads a local developer trace file in the fallback branch of a CLI tracing store; a corrupt local file only fails the debug command."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/desktop/src/main/controllers/gatewayDeviceServerCalls.ts",
+    "line": 62,
+    "code": "6adb83752e9e",
+    "verdict": "fp",
+    "note": "Fire-and-forget registration from the desktop connect path (comment lines 54-56); a hung call only delays an offline-list entry and holds one socket."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "apps/desktop/src/main/controllers/HeterogeneousAgentImpl.ts",
+    "line": 2826,
+    "code": "a0aa8f113e0d",
+    "verdict": "fp",
+    "note": "taskkill ships with Windows, so the spawn error event cannot realistically occur; this runs only in the process-kill path."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/server/src/services/search/userChannels.ts",
+    "line": 26,
+    "code": "db12950d4072",
+    "verdict": "tp",
+    "note": "Catch logs only (e as Error).message for a DB failure, dropping the stack and cause that would be needed to debug settings reads."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "apps/desktop/src/main/core/infrastructure/UpdaterManager.ts",
+    "line": 125,
+    "code": "4d1ecfc50045",
+    "verdict": "fp",
+    "note": "The updater interval lives for the whole app session in a singleton manager and is meant to run until quit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "src/features/Acceptance/Viewer/Gate/UnitRows.tsx",
+    "line": 141,
+    "code": "c7176d660af7",
+    "verdict": "fp",
+    "note": "remark undefined is handled by the caller: glyph falls back to SETTLED_GLYPH and an undefined remark text is the intended no-remark output."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/chat-adapter-wecom/src/connection.ts",
+    "line": 227,
+    "code": "6306d029895b",
+    "verdict": "fp",
+    "note": "finishes has one entry per open WeCom stream of a single bot connection, and the race with maxWaitMs bounds the wait during shutdown."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/utils/src/localStorage.ts",
+    "line": 20,
+    "code": "b2ab1456b8a6",
+    "verdict": "tp",
+    "note": "data.state.preference at line 20 throws a TypeError when legacy storage lacks \"state\", before the guarded check on line 22, so the constructor can crash for such data."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "drizzle-unfiltered-write",
+    "file": "packages/database/src/core/testCleanup.ts",
+    "line": 25,
+    "code": "b72edde7663e",
+    "verdict": "fp",
+    "note": "testCleanup is a test-only helper that intentionally wipes the tables (comment lines 20-21)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/style-equivalence/src/server/index.ts",
+    "line": 73,
+    "code": "0aab915770f5",
+    "verdict": "fp",
+    "note": "Local developer tool server (style-equivalence) streaming a file already resolved inside root; a stream error only affects that dev response."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "apps/server/src/services/messenger/platforms/linq/adapter.ts",
+    "line": 128,
+    "code": "4e991231d69d",
+    "verdict": "fp",
+    "note": "The cast is followed by explicit checks of event_type, data.id, data.chat.id and direction at lines 133-138, and invalid JSON returns 400."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "apps/server/src/routers/async/file.ts",
+    "line": 449,
+    "code": "984f5d4807db",
+    "verdict": "fp",
+    "note": "Deliberate { name, message } error convention caught at the outer catch which maps by name into AsyncTaskError (file.ts:250-263), so no instanceof Error is needed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/server/src/routers/lambda/market/agent.ts",
+    "line": 251,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "The market token is optional enrichment: on failure the middleware continues with an undefined token and later calls enforce auth, and the error is logged."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/server/src/modules/AgentRuntime/adapters/serverCallLlmStreamSink.ts",
+    "line": 330,
+    "code": "c766a6de5e66",
+    "verdict": "tp",
+    "note": "flushReasoningBuffer awaits streamManager.publishStreamChunk (Redis) inside an async timer callback with no try/catch, so a publish failure is an unhandled rejection and the timer reference is never reset."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "file-handle-not-closed",
+    "file": "apps/desktop/src/main/core/infrastructure/coreOta/pack.ts",
+    "line": 121,
+    "code": "012208cfc81f",
+    "verdict": "fp",
+    "note": "The finally block at lines 143-146 always closes the file; the reader.cancel is caught, so close is reached on every path after open."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/local-file-shell/src/fileSearch/impl/windows.ts",
+    "line": 216,
+    "code": "f032fe5fdb49",
+    "verdict": "fp",
+    "note": "processFilePaths catches each stat error internally (base.ts:98-125) and only sorts afterward, so the awaited fallback would not add value."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "src/store/video/slices/generationTopic/action.ts",
+    "line": 96,
+    "code": "f39c003a7692",
+    "verdict": "tp",
+    "note": "summaryGenerationTopicTitle is async and throws if the topic is missing, and its chat call can reject; it is invoked without await or catch so the failure is unhandled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/style-equivalence/src/evidence/store.ts",
+    "line": 23,
+    "code": "e9b826f3c42f",
+    "verdict": "fp",
+    "note": "Internal evidence store of a dev tool; a missing or corrupt file is a programming error that should throw."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/server/src/services/messenger/oauth/slackOAuth.ts",
+    "line": 110,
+    "code": "3e3d2eb14067",
+    "verdict": "tp",
+    "note": "Slack auth.revoke fetch has no signal/timeout in a server-side OAuth flow, so a hung Slack call holds the request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/heterogeneous-agents/src/core/acp/stdioClient.ts",
+    "line": 318,
+    "code": "cf936511ff23",
+    "verdict": "fp",
+    "note": "taskkill always exists on Windows; same pattern as other kill helpers, no realistic spawn failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "apps/server/src/utils/agentLoopObservation/stepLog.ts",
+    "line": 52,
+    "code": "ffa486843cec",
+    "verdict": "fp",
+    "note": "The catch is for failure to write a log line itself; only a message is meaningful here and a fallback logger call cannot add much."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "src/features/CommandMenu/SearchResults.tsx",
+    "line": 237,
+    "code": "73741a18442a",
+    "verdict": "tp",
+    "note": "getTypeLabel has no case for \"pageContent\" (which the FtsSearchResult type includes) and no default, so those results render without a label."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/model-runtime/src/providers/ollama/index.ts",
+    "line": 300,
+    "code": "cf81b72e6438",
+    "verdict": "fp",
+    "note": "imagePromises has one entry per image in a single chat message, which is a few items."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/desktop/src/main/core/infrastructure/coreOta/pack.ts",
+    "line": 285,
+    "code": "2c68b5ae3d34",
+    "verdict": "fp",
+    "note": "rejected is checked with rejected?.status === \"rejected\" before use at line 285, so a missing match is handled."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/server/src/routers/lambda/market/agentGroup.ts",
+    "line": 446,
+    "code": "7bf314487f16",
+    "verdict": "fp",
+    "note": "The URL host is the fixed market server base; only the identifier path segment is request-derived, so redirects cannot be steered to attacker hosts."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-pull-request-target-checkout",
+    "file": ".github/workflows/auto-tag-release.yml",
+    "line": 29,
+    "code": "b1b3da7deb80",
+    "verdict": "fp",
+    "note": "The workflow runs on pull_request_target closed with merged == true (lines 8-18) and checks out the merge commit of code already merged to main."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-log",
+    "file": "apps/server/src/services/goal/manager/index.ts",
+    "line": 202,
+    "code": "e1aaa6ec804e",
+    "verdict": "fp",
+    "note": "state.token is the manager turn idempotency token from managerTurnToken(goalId), used in a message id, not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "docker-compose/production/grafana/.env.zh-CN.example",
+    "line": 29,
+    "code": "73fa86559226",
+    "verdict": "fp",
+    "note": "Example env for the bundled Casdoor demo stack with placeholder-style values; the file is a template, not a live deployment secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "compose-hardcoded-secret",
+    "file": "docker-compose/production/grafana/docker-compose.yml",
+    "line": 178,
+    "code": "690540a658bb",
+    "verdict": "tp",
+    "note": "The production compose file sets AUTH_SECRET and KEY_VAULTS_SECRET to fixed public values and nothing else in the repo rewrites them, so deployments copying it share forgeable session and key-vault secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-cipher",
+    "file": "packages/chat-adapter-wechat/src/api.ts",
+    "line": 479,
+    "code": "e4dda9c0ad0b",
+    "verdict": "fp",
+    "note": "AES-128-ECB is mandated by the WeChat CDN media protocol (api.ts:473-477); the maintainer cannot change the mode."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "apps/server/src/services/bot/platforms/telegram/helpers.ts",
+    "line": 17,
+    "code": "bbc78bfc11e4",
+    "verdict": "fp",
+    "note": "The constant is only the HMAC fallback key name, with the real secret derived from the secret bot token; it is not a credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/pr-build-docker.yml",
+    "line": 67,
+    "code": "34af17e3556a",
+    "verdict": "tp",
+    "note": "docker/login-action@v3 runs with registry credentials from a mutable tag in a PR workflow; pinning to a SHA is cheap supply-chain hardening."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/server/src/router-hono/device/index.ts",
+    "line": 30,
+    "code": "5abbc244dc92",
+    "verdict": "fp",
+    "note": "app.post('/managed/token', managedDeviceToken) -- machine-to-machine exchange of deviceId plus a platform-injected bootstrap secret (max 1024 chars); not a human password, so brute force is not a practical threat. Changed after a blind second review."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-unpinned-base-image",
+    "file": "Dockerfile",
+    "line": 122,
+    "code": "e2e7285fa447",
+    "verdict": "tp",
+    "note": "The runtime stage builds from busybox:latest, which makes the image non-reproducible and silently changes the runtime layer."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/style-equivalence/src/capture/staticServer.ts",
+    "line": 28,
+    "code": "24eaadebe493",
+    "verdict": "fp",
+    "note": "The resolved realpath is verified to stay under base at line 32 before it is returned, so traversal is blocked."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "apps/desktop/src/main/core/infrastructure/BackendProxyProtocolManager.ts",
+    "line": 338,
+    "code": "fe809f18e662",
+    "verdict": "fp",
+    "note": "Electron app protocol proxy that echoes the renderer Origin for its own custom-protocol requests; no external site reaches this handler with the user cookies."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cookie-missing-security-flags",
+    "file": "apps/server/src/routers/lambda/market/index.ts",
+    "line": 693,
+    "code": "ef9bb65a9f3b",
+    "verdict": "fp",
+    "note": "mp_token_status is a deliberate client-readable marker with the value \"active\" (comment line 692); the real token cookie is the httpOnly one above."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "src/components/mdx/Image.tsx",
+    "line": 10,
+    "code": "bcb680c0c4cc",
+    "verdict": "fp",
+    "note": "const fetchImage = async (url: string) => fetch(url, ...) -- src comes from MDX rendered by CustomMDX for the changelog, maintainer-authored content, not request input. Changed after a blind second review."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "Dockerfile",
+    "line": 50,
+    "code": "5a938cba8018",
+    "verdict": "fp",
+    "note": "Placeholders \"use-for-build\" for build-time env only so Next can compile; not real secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "apps/desktop/src/main/services/imessageBridgeSrv.ts",
+    "line": 325,
+    "code": "7063912a3058",
+    "verdict": "tp",
+    "note": "The webhook secret is compared with !== on a request query value; crypto.timingSafeEqual is a one-line fix, though exposure is limited to the bridge listener."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "src/services/llmRelay/oneShot.ts",
+    "line": 73,
+    "code": "f9c6646747c3",
+    "verdict": "fp",
+    "note": "Math.random is only a fallback when crypto.randomUUID is missing for a request correlation nonce, not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker-compose/deploy/elasticsearch/Dockerfile",
+    "line": 5,
+    "code": "e801f53b9278",
+    "verdict": "fp",
+    "note": "The official Elasticsearch image already runs as the non-root elasticsearch user, and the plugin install does not change it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/file-loaders/src/loaders/excel/index.ts",
+    "line": 27,
+    "code": "522e0f0d4312",
+    "verdict": "fp",
+    "note": "Pipe escaping is for markdown table rendering of spreadsheet cells for LLM context, not a security sink; a trailing backslash is cosmetic."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "src/components/mdx/Image.tsx",
+    "line": 23,
+    "code": "aba5b1fb52c2",
+    "verdict": "tp",
+    "note": "\"use server\" at the top of Image.tsx makes the default export a server action with no session check, so any client can invoke it with an arbitrary src."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "apps/server/src/services/linkPreview/tweet.ts",
+    "line": 126,
+    "code": "4e1096afc79a",
+    "verdict": "fp",
+    "note": "Host is the fixed SYNDICATION_URL; the request-derived value is only the numeric id in the query string and the call has a timeout."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.example.development",
+    "line": 13,
+    "code": "0e100c7dd8c9",
+    "verdict": "fp",
+    "note": "Dev-only template file; the comment at line 11 states the secrets are pre-generated for development only."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "compose-hardcoded-secret",
+    "file": "docker-compose/production/grafana/docker-compose.yml",
+    "line": 177,
+    "code": "d5186b3b3002",
+    "verdict": "tp",
+    "note": "Literal KEY_VAULTS_SECRET in the production compose file is public and encrypts stored keys, so deployments using it as-is share a known key; it is not replaced elsewhere."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-cipher",
+    "file": "packages/chat-adapter-wechat/src/api.ts",
+    "line": 469,
+    "code": "292b2da45413",
+    "verdict": "fp",
+    "note": "AES-128-ECB decrypt is dictated by the WeChat CDN protocol (spec section 8.3-8.4); not changeable by the maintainer."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release-sdk.yml",
+    "line": 40,
+    "code": "c9d6836beca2",
+    "verdict": "tp",
+    "note": "oven-sh/setup-bun@v2 with bun-version canary runs in the SDK release workflow that publishes to npm; a mutable tag is a supply-chain risk."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-nested-interactive",
+    "file": "packages/web-crawler/src/utils/html/terms.html",
+    "line": 184,
+    "code": "3ee301544aa5",
+    "verdict": "fp",
+    "note": "terms.html is a saved third-party page fixture for web-crawler tests, not UI the project ships."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "packages/builtin-tool-web-browsing/src/client/Portal/Search/ResultList/SearchItem/Video.tsx",
+    "line": 70,
+    "code": "1dec2c1887a0",
+    "verdict": "tp",
+    "note": "The preview iframe has no title (alt is commented out at line 71), so screen readers announce an unnamed frame."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "public/_dangerous_local_dev_proxy.html",
+    "line": 2,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "Local dev debug proxy page, not shipped to users."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "src/components/CodeEditorPane/index.tsx",
+    "line": 395,
+    "code": "ee73ccc9b3f6",
+    "verdict": "fp",
+    "note": "The textarea is the source element that CodeMirror replaces and hides, and the editor itself is the user control."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "src/features/AgentTasks/features/TaskDeviceChip.tsx",
+    "line": 259,
+    "code": "7e7c1a20eb9f",
+    "verdict": "tp",
+    "note": "<a role=\"button\"> with only onClick has no href, tabIndex or key handler, so keyboard users cannot reach or activate Retry."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/features/ResourceManager/components/Explorer/MasonryView/MasonryItem/MarkdownFileItem.tsx",
+    "line": 190,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Clickable div badge triggers parseFiles on click only, with no role, tabIndex or key handler."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-svg-image-missing-name",
+    "file": "src/features/EntityLink/Render/LinearIcon.tsx",
+    "line": 9,
+    "code": "012dfa1a67c4",
+    "verdict": "fp",
+    "note": "<svg fill=\"currentColor\" role=\"img\" ...> used as icon={<LinearIcon />} in LinkChip with a visible label -- decorative icon next to the text; no information is missing for screen-reader users. Changed after a blind second review."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "packages/web-crawler/src/utils/html/terms.html",
+    "line": 1126,
+    "code": "1dec2c1887a0",
+    "verdict": "fp",
+    "note": "terms.html is a saved third-party page fixture for web-crawler tests, not UI the project ships."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/desktop/index.html",
+    "line": 2,
+    "code": "67ceb57cbfc6",
+    "verdict": "fp",
+    "note": "Lang is set at runtime by index.html:94 (document.documentElement.lang = locale) before the app renders."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/web-crawler/src/utils/html/yingchao.html",
+    "line": 239,
+    "code": "19ffa3599ed1",
+    "verdict": "fp",
+    "note": "yingchao.html is a saved third-party page fixture for web-crawler tests, not UI the project ships."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/routes/(main)/agent/profile/features/ProfileEditor/CloudHeterogeneousConfig.tsx",
+    "line": 481,
+    "code": "d230cfbf6acf",
+    "verdict": "tp",
+    "note": "span with onClick for \"manage credentials\" navigates with no role, tabIndex or key handler, so it is mouse-only."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/desktop/popup.html",
+    "line": 2,
+    "code": "67ceb57cbfc6",
+    "verdict": "fp",
+    "note": "popup.html:94 sets document.documentElement.lang from the locale at load."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/features/AgentTopicManager/TopicListView.tsx",
+    "line": 196,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Row div with onClick selects the topic but has no role, tabIndex or key handler, so keyboard users cannot activate it."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "apps/workbench/index.html",
+    "line": 2,
+    "code": "0fe0bb445f51",
+    "verdict": "fp",
+    "note": "workbench index.html:78 sets document.documentElement.lang from the locale at startup."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "src/features/Messenger/IntegrationDetail/shared.tsx",
+    "line": 160,
+    "code": "bda17a4afcd4",
+    "verdict": "tp",
+    "note": "The back control is a span with onClick and no role, tabIndex or key handler, and an icon-only label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/openapi/src/types/index.ts",
+    "line": 75,
+    "code": "13cc8ada006a",
+    "verdict": "fp",
+    "note": "The cycle only exists through a type-only import (pagination.ts:4 import type from ../types), which is erased at runtime and cannot cause load-order issues."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/database/src/models/message/visitor.ts",
+    "line": 373,
+    "code": "5beddb598511",
+    "verdict": "tp",
+    "note": "message.children is cast through unknown to UIChatMessage[] and back, bypassing the types in a visitor-sanitization path where shape errors matter."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "src/features/Auth/OAuthCallback/Social.tsx",
+    "line": 4,
+    "code": "61d734cd3a4e",
+    "verdict": "tp",
+    "note": "React is imported by default at line 4 and never referenced (no React.* in the file) with the automatic JSX runtime."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/features/ChatInput/InputEditor/marketMention.ts",
+    "line": 20,
+    "code": "5c2f8c009d58",
+    "verdict": "tp",
+    "note": "editorData is typed Record<string, any>, which lets any shape flow into persisted editor content; unknown or the editor state type would be safer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "src/store/tool/slices/builtin/action.ts",
+    "line": 133,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore at line 133 has no reason before a call to a dynamically indexed action, so the suppressed error cannot be reviewed later."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "apps/server/src/services/toolExecution/serverRuntimes/skillActivation.ts",
+    "line": 205,
+    "code": "f0114be59254",
+    "verdict": "tp",
+    "note": "The async function chains .then(async ...) after getAgentSkills inside an await, mixing styles; an await plus plain code reads better."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/database/src/repositories/onboardingUnderstanding/repository.ts",
+    "line": 1,
+    "code": "00a264ec3b88",
+    "verdict": "tp",
+    "note": "The repository.ts module is 960 code lines, well over the 600 limit, with mixed onboarding responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/canvas-runtime/src/element.test.tsx",
+    "line": 45,
+    "code": "9329cb91ad7e",
+    "verdict": "fp",
+    "note": "Tiny test-local helper functions in element.test.tsx; sharing them gains nothing."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "apps/server/src/router-hono/devtools/handlers/memoryUserMemoryBenchmarkLocomo.ts",
+    "line": 38,
+    "code": "b8350519b498",
+    "verdict": "tp",
+    "note": "console.info logs the full parsed request body on a devtools handler, leftover debug output instead of the project logger."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/database/src/models/device.ts",
+    "line": 98,
+    "code": "d0e9919b9204",
+    "verdict": "fp",
+    "note": "One method over the limit in a cohesive single-table model with a documented personal and workspace split."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "src/features/Conversation/ChatItem/ChatItem.tsx",
+    "line": 75,
+    "code": "b46480831c11",
+    "verdict": "tp",
+    "note": "ChatItem is a single component with many props and conditional branches (complexity 17) that could be split into sub-parts."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/share/vite.config.shared.mts",
+    "line": 134,
+    "code": "e1fb804db1d9",
+    "verdict": "fp",
+    "note": "A bounded BFS in a build-time Vite helper with an early continue guard; the fourth level is a single break condition."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "packages/builtin-tool-agent-builder/src/client/Render/components/PromptDiffView.tsx",
+    "line": 11,
+    "code": "324416a18a4a",
+    "verdict": "tp",
+    "note": "INSPECTOR_CHECK_COLUMN is declared and never read in PromptDiffView.tsx, so it is dead."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/server/src/services/messenger/MessengerRouter/handlers.ts",
+    "line": 425,
+    "code": "046546692f51",
+    "verdict": "tp",
+    "note": "dispatchToAgent takes seven positional parameters including thread typed any and two strings of similar type, which is easy to misorder."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "apps/desktop/tsconfig.json",
+    "line": 5,
+    "code": "41b1c959b3ff",
+    "verdict": "tp",
+    "note": "apps/desktop/tsconfig.json sets \"strict\": false for a TypeScript desktop app, which hides null and implicit any errors."
+  }
+]

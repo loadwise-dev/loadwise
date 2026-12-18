@@ -1,0 +1,93 @@
+{
+  "repo": "immich",
+  "commit": "08fe0470fa884e1cddd42e9a19539fbe618c44bc",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "web/src/lib/components/album-page/AlbumsTable.svelte",
+      "lineHash": "06f66cac9017",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "web/src/lib/components/album-page/AlbumsTableRow.svelte",
+      "lineHash": "06f66cac9017",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-html-missing-lang",
+      "file": "web/src/app.html",
+      "lineHash": "015a76159342",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/actions/__test__/FocusTrapTest.svelte",
+      "lineHash": "44e6edafc125",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/actions/__test__/FocusTrapTest.svelte",
+      "lineHash": "795dd289a497",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/components/asset-viewer/VideoRemoteViewer.svelte",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/components/faces-page/PeopleSearch.svelte",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/elements/DurationInput.svelte",
+      "lineHash": "21647863c336",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/elements/DurationInput.svelte",
+      "lineHash": "9da65c12154a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/elements/DurationInput.svelte",
+      "lineHash": "c5f7ca862ff1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-missing-form-label",
+      "file": "web/src/lib/elements/SearchBar.svelte",
+      "lineHash": "aea23aaf0d3e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-viewport-zoom-disabled",
+      "file": "web/src/app.html",
+      "lineHash": "309504fbcc6e",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

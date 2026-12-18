@@ -1,0 +1,586 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "app/gen-server/lib/homedb/GroupsManager.ts",
+    "line": 294,
+    "verdict": "fp",
+    "note": "getUsersByIdsStrict and _getGroupsByIdsStrict both run on the same transaction EntityManager, whose single connection serializes the queries anyway, so Promise.all would not overlap them."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "app/gen-server/lib/scrubUserFromOrg.ts",
+    "line": 160,
+    "verdict": "fp",
+    "note": "The loop covers only billing accounts this one user manages (normally one or two), inside the rare remove-user-from-org path, so per-row remove() adds negligible round trips."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/client/ui/ColumnFilterMenu.ts",
+    "line": 308,
+    "verdict": "fp",
+    "note": "dom.on attaches the listener to a checkbox element built inside dom.domComputed; grainjs removes it when the element is disposed on recompute, so nothing accumulates."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "dom-layout-thrashing",
+    "file": "app/client/components/CalendarWrapper.ts",
+    "line": 493,
+    "verdict": "fp",
+    "note": "The loop runs over TUI selection boxes, one per selected calendar column (at most 7 in week view), so the interleaved read/write forces only a handful of layouts per drag frame."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "test/fixtures/sites/config/index.html",
+    "line": 4,
+    "verdict": "fp",
+    "note": "Test fixture page under test/fixtures/sites used only by browser tests; render-blocking load of the plugin API is intended and has no user-facing cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "app/gen-server/lib/homedb/GroupsManager.ts",
+    "line": 434,
+    "verdict": "fp",
+    "note": "Same as createGroup: both lookups run on the caller's transaction EntityManager, which serializes queries on one connection, so they cannot run in parallel."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "app/gen-server/lib/scrubUserFromOrg.ts",
+    "line": 158,
+    "verdict": "fp",
+    "note": "save() runs at most once per billing account the removed user manages (typically one or two) during rare user removal, so batching would not matter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/client/components/VirtualDoc.ts",
+    "line": 298,
+    "verdict": "fp",
+    "note": "dom.on attaches a click listener to each rendered button element; grainjs disposes it with the element, and the PERSPECTIVES list is built once per view render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "test/fixtures/sites/probe/index.html",
+    "line": 5,
+    "verdict": "fp",
+    "note": "Test fixture page under test/fixtures/sites; the blocking script load is intentional for the plugin test harness."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "app/server/lib/DocManager.ts",
+    "line": 625,
+    "verdict": "fp",
+    "note": "getResourceUrl (FlexServer.ts:2224) does no I/O: it only builds a URL from in-memory config and the already-loaded doc, so there is nothing to overlap."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "orm-query-in-loop",
+    "file": "app/gen-server/lib/scrubUserFromOrg.ts",
+    "line": 149,
+    "verdict": "fp",
+    "note": "findOne runs once per billing account the removed user manages, a set of one or two rows in practice, on a rare admin path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/client/components/Importer.ts",
+    "line": 1151,
+    "verdict": "fp",
+    "note": "dom.on is attached to each unmatched-fields pile element inside dom.domComputed; grainjs disposes listeners with the element on each recompute."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "test/fixtures/sites/probe/index.html",
+    "line": 4,
+    "verdict": "fp",
+    "note": "Test fixture page under test/fixtures/sites used only by browser tests."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "app/client/components/CalendarView.ts",
+    "line": 398,
+    "verdict": "fp",
+    "note": "dom.on on a perspective button created once per render; the listener is removed by grainjs when the button element is disposed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "test/fixtures/sites/fetchSelectedOptions/index.html",
+    "line": 4,
+    "verdict": "fp",
+    "note": "Test fixture page under test/fixtures/sites used only by browser tests."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "app/gen-server/ApiServer.ts",
+    "line": 808,
+    "verdict": "tp",
+    "note": "parseInt(req.params.said) yields NaN for a non-numeric id and is passed to deleteServiceAccount's query (ServiceAccountsManager.ts:85); on Postgres the integer cast fails and returns a 500 instead of a 400/404."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "app/gen-server/ApiServer.ts",
+    "line": 878,
+    "verdict": "fp",
+    "note": "doom.deleteOrg is awaited inside the try; the returned sendReply only writes the response, and catching its failure would wrongly log the already-completed deletion as failed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "app/server/lib/FlexServer.ts",
+    "line": 1277,
+    "verdict": "tp",
+    "note": "createWorkerUrl's axios.get to GRIST_ROUTER_URL has no timeout, so a hung router blocks doc-worker startup indefinitely; the later status poll (FlexServer.ts:1290) likewise defeats its 600-try bound."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "app/client/components/EditorMonitor.ts",
+    "line": 192,
+    "verdict": "fp",
+    "note": "Client-side catch around localStorage.setItem; the only realistic error is a quota/storage DOMException whose message is the whole story, so a stack adds nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "app/client/components/DocumentUsage.ts",
+    "line": 226,
+    "verdict": "fp",
+    "note": "The only caller (DocumentUsage.ts:178) calls buildLimitStatusMessage only when dataLimitInfo.status is truthy, so the null case never reaches the switch."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "app/common/PluginInstance.ts",
+    "line": 76,
+    "verdict": "tp",
+    "note": "On the server, UnsafeNodeComponent.doForwardMessage returns rpc.forwardMessage's promise; leaving it floating means a rejection becomes an unhandled rejection, which FlexServer.ts:837 turns into a process exit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "app/gen-server/lib/Housekeeper.ts",
+    "line": 96,
+    "verdict": "fp",
+    "note": "stop() (Housekeeper.ts:118-127) clears _logMetricsInterval by name in its loop, and start() calls stop() first, so the interval is kept and cleared."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "app/client/components/Importer.ts",
+    "line": 1076,
+    "verdict": "fp",
+    "note": "Browser click handler; Grist's client installs a window unhandledrejection handler (app/client/models/errors.ts:226) that reports the error to the user, and there is no Node process to crash."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-route-unhandled-rejection",
+    "file": "app/server/lib/FlexServer.ts",
+    "line": 640,
+    "verdict": "tp",
+    "note": "optIntegerParam(req.query.timeout) throws an ApiError for a non-integer value (requestUtils.ts:423) inside this unwrapped async handler on Express 4.21, so an unauthenticated GET /status?timeout=abc produces an unhandled rejection that FlexServer.ts:837 turns into a server exit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "app/server/lib/UpdateManager.ts",
+    "line": 93,
+    "verdict": "fp",
+    "note": "The catch only validates the GRIST_UPDATE_DOCKER_URL config value at startup and the new message already includes the offending value; the URL TypeError adds no information."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "app/gen-server/ApiServer.ts",
+    "line": 785,
+    "verdict": "tp",
+    "note": "parseInt(req.params.said) yields NaN for a non-numeric id and the value goes straight into the service-account query (ServiceAccountsManager.ts:85); on Postgres that is an integer-cast error returned as a 500 instead of a 400/404."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "app/client/widgets/AttachmentsWidget.ts",
+    "line": 240,
+    "verdict": "fp",
+    "note": "The catch only resets the uploading flag (already reset on line 239) and rethrows, so letting _save's rejection bypass it changes nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "app/client/ui/QuickSetupApplyStep.ts",
+    "line": 196,
+    "verdict": "fp",
+    "note": "Browser fetch to the optional survey endpoint triggered by a user click; the Node/undici timeout concern does not apply, and a hang only leaves the retry button busy."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "app/server/lib/Comm.ts",
+    "line": 270,
+    "verdict": "tp",
+    "note": "Server-side catch for any exception thrown during websocket connection setup logs only e.message, so unexpected bugs in _onWebSocketConnection lose their stack."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "app/gen-server/lib/Housekeeper.ts",
+    "line": 110,
+    "verdict": "fp",
+    "note": "stop() clears _testProxyUrlInterval by name (Housekeeper.ts:118-127) and start() calls stop() first."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "app/client/components/Forms/Editor.ts",
+    "line": 182,
+    "verdict": "fp",
+    "note": "Browser drop handler; rejections are reported by the client's window unhandledrejection handler (app/client/models/errors.ts:226), not a crashing Node process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-route-unhandled-rejection",
+    "file": "app/server/lib/DocApi.ts",
+    "line": 899,
+    "verdict": "tp",
+    "note": "The force-reload route is a bare async handler on Express 4 with no expressWrap/throttled wrapper (unlike its neighbours), so a failing _getActiveDoc or reloadDoc becomes an unhandled rejection that exits the server (FlexServer.ts:837)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "app/client/components/GristDoc.ts",
+    "line": 1348,
+    "verdict": "tp",
+    "note": "The clipboard failure (permission denied, insecure context) is replaced by a generic Error with no cause, so the real reason is lost when the error is reported."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "request-number-unvalidated",
+    "file": "app/gen-server/ApiServer.ts",
+    "line": 689,
+    "verdict": "fp",
+    "note": "A NaN userIdToDelete never equals the caller's scope.userId, so deleteUser rejects it with 403 (UsersManager.ts:574) before any query uses the value."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "app/client/widgets/AttachmentsEditor.ts",
+    "line": 284,
+    "verdict": "fp",
+    "note": "The catch only resets _isUploading (already reset on line 283) and rethrows, so _add's rejection bypassing it has no effect."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "app/gen-server/lib/Doom.ts",
+    "line": 62,
+    "verdict": "fp",
+    "note": "Doom calls this server's own home API to delete each document; a client timeout could abandon a slow but in-progress deletion mid-way, and the upstream is not third-party."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "app/server/lib/DocManager.ts",
+    "line": 417,
+    "verdict": "tp",
+    "note": "closeStorage failures at shutdown (e.g. external storage uploads) are logged with message only, losing the stack needed to diagnose them."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "app/gen-server/lib/Housekeeper.ts",
+    "line": 106,
+    "verdict": "fp",
+    "note": "stop() clears _checkVersionUpdatesInterval by name (Housekeeper.ts:118-127) and start() calls stop() first."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "app/client/widgets/Reference.ts",
+    "line": 152,
+    "verdict": "fp",
+    "note": "Browser click handler; the deliberate throw on line 160 and any await rejection are surfaced by the client's unhandledrejection reporter (app/client/models/errors.ts:226)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "app/server/lib/NSandbox.ts",
+    "line": 920,
+    "verdict": "fp",
+    "note": "which.sync only throws when runsc is not on PATH, and 'runsc not found' states exactly that; the original error carries no extra detail."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 98,
+    "verdict": "fp",
+    "note": "The image starts via sandbox/docker_entrypoint.sh (Dockerfile:205), which drops to GRIST_DOCKER_USER=grist with setpriv (docker_entrypoint.sh:27) before running Grist."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "app/server/lib/FlexServer.ts",
+    "line": 931,
+    "verdict": "fp",
+    "note": "The route regex /^\\/(test[a-z]*.html)$/ only captures a single path segment without slashes, and sendFile uses a fixed root, so no traversal is possible."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "app/server/lib/ICreate.ts",
+    "line": 61,
+    "verdict": "fp",
+    "note": "Fallback session secret documented in ICreate.ts:55-59: session IDs are cryptographically random, so a known signing secret does not let an attacker forge a valid session, and the admin boot probe warns about it (BootProbes.ts:309)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker_latest.yml",
+    "line": 303,
+    "verdict": "tp",
+    "note": "Mutable docker/metadata-action@v5 tag runs in the image-publishing job after docker/login-action has stored DockerHub credentials on the runner; the repo already SHA-pins other third-party actions (docker_latest.yml:357)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "cors-credentials-any-origin",
+    "file": "app/server/lib/GristSocketServer.ts",
+    "line": 65,
+    "verdict": "fp",
+    "note": "Engine.IO reflects the origin intentionally; every polling request is first checked by verifyClient/trustOrigin (GristSocketServer.ts:145, Comm.ts:295), matching native WebSocket origin checks."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "app/server/lib/AppEndpoint.ts",
+    "line": 131,
+    "verdict": "fp",
+    "note": "The redirect target is built from the DB doc's urlId/id and slug, always starting with /doc/ or /<urlId>/ on the same host; req.params.urlId only selects which doc is looked up."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "app/server/lib/FlexServer.ts",
+    "line": 964,
+    "verdict": "fp",
+    "note": "The route regex only matches the literal path grist-plugin-api.js, and sendFile uses a fixed root, so the captured parameter cannot carry a traversal."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker_latest.yml",
+    "line": 287,
+    "verdict": "tp",
+    "note": "Mutable docker/login-action@v3 tag receives secrets.DOCKER_USERNAME/DOCKER_PASSWORD directly (docker_latest.yml:289-290) in the publishing job."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "app/server/lib/FlexServer.ts",
+    "line": 1604,
+    "verdict": "fp",
+    "note": "This is the /test/login endpoint, registered only when GRIST_TEST_LOGIN is set (FlexServer.ts:1578), which already lets anyone log in as anyone for dev use."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "app/server/lib/PluginEndpoint.ts",
+    "line": 55,
+    "verdict": "fp",
+    "note": "sendFile is called with a fixed root (dirs.installed/builtIn), and send rejects paths resolving outside the root, as the comment at PluginEndpoint.ts:52-54 notes."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker_latest.yml",
+    "line": 206,
+    "verdict": "tp",
+    "note": "Mutable docker/login-action@v3 tag receives the DockerHub secrets (docker_latest.yml:208-209) in the image-publishing job."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "app/server/lib/FlexServer.ts",
+    "line": 951,
+    "verdict": "fp",
+    "note": "The route regex only matches the literal custom-widget.html path, and sendFile uses a fixed root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker_latest.yml",
+    "line": 312,
+    "verdict": "tp",
+    "note": "Mutable docker/metadata-action@v5 tag runs in the publishing job after DockerHub login stored credentials on the runner."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-iframe-missing-title",
+    "file": "test/fixtures/sites/embed/embed.html",
+    "line": 14,
+    "verdict": "fp",
+    "note": "Test fixture page under test/fixtures/sites used only by embedding browser tests."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "static/message.html",
+    "line": 2,
+    "verdict": "fp",
+    "note": "message.html is an invisible auth relay page that only runs window.opener.postMessage and has no readable content (sendAppPage.ts:186)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "static/apiconsole.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "apiconsole.html is the served API console page (AppEndpoint.ts:54) and nothing sets document lang at runtime, so screen readers get no language."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "static/index.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "static/index.html is the main app shell for every page and no client code sets documentElement.lang, so assistive tech has no page language."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "static/error.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "error.html is served for signed-out, not-found and error pages (FlexServer.ts:2015, 2034) and has no lang attribute set statically or at runtime."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "arguments-object",
+    "file": "app/client/components/commands.ts",
+    "line": 274,
+    "verdict": "tp",
+    "note": "wrapKeyCallback returns a plain function that forwards the arguments object; a rest parameter would type and express the same forwarding."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "app/client/components/DetailView.ts",
+    "line": 288,
+    "verdict": "tp",
+    "note": "The async paste method returns sendPasteActions(...).then(...) instead of awaiting, mixing promise styles in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "app/client/components/VirtualDoc.ts",
+    "line": 472,
+    "verdict": "tp",
+    "note": "onSetCursorPos is identical in VirtualDoc.ts:472 and VirtualTable.ts:387 (InMemoryGristDoc), two parallel virtual-doc implementations that will drift."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "app/server/lib/ActiveDoc.ts",
+    "line": 2255,
+    "verdict": "tp",
+    "note": "Every other log in ActiveDoc goes through this._log/log; this console.error for failed request batches bypasses the structured logger and doc metadata."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "app/server/lib/Triggers.ts",
+    "line": 383,
+    "verdict": "tp",
+    "note": "_shouldTriggerActions mixes readiness detection, delta inspection and event-type selection with nested if/else chains; the readiness block is a clear extraction candidate."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "app/client/lib/urlUtils.ts",
+    "line": 81,
+    "verdict": "fp",
+    "note": "grist-core is built with an ext/ overlay (tsconfig-ext.json references ./ext/app) where account deletion UI lives; the account-deleted page is served by core (errorPages.ts:38), so the export is part of the extension surface."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "app/server/lib/shutdown.js",
+    "line": 45,
+    "verdict": "tp",
+    "note": "Legacy JS module uses var for a module-level mutable promise; let expresses it without hoisting."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "app/server/lib/Triggers.ts",
+    "line": 383,
+    "verdict": "tp",
+    "note": "Six positional parameters, including rowIndex and rowId number pairs, make the call easy to mis-order; recordDelta/tableDelta/bulkColValues could travel as one context object."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "tsconfig.eslint.json",
+    "line": 2,
+    "verdict": "fp",
+    "note": "The opt-out lives in buildtools/tsconfig-base.json:10, shared by every tsconfig and relied on project-wide; nothing in tsconfig.eslint.json itself sets it, so this is not the site to act on."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "app/client/apiconsole.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "app/client/apiconsole.ts is a webpack entry point (buildtools/webpack.config.js:28), not an orphaned module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "app/client/components/Forms/Model.ts",
+    "line": 27,
+    "verdict": "fp",
+    "note": "BoxModel is a single form-layout tree node; most of the 35 members are one-line placement/tree helpers (placeAt, placeBeforeMe, insertAfter...) over the same children state."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "app/client/components/VirtualDoc.ts",
+    "line": 1011,
+    "verdict": "tp",
+    "note": "VirtualId returns strings like _vid12 (SortSpec.ts:362), and the as any as number[] cast hides that these field ids are not numbers."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "app/server/lib/requestUtils.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "requestUtils mixes origin trust, request param parsing, reply helpers and a whole HTTP proxy layer (getProxyHeaders through buildProxyRequestUrl, lines 694-1027) in one module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/client/lib/SafeBrowser.ts",
+    "line": 153,
+    "verdict": "fp",
+    "note": "Test helper parsing a local test URL only to take its basename; the hostname spoofing concern does not apply."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "app/client/ui/ColumnFilterMenu.ts",
+    "line": 412,
+    "verdict": "tp",
+    "note": "valueParser's result is narrowed at the only use (ColumnFilterMenu.ts:514 checks undefined/number), so unknown would type it correctly without any loss."
+  }
+]

@@ -3,6 +3,7 @@
 // Usage: npm run build && node dist/scripts/pack-smoke.js
 
 import { checkInstalledCommands } from './pack-commands.js';
+import { parseSmokeArguments, runEnvironmentChecks } from './pack-smoke-environments.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +75,13 @@ const EXPECTED_CHECK_RULES = {
   security: 'tls-verification-disabled',
   accessibility: 'a11y-img-missing-alt',
 } as const;
+
+// Rules the strict default hides until labelled evidence admits them; the fixtures need them shown.
+const HIDDEN_BY_DEFAULT_RULES = [
+  EXPECTED_CHECK_RULES.performance,
+  EXPECTED_CHECK_RULES.reliability,
+  EXPECTED_CHECK_RULES.security,
+];
 
 // The maintainability checker scans non-JavaScript files inside `check` itself.
 const EXPECTED_CHECK_POLYGLOT_RULE = 'deep-control-flow';
@@ -257,6 +265,10 @@ function createProject(project: string, tarball: string, omitOptional = false): 
   if (install.status !== 0) throw new Error(`npm install of the tarball failed: ${describe(install)}`);
 }
 
+function enableUnprovenRules(project: string): void {
+  fs.writeFileSync(path.join(project, 'loadwise.config.json'), JSON.stringify({ showUnprovenRules: true }) + '\n');
+}
+
 function installedBytes(directory: string): number {
   let total = 0;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
@@ -347,6 +359,19 @@ function checkNodeScan(project: string): void {
   );
 }
 
+// Runs before the project opts in, so it fails if a detector rule stops being hidden by the strict default.
+function checkStrictDefaults(cli: string, project: string): void {
+  const check = runNode([cli, 'check', '--json'], project);
+  if (check.status !== 0 && check.status !== 1) throw new Error(`loadwise check --json failed: ${describe(check)}`);
+  const report = parseJson(check.stdout, 'loadwise check --json');
+  if (!isRecord(report)) throw new Error('loadwise check --json did not print an object');
+  const reported = Object.entries(report).flatMap(([pillar, section]) =>
+    isRecord(section) && Array.isArray(section.findings) ? findingRules(section, `strict default ${pillar}`) : [],
+  );
+  const shown = HIDDEN_BY_DEFAULT_RULES.filter((ruleId) => reported.includes(ruleId));
+  if (shown.length) throw new Error(`the strict default should hide ${shown.join(', ')}`);
+}
+
 function checkAllPillars(cli: string, project: string): void {
   const check = runNode([cli, 'check', '--json'], project);
   if (check.status !== 1) throw new Error(`loadwise check --json should exit 1 with findings: ${describe(check)}`);
@@ -430,8 +455,9 @@ function installedCli(project: string) {
   };
 }
 
-async function main(packagedFile?: string): Promise<number> {
+async function main(argv: readonly string[]): Promise<number> {
   const started = performance.now();
+  const { tarball: packagedFile, previousVersions } = parseSmokeArguments(argv);
   // The real path: Windows runners report an 8.3 short temp path, which the hook would not match with the payload.
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pack-smoke-')));
   const project = path.join(root, 'project');
@@ -448,6 +474,8 @@ async function main(packagedFile?: string): Promise<number> {
     console.log('Installed bytes including optional dependencies:', installedBytes(path.join(project, 'node_modules')));
     step('strict NodeNext consumer', () => checkInstalledTypes(project));
     step('npm exec loadwise --version', () => checkBinShim(project));
+    step('strict default hides unproven rules', () => checkStrictDefaults(cli, project));
+    step('showUnprovenRules shows the detector fixtures', () => enableUnprovenRules(project));
     step('loadwise check --json reports all five pillars', () => checkAllPillars(cli, project));
     step('installed package exposes the read-only Node scan', () => checkNodeScan(project));
     step('polyglot rule files are installed', () => checkPolyglotFiles(project));
@@ -457,7 +485,9 @@ async function main(packagedFile?: string): Promise<number> {
     fs.mkdirSync(minimal);
     step('install without optional dependencies', () => createProject(minimal, tarball, true));
     console.log('Installed bytes without optional dependencies:', installedBytes(path.join(minimal, 'node_modules')));
+    enableUnprovenRules(minimal);
     step('JS engine works without optional dependencies', () => checkNodeScan(minimal));
+    await runEnvironmentChecks({ root, tarball, project, minimal, fixtures: FIXTURES, runNpm, previousVersions });
     console.log(`Package smoke test passed in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
     return 0;
   } catch (error) {
@@ -469,4 +499,4 @@ async function main(packagedFile?: string): Promise<number> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
-  process.exitCode = await main(process.argv[2]);
+  process.exitCode = await main(process.argv.slice(2));

@@ -8,6 +8,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { parseReport } from '../types/cli-report.js';
 import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
 import { isExpectedCliError } from '../../lib/shared/system/sentry.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
+import { showUnprovenRulesInChildren } from '../shared/show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -44,7 +48,10 @@ function fixture(context: TestContext) {
   const directory = tempDirectory(context, 'loadwise-engine-');
   for (const [name, contents] of Object.entries(files)) fs.writeFileSync(path.join(directory, name), contents);
   return (args: string[], nodeOptions: string[] = [], command = 'perf') =>
-    spawnSync(process.execPath, [...nodeOptions, bin, command, ...args], { cwd: directory, encoding: 'utf8' });
+    spawnSync(process.execPath, [...nodeOptions, bin, ...showReviewFirst([command, ...args])], {
+      cwd: directory,
+      encoding: 'utf8',
+    });
 }
 
 test('native startup explains the Windows pipe timeout and preserves other failures', () => {
@@ -192,7 +199,7 @@ for (const engine of ['js', 'native']) {
       function scan(...scope: string[]) {
         const result = spawnSync(
           process.execPath,
-          [bin, 'perf', '--project', 'tsconfig.json', '--engine', engine, '--json', ...scope],
+          [bin, ...showReviewFirst(['perf', '--project', 'tsconfig.json', '--engine', engine, '--json', ...scope])],
           { cwd: directory, encoding: 'utf8' },
         );
         assert.equal(result.status, 1, result.stderr);

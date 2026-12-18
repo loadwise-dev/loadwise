@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { reviewFirstOptInConfig } from '../show-review-first.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -677,6 +678,8 @@ function fixture(context: TestContext) {
   const root = tempDirectory(context, 'loadwise-history-');
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
   fs.writeFileSync(path.join(root, 'tsconfig.json'), '{"files":["slow.ts","connection.ts"]}');
+  // `fix` has no --include-contextual option, so the review-first rules in slow.ts are shown by config.
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.writeFileSync(
     path.join(root, 'connection.ts'),
     'export const config = { ssl: { rejectUnauthorized: false as const } };',

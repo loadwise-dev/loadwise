@@ -1,0 +1,108 @@
+---
+title: "Agent triage"
+description: "Let a coding agent verify findings with project context, and have Loadwise remember its verdicts."
+---
+
+Static rules are usually right about the pattern and often wrong about whether it matters. Whether a lookup in a loop is slow depends on how large the arrays get. Whether a sync file read hurts depends on whether it runs per request or once at startup. Loadwise cannot see data sizes or call frequency, but your coding agent can read the code, its callers and the schema.
+
+`loadwise agent triage` gives the agent the findings that need that judgement, with what to check for each one. Verdicts the agent saves are remembered, so the same finding on the same unchanged line does not come back.
+
+## Run it
+
+```sh
+npx loadwise agent triage --include-review-first --json > triage.json
+```
+
+| Option                                                   | Effect                                                                                                                                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[directory]`                                            | The folder to scan. Defaults to the current folder.                                                                                                 |
+| `--json`                                                 | Print the [triage report](https://raw.githubusercontent.com/loadwise-dev/loadwise/main/schema/loadwise.triage.schema.json) instead of compact text. |
+| `--only <checkers>`                                      | Comma-separated checkers: `perf`, `rel`, `maint`, `sec` or `a11y`. Defaults to all five.                                                            |
+| `--include-review-first`                                 | Add the findings of the [rules hidden by default](/false-positives#rules-hidden-by-default).                                                        |
+| `--staged`, `--uncommitted`, `--changed-since <git-ref>` | Limit the scan to changed lines, as with `check`.                                                                                                   |
+
+The report lists every current finding of the selected checkers. On a fresh holdout of labelled projects, agent verdicts raised precision for every checker (security from 49% to 91%, accessibility from 74% to 97%, maintainability from 65% to 92%), so all five are judged by default. With `--include-review-first`, it also lists the findings of hidden rules from every selected checker. Findings a rule marks `confidence: "confirmed"` come first. Each item has its id, checker, rule, `file:line`, message, the code 8 lines either side, and a checklist:
+
+```json
+{
+  "id": "bcf1aa5ec848",
+  "checker": "perf",
+  "ruleId": "array-repeated-find",
+  "file": "src/orders.ts",
+  "line": 5,
+  "message": "Each item can rescan the lookup array with find(), ...",
+  "reviewFirst": true,
+  "excerpt": { "startLine": 1, "lines": ["..."] },
+  "checklist": [
+    "Measure both the number of searches and the typical position of the first match.",
+    "Act on it when: Both the searched array and the number of searches can reach hundreds or more on a real path.",
+    "Not worth it when: Either side is small or fixed (a few options, a page of rows), or the lookup runs once per request."
+  ]
+}
+```
+
+The text output prints the same items without the code excerpt.
+
+## Record the verdicts
+
+The agent writes one outcome per item, in the same [outcomes file](https://raw.githubusercontent.com/loadwise-dev/loadwise/main/schema/loadwise.outcomes.schema.json) that `agent verify` already checks:
+
+```json
+{
+  "outcomes": [
+    {
+      "checker": "perf",
+      "id": "bcf1aa5ec848",
+      "status": "false-positive",
+      "evidence": "rows comes from the three configured regions in config/regions.ts"
+    }
+  ]
+}
+```
+
+The status is `fixed`, `verified`, `intentional`, `false-positive` or `deferred`. Then it checks the accounting and saves the decisions:
+
+```sh
+npx loadwise agent verify --save --outcomes outcomes.json triage.json
+```
+
+Saving needs local review history, which `loadwise agent init` or an agent session turns on.
+
+## How verdicts are remembered and expire
+
+A saved `false-positive` or `intentional` outcome is stored with its rule, its file and a hash of the flagged line's text, with whitespace collapsed. On later scans, a finding with the same rule, file and line text becomes contextual with the reason `Reviewed by an agent: <evidence>`. Contextual findings appear only with `--all-findings` and never affect the exit code. A finding the analyzer already marked contextual keeps its own reason.
+
+Any edit to the flagged line brings the finding back for a new review. Moving the line, or reindenting it, keeps the verdict. A verdict also keeps matching when the statement is only reformatted, such as rewrapped over several lines or given a semicolon: Loadwise stores a second fingerprint of the enclosing declaration names plus the statement's normalized tokens and consults it only when the line hash no longer matches. Verdicts saved before this fingerprint existed keep working by line hash alone. A later `fixed`, `verified` or `deferred` outcome for the same line replaces an earlier verdict.
+
+Cached scan reports are keyed by saved verdicts too, so `loadwise check` reflects a new or forgotten verdict on the next run.
+
+## Clear remembered verdicts
+
+```sh
+npx loadwise agent forget                                  # every remembered verdict
+npx loadwise agent forget --rule array-repeated-find       # one rule
+npx loadwise agent forget --file src/orders.ts             # one file
+```
+
+`agent forget` removes saved `false-positive` and `intentional` outcomes and prints how many it removed. Other review decisions stay in `loadwise agent history`.
+
+## List, revoke and measure verdicts
+
+```sh
+npx loadwise agent verdicts list [--rule <rule-id>] [--json]
+npx loadwise agent verdicts revoke <finding-id>
+npx loadwise agent verdicts revoke --rule <rule-id>
+npx loadwise agent verdicts stats [--json]
+```
+
+Whenever a scan holds findings back because of a saved verdict, it ends with `N findings hidden by earlier review verdicts (loadwise agent verdicts list)` on stderr. `list` shows each verdict with its id, rule, file and the evidence the reviewer gave. `revoke` removes one verdict by finding id, or every verdict of a rule, and its findings return on the next scan; `agent forget` is the same removal selected by rule or file. `stats` aggregates the saved review outcomes per rule from local history only, with the number reviewed and the false-positive rate; nothing is sent over the network.
+
+## Suggested security models
+
+When at least three false-positive verdicts for the same security rule go through one helper defined in your project, triage and `agent verdicts stats` print a `security.models` entry to paste into `loadwise.config.json`, for example a sanitizer with its `./` module path, export name and sink kinds. The same appears as `modelSuggestions` in `--json` output. Verdicts that you only give in the current session count when you pass the outcomes file you are about to record: `npx loadwise agent triage --outcomes outcomes.json`.
+
+The entry is a suggestion for you to review. Loadwise never applies it, because declaring a helper hides every finding it covers. See [Project security models](/project-models).
+
+## Agent instructions
+
+`loadwise agent init` writes instructions that tell the agent to run `npx loadwise agent triage --include-review-first --json` for any finding and whenever it is asked to check the project. The agent then verifies each item with its checklist and records the outcomes with `agent verify`. See [AI coding agents](/ai-agents).

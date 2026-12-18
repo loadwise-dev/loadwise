@@ -27,7 +27,7 @@ const linkTokenReason =
 const browserLinkMessage =
   'A query token in a download or authorization handler can leak through logs and browser history. Use a narrowly scoped, short-lived token if a link is required.';
 const thirdPartyReason =
-  'Some third-party APIs (for example Google Maps) only accept their key in the query string. Restrict the key to your domain or IP.';
+  'Some third-party APIs (for example Google Maps or the Meta Graph API) document their key in the query string. Restrict the key to your domain or IP.';
 // Compared after lower-casing and dropping `_` and `-`, so `api_key`, `apiKey` and `api-key` match
 // alike.
 const credentialNames = new Set([
@@ -45,7 +45,8 @@ const linkTokenHandlerPattern = /reset|verif|confirm|invit|unsubscribe|activat|m
 const expiryNames = new Set(['expires', 'expiry', 'exp']);
 const bodyMethods = new Set(['post', 'put', 'patch', 'postForm', 'putForm', 'patchForm']);
 const requestFunctions = new Set(['fetch', 'axios', 'got', 'ky', 'get', ...bodyMethods, 'delete', 'head', 'request']);
-const thirdPartyHostPattern = /googleapis\.com|maps\.google|mapbox\.com|openweathermap\.org/i;
+const thirdPartyHostPattern =
+  /googleapis\.com|maps\.google|mapbox\.com|openweathermap\.org|graph\.(?:facebook|instagram)\.com|graph\.threads\.net/i;
 const queryNamePattern = /[?&]([\w-]+)=$/;
 const searchParamsReaders = new Set(['get', 'getAll']);
 const maxQueryAliasDepth = 6;
@@ -61,10 +62,34 @@ function isCredentialName(name: string) {
   return credentialNames.has(normalize(name));
 }
 
-// The handler's name, decorators and route path: the words that say what a `token` parameter is
-// for.
+// Exports a file-based router (Next.js, Remix, SvelteKit) serves from the file itself.
+const fileRouteExports = new Set(['loader', 'action', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+const isExported = (node: Node) =>
+  ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword);
+
+// The handler is a top-level route export, so its file is the route and the file name says what it
+// serves. Any other handler (an Express or Nest route in a controller file) has its own route.
+function isFileRouteExport(handler: Node): boolean {
+  if (ts.isFunctionDeclaration(handler) && ts.isSourceFile(handler.parent))
+    return isExported(handler) && handler.name !== undefined && fileRouteExports.has(handler.name.text);
+  const declaration = handler.parent;
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== handler) return false;
+  const statement = declaration.parent.parent;
+  return (
+    ts.isIdentifier(declaration.name) &&
+    fileRouteExports.has(declaration.name.text) &&
+    ts.isVariableStatement(statement) &&
+    ts.isSourceFile(statement.parent) &&
+    isExported(statement)
+  );
+}
+
+// The handler's name, decorators, route path and, for a file-based route (Remix `invite-accept.tsx`),
+// its file name: the words that say what a `token` parameter is for.
 function handlerPurposeText(handler: Node) {
-  const parts = [(ts.isFunctionLike(handler) ? handler.name?.getText() : undefined) ?? ''];
+  const fileName = isFileRouteExport(handler) ? (handler.getSourceFile().fileName.split('/').at(-1) ?? '') : '';
+  const parts = [(ts.isFunctionLike(handler) ? handler.name?.getText() : undefined) ?? '', fileName];
   if (ts.isMethodDeclaration(handler)) for (const modifier of handler.modifiers ?? []) parts.push(modifier.getText());
   const route = ts.isCallExpression(handler.parent) ? handler.parent.arguments[0] : undefined;
   if (route && ts.isStringLiteralLike(route)) parts.push(route.text);

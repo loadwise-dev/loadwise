@@ -49,6 +49,8 @@ export interface ScanFix {
   note?: string;
   comment?: string;
   requiresReview?: boolean;
+  safety?: 'safe' | 'unsafe';
+  safetyReason?: string;
   requiresExplicitSelection?: boolean;
   sourceSnapshot?: { files: readonly string[]; hash: string; membership?: { root: string; hash: string } };
 }

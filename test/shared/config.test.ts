@@ -14,6 +14,10 @@ import type { TestContext } from 'node:test';
 import type { JsonFileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
+import { showReviewFirst } from './show-review-first.js';
+import { showUnprovenRulesInChildren } from './show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slowSource = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -33,7 +37,11 @@ function project(context: TestContext, files: JsonFileMap) {
 }
 
 function loadwise(root: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
+  const run = spawnSync(process.execPath, [cli, ...showReviewFirst([...args])], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -559,6 +567,7 @@ test('the shipped schema lists exactly the configurable rule ids and config keys
     'rulePacks',
     'rules',
     'security',
+    'showUnprovenRules',
   ]);
 });
 

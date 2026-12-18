@@ -29,6 +29,8 @@ function errorRules(source: string, useChecker = true): string[] {
 }
 
 const rethrown = ['error-rethrown-without-cause'];
+// The rule is hidden by default (see lib/shared/review-first-rules.ts), so CLI fixtures opt in to see and fix it.
+const rethrownOptIn = JSON.stringify({ rules: { [rethrown[0]]: 'error' } });
 const logged = ['error-logged-without-stack'];
 
 test('a local parser fallback consumes a private thrown sentinel', () => {
@@ -314,6 +316,7 @@ test('Error cause previews preserve messages and literal options only on support
     "function domain() { try { load(); } catch (err) { throw new DomainError('load failed'); } }",
   ].join('\n');
   fs.writeFileSync(path.join(root, 'main.ts'), source);
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), rethrownOptIn);
   function scan(target?: string, lib?: string[], engine = 'auto') {
     fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target, lib, types: [] } }));
     const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
@@ -372,6 +375,7 @@ test('a selected Error cause edit preserves the original error and is stable on 
   ].join('\n');
   fs.writeFileSync(file, source);
   fs.writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022' } }));
+  fs.writeFileSync(path.join(root, 'loadwise.config.json'), rethrownOptIn);
   const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
   const run = (...args: string[]) =>
     spawnSync(process.execPath, args, {

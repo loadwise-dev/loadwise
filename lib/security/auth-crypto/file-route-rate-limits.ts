@@ -18,6 +18,8 @@ import type { SecurityRuleContext } from '../../shared/types.js';
 interface RouteHandler {
   at: Node;
   handler: Node;
+  // The file-routed path, when the route is named by its location.
+  routePath?: string;
 }
 
 const writeMethods = new Set(['POST', 'PUT']);
@@ -38,6 +40,44 @@ const authLibrary =
 // `resetPasswordAction`, `loginWithPassword`.
 const credentialAction =
   /^(?:handle-|submit-|do-)?(?:log-?in|sign-?in|sign-?up|register|forgot-?password|reset-?password|request-?password-?reset|verify-?otp|verify-?code)(?:-(?:user|account|action|form|with-\w+))*$/;
+
+// `[token]`, `[teamId]` and `:id` segments are values in the URL, not credential endpoint names.
+const twoFactorAfterSegment = /\]\/(?:2fa|mfa|otp)\/?$/i;
+
+// A `[` up to the first `]` after it. Plain string search keeps a run of unclosed `[` linear.
+function replaceDynamicSegments(routePath: string): string {
+  let result = '';
+  let position = 0;
+  for (let open = routePath.indexOf('['); open >= 0; open = routePath.indexOf('[', position)) {
+    const close = routePath.indexOf(']', open + 1);
+    if (close < 0) break;
+    result += routePath.slice(position, open) + '-';
+    position = close + 1;
+  }
+  return result + routePath.slice(position);
+}
+
+// Whether the path ends in a `[...]` segment followed by a two-factor segment.
+function endsWithDynamicBeforeTwoFactor(routePath: string): boolean {
+  const close = twoFactorAfterSegment.exec(routePath)?.index;
+  return close !== undefined && routePath.lastIndexOf('[', close) > routePath.lastIndexOf(']', close - 1);
+}
+const twoFactorSegment = /(?<![a-z])(?:2fa|mfa|otp)(?![a-z])/i;
+const twoFactorManagement =
+  /(?<![a-z])(?:2fa|mfa|otp)\/(?:setup|initiate|cancel|enroll|enable|disable|generate)(?![a-z])/i;
+const bearerTokenReason =
+  'The credential word is only a dynamic path segment, so the URL carries a token rather than accepting a password or code; confirm the token is unguessable and single-purpose.';
+const twoFactorManagementReason =
+  'This looks like a two-factor management route (setup or a per-resource setting) rather than a code verification; confirm it requires an authenticated session.';
+
+// Weaker evidence than a proof that the route is not a credential check, so it only explains.
+function pathContextReason(routePath: string) {
+  const withoutDynamic = replaceDynamicSegments(routePath);
+  if (!isCredentialPath(withoutDynamic)) return bearerTokenReason;
+  const lastDynamicBeforeTwoFactor = endsWithDynamicBeforeTwoFactor(routePath);
+  if (twoFactorSegment.test(routePath) && (twoFactorManagement.test(routePath) || lastDynamicBeforeTwoFactor))
+    return twoFactorManagementReason;
+}
 
 function isCredentialPath(routePath: string) {
   return !catchAllSegment.test(routePath) && (directAuthPath.test(routePath) || standaloneTokenPath.test(routePath));
@@ -147,13 +187,17 @@ function svelteKitActions(source: SourceFile, pageIsCredential: boolean): RouteH
 function routeHandlers(source: SourceFile, path: string): RouteHandler[] {
   const handlers = serverActions(source);
   const next = nextRoute.exec(path);
-  if (next && isCredentialPath(next[1])) handlers.push(...namedExports(source, writeMethods));
+  if (next && isCredentialPath(next[1]))
+    handlers.push(...namedExports(source, writeMethods).map((route) => ({ ...route, routePath: next[1] })));
   const pages = nextPagesApi.exec(path);
-  if (pages && isCredentialPath(pages[1])) handlers.push(...defaultExport(source));
+  if (pages && isCredentialPath(pages[1]))
+    handlers.push(...defaultExport(source).map((route) => ({ ...route, routePath: pages[1] })));
   const remix = remixRoute.exec(path);
-  if (remix && isCredentialPath(remix[1].replaceAll('.', '/'))) handlers.push(...namedExports(source, actionExport));
+  if (remix && isCredentialPath(remix[1].replaceAll('.', '/')))
+    handlers.push(...namedExports(source, actionExport).map((route) => ({ ...route, routePath: remix[1] })));
   const endpoint = svelteKitEndpoint.exec(path);
-  if (endpoint && isCredentialPath(endpoint[1])) handlers.push(...namedExports(source, writeMethods));
+  if (endpoint && isCredentialPath(endpoint[1]))
+    handlers.push(...namedExports(source, writeMethods).map((route) => ({ ...route, routePath: endpoint[1] })));
   const page = svelteKitPage.exec(path);
   if (page && !catchAllSegment.test(page[1])) handlers.push(...svelteKitActions(source, isCredentialPath(page[1])));
   const nuxt = nuxtRoute.exec(path);
@@ -180,8 +224,13 @@ function checkFileRoutes(source: Node, context: SecurityRuleContext) {
   if (!ts.isSourceFile(source) || source.isDeclarationFile || isRegisteredTest(source)) return;
   const handlers = routeHandlers(source, scopedPath(source));
   if (!handlers.length || importsAuthLibrary(source)) return;
-  for (const { at, handler } of handlers) {
-    if (!isLimited(handler, context)) reportUnlimited(at, context, undefined, undefined, true);
+  for (const { at, handler, routePath } of handlers) {
+    if (!isLimited(handler, context))
+      reportUnlimited(at, context, {
+        frameworkRoute: true,
+        pathReason: routePath && pathContextReason(routePath),
+        handlers: [handler, referencedHandler(handler, context)].filter((node): node is Node => node !== undefined),
+      });
   }
 }
 

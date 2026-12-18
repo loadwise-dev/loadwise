@@ -1,0 +1,122 @@
+[
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "scripts/build/jsonlint.js",
+    "line": 14,
+    "verdict": "fp",
+    "note": "Build-time JSON lint script: the JSON.parse message with the file name is the whole diagnosis, failures are counted and rethrown at jsonlint.js:17-18, and a stack trace would add nothing."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 35,
+    "verdict": "tp",
+    "note": "Release workflow runs peter-evans/create-pull-request by mutable tag v6 with secrets.NR_REPO_TOKEN (release.yml:37), so a retagged action could exfiltrate a token with write access to other repos."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 51,
+    "verdict": "tp",
+    "note": "Second use of peter-evans/create-pull-request@v6 in the same release job, again handed secrets.NR_REPO_TOKEN (release.yml:53)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "test/resources/70-HTML-test-file.html",
+    "line": 25,
+    "verdict": "fp",
+    "note": "test/resources/70-HTML-test-file.html is a parser fixture for the HTML node tests, never shown to users."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "test/unit/@node-red/registry/lib/resources/nodesDir2/@lower-case2/lower-case2/lower-case.js",
+    "line": 2,
+    "verdict": "fp",
+    "note": "Registry test fixture under test/unit/.../resources/nodesDir2 deliberately duplicates a sample node package to exercise node discovery; the copies must stay separate."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-function",
+    "file": "test/nodes/core/storage/10-file_spec.js",
+    "line": 35,
+    "verdict": "tp",
+    "note": "decode() is defined at 10-file_spec.js:35 and never called (the only other match is iconv.decode inside it), so it is dead test code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "scripts/verify-package-dependencies.js",
+    "line": 55,
+    "verdict": "tp",
+    "note": "verifyDependencies is declared async (verify-package-dependencies.js:20) but returns Promise.all(...).then().catch() instead of awaiting in try/catch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/nodes/core/network/31-tcpin_spec.js",
+    "line": 151,
+    "verdict": "tp",
+    "note": "Buffer(\"foo\") is the deprecated DEP0005 constructor form and prints a deprecation warning in the test run; Buffer.from is a drop-in replacement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "test/unit/@node-red/runtime/lib/nodes/Node_spec.js",
+    "line": 570,
+    "verdict": "tp",
+    "note": "n5 is constructed but never read; the test only asserts destination {id:'n5', node: undefined}, so the variable name is dead."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/nodes/core/network/32-udpin_spec.js",
+    "line": 71,
+    "verdict": "tp",
+    "note": "Buffer('hello') uses the deprecated DEP0005 call form; Buffer.from('hello') is equivalent."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "test/unit/@node-red/runtime/lib/nodes/Node_spec.js",
+    "line": 568,
+    "verdict": "tp",
+    "note": "n3 is constructed but never referenced again in the test; the assertions only use n1 and the ids."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/nodes/core/network/32-udpin_spec.js",
+    "line": 91,
+    "verdict": "tp",
+    "note": "Buffer('hello') in the IPv6 base64 test is the deprecated DEP0005 form; Buffer.from does the same."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "test/unit/@node-red/editor-api/lib/editor/index_spec.js",
+    "line": 55,
+    "verdict": "tp",
+    "note": "session_data is declared at index_spec.js:55 and has no other reference in the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "test/nodes/core/network/32-udpin_spec.js",
+    "line": 83,
+    "verdict": "tp",
+    "note": "Buffer('hello') in the IPv6 buffer test is the deprecated DEP0005 call form."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "test/unit/@node-red/registry/lib/installer_spec.js",
+    "line": 33,
+    "verdict": "tp",
+    "note": "mockLog is built at installer_spec.js:33 with sinon stubs but never referenced again in the file."
+  }
+]

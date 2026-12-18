@@ -8,6 +8,7 @@ import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
 import { reasonOf } from '../types/finding-reason.js';
 import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
+import { showReviewFirst } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const fsRule = 'node-sync-fs-in-async';
@@ -50,13 +51,15 @@ function scanFixture(
     }),
     'main.ts': main,
     'schema.ts': tool,
+    // The rule is hidden by default; the test is about how its context is classified.
+    'loadwise.config.json': JSON.stringify({ rules: { [fsRule]: 'error' } }),
     ...extra,
   };
   for (const [name, contents] of Object.entries(files)) fs.writeFileSync(path.join(root, name), contents);
   const input = explicit ? ['main.ts', 'schema.ts'] : discover ? [] : ['-p', 'tsconfig.json'];
   const run = spawnSync(
     process.execPath,
-    [bin, 'perf', '--engine', engine, ...input, '--json', '--include-contextual'],
+    [bin, ...showReviewFirst(['perf', '--engine', engine, ...input, '--json', '--include-contextual'])],
     {
       cwd: root,
       encoding: 'utf8',

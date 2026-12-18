@@ -19,8 +19,9 @@ const files = {
 function secretRulesThroughCheck(context: TestContext, config: object | undefined, ...args: string[]) {
   const root = tempProject(context, files, { isolate: false, prefix: 'loadwise-check-policy-' });
   if (config) fs.writeFileSync(path.join(root, 'loadwise.config.json'), JSON.stringify(config));
-  // perf and sec share one Program in the combined pass.
-  const run = spawnSync(process.execPath, [cliEntryPath, 'check', '--only', 'perf,sec', '--json', ...args], {
+  // perf and sec share one Program in the combined pass. The secret rules are hidden by default.
+  const checkArgs = ['check', '--only', 'perf,sec', '--json', '--include-contextual', ...args];
+  const run = spawnSync(process.execPath, [cliEntryPath, ...checkArgs], {
     cwd: root,
     encoding: 'utf8',
     windowsHide: true,

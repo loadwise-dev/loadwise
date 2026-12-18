@@ -5,16 +5,10 @@
 import { ts } from '../../shared/analysis/compiler.js';
 import { calleeName } from '../analysis/call-syntax.js';
 import { expressMajor, FIRST_EXPRESS_MAJOR_FORWARDING_REJECTIONS } from './async-errors.js';
-import {
-  enclosingRequestHandler,
-  isFastifyHandler,
-  isFunctionLikeDeclaration,
-  parameterName,
-} from '../request/request-handlers.js';
-import { traceInputs, requestInputOf } from '../request/request-inputs.js';
+import { enclosingRequestHandler, isFastifyHandler, parameterName } from '../request/request-handlers.js';
+
 import {
   createJsonInputOrigin,
-  hasRequestDecorator,
   MAX_ALIAS_DEPTH,
   PATH_BUILDERS,
   READ_FILE,
@@ -39,27 +33,24 @@ import type {
   Identifier,
   Node,
   ParameterDeclaration,
-  PrefixUnaryExpression,
   SourceFile,
-  VariableDeclaration,
 } from 'typescript';
 import type { CheckerAdapter, PerformanceRuleContext } from '../../shared/types.js';
-import type { FunctionWithBody } from '../../shared/types/function-summaries.js';
+
 import type { MethodCall } from '../types/method-call.js';
-import type { RequestHandlerFunction } from '../types/request-handler.js';
-import type { InputSourceOf } from '../types/request-input.js';
+
 import { enclosingFunction } from '../../shared/analysis/ast-helpers.js';
+import { forEachInScope, functionBody } from './function-scope.js';
+import { checkRequestNumber } from './request-number-check.js';
+import { isSignatureCheckedBefore } from './signature-gating.js';
 
 const PIPE_RULE = 'stream-pipe-unhandled-error';
 const PARSE_RULE = 'json-parse-unguarded';
-const NUMBER_RULE = 'request-number-unvalidated';
 
 const PIPE_MESSAGE =
   '`.pipe()` does not forward errors: if the source or destination stream errors and nothing listens for `error`, the process crashes or the file descriptor and socket leak. Use `await pipeline(source, ...destinations)` from `node:stream/promises`, or attach an `error` handler to every stream.';
 const PARSE_MESSAGE =
   '`JSON.parse` throws on malformed input, and this value comes from outside the process with no try/catch around the parse. Wrap the parse in try/catch and answer or skip the bad input, or validate it with a schema parser that returns an error instead of throwing.';
-const NUMBER_MESSAGE =
-  'This number is parsed from request input and used without a check, so `abc` becomes `NaN` and a huge or negative value passes straight through to the query or calculation. Check `Number.isFinite` (or `Number.isInteger`) and the allowed range before using it, or validate the input with a schema.';
 
 const STREAM_FACTORY =
   /^(?:create\w*Stream|createGzip|createGunzip|createDeflate|createInflate|createDeflateRaw|createInflateRaw|createUnzip|createBrotliCompress|createBrotliDecompress|createCipheriv|createDecipheriv|createHash|createHmac)$/;
@@ -70,47 +61,6 @@ const COMPLETION_HELPERS = new Set(['pipeline', 'finished', 'eos', 'pump', 'endO
 const OBSERVABLE_TYPES =
   /^(?:Observable|Subscribable|Subject|BehaviorSubject|ReplaySubject|AsyncSubject|ConnectableObservable)$/;
 const NODE_TYPES_PACKAGES = ['@types/node'];
-
-const NUMBER_PARSERS = new Set(['Number', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat']);
-const NUMBER_CHECKS = new Set([
-  'isNaN',
-  'isFinite',
-  'Number.isNaN',
-  'Number.isFinite',
-  'Number.isInteger',
-  'Number.isSafeInteger',
-  'Math.min',
-  'Math.max',
-]);
-const CLAMP_CALL = /clamp/i;
-const SINK_METHODS = new Set(['slice', 'splice', 'limit', 'skip', 'take', 'offset', 'at', 'repeat', 'fill']);
-const SINK_PROPERTIES = new Set(['limit', 'skip', 'take', 'offset', 'first', 'last', 'top', 'perPage', 'pageSize']);
-const QUERY_METHODS =
-  /^(?:find\w*|query|execute|raw|where\w*|update\w*|delete\w*|destroy|count|aggregate|paginate|get(?:By\w*)?|select\w*|insert\w*|upsert|create\w*)$/;
-const isComparisonOperator = (kind: number): boolean =>
-  kind === ts.SyntaxKind.LessThanToken ||
-  kind === ts.SyntaxKind.LessThanEqualsToken ||
-  kind === ts.SyntaxKind.GreaterThanToken ||
-  kind === ts.SyntaxKind.GreaterThanEqualsToken;
-const isArithmeticOperator = (kind: number): boolean =>
-  kind === ts.SyntaxKind.PlusToken ||
-  kind === ts.SyntaxKind.MinusToken ||
-  kind === ts.SyntaxKind.AsteriskToken ||
-  kind === ts.SyntaxKind.SlashToken ||
-  kind === ts.SyntaxKind.PercentToken ||
-  kind === ts.SyntaxKind.AsteriskAsteriskToken;
-
-function functionBody(node: Node): Node {
-  const owner = enclosingFunction(node);
-  return (owner && isFunctionLikeDeclaration(owner) ? owner.body : undefined) ?? node.getSourceFile();
-}
-
-function forEachInScope(scope: Node, visit: (node: Node) => void): void {
-  (function walk(node: Node): void {
-    visit(node);
-    ts.forEachChild(node, walk);
-  })(scope);
-}
 
 function isMethodCall(node: Node, names: string | ReadonlySet<string>): node is MethodCall {
   return (
@@ -391,6 +341,86 @@ const { localManifestReason, isCommandCallback, isResponseJsonWrapper } = create
   isMethodCall,
 });
 
+// Array methods call an async callback without awaiting it: `await list.forEach(async ...)` awaits `undefined`
+// and `await list.map(async ...)` an array of promises, so the callback's rejection escapes the catch.
+const ARRAY_CALLBACK_METHODS = new Set([
+  'forEach',
+  'map',
+  'flatMap',
+  'filter',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'reduce',
+  'reduceRight',
+  'sort',
+]);
+
+function returnsThenable(call: CallExpression, checker: CheckerAdapter): boolean {
+  try {
+    return checker.getTypeAtLocation(call).getProperty('then') !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+// `items.forEach(cb)` discards the callback's promise; `Bluebird.map(items, cb)` returns one that rejects.
+function discardsCallbackPromise(call: CallExpression, checker: CheckerAdapter): boolean {
+  const callee = unwrapExpression(call.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    ARRAY_CALLBACK_METHODS.has(callee.name.text) &&
+    !returnsThenable(call, checker)
+  );
+}
+
+// `await run(async () => JSON.parse(text))` inside try/catch: the awaited call normally passes the callback's
+// rejection on to the catch, though only the callee decides that.
+function isCallbackAwaitedInTry(node: Node, checker: CheckerAdapter): boolean {
+  const callback = enclosingFunction(node);
+  const call = callback?.parent;
+  if (!call || !ts.isCallExpression(call) || !call.arguments.some((argument) => argument === callback)) return false;
+  if (discardsCallbackPromise(call, checker)) return false;
+  let awaited: Node = call.parent;
+  if (!ts.isAwaitExpression(awaited)) return false;
+  while (ts.isParenthesizedExpression(awaited.parent)) awaited = awaited.parent;
+  return isInsideTry(awaited);
+}
+
+function isThrowingSchemaParse(call: Node, argument: Node): boolean {
+  if (!ts.isCallExpression(call) || !call.arguments.some((item) => item === argument)) return false;
+  const callee = call.expression;
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    (callee.name.text === 'parse' || callee.name.text === 'parseAsync') &&
+    !(ts.isIdentifier(callee.expression) && callee.expression.text === 'JSON')
+  );
+}
+
+// `Schema.parse(JSON.parse(text))`, or `const raw = JSON.parse(text); Schema.parse(raw)`: a bad file fails the same
+// way whether it is malformed or only invalid, so the parse adds no new failure mode.
+function feedsThrowingSchemaParse(node: CallExpression): boolean {
+  let outer: Node = node;
+  while (ts.isParenthesizedExpression(outer.parent)) outer = outer.parent;
+  if (isThrowingSchemaParse(outer.parent, outer)) return true;
+  const declaration = outer.parent;
+  if (!ts.isVariableDeclaration(declaration) || declaration.initializer !== outer || !ts.isIdentifier(declaration.name))
+    return false;
+  const name = declaration.name.text;
+  let fed = false;
+  forEachInScope(functionBody(node), (candidate) => {
+    fed ||=
+      ts.isIdentifier(candidate) &&
+      candidate.text === name &&
+      candidate !== declaration.name &&
+      isThrowingSchemaParse(candidate.parent, candidate);
+  });
+  return fed;
+}
+
 function parseContext(
   node: CallExpression,
   kind: OutsideInputKind,
@@ -404,6 +434,12 @@ function parseContext(
   if (manifestReason) return manifestReason;
   if (isCommandCallback(node))
     return 'This parse runs in a command-line command callback, where failing on a malformed file may be intended.';
+  if (isCallbackAwaitedInTry(node, context.checker))
+    return 'This parse runs in a callback of a call that is awaited inside try/catch, which usually reports its failure there; confirm the callee passes callback errors on.';
+  if (isSignatureCheckedBefore(node, context.checker))
+    return 'The text is checked against a signature or HMAC earlier in this function, so a malformed body can only come from the signer rather than from an arbitrary caller.';
+  if (kind === 'file' && feedsThrowingSchemaParse(node))
+    return 'The parsed file is passed straight to a throwing schema `parse`, so a malformed file fails the same way as an invalid one; check that failing fast is intended.';
   const handler = enclosingRequestHandler(node);
   if (handler) {
     if (ts.isMethodDeclaration(handler) || isFastifyHandler(handler))
@@ -429,6 +465,15 @@ function parseContext(
     return 'This parse runs in operator tooling, where failing fast on a malformed file may be intended.';
 }
 
+const ENV_PARSE_REASON =
+  'The text comes from an environment variable that the deployment sets, not from a request; failing on a malformed value may be intended.';
+// Any caller chooses request data, so a malformed body needs no other fault to reach this parse.
+const REQUEST_PARSE_CONFIDENCE = {
+  confidence: 'confirmed' as const,
+  confidenceReason:
+    'The parsed text is request data, which any caller chooses, and nothing in this handler catches a malformed value.',
+};
+
 function isGlobalJsonParse(node: CallExpression, context: PerformanceRuleContext): boolean {
   const callee = unwrapExpression(node.expression);
   return (
@@ -443,130 +488,11 @@ function checkJsonParse(node: CallExpression, context: PerformanceRuleContext): 
   if (isInsideTry(node) || isTestSource(node.getSourceFile().fileName)) return;
   const kind = outsideInput(node.arguments[0], context.checker);
   if (!kind || isGuardedByEveryCaller(node)) return;
-  context.report(node, PARSE_RULE, PARSE_MESSAGE, parseContext(node, kind, context));
-}
-
-// ---- request-number-unvalidated ----
-
-function parsedInput(node: Node): Expression | undefined {
-  if (ts.isCallExpression(node) && NUMBER_PARSERS.has(ts.skipOuterExpressions(node.expression).getText()))
-    return node.arguments[0];
-  const isUnaryPlus = ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.PlusToken;
-  if (isUnaryPlus && !ts.isNumericLiteral(node.operand)) return node.operand;
-}
-
-// Nest `@Query('page', ParseIntPipe)` and DTO class parameters are validated before the handler
-// runs.
-function isValidatedParameter(parameter: ParameterDeclaration): boolean {
-  const hasPipe = parameter.modifiers?.some(
-    (modifier) =>
-      ts.isDecorator(modifier) && ts.isCallExpression(modifier.expression) && modifier.expression.arguments.length > 1,
-  );
-  return !!hasPipe || (!!parameter.type && ts.isTypeReferenceNode(parameter.type));
-}
-
-// Request reads that skipped validation: `@Query('page') page: string` counts, a DTO class
-// parameter does not.
-function rawRequestSource(handler: FunctionWithBody): InputSourceOf {
-  const base = requestInputOf(handler);
-  return (parameter, node) => {
-    if (hasRequestDecorator(parameter)) return isValidatedParameter(parameter) ? undefined : {};
-    return base(parameter, node);
-  };
-}
-
-function isRawRequestNumber(input: Expression, handler: RequestHandlerFunction): boolean {
-  const sources = traceInputs(input, handler, rawRequestSource(handler));
-  return sources.length > 0 && sources.every((source) => !source.schema);
-}
-
-// Walks up from a use of the number through wrappers; true when it lands in a query, a size call,
-// an index or arithmetic whose result is kept.
-function reachesSink(use: Node): boolean {
-  let child: Node = use;
-  for (let parent = use.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isNonNullExpression(parent)) continue;
-    if (ts.isElementAccessExpression(parent)) return parent.argumentExpression === child;
-    if (ts.isBinaryExpression(parent)) {
-      if (isArithmeticOperator(parent.operatorToken.kind)) return !ts.isExpressionStatement(parent.parent);
-      return false;
-    }
-    if (ts.isPropertyAssignment(parent) || ts.isShorthandPropertyAssignment(parent)) {
-      if (ts.isIdentifier(parent.name) && SINK_PROPERTIES.has(parent.name.text)) return true;
-      continue;
-    }
-    if (ts.isObjectLiteralExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isSpreadElement(parent))
-      continue;
-    if (ts.isCallExpression(parent)) {
-      if (!parent.arguments.some((argument) => argument === child)) return false;
-      const name = calleeName(parent) ?? '';
-      return SINK_METHODS.has(name) || (ts.isPropertyAccessExpression(parent.expression) && QUERY_METHODS.test(name));
-    }
-    return false;
-  }
-  return false;
-}
-
-function isGuardOf(node: Node, name: string): boolean {
-  const mentions = (expression: Node): boolean => {
-    let found = false;
-    forEachInScope(expression, (child) => {
-      if (ts.isIdentifier(child) && child.text === name) found = true;
-    });
-    return found;
-  };
-  if (ts.isCallExpression(node)) {
-    const text = ts.skipOuterExpressions(node.expression).getText();
-    return (NUMBER_CHECKS.has(text) || CLAMP_CALL.test(text)) && node.arguments.some(mentions);
-  }
-  if (ts.isBinaryExpression(node)) {
-    const kind = node.operatorToken.kind;
-    const isAssignment = kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(node.left) && node.left.text === name;
-    return isAssignment || (isComparisonOperator(kind) && (mentions(node.left) || mentions(node.right)));
-  }
-  // `if (!page) ...` rejects NaN as well as 0.
-  return (
-    ts.isPrefixUnaryExpression(node) &&
-    node.operator === ts.SyntaxKind.ExclamationToken &&
-    ts.isIdentifier(node.operand) &&
-    node.operand.text === name
-  );
-}
-
-function namedResultReachesSink(declaration: VariableDeclaration): boolean {
-  const declaredName = declaration.name;
-  if (!ts.isIdentifier(declaredName)) return false;
-  const name = declaredName.text;
-  const scope = functionBody(declaration);
-  let firstSink: Node | undefined;
-  forEachInScope(scope, (node: Node) => {
-    const isUse = ts.isIdentifier(node) && node.text === name && node !== declaredName;
-    if (isUse && node.pos > declaration.end && reachesSink(node) && (!firstSink || node.pos < firstSink.pos))
-      firstSink = node;
-  });
-  if (!firstSink) return false;
-  const sinkPosition = firstSink.pos;
-  let guarded = false;
-  forEachInScope(scope, (node: Node) => {
-    if (!guarded && node.pos > declaration.end && node.pos < sinkPosition && isGuardOf(node, name)) guarded = true;
-  });
-  return !guarded;
-}
-
-function checkRequestNumber(node: CallExpression | PrefixUnaryExpression, context: PerformanceRuleContext): void {
-  const input = parsedInput(node);
-  if (!input) return;
-  const handler = enclosingRequestHandler(node);
-  if (!handler || !isRawRequestNumber(input, handler)) return;
-  let outer: Node = node;
-  while (ts.isParenthesizedExpression(outer.parent)) outer = outer.parent;
-  const parent = outer.parent;
-  // `Number(x) || 1` replaces NaN with the fallback.
-  if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.BarBarToken) return;
-  const declared = ts.isVariableDeclaration(parent) && parent.initializer === outer && ts.isIdentifier(parent.name);
-  const unchecked = declared ? namedResultReachesSink(parent) : reachesSink(outer);
-  if (!unchecked) return;
-  context.report(node, NUMBER_RULE, NUMBER_MESSAGE);
+  const reason = parseContext(node, kind, context) ?? (kind === 'env' ? ENV_PARSE_REASON : undefined);
+  // Only inside a handler is it proven that no caller wraps the parse in its own try/catch. Decided from
+  // that evidence alone; the settings withdraw it while a contextual reason (a framework 500) remains.
+  const confirmed = kind === 'request' && enclosingRequestHandler(node) !== undefined;
+  context.report(node, PARSE_RULE, PARSE_MESSAGE, reason, confirmed ? REQUEST_PARSE_CONFIDENCE : undefined);
 }
 
 function check(node: Node, context: PerformanceRuleContext): void {

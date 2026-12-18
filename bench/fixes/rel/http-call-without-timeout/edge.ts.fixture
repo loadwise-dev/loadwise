@@ -1,0 +1,9 @@
+export async function load(url: string, body: string) {
+  // the upstream is slow on purpose
+  const response = await fetch(url, {
+    method: 'POST',   body,
+  }); // trailing note
+  return response?.json();
+}
+
+export const untouched = (left: number, right: number) => left   +   right;

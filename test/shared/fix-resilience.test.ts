@@ -7,13 +7,15 @@ import test from 'node:test';
 import { createTempDirectory, removeTempDirectory } from './temp-project.js';
 import { applyBulkFixes } from '../../lib/shared/fix.js';
 import type { Finding } from '../../lib/shared/types.js';
+import { withReviewFirstOptIn } from './show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
 function tempProject(context: test.TestContext, files: Record<string, string>) {
   const root = createTempDirectory('loadwise-resilience-', os.tmpdir());
   context.after(() => removeTempDirectory(root));
-  for (const [name, content] of Object.entries(files)) {
+  // Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+  for (const [name, content] of Object.entries(withReviewFirstOptIn(files))) {
     const full = path.join(root, name);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, content);

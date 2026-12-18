@@ -1,0 +1,100 @@
+---
+title: "Next.js"
+description: "Run Loadwise on a Next.js app and read the rules that matter most for it."
+---
+
+## Install and first check
+
+Use Node.js 22.24.0 or later. Install your dependencies, then run Loadwise from the project root.
+
+```sh
+npm install --save-dev loadwise
+npx loadwise check
+```
+
+Loadwise reads `tsconfig.json`. A Next.js project has one, but check its `include` list. A folder that the config leaves out, such as a root `app/` directory, is not scanned. A first check covers all five checkers. The accessibility checker runs on your JSX and TSX files.
+
+To see the most important problems first:
+
+```sh
+npx loadwise check --min-impact high
+```
+
+## Rules that matter most
+
+Rule IDs below start with the checker that reports them, because Next.js rules are spread across checkers.
+
+| Rule                                                                            | Checker     | What it catches                                                                            |
+| ------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------ |
+| [`server-action-missing-auth`](/rules/security/server-action-missing-auth)      | Security    | A Server Action that changes data with no session check.                                   |
+| [`next-server-env-in-client`](/rules/reliability/next-server-env-in-client)     | Reliability | A `'use client'` file reading `process.env` without the `NEXT_PUBLIC_` prefix.             |
+| [`client-env-secret-exposed`](/rules/security/client-env-secret-exposed)        | Security    | A secret-named variable under a browser prefix such as `NEXT_PUBLIC_`.                     |
+| [`next-image-any-remote-host`](/rules/security/next-image-any-remote-host)      | Security    | `images.remotePatterns` with hostname `**`, which makes the image optimizer an open proxy. |
+| [`next-server-fetch-waterfall`](/rules/performance/next-server-fetch-waterfall) | Performance | A page or layout that awaits independent GET requests one after another.                   |
+| [`next-missing-route-metadata`](/rules/performance/next-missing-route-metadata) | Performance | A page and its layouts that set no title or description.                                   |
+| [`react-list-missing-key`](/rules/reliability/react-list-missing-key)           | Reliability | A rendered list item with no `key`. See the [React guide](/guides/react-vue-angular).      |
+
+## Example findings and fixes
+
+A Server Action with no session check:
+
+```ts
+'use server';
+
+export async function deleteOrder(orderId: string) {
+  await db.order.delete(orderId);
+}
+```
+
+```text
+app/orders/actions.ts:5:1 [server-action-missing-auth #ec6fb2c984fd] high
+  Why: Exported Next.js Server Action has no authentication or session verification. Verify the
+       caller session (e.g. `auth()`, `getServerSession()`, or `requireAuth()`) before returning
+       private data or mutating state.
+```
+
+Loadwise offers no automatic edit for it. Use whatever session helper your app has and check ownership.
+
+```ts
+'use server';
+
+export async function deleteOrder(orderId: string) {
+  const session = await auth();
+  if (!session) throw new Error('Unauthorized');
+  await db.order.delete(orderId, { ownerId: session.userId });
+}
+```
+
+A secret read in a Client Component:
+
+```tsx
+'use client';
+
+export default function Page() {
+  const key = process.env.STRIPE_SECRET_KEY;
+  return <p>{key}</p>;
+}
+```
+
+```text
+app/page.tsx:4:15 [next-server-env-in-client #960ab6033e94] high
+  Why: `process.env.STRIPE_SECRET_KEY` is read in a 'use client' file, but Next.js only exposes
+       variables prefixed with NEXT_PUBLIC_ to the browser by default ...
+```
+
+Do not rename a secret to `NEXT_PUBLIC_`. Read it in a Server Component or route handler and pass only a safe derived value to the client.
+
+## Monorepos
+
+Next.js apps often live in `apps/web` of a workspace. Loadwise uses the nearest folder above the scanned path with a `package.json` as the project root for schema files and finding IDs. Scope a run to one app:
+
+```sh
+npx loadwise check --workspace apps/web
+```
+
+Findings show paths from the repository root, for example `apps/web/app/page.tsx`.
+
+## Next steps
+
+- If a metadata finding is wrong for a route that you control through a parent layout, use a [review comment](/false-positives#dismiss-one-site-with-a-review-comment) with a reason.
+- Run Loadwise on every pull request with the [GitHub Action](/github-action).

@@ -203,6 +203,13 @@ function privateProcessEntries(source: SourceFile): Map<string, Identifier> {
       ) {
         if (!guarded && !call.arguments.some(setsProcessStatus)) return;
         call = call.expression.expression;
+        // `main().then(() => process.exit(0)).catch(...)`: the entry is the call the chain starts from.
+        while (
+          ts.isPropertyAccessExpression(call.expression) &&
+          (call.expression.name.text === 'then' || call.expression.name.text === 'finally') &&
+          ts.isCallExpression(call.expression.expression)
+        )
+          call = call.expression.expression;
       } else if (!guarded) {
         // A CLI can terminate inside main itself, with no top-level catch handler.
         if (!ts.isIdentifier(call.expression)) return;

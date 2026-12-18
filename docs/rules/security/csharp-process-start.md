@@ -12,6 +12,8 @@ fixable: manual
 
 `Process.Start` launches an external process. The rule reviews qualified and unqualified calls when the checker cannot verify direct execution with fixed arguments. A local, non-generic `Process` class can suppress an unqualified call within the same lexical namespace. An inline `ProcessStartInfo` stays quiet when its sole constructor argument is a non-shell executable name or path written as a regular string literal using only ASCII letters, digits, and `_./:-`. Its initializer must contain exactly `UseShellExecute = false` and an `ArgumentList` of string literals.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Validate inputs and use `ProcessStartInfo` with `ArgumentList`.

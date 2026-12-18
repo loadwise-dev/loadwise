@@ -4,6 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { relativeToBase } from './project-root.js';
+import { defaultHidingReason, unprovenRuleReason } from './review-first-rules.js';
+import { withdrawConfirmation } from './reporting/confidence.js';
+import { rememberedVerdicts } from './agent/remembered-verdicts.js';
 import { configuredRuleIds, pillarNames } from './reporting/pillar-rules.js';
 import { createGlobMatcher, createIgnoreMatcher } from './system/glob.js';
 import { errorCode } from './system/error-code.js';
@@ -34,8 +37,10 @@ import { normalizeSlashes } from './system/posix-path.js';
 import { didYouMean } from './system/nearest-match.js';
 import { noteIgnoredJsoncConfig } from './config-jsonc-note.js';
 import { validateAccessibilityPolicy } from '../accessibility/component-settings.js';
+import { validateSecurityModels } from './project-models.js';
 
 const configFileName = 'loadwise.config.json';
+const showUnprovenRulesVariable = /^(?:1|true)$/i;
 const jsoncConfigFileName = 'loadwise.config.jsonc';
 const topLevelKeys = [
   '$schema',
@@ -43,6 +48,7 @@ const topLevelKeys = [
   'checkers',
   'ignore',
   'rules',
+  'showUnprovenRules',
   'overrides',
   'performance',
   'maintainability',
@@ -258,6 +264,7 @@ const trustedBindingKeys = ['module', 'export', 'use'];
 const moduleSpecifier = /^[\w@./:#-]+$/;
 const exportName = /^[A-Za-z_$][\w$]*$/;
 const trustedBindingUses = ['auth-route-middleware', 'redirect-target-predicate'];
+const securityKeys = ['trustedBindings', 'models'];
 
 function validateSecurityPolicy(security: unknown, problems: string[]): void {
   if (!isRecord(security)) {
@@ -265,8 +272,9 @@ function validateSecurityPolicy(security: unknown, problems: string[]): void {
     return;
   }
   for (const key of Object.keys(security)) {
-    if (key !== 'trustedBindings') problems.push(`unknown key "${key}" in security.`);
+    if (!securityKeys.includes(key)) problems.push(`unknown key "${key}" in security.`);
   }
+  if (Object.hasOwn(security, 'models')) validateSecurityModels(security.models, problems);
   if (!Object.hasOwn(security, 'trustedBindings')) return;
   const bindings = security.trustedBindings;
   if (!Array.isArray(bindings)) {
@@ -310,6 +318,8 @@ function validateConfig(
     problems.push('ignore must be an array of non-empty strings or objects with one non-empty include glob.');
   }
   if (Object.hasOwn(config, 'rules')) checkRuleLevels(config.rules, 'rules', knownRules, problems);
+  if (Object.hasOwn(config, 'showUnprovenRules') && typeof config.showUnprovenRules !== 'boolean')
+    problems.push('showUnprovenRules must be true or false.');
   if (Object.hasOwn(config, 'overrides')) checkOverrides(config.overrides, knownRules, problems);
   for (const section of ['performance', 'maintainability']) {
     if (Object.hasOwn(config, section) && !isRecord(config[section])) problems.push(`${section} must be an object.`);
@@ -406,6 +416,11 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
       optionOverrides,
     };
   });
+  // LOADWISE_SHOW_UNPROVEN_RULES turns it on for one run or CI job; otherwise the nearest config that sets it
+  // decides, like a rule level.
+  const showUnprovenRules =
+    showUnprovenRulesVariable.test(process.env.LOADWISE_SHOW_UNPROVEN_RULES ?? '') ||
+    layers.reduce<boolean>((shown, layer) => layer.config.showUnprovenRules ?? shown, false);
 
   function* ruleSettings(ruleId: string, file?: string): Generator<RuleSetting> {
     for (const layer of layers) {
@@ -487,18 +502,38 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     // Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
     // fileBase is the folder the findings' file paths are relative to.
     apply(findings: Finding[], fileBase: string): Finding[] {
+      const remembered = rememberedVerdicts(fileBase);
       return findings.filter((finding: Finding) => {
         if (finding.file && isIgnoredIn(fileBase, finding.file)) return false;
         const level = levelFor(finding.ruleId, finding.file ? path.resolve(fileBase, finding.file) : undefined);
         if (level === 'off') return false;
         if (level) finding.level = level;
+        // An agent's saved false-positive or intentional verdict for this unchanged line; analyzer reasons stay.
+        const verdict = finding.contextualReason ? undefined : remembered(finding);
+        if (verdict) finding.contextualReason = verdict;
+        // An explicit "warn" or "error" opts the rule out of the hidden-by-default policy, and so does a factual
+        // confirmation (an exact dependency advisory match or a provider token format); other reasons stay.
+        // `showUnprovenRules` shows the rules evidence has not admitted yet, as before the strict default.
+        let hidingReason = level === 'warn' || level === 'error' ? undefined : defaultHidingReason(finding);
+        if (hidingReason === unprovenRuleReason && showUnprovenRules) hidingReason = undefined;
+        if (!finding.contextualReason && hidingReason) finding.contextualReason = hidingReason;
+        if (finding.contextualReason) withdrawConfirmation(finding);
         return true;
       });
     },
-    // "warn" never counts, "error" always counts, and the rest count when isContract allows them.
-    exitCount(findings: Finding[], isContract: (finding: Finding) => boolean = () => true): number {
+    // A contextual finding never counts, even when --include-contextual lists it, unless the checker shows it
+    // without that option. Of the rest, "warn" never counts, "error" always counts, and others count when
+    // isContract allows them.
+    exitCount(
+      findings: Finding[],
+      isContract: (finding: Finding) => boolean = () => true,
+      isShownWithoutContextual: (finding: Finding) => boolean = () => false,
+    ): number {
       return findings.filter(
-        (finding: Finding) => finding.level !== 'warn' && (finding.level === 'error' || isContract(finding)),
+        (finding: Finding) =>
+          (!finding.contextualReason || isShownWithoutContextual(finding)) &&
+          finding.level !== 'warn' &&
+          (finding.level === 'error' || isContract(finding)),
       ).length;
     },
     warningNote(findings: Finding[]): string {

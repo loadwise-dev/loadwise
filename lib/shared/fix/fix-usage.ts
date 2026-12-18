@@ -1,5 +1,5 @@
 // The `loadwise fix --help` text.
-const fixUsage = `Usage: loadwise fix [--apply | --all | --id <id> | --interactive | --handoff] [directory] [checkers...]
+const fixUsage = `Usage: loadwise fix [--apply [--unsafe-fixes] | --all | --id <id> | --interactive | --handoff] [directory] [checkers...]
 
 Preview automatic fixes by default. Repeat the scan scope on each command.
 --id applies the selected fix even without --apply. Add --dry-run to preview it first.
@@ -12,11 +12,13 @@ Examples
                                               Preview one finding without applying it
   loadwise fix --apply --only perf --id <id>  Apply one previewed finding
   loadwise fix --apply --only perf            Apply the performance checker's automatic fixes
+  loadwise fix --apply --unsafe-fixes         Also apply unsafe fixes after reviewing the preview
   loadwise fix --all --only perf,sec          Also apply review-marked edits eligible for bulk application
   loadwise fix --handoff                      Print a brief of manual findings for a coding agent
 
 Edit mode
-  --apply, --yes                    Apply automatic fixes
+  --apply, --yes                    Apply safe fixes only (behaviour-preserving). Unsafe fixes are listed with a count
+  --unsafe-fixes                    With --apply, also apply unsafe fixes that may change behaviour (same selection as --all)
   --interactive                     Review and approve fixes one finding at a time in a terminal
   --all                             Apply generated fixes, including review-marked edits eligible for bulk application
                                     Edits marked requiresExplicitSelection need --id or individual interactive approval

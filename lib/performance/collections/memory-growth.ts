@@ -1,16 +1,25 @@
 // Memory that grows with traffic or payload size: caches that never evict, and whole files or
 // bodies held in memory only to be written out again.
 import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
-import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
+import { hasBitFlag } from '../../shared/analysis/ast-helpers.js';
+import {
+  constInitializer,
+  isUnshadowedGlobal,
+  referencesOf,
+  resolveImportedBinding,
+  unwrapExpression as unwrap,
+} from '../../shared/analysis/ast-semantics.js';
 import { identifiersByName, valueSymbol } from '../request/phase5-ast.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
 import { checkWholePayload } from './whole-payload.js';
 import { configuredCacheKey } from './cache-key-context.js';
+import { writtenBindings } from './collection-bindings.js';
 import type {
   BinaryExpression,
   CallExpression,
   ClassDeclaration,
   Expression,
+  Identifier,
   Node,
   PropertyAccessExpression,
   SignatureDeclaration,
@@ -245,7 +254,7 @@ function isBoundedType(type: TypeAdapter): boolean {
     ts.TypeFlags.NumberLiteral |
     ts.TypeFlags.Null |
     ts.TypeFlags.Undefined;
-  return !!(type.flags & bounded);
+  return hasBitFlag(type.flags, bounded);
 }
 
 function nameParts(text: string): string[] {
@@ -253,6 +262,130 @@ function nameParts(text: string): string[] {
     .replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .split(/[^a-z0-9]+/);
+}
+
+// An identifier or member chain rooted in an import or a module-level binding, never in a parameter or local
+// that a request could shape.
+function isModuleLevelReference(expression: Expression, checker: CheckerAdapter): boolean {
+  let root: Expression = expression;
+  while (ts.isPropertyAccessExpression(root)) root = root.expression;
+  if (!ts.isIdentifier(root)) return false;
+  const declaration = checker.getSymbolAtLocation(root)?.valueDeclaration;
+  return !declaration || !nearestFunction(declaration);
+}
+
+// `list.includes(value) ? value : 'en'`: only a member of the list or the literal fallback gets past, so
+// the list, not the caller, decides how many keys exist.
+function isAllowlistSelection(value: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isConditionalExpression(value) || !ts.isStringLiteralLike(value.whenFalse)) return false;
+  const test = value.condition;
+  if (!ts.isCallExpression(test) || !ts.isPropertyAccessExpression(test.expression)) return false;
+  const [argument] = test.arguments;
+  const list = test.expression.expression;
+  return (
+    (test.expression.name.text === 'includes' || test.expression.name.text === 'has') &&
+    test.arguments.length === 1 &&
+    ts.isIdentifier(argument) &&
+    ts.isIdentifier(value.whenTrue) &&
+    argument.text === value.whenTrue.text &&
+    isModuleLevelReference(list, checker)
+  );
+}
+
+function isAllowlistedPart(part: Expression, keyStatement: Node, checker: CheckerAdapter): boolean {
+  if (ts.isStringLiteralLike(part)) return true;
+  if (!ts.isIdentifier(part)) return false;
+  const initializer = constInitializer(part, checker);
+  if (initializer) return isAllowlistSelection(initializer, checker);
+  // A `let` value normalized by a statement in the key's own block before the key is built.
+  const symbol = checker.getSymbolAtLocation(part);
+  const block = keyStatement.parent;
+  if (!symbol || !ts.isBlock(block)) return false;
+  const assignment = writtenBindings(block, checker).reassigned.get(symbol)?.parent;
+  return (
+    !!assignment &&
+    ts.isBinaryExpression(assignment) &&
+    assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isExpressionStatement(assignment.parent) &&
+    assignment.parent.parent === block &&
+    assignment.end <= keyStatement.pos &&
+    isAllowlistSelection(assignment.right, checker)
+  );
+}
+
+// A key built only from values that were checked against a list with a literal fallback.
+function isAllowlistedKey(key: Expression, checker: CheckerAdapter): boolean {
+  if (!ts.isIdentifier(key)) return false;
+  const initializer = constInitializer(key, checker);
+  const statement = initializer && ts.findAncestor(initializer, ts.isVariableStatement);
+  return (
+    !!statement &&
+    ts.isTemplateExpression(initializer) &&
+    initializer.templateSpans.every((span) => isAllowlistedPart(span.expression, statement, checker))
+  );
+}
+
+// `i18n.language || 'en'`: the site's own language setting, one value for the page, not request data. A
+// getter (or a module that does not resolve) may differ per request, so only a plain property counts.
+function isImportedLanguageSetting(value: Expression, checker: CheckerAdapter): boolean {
+  let setting = unwrap(value) ?? value;
+  if (ts.isBinaryExpression(setting) && ts.isStringLiteralLike(setting.right))
+    setting = unwrap(setting.left) ?? setting.left;
+  if (!ts.isPropertyAccessExpression(setting) || !/^(?:language|locale)$/.test(setting.name.text)) return false;
+  if (!resolveImportedBinding(setting.expression, checker)) return false;
+  // The module must resolve to project source; an unresolved dependency inside it leaves the property untyped.
+  const imported = checker.getSymbolAtLocation(setting.expression);
+  const target =
+    imported && hasBitFlag(imported.flags, ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(imported) : imported;
+  if (!target?.declarations?.length) return false;
+  const declaration = checker.getSymbolAtLocation(setting.name)?.valueDeclaration;
+  return !declaration || !(ts.isGetAccessorDeclaration(declaration) || ts.isSetAccessorDeclaration(declaration));
+}
+
+function formatsWithIntl(parameter: Identifier, body: Node, checker: CheckerAdapter): boolean {
+  return referencesOf(parameter, body, checker).some((reference) => {
+    const argument = ts.isArrayLiteralExpression(reference.parent) ? reference.parent : reference;
+    const constructor = argument.parent;
+    return (
+      ts.isNewExpression(constructor) &&
+      constructor.arguments?.[0] === argument &&
+      ts.isPropertyAccessExpression(constructor.expression) &&
+      isUnshadowedGlobal(constructor.expression.expression, 'Intl', checker)
+    );
+  });
+}
+
+// A private helper that formats with `Intl` and whose key parameter every call fills from the imported
+// language setting.
+function isSiteLanguageParameter(key: Expression, checker: CheckerAdapter): boolean {
+  const parameter = ts.isIdentifier(key) ? checker.getSymbolAtLocation(key)?.valueDeclaration : undefined;
+  if (!parameter || !ts.isParameter(parameter) || !ts.isIdentifier(parameter.name)) return false;
+  const functionNode = parameter.parent;
+  const parameterSymbol = checker.getSymbolAtLocation(parameter.name);
+  if (
+    !ts.isFunctionDeclaration(functionNode) ||
+    !functionNode.name ||
+    !functionNode.body ||
+    !ts.isSourceFile(functionNode.parent) ||
+    parameter.dotDotDotToken ||
+    parameter.initializer ||
+    ts.getModifiers(functionNode)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ||
+    (!!parameterSymbol && writtenBindings(functionNode.body, checker).reassigned.has(parameterSymbol)) ||
+    !formatsWithIntl(parameter.name, functionNode.body, checker)
+  ) {
+    return false;
+  }
+  const position = functionNode.parameters.indexOf(parameter);
+  const callers: Identifier[] = referencesOf(functionNode.name, functionNode.parent, checker);
+  return (
+    callers.length > 0 &&
+    callers.every((reference) => {
+      const call = reference.parent;
+      const argument =
+        ts.isCallExpression(call) && call.expression === reference ? call.arguments[position] : undefined;
+      return !!argument && isImportedLanguageSetting(argument, checker);
+    })
+  );
 }
 
 function derivesFromRequest(key: Expression, checker: CheckerAdapter): boolean {
@@ -278,7 +411,9 @@ function keyVerdict(write: WriteUse, checker: CheckerAdapter): KeyVerdict {
   const key = write.member === 'push' ? undefined : write.key;
   if (!key) return 'request';
   if (isBoundedType(checker.getTypeAtLocation(key)) || collectionKeyIsBounded(write, checker)) return 'bounded';
-  return derivesFromRequest(key, checker) && !configuredCacheKey(key, checker) ? 'request' : 'other';
+  const bounded =
+    configuredCacheKey(key, checker) || isAllowlistedKey(key, checker) || isSiteLanguageParameter(key, checker);
+  return derivesFromRequest(key, checker) && !bounded ? 'request' : 'other';
 }
 
 // The first write that grows an unevicted collection, or undefined when the collection looks
@@ -382,7 +517,7 @@ function moduleLevelCaches(sourceFile: SourceFile, checker: CheckerAdapter): Cac
         references: sameName.filter((reference) => {
           const symbol = valueSymbol(reference, checker);
           if (!symbol) return false;
-          const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+          const target = hasBitFlag(symbol.flags, ts.SymbolFlags.Alias) ? checker.getAliasedSymbol(symbol) : symbol;
           return target?.valueDeclaration === declaration;
         }),
       });

@@ -1,0 +1,1360 @@
+{
+  "repo": "immich",
+  "commit": "08fe0470fa884e1cddd42e9a19539fbe618c44bc",
+  "checker": "perf",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/test/medium.factory.ts",
+      "lineHash": "474e303f3c31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "server/test/medium.factory.ts",
+      "lineHash": "474e303f3c31",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/components/ApiKeyPermissionsPicker.svelte",
+      "lineHash": "20898b2fa0e6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/components/faces-page/PersonSidePanel.svelte",
+      "lineHash": "8deec4f06f61",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/components/shared-components/album-selection/album-selection-utils.ts",
+      "lineHash": "c5b53ae103c6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/components/shared-components/album-selection/album-selection-utils.ts",
+      "lineHash": "c5b53ae103c6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/components/shared-components/gallery-viewer/GalleryViewer.svelte",
+      "lineHash": "a2871d43df90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/components/timeline/Scrubber.svelte",
+      "lineHash": "77931be4e141",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/services/person-user.service.ts",
+      "lineHash": "3c2c45ba9ea5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/lib/utils/workflow.ts",
+      "lineHash": "689c425e15ba",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "array-repeated-membership",
+      "file": "web/src/routes/(user)/utilities/duplicates/[[photos=photos]]/[[assetId=id]]/+page.svelte",
+      "lineHash": "4b73abf22774",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "web/src/lib/actions/zoom-image.ts",
+      "lineHash": "07fd33b51cf3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "web/src/lib/actions/zoom-image.ts",
+      "lineHash": "5692cfba2a87",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "dom-unthrottled-scroll-resize",
+      "file": "web/src/lib/actions/zoom-image.ts",
+      "lineHash": "9e6b1c11c2bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "filter-for-existence",
+      "file": "server/src/services/session.service.ts",
+      "lineHash": "701918f080c0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "filter-for-existence",
+      "file": "web/src/lib/components/shared-components/Combobox.svelte",
+      "lineHash": "fba6ed579999",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "21f5f72ca142",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "31abba3f3e56",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "386e1bce6553",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "59b5410eea1c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "69f8f8b3bd79",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "6a51349530ce",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "6f4203a8149b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "88e21f36a7dc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "95e292704fa2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "a9ce91bf322d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "d1d2266b1426",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "e2907af59da4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1744910873969-InitialMigration.ts",
+      "lineHash": "ea175fcf40d1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1768336671610-CreateAssetEditTable.ts",
+      "lineHash": "3e4d74e09c96",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1778614946174-UpdateWorkflowTables.ts",
+      "lineHash": "61b6ef6c9fbe",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1778614946174-UpdateWorkflowTables.ts",
+      "lineHash": "c957bd980453",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "index-redundant-prefix",
+      "file": "server/src/schema/migrations/1787148183729-ClusterGroups.ts",
+      "lineHash": "e53594de9a4e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/scripts/src/commands/notes.ts",
+      "lineHash": "b4b6bd419c33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "packages/scripts/src/commands/notes.ts",
+      "lineHash": "b4b6bd419c33",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-stringify-in-loop",
+      "file": "server/src/dtos/editing.dto.ts",
+      "lineHash": "4044a370ac2c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "server/src/repositories/websocket.repository.ts",
+      "lineHash": "934d08d588aa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/lib/components/AssetViewerEvents.svelte",
+      "lineHash": "ab624952a1d6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/lib/components/OnEvents.svelte",
+      "lineHash": "84c1af2f1ae2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/lib/components/asset-viewer/editor/EditorPanel.svelte",
+      "lineHash": "0e8ee4107ded",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/lib/components/asset-viewer/face-editor/FaceEditor.svelte",
+      "lineHash": "871671d80677",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/lib/components/timeline/TimelineAssetViewer.svelte",
+      "lineHash": "ae3423d2a055",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/lib/components/timeline/TimelineAssetViewer.svelte",
+      "lineHash": "e06431e7a590",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/routes/(user)/people/+page.svelte",
+      "lineHash": "bf2d67137802",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-event-listener-leak",
+      "file": "web/src/routes/(user)/people/[personId]/[[photos=photos]]/[[assetId=id]]/+page.svelte",
+      "lineHash": "b394182e62ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/jobs.e2e-spec.ts",
+      "lineHash": "51f2e542360d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/jobs.e2e-spec.ts",
+      "lineHash": "5563d818945c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/jobs.e2e-spec.ts",
+      "lineHash": "5563d818945c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/jobs.e2e-spec.ts",
+      "lineHash": "77bf063b9724",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/jobs.e2e-spec.ts",
+      "lineHash": "99bec8b4d534",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/jobs.e2e-spec.ts",
+      "lineHash": "ed852fb40cbb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/library.e2e-spec.ts",
+      "lineHash": "a02c4cbb8820",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/library.e2e-spec.ts",
+      "lineHash": "a02c4cbb8820",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/library.e2e-spec.ts",
+      "lineHash": "a5452a421b00",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/trash.e2e-spec.ts",
+      "lineHash": "828f483d9cca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/trash.e2e-spec.ts",
+      "lineHash": "828f483d9cca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/api/trash.e2e-spec.ts",
+      "lineHash": "b445902ea85b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/cli/upload.e2e-spec.ts",
+      "lineHash": "2005e5ea0e09",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/cli/upload.e2e-spec.ts",
+      "lineHash": "6f34fd62e6a5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "e2e/src/specs/server/cli/upload.e2e-spec.ts",
+      "lineHash": "8ef802d8e4a4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/asset.spec.ts",
+      "lineHash": "2c041dc3a616",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/asset.spec.ts",
+      "lineHash": "5b6ad2307207",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/asset.spec.ts",
+      "lineHash": "5b6ad2307207",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/asset.spec.ts",
+      "lineHash": "bb3bb49c1f29",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/asset.spec.ts",
+      "lineHash": "c76f0b4aac8c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/asset.spec.ts",
+      "lineHash": "e7a02b6141f3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/auth.ts",
+      "lineHash": "8a5deb310431",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "packages/cli/src/commands/auth.ts",
+      "lineHash": "d40b874fd093",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/app.common.ts",
+      "lineHash": "099647e8c86e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "3b8b079f0207",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "6b53f826c6df",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "6b53f826c6df",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/repositories/media.repository.spec.ts",
+      "lineHash": "645d5ba7bdcb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/repositories/media.repository.spec.ts",
+      "lineHash": "645d5ba7bdcb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/src/repositories/media.repository.spec.ts",
+      "lineHash": "e8656d904bfa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/media.repository.spec.ts",
+      "lineHash": "645d5ba7bdcb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/media.repository.spec.ts",
+      "lineHash": "e2a57c6cb26b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/metadata.repository.spec.ts",
+      "lineHash": "15ecd09c2ab8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/metadata.repository.spec.ts",
+      "lineHash": "93a5be3618ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/metadata.repository.spec.ts",
+      "lineHash": "93a5be3618ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/metadata.repository.spec.ts",
+      "lineHash": "93a5be3618ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/metadata.repository.spec.ts",
+      "lineHash": "c7250277bd76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/repositories/metadata.repository.spec.ts",
+      "lineHash": "c7250277bd76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/services/library.service.spec.ts",
+      "lineHash": "44cd4ec64bc5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "node-sync-fs-in-async",
+      "file": "server/test/medium/specs/services/library.service.spec.ts",
+      "lineHash": "d74e32dedc53",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/controllers/auth.controller.ts",
+      "lineHash": "1c57e6432b90",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/controllers/auth.controller.ts",
+      "lineHash": "7cf11b953567",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/controllers/auth.controller.ts",
+      "lineHash": "85ed289d68f7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/controllers/auth.controller.ts",
+      "lineHash": "dd9651885aca",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/repositories/crypto.repository.ts",
+      "lineHash": "8b49b17a1ee5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "04b0ef81c28e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "04b0ef81c28e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "09086bdb4c42",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "19fce06c52b0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "4c01b1737881",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "4c01b1737881",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "4f3230b7ce8d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "4f3230b7ce8d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "4f3230b7ce8d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "59e961e955cc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "5b710cf6f1dc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "62e94092f221",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "6709b5e74f4d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "6c4a59fc02a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "6c4a59fc02a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "6c4a59fc02a8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.spec.ts",
+      "lineHash": "789923937755",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.ts",
+      "lineHash": "0c1f5db036cf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.ts",
+      "lineHash": "216598cdcd7a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.ts",
+      "lineHash": "454649809445",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/src/services/auth.service.ts",
+      "lineHash": "454649809445",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/test/medium/specs/services/auth.service.spec.ts",
+      "lineHash": "0ee001ae5dc6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/test/medium/specs/services/auth.service.spec.ts",
+      "lineHash": "10c3ce0aacd5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/test/medium/specs/services/auth.service.spec.ts",
+      "lineHash": "3241f7ca49f0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/test/medium/specs/services/auth.service.spec.ts",
+      "lineHash": "81e3856ca775",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "password-hash-sync-in-async",
+      "file": "server/test/medium/specs/services/auth.service.spec.ts",
+      "lineHash": "f6cceb32a922",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "react-fetch-in-effect-no-abort",
+      "file": "docs/src/components/version-switcher.tsx",
+      "lineHash": "151e300f2677",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "reduce-copy-accumulator",
+      "file": "web/src/lib/managers/timeline-manager/timeline-month.svelte.ts",
+      "lineHash": "29203fc0d453",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "09c43a439d10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "09c43a439d10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "09c43a439d10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "09c43a439d10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person-user.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "07ea42217ab4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "09c43a439d10",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "21984f7ba40e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "21984f7ba40e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "21984f7ba40e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "21984f7ba40e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "21984f7ba40e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "291a7eed430a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "78898e22ce72",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "9f5a93cfe12b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "aaaf9ab855c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "d7f2665fd368",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "d7f2665fd368",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "serial-awaits-in-literal",
+      "file": "server/test/medium/specs/repositories/person.repository.spec.ts",
+      "lineHash": "f0b2aa837cda",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/activity.repository.ts",
+      "lineHash": "2057ebb2695e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/album.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/album.repository.ts",
+      "lineHash": "eeb6ca4b51d1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/album.repository.ts",
+      "lineHash": "eeb6ca4b51d1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/album.repository.ts",
+      "lineHash": "eeb6ca4b51d1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/asset-file.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/asset-file.repository.ts",
+      "lineHash": "9b68f18743c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/asset.repository.ts",
+      "lineHash": "55375655bebe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/asset.repository.ts",
+      "lineHash": "55375655bebe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/asset.repository.ts",
+      "lineHash": "c2c76319fc20",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/cluster-group.repository.ts",
+      "lineHash": "13b536c0ee67",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/cluster-group.repository.ts",
+      "lineHash": "13b536c0ee67",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/duplicate.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/integrity.repository.ts",
+      "lineHash": "a59c7504da28",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/library.repository.ts",
+      "lineHash": "d420e2ce594b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/library.repository.ts",
+      "lineHash": "d420e2ce594b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/library.repository.ts",
+      "lineHash": "d420e2ce594b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/map.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/memory.repository.ts",
+      "lineHash": "c9b5a0eff19a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/move.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/ocr.repository.ts",
+      "lineHash": "cc68aa20cf98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/ocr.repository.ts",
+      "lineHash": "e84b23037733",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/partner.repository.ts",
+      "lineHash": "f7b11b1137d9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/passkey.repository.ts",
+      "lineHash": "141acd33c4ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "be4c0d6c0d98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "be4c0d6c0d98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "be4c0d6c0d98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "be4c0d6c0d98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "be4c0d6c0d98",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "c81a2dffb4e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "c81a2dffb4e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "c81a2dffb4e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "c81a2dffb4e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/person.repository.ts",
+      "lineHash": "c81a2dffb4e3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/search.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/search.repository.ts",
+      "lineHash": "923aca3b1cf1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/session.repository.ts",
+      "lineHash": "59193949098a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/shared-link.repository.ts",
+      "lineHash": "a2427b8269cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/shared-link.repository.ts",
+      "lineHash": "a2427b8269cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/shared-link.repository.ts",
+      "lineHash": "a2427b8269cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/stack.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/stack.repository.ts",
+      "lineHash": "fe0b7c61960a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/tag.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/version-history.repository.ts",
+      "lineHash": "34df68d0034e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/version-history.repository.ts",
+      "lineHash": "6aae5d3e3e8e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/video-stream.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/video-stream.repository.ts",
+      "lineHash": "739a20100dc1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "sql-select-star-in-query",
+      "file": "server/src/repositories/video-stream.repository.ts",
+      "lineHash": "fc2631d26a51",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-module-cache",
+      "file": "server/src/dtos/config.dto.ts",
+      "lineHash": "5ed65a8e87b6",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

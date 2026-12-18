@@ -1,0 +1,6 @@
+import jwt from 'jsonwebtoken';
+
+export function issue(userId: string, secret: string): string {
+  // access token
+  return jwt.sign(  { sub: userId },  secret  ); // trailing note
+}

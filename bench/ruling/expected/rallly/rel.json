@@ -1,0 +1,268 @@
+{
+  "repo": "rallly",
+  "commit": "3eb3a9700163a27b1b2514723786a058df1b74cc",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/landing/src/lib/og-image.ts",
+      "lineHash": "bd6aef3f6e94",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/landing/src/lib/og-image.ts",
+      "lineHash": "d2329a6097b6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/features/conferencing/service.ts",
+      "lineHash": "2bb4839c03cf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/features/conferencing/service.ts",
+      "lineHash": "acafbda6907e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/lib/asset-load-report.ts",
+      "lineHash": "0885455f7b0e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/lib/oauth/oauth2.ts",
+      "lineHash": "9d7b8770cc43",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/lib/oauth/providers/microsoft.ts",
+      "lineHash": "5c9c87dc1600",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/lib/oauth/providers/zoom.ts",
+      "lineHash": "e87a0ce6d4d9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "apps/web/src/lib/storage/upload-client.ts",
+      "lineHash": "324fc5590084",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/posthog/src/scripts/backfill-space-type.ts",
+      "lineHash": "62ecf2fd681c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/posthog/src/scripts/purge-guest-profiles.ts",
+      "lineHash": "62ecf2fd681c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "0dcbf3623c5c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "5f30c44beed7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "5f30c44beed7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "8807295fd5c4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "e6a5fbe02672",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "eceb5e822968",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "packages/translations/src/check.ts",
+      "lineHash": "e498405ba5b5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "packages/translations/src/locales.ts",
+      "lineHash": "ac05b13797c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "numeric-array-default-sort",
+      "file": "packages/translations/src/post-validate.ts",
+      "lineHash": "95312cd3302d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "retry-without-backoff",
+      "file": "apps/web/src/features/conferencing/service.ts",
+      "lineHash": "5c9c87dc1600",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/api-keys/components/create-api-key-button.tsx",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/general/components/collaboration-section.tsx",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/general/components/custom-branding-section.tsx",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/general/components/custom-branding-section.tsx",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/general/components/space-settings-form.tsx",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/profile/components/delete-account-dialog.tsx",
+      "lineHash": "0e131007dbf0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/app/[locale]/(space)/settings/security/components/setup-password-dialog.tsx",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/features/space/member/mutations.ts",
+      "lineHash": "00d0bbbf8ff5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/lib/asset-load-report.ts",
+      "lineHash": "ad888817dbc6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "apps/web/src/lib/chunk-registration-log.ts",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "packages/ui/src/code-block.tsx",
+      "lineHash": "8ff16d8b82ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "packages/ui/src/hooks/use-highlighted-code.ts",
+      "lineHash": "8ff16d8b82ea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "apps/web/src/lib/posthog.ts",
+      "lineHash": "6c5f64b188d0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "0ea1ad2fa816",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "548f1b6b7096",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "packages/test-helpers/src/mailpit.ts",
+      "lineHash": "7c8309f78ff9",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

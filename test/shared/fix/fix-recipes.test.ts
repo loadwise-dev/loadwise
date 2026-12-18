@@ -42,6 +42,7 @@ test('only matching manual findings receive review-marked same-file edits from a
   const [matched, ...remaining] = await attachRecipeFixes(files, './recipe.cjs', directory);
   assert.deepEqual(matched.fix, {
     requiresReview: true,
+    safety: 'unsafe',
     changes: [{ file: 'source.txt', line: 2, before: 'two\nthree', after: 'second\nthird' }],
   });
   assert.equal(matched.fixable, true);

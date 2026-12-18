@@ -3,6 +3,7 @@ import { hasPriorAxiosTimeout, importsDefaultAxios, isDefaultAxios } from './axi
 import { isOneOffTaskFile, rootRelativePath, testRelativePath } from './node-fs-context.js';
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
 import { runsOnServerInJsxFile } from './server-jsx-code.js';
+import { callersOmitSignal } from './fetch-caller-options.js';
 import {
   classifyExecutionContext,
   hasUseClientDirective,
@@ -290,6 +291,25 @@ function mayInheritFetchSignal(literal: ObjectLiteralExpression, checker: Checke
   return false;
 }
 
+function lacksFetchSignal(literal: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
+  return isEffectivelySet(literal, 'signal', checker) === false && !mayInheritFetchSignal(literal, checker);
+}
+
+// `{ ...options, headers }` where `options` is a parameter of a helper whose every caller passes
+// options without a signal: the spread cannot supply one, so the request has no deadline.
+function spreadsOmitSignal(literal: ObjectLiteralExpression, checker: CheckerAdapter): boolean {
+  return literal.properties.every((property) => {
+    if (!ts.isSpreadAssignment(property)) {
+      const name = staticPropertyName(property.name, checker);
+      return name !== undefined && name !== 'signal';
+    }
+    const spread = unwrapExpression(property.expression);
+    // A literal spread is judged by `isEffectivelySet`, which also guards the getters it runs.
+    if (ts.isObjectLiteralExpression(spread)) return false;
+    return callersOmitSignal(spread, checker, (options) => lacksFetchSignal(options, checker));
+  });
+}
+
 // A const options object, unless the file may write or delete a limit property.
 function unchangedOptionsLiteral(
   identifier: Identifier,
@@ -416,7 +436,10 @@ function check(node: CallExpression, context: PerformanceRuleContext): void {
     if (
       !literal ||
       !ts.isObjectLiteralExpression(literal) ||
-      !target.limitKeys.every((key) => isEffectivelySet(literal, key, context.checker) === false) ||
+      !(
+        target.limitKeys.every((key) => isEffectivelySet(literal, key, context.checker) === false) ||
+        (target.library === 'fetch' && spreadsOmitSignal(literal, context.checker))
+      ) ||
       (target.library === 'fetch' && mayInheritFetchSignal(literal, context.checker))
     ) {
       return;

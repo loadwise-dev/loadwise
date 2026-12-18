@@ -63,6 +63,9 @@ test('every --help flag and subcommand is in the README', () => {
 
 test('README sample output for examples/slow.ts matches the CLI', () => {
   const sample = section.split('```text\n')[1].split('\n')[0];
-  const run = spawnSync(process.execPath, [binEntry, 'perf', 'examples/slow.ts'], { cwd: root, encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [binEntry, 'perf', 'examples/slow.ts', '--include-contextual'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
   assert.ok(run.stdout.includes(sample), `CLI output no longer contains the README sample line:\n${sample}`);
 });

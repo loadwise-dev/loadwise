@@ -1,0 +1,184 @@
+{
+  "repo": "juice-shop",
+  "commit": "c9f99228d9d56afb5f5ca7925376292f7fa44b13",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 39,
+  "findings": [
+    {
+      "rule": "find-then-create-race",
+      "file": "routes/passkey.ts",
+      "lineHash": "d6b2fc8510bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "floating-promise",
+      "file": "routes/fileUpload.ts",
+      "lineHash": "9f675b17c6dc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "floating-promise",
+      "file": "routes/verify.ts",
+      "lineHash": "17e99fb579ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "floating-promise",
+      "file": "routes/verify.ts",
+      "lineHash": "28935872d0fa",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "floating-promise",
+      "file": "routes/verify.ts",
+      "lineHash": "86be2b2fc82a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "lib/webhook.ts",
+      "lineHash": "e14346ad9f4e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "routes/profileImageUrlUpload.ts",
+      "lineHash": "35860e394e03",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "lib/startup/validateDependencies.ts",
+      "lineHash": "1f5876d7eb64",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "routes/languages.ts",
+      "lineHash": "2b387a6a7c63",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "routes/recycles.ts",
+      "lineHash": "a24b509cae96",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "rsn/rsnUtil.ts",
+      "lineHash": "09be72183cfc",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "server.ts",
+      "lineHash": "3f1a9f11aca7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "lossy-same-file-text-rewrite",
+      "file": "lib/utils.ts",
+      "lineHash": "5e2aab87e038",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "routes/order.ts",
+      "lineHash": "8f6029221819",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "routes/profileImageUrlUpload.ts",
+      "lineHash": "b3bca21a340a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "routes/videoHandler.ts",
+      "lineHash": "09a9c54522d2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "routes/videoHandler.ts",
+      "lineHash": "1a70c480765a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "frontend/src/hacking-instructor/helpers/helpers.ts",
+      "lineHash": "f4c8e5014ae6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "lib/challengeUtils.ts",
+      "lineHash": "1eb42e33ea44",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "routes/languages.ts",
+      "lineHash": "ecfdd1ff1c8c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "routes/profileImageFileUpload.ts",
+      "lineHash": "47a508e89c7f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "server.ts",
+      "lineHash": "f65d46a9df1a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "data/datacreator.ts",
+      "lineHash": "ee4c8709270d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "routes/languages.ts",
+      "lineHash": "817943092728",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "lib/startup/validatePreconditions.ts",
+      "lineHash": "6640f5d2821e",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

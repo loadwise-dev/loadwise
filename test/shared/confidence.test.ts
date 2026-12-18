@@ -3,6 +3,7 @@ import test from 'node:test';
 import { parseCheckArgs } from '../../lib/shared/check.js';
 import { scan } from '../../lib/shared/node-scan.js';
 import { explainFinding } from '../../lib/shared/reporting/confidence.js';
+import { unprovenRuleReason } from '../../lib/shared/review-first-rules.js';
 import type { Finding } from '../../lib/shared/types.js';
 import { tempProject } from './temp-project.js';
 
@@ -24,6 +25,20 @@ test('confidence describes evidence and preserves contextual uncertainty', () =>
   assert.equal(finding.confidenceReason, finding.contextualReason);
 });
 
+test('a rule confirmation survives default hiding but not a reason about the site', () => {
+  const confirmed = { ruleId: 'open-redirect', message: 'Open redirect', confidence: 'confirmed' as const };
+  const hidden: Finding = { ...confirmed, confidenceReason: 'The target is request data.' };
+  hidden.contextualReason = unprovenRuleReason;
+  explainFinding(hidden);
+  assert.equal(hidden.confidence, 'confirmed');
+  assert.equal(hidden.confidenceReason, 'The target is request data.');
+  const doubted: Finding = { ...confirmed, confidenceReason: 'The target is request data.' };
+  doubted.contextualReason = 'The redirect is in a test file.';
+  explainFinding(doubted);
+  assert.equal(doubted.confidence, 'possible');
+  assert.equal(doubted.confidenceReason, doubted.contextualReason);
+});
+
 test('confidence selects JSON and rejects unsupported formats and invalid Node options', async () => {
   assert.equal(parseCheckArgs(['--confidence']).format, 'json');
   assert.throws(() => parseCheckArgs(['--confidence', '--format', 'sarif']), /requires JSON/);
@@ -36,6 +51,8 @@ test('opting into confidence preserves findings, IDs, fixes and exit status', as
   const directory = tempProject(t, {
     'tsconfig.json': '{"compilerOptions":{"types":[]}}',
     'index.ts': 'export function collect(items:string[]) {return items.reduce<string[]>((out,x)=>[...out,x],[])}\n',
+    // The rule is hidden by default; this test is about the confidence of a shown finding.
+    'loadwise.config.json': JSON.stringify({ rules: { 'reduce-copy-accumulator': 'error' } }),
   });
   const options = { directory, checkers: ['perf'], includeContextual: true } as const;
   const plain = await scan(options);

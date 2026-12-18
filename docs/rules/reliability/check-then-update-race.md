@@ -39,6 +39,8 @@ A MongoDB or Mongoose session alone does not establish an active transaction. A 
 
 Libraries left out: node-postgres, postgres.js and mysql2 take SQL text, so the read and the write would have to be matched by parsing both statements; better-sqlite3 is synchronous, so a read and a write in one process cannot interleave; Prisma has its own rule, `prisma-read-modify-write`.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to fix it
 
 Make the database do the arithmetic in one statement: `$inc`, Sequelize `increment`, TypeORM `increment`, `UPDATE accounts SET balance = balance - $1 WHERE id = $2 AND balance >= $1`, or Redis `INCRBY`/`INCRBYFLOAT`/`HINCRBY`. When the new value needs more logic than one statement can hold, read the row with a lock inside a transaction, or add a version column the write checks so a stale write fails.

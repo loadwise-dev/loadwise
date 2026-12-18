@@ -11,6 +11,7 @@ import { applyChosenFixes, applyFixes } from '../../lib/maintainability/cli/fix-
 import { fixScopeGuard } from '../../lib/shared/fix/fix-scope.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
+import { reviewFirstOptInConfig } from './show-review-first.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const example = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -302,7 +303,11 @@ test('fix applies the named directory, config and workspace together', (context)
     'project/packages/other/package.json': '{"name":"other"}',
     'project/packages/other/tsconfig.json': tsconfig,
     'project/packages/other/slow.ts': example,
-    'custom.json': '{"checkers":["perf"],"ignore":["**/ignored.ts"]}',
+    'custom.json': JSON.stringify({
+      ...JSON.parse(reviewFirstOptInConfig),
+      checkers: ['perf'],
+      ignore: ['**/ignored.ts'],
+    }),
     'slow.ts': example,
   });
   const preview = fix(root, 'project', '--workspace', 'app', '--config', 'custom.json');
@@ -330,6 +335,7 @@ test('changed-line fixes preserve surrounding source and the Git index through p
   const root = tempProject(context, {
     'tsconfig.json': tsconfig,
     'site.ts': original,
+    'loadwise.config.json': reviewFirstOptInConfig,
     'node_modules/prettier/package.json': '{"name":"prettier","main":"index.cjs"}',
     'node_modules/prettier/index.cjs': `module.exports = require(${JSON.stringify(prettier)});`,
   });
@@ -365,6 +371,7 @@ test('a changed-line recipe that also edits an untouched line defers the whole f
   const changed = original.replace('rejectUnauthorized: true', 'rejectUnauthorized: false');
   const root = tempProject(context, {
     'tsconfig.json': tsconfig,
+    'loadwise.config.json': reviewFirstOptInConfig,
     'site.ts': original,
     'policy.cjs': `module.exports = { 'sec/tls-verification-disabled'({source}) {
       const [first, second] = source.split(/\\r?\\n/);
@@ -425,6 +432,7 @@ test('--uncommitted checks and fixes staged, unstaged and untracked files, prese
     'staged.ts': 'export {};',
     'unstaged.ts': 'export {};',
     'unchanged.ts': example,
+    'loadwise.config.json': reviewFirstOptInConfig,
   });
   git(root, 'init', '--quiet');
   for (const args of [['check'], ['fix', '--dry-run']]) {
@@ -481,7 +489,11 @@ test('a linked project directory uses physical Git ranges for changed, staged an
 });
 
 test('a scoped fix through a nested project link applies physical checker findings', (context) => {
-  const root = tempProject(context, { 'project/site.ts': 'export {};', 'project/tsconfig.json': tsconfig });
+  const root = tempProject(context, {
+    'project/site.ts': 'export {};',
+    'project/tsconfig.json': tsconfig,
+    'project/loadwise.config.json': reviewFirstOptInConfig,
+  });
   const project = path.join(root, 'project');
   const aliases = path.join(root, 'aliases');
   fs.mkdirSync(aliases);

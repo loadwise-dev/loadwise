@@ -62,5 +62,11 @@ function takeTaintLimitNote() {
   return { message, coverage };
 }
 
-export { recordTaintLimit, takeTaintLimitNote };
+// Limits a program scanned on a worker thread reached, counted as if this thread had scanned it.
+function addTaintLimitTotals(totals: Readonly<Record<TaintLimitKind, number>>): void {
+  const { pendingTotals } = scanLimits.getStore() ?? standaloneLimits;
+  for (const kind of limitKinds) pendingTotals[kind] += totals[kind];
+}
+
+export { addTaintLimitTotals, recordTaintLimit, takeTaintLimitNote };
 export type { TaintLimitKind };

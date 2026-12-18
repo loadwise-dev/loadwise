@@ -20,6 +20,7 @@ import { keepChangedFindings, collectProjectChangedLines, fileKey } from './chan
 import { attachExample } from './finding-text.js';
 import { printChangedFindings, printFullReport } from '../analysis/source-text.js';
 import { createTestWriteClassifier } from '../analysis/review-context.js';
+import { withdrawConfirmation } from '../../shared/reporting/confidence.js';
 import { attachSiteFixes, loadBuilders } from '../site-fix.js';
 import type { PerformanceScanResult, PillarOutput, PrintLine, PrintValues } from './cli-types.js';
 
@@ -57,6 +58,7 @@ export function selectFindings(
         (finding.file === undefined ? undefined : classifyTestWrite(finding.file, finding.ruleId));
       if (!reason) return true;
       finding.contextualReason = reason;
+      withdrawConfirmation(finding);
       contextualCount++;
       return values['include-contextual'];
     });

@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "app/components/Sharing/Collection/PublicAccess.tsx",
     "line": 118,
+    "code": "70fbf35b44d4",
     "verdict": "tp",
     "note": "nested handler branches four levels deep"
   },
@@ -12,6 +13,7 @@
     "ruleId": "duplicate-implementation",
     "file": ".oxlint/bundle.mjs",
     "line": 7,
+    "code": "4d1a4c2bfd80",
     "verdict": "tp",
     "note": "isProperty duplicated across lint rule files"
   },
@@ -20,6 +22,7 @@
     "ruleId": "high-branch-complexity",
     "file": "app/components/DocumentMeta.tsx",
     "line": 45,
+    "code": "b9d68877600e",
     "verdict": "tp",
     "note": "component has branch complexity 19"
   },
@@ -28,6 +31,7 @@
     "ruleId": "large-class",
     "file": "app/editor/extensions/FindAndReplace.tsx",
     "line": 31,
+    "code": "2cd0bb50854c",
     "verdict": "tp",
     "note": "extension class has 34 methods"
   },
@@ -36,6 +40,7 @@
     "ruleId": "large-module",
     "file": "app/actions/definitions/documents.tsx",
     "line": 1,
+    "code": "cf4d4655f770",
     "verdict": "tp",
     "note": "1764 lines of code"
   },
@@ -44,6 +49,7 @@
     "ruleId": "swallowed-error",
     "file": "build.js",
     "line": 202,
+    "code": "47a508e89c7f",
     "verdict": "fp",
     "note": "dev build script reports the error and keeps the watcher running"
   },
@@ -52,6 +58,7 @@
     "ruleId": "array-repeated-find",
     "file": "server/routes/api/authenticationProviders/authenticationProviders.ts",
     "line": 187,
+    "code": "5595559c6b97",
     "verdict": "fp",
     "note": "provider lists hold a few entries so the rescan cost is negligible"
   },
@@ -60,6 +67,7 @@
     "ruleId": "loop-copy-accumulator",
     "file": "server/utils/getInstallationInfo.ts",
     "line": 44,
+    "code": "053c59051360",
     "verdict": "fp",
     "note": "concat over a few release pages"
   },
@@ -68,6 +76,7 @@
     "ruleId": "node-sync-crypto-in-async",
     "file": "server/utils/passport.ts",
     "line": 424,
+    "code": "0c65000faa11",
     "verdict": "tp",
     "note": "scryptSync on the OAuth start request path"
   },
@@ -76,6 +85,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "shared/editor/lib/ExtensionManager.ts",
     "line": 183,
+    "code": "815f4ac0e456",
     "verdict": "fp",
     "note": "spreads over a small fixed set of editor extensions"
   },
@@ -84,6 +94,7 @@
     "ruleId": "service-query-in-loop",
     "file": "server/queues/tasks/RevokeUserNotificationsTask.ts",
     "line": 95,
+    "code": "49641fce0870",
     "verdict": "missed",
     "note": "findByPk per collection inside a loop"
   },
@@ -92,6 +103,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "shared/utils/date.ts",
     "line": 444,
+    "code": "97a79f6c2013",
     "verdict": "fp",
     "note": "formatter cache keyed by locale and option combinations, a small bounded set"
   },
@@ -100,6 +112,7 @@
     "ruleId": "cookie-missing-security-flags",
     "file": "server/routes/api/auth/auth.ts",
     "line": 213,
+    "code": "ac230dd7c2dd",
     "verdict": "fp",
     "note": "logout clears the cookie, it does not set a session"
   },
@@ -108,6 +121,7 @@
     "ruleId": "cookie-missing-security-flags",
     "file": "server/utils/authentication.ts",
     "line": 150,
+    "code": "66ff42f90336",
     "verdict": "fp",
     "note": "Koa cookies default to httpOnly"
   },
@@ -116,6 +130,7 @@
     "ruleId": "cookie-missing-security-flags",
     "file": "server/utils/SessionsCookieHelper.ts",
     "line": 60,
+    "code": "c84a4e328abb",
     "verdict": "fp",
     "note": "explicit httpOnly false: the cookie lists workspaces for the client, it is not an auth token"
   },
@@ -124,6 +139,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "server/models/User.ts",
     "line": 642,
+    "code": "b3fc5f74a0a9",
     "verdict": "tp",
     "note": "expiresAt is optional, so a call without it signs a session token with no expiry"
   },
@@ -132,6 +148,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "server/models/User.ts",
     "line": 659,
+    "code": "b3fc5f74a0a9",
     "verdict": "fp",
     "note": "expiry is carried in an expiresAt claim enforced by the verifier"
   },
@@ -140,6 +157,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "server/models/User.ts",
     "line": 677,
+    "code": "b3fc5f74a0a9",
     "verdict": "fp",
     "note": "expiry is carried in an expiresAt claim enforced by the verifier"
   },
@@ -148,6 +166,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "server/models/User.ts",
     "line": 697,
+    "code": "b3fc5f74a0a9",
     "verdict": "fp",
     "note": "expiry is carried in an expiresAt claim enforced by the verifier"
   },
@@ -156,6 +175,7 @@
     "ruleId": "jwt-sign-without-expiry",
     "file": "server/models/User.ts",
     "line": 731,
+    "code": "b3fc5f74a0a9",
     "verdict": "fp",
     "note": "expiry is carried in an expiresAt claim enforced by the verifier"
   },
@@ -164,6 +184,7 @@
     "ruleId": "open-redirect",
     "file": "server/routes/shares.ts",
     "line": 16,
+    "code": "5ee4da969030",
     "verdict": "fp",
     "note": "redirect target always starts with /s"
   },
@@ -172,6 +193,7 @@
     "ruleId": "sequelize-dynamic-query-text",
     "file": "server/models/helpers/Filters.ts",
     "line": 71,
+    "code": "53d04f0cb7d2",
     "verdict": "fp",
     "note": "duration is validated as ISO 8601 first"
   },
@@ -180,6 +202,7 @@
     "ruleId": "sequelize-dynamic-query-text",
     "file": "server/queues/tasks/RevokeDynamicOAuthClientsTask.ts",
     "line": 47,
+    "code": "530b5f7a19d3",
     "verdict": "fp",
     "note": "teamId is escaped with sequelize.escape"
   },
@@ -188,6 +211,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "server/storage/database.ts",
     "line": 247,
+    "code": "7b7f8621b4e1",
     "verdict": "tp",
     "note": "rejectUnauthorized false for the postgres ssl connection"
   },
@@ -196,6 +220,7 @@
     "ruleId": "tls-verification-disabled",
     "file": "server/storage/redis.ts",
     "line": 38,
+    "code": "7b7f8621b4e1",
     "verdict": "tp",
     "note": "rejectUnauthorized false for rediss connections"
   },
@@ -204,6 +229,7 @@
     "ruleId": "filter-for-existence",
     "file": "app/components/Sidebar/components/SharedWithMeLink.tsx",
     "line": 243,
+    "code": "492353d1d3ec",
     "verdict": "tp",
     "note": "filter().length>0 for badge; some() fits"
   },
@@ -212,6 +238,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "server/commands/documentPermanentDeleter.ts",
     "line": 36,
+    "code": "e04315b6a1ee",
     "verdict": "tp",
     "note": "findAll per document in permanent-delete batch"
   },
@@ -220,6 +247,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "server/commands/groupsSyncer.ts",
     "line": 84,
+    "code": "717276809fab",
     "verdict": "tp",
     "note": "findByPk plus updates per external group in sync"
   },
@@ -228,6 +256,7 @@
     "ruleId": "orm-query-in-loop",
     "file": "server/queues/processors/WebsocketsProcessor.ts",
     "line": 560,
+    "code": "a14c764b90f0",
     "verdict": "tp",
     "note": "User.findByPk per group member on websocket fan-out"
   },
@@ -236,6 +265,7 @@
     "ruleId": "orm-count-materialization",
     "file": "server/queues/tasks/JSONAPIImportTask.test.ts",
     "line": 738,
+    "code": "831fee97948f",
     "verdict": "fp",
     "note": "test code asserting a count"
   },
@@ -244,6 +274,7 @@
     "ruleId": "orm-count-materialization",
     "file": "server/queues/tasks/JSONAPIImportTask.test.ts",
     "line": 752,
+    "code": "831fee97948f",
     "verdict": "fp",
     "note": "test code asserting a count"
   },
@@ -252,6 +283,7 @@
     "ruleId": "json-parse-unguarded",
     "file": "server/routes/assets.ts",
     "line": 132,
+    "code": "9a514fde2635",
     "verdict": "fp",
     "note": "repo-bundled locale file, not external input"
   },
@@ -260,6 +292,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "app/components/WebsocketProvider.tsx",
     "line": 569,
+    "code": "287600e503c5",
     "verdict": "tp",
     "note": "revokeCollectionAccess awaited in socket handler, no catch"
   },
@@ -268,6 +301,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "app/components/DragAndDrop/DragAndDropProvider.tsx",
     "line": 296,
+    "code": "14f54dd5eca5",
     "verdict": "fp",
     "note": "drag overlay position sync, passive, only active during drag"
   },
@@ -276,6 +310,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "app/components/DragAndDrop/DragAndDropProvider.tsx",
     "line": 301,
+    "code": "57c0597b6cee",
     "verdict": "fp",
     "note": "wheel needs passive:false to preventDefault; suggestion would break it"
   },
@@ -284,6 +319,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "server/migrations/baseline/schema.sql",
     "line": 1629,
+    "code": "ad1863b77a59",
     "verdict": "fp",
     "note": "index flagged against itself; single definition"
   },
@@ -292,6 +328,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "server/migrations/baseline/schema.sql",
     "line": 1641,
+    "code": "b005cb25c7fb",
     "verdict": "fp",
     "note": "later migration already drops search_queries_user_id"
   },
@@ -300,6 +337,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "server/collaboration/AwarenessIdentityExtension.ts",
     "line": 82,
+    "code": "970f467245ba",
     "verdict": "fp",
     "note": "Serializes one claimed user ID for a diagnostic immediately before rejecting the message."
   },
@@ -308,6 +346,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "server/models/helpers/DocumentHelper.tsx",
     "line": 1114,
+    "code": "9367b9080d97",
     "verdict": "fp",
     "note": "Compares the updated and round-tripped attributes for the current key, whose values change each pass."
   },
@@ -316,6 +355,7 @@
     "ruleId": "json-stringify-in-loop",
     "file": "shared/editor/lib/ChangesetHelper.ts",
     "line": 416,
+    "code": "a8201f6eb1a2",
     "verdict": "fp",
     "note": "Compares the old and new attributes for the current changeset nodes."
   },
@@ -324,6 +364,7 @@
     "ruleId": "node-event-listener-leak",
     "file": "server/utils/ClusterManager.ts",
     "line": 56,
+    "code": "1803a723807a",
     "verdict": "fp",
     "note": "One cluster bootstrap registers a process-lifetime handler for each of two distinct shutdown signals."
   },
@@ -332,6 +373,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "app/components/Lightbox.tsx",
     "line": 183,
+    "code": "471bc52769bd",
     "verdict": "tp",
     "note": "The lightbox passes a new context value even when its panning state is unchanged."
   },
@@ -340,6 +382,7 @@
     "ruleId": "react-context-value-recreated",
     "file": "app/scenes/Shared/index.tsx",
     "line": 249,
+    "code": "f47b8855be6e",
     "verdict": "tp",
     "note": "The shared document tree and its settings are wrapped in a fresh context value on each render."
   },
@@ -348,6 +391,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "app/scenes/Document/components/MarkAsViewed.ts",
     "line": 29,
+    "code": "47d464fda2b1",
     "verdict": "tp",
     "note": "The timer awaits document.view, whose store create sends a POST and allows the request rejection to propagate."
   },
@@ -356,6 +400,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "app/models/Comment.ts",
     "line": 282,
+    "code": "358eb893db79",
     "verdict": "tp",
     "note": "The reaction count determines how many network page fetches are started together after the first page."
   },
@@ -364,6 +409,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "server/queues/tasks/UploadAttachmentsForImportTask.ts",
     "line": 65,
+    "code": "085bccd6b7ab",
     "verdict": "fp",
     "note": "A five-slot semaphore gates both the database lookup and upload for each item, with release in finally."
   },
@@ -372,6 +418,7 @@
     "ruleId": "async-callback-unhandled-rejection",
     "file": "server/queues/HealthMonitor.ts",
     "line": 67,
+    "code": "99b072dc230e",
     "verdict": "fp",
     "note": "The awaited check catches Redis errors and timeouts and resolves an unhealthy result for the timer to handle."
   },
@@ -380,6 +427,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "app/hooks/useShareDataLoader.ts",
     "line": 62,
+    "code": "572d431d23e4",
     "verdict": "fp",
     "note": "Each of the two mutually exclusive branches pushes exactly three promises."
   },
@@ -388,6 +436,7 @@
     "ruleId": "stray-console",
     "file": "server/onerror.ts",
     "line": 86,
+    "code": "0df6f048b42a",
     "verdict": "fp",
     "note": "The console call is reachable only when ENVIRONMENT is test, and has an explicit test logging lint exception."
   },
@@ -396,6 +445,7 @@
     "ruleId": "double-type-assertion",
     "file": "app/editor/components/SuggestionsMenu.tsx",
     "line": 1076,
+    "code": "896a9da19e70",
     "verdict": "tp",
     "note": "The suggestion is cast through unknown to the generic renderer item type T without narrowing at the call site."
   },
@@ -404,6 +454,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "server/static/error.prod.html",
     "line": 5,
+    "code": "93cc4884ab26",
     "verdict": "tp",
     "note": "The production server error page is a standalone document and specifies both user-scalable=no and maximum-scale=1.0."
   },
@@ -412,6 +463,7 @@
     "ruleId": "switch-not-exhaustive",
     "file": "app/components/UserDialogs.tsx",
     "line": 47,
+    "code": "222a0cb5ce6a",
     "verdict": "fp",
     "note": "The only action constructing this dialog offers Admin, Member and Viewer. Guest cannot reach this role-description switch."
   },
@@ -420,6 +472,7 @@
     "ruleId": "escape-replace-incomplete",
     "file": "shared/editor/lib/markdown/serializer.ts",
     "line": 587,
+    "code": "92dc0258721a",
     "verdict": "fp",
     "note": "The serializer already escapes every backslash at the start of esc before the table-specific delimiter pass."
   },
@@ -428,6 +481,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "app/stores/FileOperationsStore.ts",
     "line": 20,
+    "code": "121031b4f101",
     "verdict": "tp",
     "note": "The file operation store scans its entire data map and spreads all previous import records for each matching operation."
   },
@@ -436,6 +490,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "app/stores/FileOperationsStore.ts",
     "line": 33,
+    "code": "dca0e1ef64d2",
     "verdict": "tp",
     "note": "All stored export operations can accumulate in this list. Each matching file operation recopies the prefix before sorting."
   },
@@ -444,6 +499,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "shared/editor/lib/filterExcessSeparators.ts",
     "line": 18,
+    "code": "e5c2559e7856",
     "verdict": "fp",
     "note": "Removes redundant separators in one editor menu of command or embed descriptors. This is a UI configuration list."
   },
@@ -452,6 +508,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "shared/editor/nodes/Heading.ts",
     "line": 173,
+    "code": "b3e46fe86d90",
     "verdict": "fp",
     "note": "Generates keyboard shortcuts for the editor's configured heading levels, independent of the number of headings in a document."
   },
@@ -460,6 +517,7 @@
     "ruleId": "orm-cartesian-include",
     "file": "server/models/User.ts",
     "line": 500,
+    "code": "b3f112b157a8",
     "verdict": "fp",
     "note": "The direct membership include is constrained to one user and the group branch checks the same user. These are access predicates and removing a join would change which collection IDs are returned."
   },
@@ -468,6 +526,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "shared/editor/nodes/TableHeader.ts",
     "line": 171,
+    "code": "fa973f0fba09",
     "verdict": "tp",
     "note": "The drag handler calls getBoundingClientRect for each header cell on every document mousemove before checking whether the target changed."
   },
@@ -476,6 +535,7 @@
     "ruleId": "dom-unthrottled-scroll-resize",
     "file": "shared/editor/nodes/TableRow.ts",
     "line": 156,
+    "code": "fa973f0fba09",
     "verdict": "tp",
     "note": "The row drag handler queries all table rows and reads each rectangle per mousemove. Mouseup cleanup does not bound work during dragging."
   },
@@ -484,6 +544,7 @@
     "ruleId": "double-type-assertion",
     "file": "server/logging/tracer.ts",
     "line": 126,
+    "code": "eab4b8053990",
     "verdict": "tp",
     "note": "The fallback ddTrace export is cast through unknown to Tracer."
   },
@@ -492,6 +553,7 @@
     "ruleId": "large-module",
     "file": "app/components/Lightbox.tsx",
     "line": 1,
+    "code": "346f56928d9f",
     "verdict": "tp",
     "note": "The Lightbox component exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -500,6 +562,7 @@
     "ruleId": "deep-control-flow",
     "file": "server/policies/cancan.ts",
     "line": 343,
+    "code": "48d4ca18199d",
     "verdict": "tp",
     "note": "getMatchingAbilities nests the ability check under two loops and a specific-ability guard."
   },
@@ -508,6 +571,7 @@
     "ruleId": "high-branch-complexity",
     "file": "server/commands/accountProvisioner.ts",
     "line": 91,
+    "code": "8cc6c8bd48f2",
     "verdict": "tp",
     "note": "accountProvisioner has thirteen ifs, a catch and three ternaries."
   },
@@ -516,6 +580,7 @@
     "ruleId": "duplicate-implementation",
     "file": "server/emails/templates/CommentCreatedEmail.tsx",
     "line": 124,
+    "code": "ab61e97287df",
     "verdict": "tp",
     "note": "replyTo has identical body syntax at all 8 reported sites after excluding comments."
   },
@@ -524,6 +589,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "server/static/error.dev.html",
     "line": 5,
+    "code": "93cc4884ab26",
     "verdict": "tp",
     "note": "The development error page explicitly sets both user-scalable=no and maximum-scale=1."
   },
@@ -532,6 +598,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "shared/editor/lib/ExtensionManager.ts",
     "line": 174,
+    "code": "c400f13497d6",
     "verdict": "fp",
     "note": "The editor plugin getter concatenates cached plugin definitions for the registered extensions. Document length and record count do not widen the extension list."
   },
@@ -540,6 +607,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "shared/editor/lib/ExtensionManager.ts",
     "line": 229,
+    "code": "49780b147fd9",
     "verdict": "fp",
     "note": "The schema registers input rules from extensions, node definitions and mark definitions. The input list is independent of how many document nodes exist."
   },
@@ -548,6 +616,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "server/utils/indexing.ts",
     "line": 90,
+    "code": "e2795076597f",
     "verdict": "tp",
     "note": "Every sortable star is saved in parallel without batching database writes."
   }

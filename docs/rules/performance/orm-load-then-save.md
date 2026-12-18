@@ -23,6 +23,8 @@ The rule stays quiet when `save()` can do more than the write:
 
 TypeORM's repository shape is covered by [`typeorm-load-then-save`](typeorm-load-then-save.md).
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 - For Sequelize `findByPk(id)` with a single explicitly defined primary key, use an update or increment with that key. For assignments, pair the key with a changed-value predicate that compares values at write time, even when model timestamps are disabled. Apply counter adjustments independently of that assignment comparison. Keep the lookup and save when timestamps depend on the loaded value, when an unchanged assignment must preserve concurrent changes since the load, when database equality differs from instance equality (for example, with case-insensitive collation), or when you need to distinguish missing rows from unchanged rows. For `findOne`, nullable or unstable lookup values, and keys that are missing, composite or opaque, retain the selection and scope any replacement to the selected row’s complete primary key. Keep mixed assignments and counter changes in a single statement. A replayed increment can apply more than once after an ambiguous failure, so preserve idempotency when retrying. Preserve missing-row handling through a reliable matched-row count or retain the lookup.

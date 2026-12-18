@@ -6,6 +6,7 @@ import path from 'node:path';
 import * as ts from 'typescript';
 import { lineStartsOf, nodeAtPosition, hunksFor, normalize, validFix } from '../../shared/fix/fix-hunks.js';
 import { readFixText } from '../../shared/fix/read-fix-text.js';
+import { applySafetyTier } from '../../shared/fix/fix-safety-tiers.js';
 import {
   dropConflictingComments,
   rememberCommentRow,
@@ -267,6 +268,7 @@ function buildFix(
   };
   if (commentRow !== undefined) rememberCommentRow(fix, finding.file, commentRow);
   if (result.createdModule) load.createdModules?.add(result.createdModule.file);
+  applySafetyTier(finding.ruleId, fix);
   return fix;
 }
 
@@ -305,4 +307,9 @@ function attachSiteFixes(findings: Finding[], root: string, options?: SiteFixOpt
   dropConflictingComments(findings);
 }
 
-export { attachSiteFixes, buildFix, createFileCache };
+/** Every rule that has a maintainability fix builder, so a test can require a deliberate safety tier for each. */
+function maintainabilityFixRuleIds(): string[] {
+  return [...buildersByRule().keys()];
+}
+
+export { attachSiteFixes, buildFix, createFileCache, maintainabilityFixRuleIds };

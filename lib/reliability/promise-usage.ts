@@ -16,6 +16,7 @@ import {
   type SourceWrites,
 } from './promise-source-writes.js';
 import { findingAt, isVendoredOrGenerated } from './source-helpers.js';
+import { isThenableType as definitelyThenable } from '../shared/analysis/thenable-type.js';
 import { walkNodes } from './walk.js';
 import type {
   ArrowFunction,
@@ -29,19 +30,7 @@ import type {
   Statement,
   TryStatement,
 } from 'typescript';
-import type { CheckerAdapter, Finding, SymbolAdapter, TypeAdapter } from '../shared/types.js';
-
-function definitelyThenable(type: TypeAdapter, checker: CheckerAdapter): boolean {
-  const members = type.isUnion() ? (type.types ?? []) : [type];
-  return (
-    members.length > 0 &&
-    members.every((member) => {
-      if (!member.getProperty('then')) return false;
-      const awaited = checker.getAwaitedType(member);
-      return awaited !== undefined && awaited !== member;
-    })
-  );
-}
+import type { CheckerAdapter, Finding, SymbolAdapter } from '../shared/types.js';
 
 function nativeArrayPredicateMember(call: CallExpression, checker: CheckerAdapter) {
   const member = call.expression;

@@ -1,0 +1,785 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/mail-sqlite/src/store.ts",
+    "line": 3214,
+    "code": "6cac9a8d3733",
+    "verdict": "fp",
+    "note": "The JSON.stringify calls sit in a per-message upsert parameter list (store.ts:3209-3220); each iteration serializes that message's own arrays, so nothing can be hoisted."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/desktop/src/mail-notifications.ts",
+    "line": 166,
+    "code": "f2666617d2d9",
+    "verdict": "fp",
+    "note": "The Notification is created per mail and dropped on close/failed (mail-notifications.ts:172-176), so its listeners are garbage-collected with it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/web/utils/date.ts",
+    "line": 314,
+    "code": "378c2d9ca066",
+    "verdict": "fp",
+    "note": "The key is `${locale}:${kind}` with a small fixed set of kinds and a handful of user locales, so the Intl.DateTimeFormat cache stays tiny."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-component-defined-in-component",
+    "file": "packages/transactional-email/emails/digest.tsx",
+    "line": 147,
+    "code": "61b224b17bba",
+    "verdict": "fp",
+    "note": "This is a react-email template rendered once to static HTML on the server, so there is no re-render or state to lose when the inner component is redefined."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/desktop/src/diagnostics.ts",
+    "line": 238,
+    "code": "3c88ea7c013f",
+    "verdict": "fp",
+    "note": "Diagnostics export runs on demand; the two awaits are a local DB size read and an engine query, so overlapping them saves negligible time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/components/ui/form.tsx",
+    "line": 80,
+    "code": "0a00433d484d",
+    "verdict": "fp",
+    "note": "The provider value is a single useId string around a form field; the few consumers per field re-render trivially, so memoizing gains nothing measurable."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "apps/web/scripts/emulator/stack.mjs",
+    "line": 257,
+    "code": "47c36eefc34f",
+    "verdict": "fp",
+    "note": "Dev emulator script loops over the handful of provider control URLs in state.providerControlUrls; sequential resets cost milliseconds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/mail-sqlite/src/node-sqlite.ts",
+    "line": 21,
+    "code": "4b7c8b3efb1b",
+    "verdict": "fp",
+    "note": "The comment at node-sqlite.ts:18-19 says the engine process owns the synchronous node:sqlite connection, and inline zlib is chosen deliberately to avoid a threadpool hop; no UI thread is blocked."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "apps/web/prisma/migrations/20260910000000_split_inbox_filters/migration.sql",
+    "line": 19,
+    "code": "308f3762de5f",
+    "verdict": "tp",
+    "note": "The unique index (mailSplitId, order) at migration.sql:18 already serves any mailSplitId lookup, so the single-column index at :19 only adds write cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/web/utils/ai/choose-rule/match-rules.ts",
+    "line": 925,
+    "code": "016d7598cf76",
+    "verdict": "fp",
+    "note": "The query is scoped to one emailAccountId and threadId (match-rules.ts:926-930), so only a few executed rules exist per thread and dedup in the engine is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "apps/web/utils/prisma-helpers.ts",
+    "line": 71,
+    "code": "071dd8f29034",
+    "verdict": "fp",
+    "note": "The `fields` array is derived from an index name split on underscores (at most a few segments), so the includes() scans are over tiny arrays."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/web/app/api/cron/scheduled-actions/route.ts",
+    "line": 51,
+    "code": "24e9cd83d127",
+    "verdict": "fp",
+    "note": "Query is capped by take: BATCH_SIZE (route.ts:57), and the cron processor needs the emailAccount/account and executedRule relations to execute each action."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "apps/web/__tests__/db/meeting-recorder-reconcile.test.ts",
+    "line": 173,
+    "code": "35fcb95308a5",
+    "verdict": "fp",
+    "note": "Test file reading a single row in an integration test; the extra JSON columns are irrelevant to the cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "apps/web/utils/team-comments/conversations.ts",
+    "line": 71,
+    "code": "0a3afaf48815",
+    "verdict": "tp",
+    "note": "_count of comments (conversations.ts:85) is computed by Prisma over the comments table grouped by conversation, which grows across all organizations while the page is capped at 100."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "apps/web/utils/privacy/reasoning-retention.ts",
+    "line": 70,
+    "code": "2e6e535faa0b",
+    "verdict": "fp",
+    "note": "This is a retention cleanup job that nulls reasoning in a scheduled updateMany (reasoning-retention.ts:68-74); an occasional scan is acceptable and an index on createdAt would add write cost to every filing insert."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "apps/web/utils/user/delete.ts",
+    "line": 250,
+    "code": "d2e138a844fe",
+    "verdict": "fp",
+    "note": "The delete is already set-based (executedRuleId in ruleIds) inside a batched while loop (delete.ts:232-252); the two deleteMany calls per batch are the intended cascade order."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/web/app/(app)/[emailAccountId]/assistant/ruleFormActions.ts",
+    "line": 137,
+    "code": "2737d3d5245e",
+    "verdict": "fp",
+    "note": "Both arrays are the actions of a single rule form (a handful of items), so the nested find is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/web/hooks/useProviderDraftAutosave.ts",
+    "line": 174,
+    "code": "e504de1c2d54",
+    "verdict": "fp",
+    "note": "Cleanup exists: cleanup.current at useProviderDraftAutosave.ts:175-178 removes the visibilitychange and online listeners and clears the timer."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "apps/web/app/(app)/[emailAccountId]/mail/use-optimistic-archive.ts",
+    "line": 20,
+    "code": "da30f3af97a4",
+    "verdict": "fp",
+    "note": "The filter runs over the visible thread list and only when archives are pending (use-optimistic-archive.ts:17); the key per thread is distinct, so stringify cannot be hoisted."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/desktop/src/mail-notifications.ts",
+    "line": 163,
+    "code": "ed708634fcc2",
+    "verdict": "fp",
+    "note": "Same per-notification listener as line 166; the Notification object is released on close/failed (mail-notifications.ts:172-176)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/mail-sqlite/src/store.ts",
+    "line": 1261,
+    "code": "5d65206a38ec",
+    "verdict": "fp",
+    "note": "decodeMessageBody over the inline sync zlib codec (node-sqlite.ts:21) completes without real I/O waits, so awaiting html then text sequentially costs nothing extra."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/utils/mail-engine/MailEngineHost.tsx",
+    "line": 402,
+    "code": "4e79a1fff1ae",
+    "verdict": "fp",
+    "note": "The host component re-renders only when its own state changes, which also changes the value; memoizing the object would not reduce consumer renders."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "apps/web/app/(app)/[emailAccountId]/compose/upload-draft-attachment.ts",
+    "line": 243,
+    "code": "0b1d231c474a",
+    "verdict": "fp",
+    "note": "Resumable chunk upload with Content-Range PUTs (upload-draft-attachment.ts:247) must be sent in order, so the loop cannot be parallelized."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/mail-sqlite/src/node-sqlite.ts",
+    "line": 22,
+    "code": "c124f9fdaf78",
+    "verdict": "fp",
+    "note": "Same as node-sqlite.ts:21; inline inflate is intentional per the comment at lines 18-19 because the engine process owns the sync sqlite connection."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "apps/web/prisma/migrations/20260914120000_add_snippets/migration.sql",
+    "line": 17,
+    "code": "7a4f28f71216",
+    "verdict": "tp",
+    "note": "The unique index (emailAccountId, shortcut) at migration.sql:14 covers emailAccountId lookups, so the separate index at :17 is redundant write overhead."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-distinct-in-memory",
+    "file": "apps/web/utils/categorize/senders/get-senders.ts",
+    "line": 12,
+    "code": "11133195c9ef",
+    "verdict": "tp",
+    "note": "Prisma 7.10.1 here with only partialIndexes preview (schema.prisma:10), so distinct on `from` is applied in memory over every non-sent message of the account while skip/take pages the result; EmailMessage per account is large."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-membership",
+    "file": "apps/web/utils/analytics/product.ts",
+    "line": 296,
+    "code": "172fccfa77e4",
+    "verdict": "fp",
+    "note": "includes() runs on a pathname split into a few segments against a small APP_ROUTE_SEGMENTS list."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "apps/web/utils/snooze/process-due.ts",
+    "line": 29,
+    "code": "4f3a9e611a41",
+    "verdict": "fp",
+    "note": "Query is capped with take: BATCH_SIZE and processing needs the emailAccount.account relation (process-due.ts:42-44); targetOutcomes is part of the snooze restore work."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "apps/web/__tests__/e2e/flows/follow-up-reminders.test.ts",
+    "line": 781,
+    "code": "a8ac5993e614",
+    "verdict": "fp",
+    "note": "E2E test reading one tracker row to assert followUpAppliedAt; wide projection is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "apps/web/app/api/user/debug/memories/route.ts",
+    "line": 35,
+    "code": "bd7e07742532",
+    "verdict": "fp",
+    "note": "Query is limited with take: 200 on a per-account memory table (route.ts:38) behind a debug route, and the sources count is small."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "apps/web/utils/ai/assistant/save-chat-memory.ts",
+    "line": 31,
+    "code": "a747003c08ef",
+    "verdict": "fp",
+    "note": "The id is a deterministic sha256 primary key (save-chat-memory.ts:33), so a concurrent insert fails with a duplicate error that is caught at :41-43; the race is handled."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/app/api/follow-up-reminders/route.ts",
+    "line": 194,
+    "code": "324fc5590084",
+    "verdict": "fp",
+    "note": "Internal cron dispatch runs under maxDuration = 800 with bounded concurrency (route.ts:14,157), and the target account route is long-running by design, so a short fetch timeout could abort valid work."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/cli/src/main.ts",
+    "line": 1414,
+    "code": "62e58b994ea9",
+    "verdict": "tp",
+    "note": "CLI foreground compose `spawn(\"docker\", ...)` at main.ts:1414 has only a close listener; a spawn failure emits an unhandled error event and crashes with a raw stack, although docker was probed earlier with spawnSync (main.ts:73)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/web/utils/mail-engine/reply-drafts.ts",
+    "line": 601,
+    "code": "ca027526b049",
+    "verdict": "fp",
+    "note": "getReplyDraft is the deliberate recursive restart when the draft changed; its rejection (e.g. account epoch assertion) is meant to propagate, while the catch at :609 covers only the saveDraft call."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/app/api/lemon-squeezy/webhook/route.ts",
+    "line": 124,
+    "code": "21307fa82516",
+    "verdict": "fp",
+    "note": "The body is parsed only after the HMAC signature check passes (route.ts:122), so the payload comes from Lemon Squeezy and is signed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "next-server-env-in-client",
+    "file": "apps/web/app/(app)/[emailAccountId]/mail/DeploymentUpdateNotice.tsx",
+    "line": 16,
+    "code": "16c4da328fb4",
+    "verdict": "fp",
+    "note": "Next.js inlines process.env.NEXT_DEPLOYMENT_ID into client bundles, and the component compares it against the server deployment id as intended."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "apps/web/utils/analytics/summary-flush.ts",
+    "line": 15,
+    "code": "9c4d657cdc43",
+    "verdict": "fp",
+    "note": "scheduleSummaryFlush is a once-per-page analytics singleton that should run for the page lifetime, so there is no owner to clear it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "apps/web/scripts/emulator/fixtures.mjs",
+    "line": 5,
+    "code": "578fc86274d5",
+    "verdict": "fp",
+    "note": "Dev emulator fixture script run by hand against a seed file known to contain a microsoft section; a TypeError is an acceptable failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/ee/billing/stripe/loops-events.ts",
+    "line": 101,
+    "code": "f10127d2c8f2",
+    "verdict": "fp",
+    "note": "Loops marketing event failure is logged and intentionally must not fail the billing webhook."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/web/utils/email/google.ts",
+    "line": 217,
+    "code": "56a2ea3b55e1",
+    "verdict": "tp",
+    "note": "Gmail threads.list is unpaged-by-default 100 results and each fans out to getThread via unbounded Promise.all (google.ts:214-217), risking rate-limit errors; though getThreads has few callers."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/utils/ai/assistant/tools/rules/get-learned-patterns-tool.ts",
+    "line": 24,
+    "code": "b48f9695a2d2",
+    "verdict": "fp",
+    "note": "Analytics tracking call that returns a posthog promise; failure there should not affect the tool, and the helper only logs and sends one event."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/web/scripts/emulator/provider.mjs",
+    "line": 30,
+    "code": "3fd2df1fa0da",
+    "verdict": "fp",
+    "note": "Shutdown handler in a dev emulator script; a rejection from emulator.close() only matters while the process is already exiting."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/utils/messaging/providers/slack/handle-slack-callback.ts",
+    "line": 328,
+    "code": "6b2807c1fad4",
+    "verdict": "tp",
+    "note": "The Slack oauth.v2.access fetch (handle-slack-callback.ts:328) is awaited in the user-facing callback with no signal, so a stalled Slack call holds the request until the platform limit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "apps/web/scripts/emulator/stack.mjs",
+    "line": 581,
+    "code": "fecc2c8a42fa",
+    "verdict": "fp",
+    "note": "spawnLogged in the local dev emulator stack script; a missing binary surfaces as a crash with the error, which is acceptable for a developer tool."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/web/utils/actions/permissions.ts",
+    "line": 77,
+    "code": "3c8f0e17b2b0",
+    "verdict": "fp",
+    "note": "The admin-only action (permissions.ts:67) returns checkOutlookPermissions, and a rejection still fails the action; the catch only logs and rewraps the message."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/utils/recall/client.ts",
+    "line": 297,
+    "code": "b2c30dc30b89",
+    "verdict": "fp",
+    "note": "Recall API returns JSON for successful responses and the error path is handled (client.ts:290-291); a malformed body from the vendor would surface as an error to callers that already handle failures."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "apps/web/utils/analytics/desktop-health.ts",
+    "line": 30,
+    "code": "90aa175674ff",
+    "verdict": "fp",
+    "note": "scheduleDesktopHealth style reporter is an app-lifetime telemetry interval (desktop-health.ts:29-30) with no owner to tear it down."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/utils/error-messages/index.ts",
+    "line": 429,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "The failure to send the action-required email is logged and the claim is then updated at :432 in the same function; the email is best-effort."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/web/utils/actions/rule.ts",
+    "line": 476,
+    "code": "906d1a656709",
+    "verdict": "fp",
+    "note": "defaultSplitRulePromises holds one promise per STANDARD_CATEGORY_SYSTEM_TYPES entry, a small fixed set of system rules."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "apps/web/utils/actions/rule.ts",
+    "line": 432,
+    "code": "24fae13e8ca5",
+    "verdict": "fp",
+    "note": "deleteRule is a local helper that pushes its promise onto `promises` (rule.ts:406), which is awaited by Promise.allSettled at :473, so it is not floating."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "apps/web/utils/offline/mail-cache.ts",
+    "line": 124,
+    "code": "b9f09d088544",
+    "verdict": "fp",
+    "note": "The setTimeout callback calls cached(), which wraps its work in try/catch and returns undefined on error (mail-cache.ts:66-72), so it cannot reject."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/utils/upstash/index.ts",
+    "line": 197,
+    "code": "d303ef2166f8",
+    "verdict": "fp",
+    "note": "Fire-and-forget QStash fallback inside after() with its own try/catch at upstash/index.ts:196-204; a hang only holds a background task."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "apps/web/app/api/google/linking/callback/route.ts",
+    "line": 328,
+    "code": "d2bcd61e5023",
+    "verdict": "tp",
+    "note": "completeGoogleAccountLinking awaits setOAuthCodeResult (route.ts:451) and is returned without await inside the try, so a Redis failure skips clearOAuthCode and handleOAuthCallbackError at :419-425."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/web/utils/mcp/mail-client-bundle.ts",
+    "line": 16,
+    "code": "7ce39dafa615",
+    "verdict": "fp",
+    "note": "Reads a manifest file produced by the build in the repo's own output directory, not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/ee/billing/stripe/loops-events.ts",
+    "line": 81,
+    "code": "5c0e8d70d298",
+    "verdict": "fp",
+    "note": "Loops marketing event failure is logged and intentionally must not fail the billing webhook."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "apps/web/ee/billing/apple/local-testing.ts",
+    "line": 8,
+    "code": "eb25962171f1",
+    "verdict": "fp",
+    "note": "The key is a throwaway P-256 key documented as not an App Store key and only used when APPLE_IAP_LOCAL_TESTING is on outside production (local-testing.ts:4-6)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/web/app/(landing)/components/test-action.ts",
+    "line": 9,
+    "code": "164a27d73508",
+    "verdict": "fp",
+    "note": "Explicit allow comment at test-action.ts:8; the action only logs and sleeps, mutating nothing and returning no private data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "docker/Dockerfile.prod",
+    "line": 138,
+    "code": "03d0ab9e4894",
+    "verdict": "tp",
+    "note": "docker/Dockerfile.prod has no USER instruction in the runner stage (line 138 onward), so the Next.js server runs as root in the container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/playwright.yml",
+    "line": 169,
+    "code": "328da51145bf",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v4 is a third-party action pinned to a mutable tag while other workflows pin by SHA (e.g. actions/checkout@34e1148... # v4), so this is inconsistent supply-chain exposure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-sign-without-expiry",
+    "file": "apps/web/ee/billing/apple/local-testing.ts",
+    "line": 66,
+    "code": "36f1cebeb6c9",
+    "verdict": "fp",
+    "note": "The JWT is a local-testing notification signed with the throwaway key for APPLE_IAP_LOCAL_TESTING only (local-testing.ts:4-6); expiry is irrelevant."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/web/app/api/mobile-review/sign-in/route.ts",
+    "line": 11,
+    "code": "1cea2f83e9ce",
+    "verdict": "tp",
+    "note": "The sign-in route takes a shared review access code and creates a session (mobile-review.ts:70-90) with no per-IP or attempt limit visible in route.ts, so the code can be brute forced online."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "apps/web/ee/billing/apple/local-testing.ts",
+    "line": 8,
+    "code": "eb25962171f1",
+    "verdict": "fp",
+    "note": "The key is a documented throwaway test key for local IAP testing, not a real credential (local-testing.ts:4-6)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "apps/unsubscribe-worker/Dockerfile.router",
+    "line": 1,
+    "code": "2e429dab558f",
+    "verdict": "fp",
+    "note": "Dockerfile.router runs iptables/nftables (router.sh) in a test network namespace, which needs root privileges."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/playwright.yml",
+    "line": 260,
+    "code": "328da51145bf",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v4 is a third-party action pinned to a mutable tag while other workflows pin by SHA, so this is inconsistent supply-chain exposure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/test.yml",
+    "line": 148,
+    "code": "328da51145bf",
+    "verdict": "tp",
+    "note": "pnpm/action-setup@v4 is a third-party action pinned to a mutable tag while other workflows pin by SHA, so this is inconsistent supply-chain exposure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/cli-release.yml",
+    "line": 196,
+    "code": "af19df673d0e",
+    "verdict": "tp",
+    "note": "peter-evans/create-pull-request@v7 runs with write token in a release workflow from a mutable tag while other actions are pinned by SHA."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/components/email-list/AttachmentPreview.tsx",
+    "line": 220,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "Backdrop click-to-close; the biome-ignore at AttachmentPreview.tsx:219 notes Escape already closes the dialog, so keyboard users have an equivalent."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/app/(app)/[emailAccountId]/compose/ComposeEmailForm.tsx",
+    "line": 791,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The input is a hidden file input (className hidden) triggered by a labelled paperclip button, so it is not exposed to assistive tech."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/components/TagInput.tsx",
+    "line": 119,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The container click only focuses the labelled input inside (TagInput.tsx:114-118), which handles keyboard events itself."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/app/(app)/[emailAccountId]/compose/ComposeEmailForm.tsx",
+    "line": 770,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "Hidden file input (className hidden, type=file) opened through a button, so no label is needed."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/web/app/(app)/[emailAccountId]/onboarding/UnsubscribeSuggestionRow.tsx",
+    "line": 64,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "Row click only enlarges the checkbox click target; the biome-ignore at UnsubscribeSuggestionRow.tsx:63 notes keyboard users use the focusable ButtonCheckbox."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/app/(app)/[emailAccountId]/calendars/WeeklyHoursEditor.tsx",
+    "line": 223,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "TimeField renders a bare <input type=\"time\"> with no aria-label or label (WeeklyHoursEditor.tsx:223-228), so screen readers cannot tell start from end."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/web/app/(app)/[emailAccountId]/mail/outlook-search-query.ts",
+    "line": 249,
+    "code": "08f99c292938",
+    "verdict": "tp",
+    "note": "applyDateWindow takes six positional parameters including three adjacent string/array arguments (afterToken, beforeToken, keywords), easy to swap."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/email-editor/src/web/squire/SquireEmailEditor.tsx",
+    "line": 1,
+    "code": "8907792eb084",
+    "verdict": "tp",
+    "note": "SquireEmailEditor.tsx is over 1000 lines of code mixing editor setup, toolbar and handlers in one component module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/web/app/api/resend/digest/route.ts",
+    "line": 107,
+    "code": "9e0141a09d1b",
+    "verdict": "tp",
+    "note": "sendEmail in the digest route has many branches (force, empty digest, category cases) in a single long function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/web/utils/voice/speakable.ts",
+    "line": 70,
+    "code": "7e6f7580abd1",
+    "verdict": "tp",
+    "note": "The merge logic in speakable.ts nests for/if/if/if four deep inside a chunking function, which a guard clause could flatten."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/app/(app)/[emailAccountId]/stats/RuleStatsChart.tsx",
+    "line": 45,
+    "code": "ea7daa370875",
+    "verdict": "fp",
+    "note": "Recharts typings reject these children props, so the double assertion at RuleStatsChart.tsx:45 is a deliberate wrapper for a library typing gap."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "apps/web/utils/email/microsoft.ts",
+    "line": 166,
+    "code": "e3f0ccf2f97b",
+    "verdict": "tp",
+    "note": "OutlookProvider is a 111-method class implementing the full EmailProvider interface plus many helpers, a god class mixing mail, labels, drafts and search."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web/__tests__/playwright/emulated/chat/inline-email-cards.spec.ts",
+    "line": 194,
+    "code": "cecfdede5923",
+    "verdict": "fp",
+    "note": "Small playwright test helper repeated across four spec files (bulk-inbox-action, mail-screen, trash-confirmation); test-local duplication is low-stakes."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/web/utils/reply-tracker/generate-draft.ts",
+    "line": 53,
+    "code": "7eaa24d866a9",
+    "verdict": "tp",
+    "note": "fetchMessagesAndGenerateDraft takes six positional parameters with an optional trailing selectedRuleId and a possibly-undefined testMessage mid-list."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/web/utils/ai/reply/draft-reply.ts",
+    "line": 1,
+    "code": "2d6b1b957a96",
+    "verdict": "fp",
+    "note": "At 605 lines it exceeds the 600-line limit by 5 and is a single cohesive draft-reply flow, so splitting would not help."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/web/utils/mail-api/operations.ts",
+    "line": 1199,
+    "code": "bf21fce1ba43",
+    "verdict": "tp",
+    "note": "reconcileSnooze has branch complexity 29 in one function handling many provider outcomes."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "apps/web/components/assistant-chat/email-lookup-context.tsx",
+    "line": 49,
+    "code": "2e9d6162c995",
+    "verdict": "fp",
+    "note": "A for loop with a one-line guard inside a collect callback; the nesting is shallow to read and the function is a few lines."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/app/(app)/[emailAccountId]/stats/BarChart.tsx",
+    "line": 16,
+    "code": "c36e408d1fc3",
+    "verdict": "fp",
+    "note": "Recharts typings reject these props, so the double assertion at BarChart.tsx:16 is a deliberate wrapper for a library typing gap."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "apps/web/utils/email/google.ts",
+    "line": 158,
+    "code": "c60568eda0aa",
+    "verdict": "tp",
+    "note": "GmailProvider is a 114-method class implementing the full EmailProvider interface, mixing many responsibilities."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web/__tests__/eval/assistant-chat-static-sender-rules-semantic.test.ts",
+    "line": 319,
+    "code": "3e3e0f5073cc",
+    "verdict": "fp",
+    "note": "Tiny test-local helper duplicated between two eval test files (static-from and semantic); test duplication is low-stakes."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "apps/web/utils/gmail/retry.ts",
+    "line": 220,
+    "code": "6ab73c32b170",
+    "verdict": "tp",
+    "note": "calculateRetryDelay takes six positional parameters including three adjacent booleans, easy to pass in the wrong order."
+  }
+]

@@ -222,3 +222,10 @@ test('reads the nativeDistinct preview feature and ignores a commented-out list'
   const commented = parse('generator client {\n  // previewFeatures = ["nativeDistinct"]\n}\n');
   assert.equal(commented.nativeDistinct, undefined);
 });
+
+test('reads single-field indexes written without brackets', () => {
+  const schema = parse(
+    'model Folder {\n id String @id\n projectId String\n name String\n @@unique([name, projectId])\n @@index(projectId)\n}',
+  );
+  assert.equal(coverage(requireTable(schema.models, 'Folder'), 'projectId'), 'leading');
+});

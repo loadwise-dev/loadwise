@@ -28,6 +28,7 @@ import type { PlanDocument } from '../types/db-plan.js';
 import type { HypotheticalResult, Measurement, SeqScanCandidate, SourceLocation } from '../types/db-plan-findings.js';
 import type { RoundTrip } from '../types/db-snapshot.js';
 import * as parser from '../sql/pg-parser.js';
+import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
 import { parseMysqlStatements } from '../sql/mysql-tokens.js';
 import { isMysqlSelect } from './mysql-catalog.js';
 import { minimumGenericPlanVersion } from './pg-catalog.js';
@@ -66,7 +67,7 @@ Options:
                               PostgreSQL staging only: time each suggested index for --queries by building it
                               inside a rolled-back transaction (blocks writes to that table meanwhile)
   --runs N                    EXPLAIN ANALYZE runs per side for --measure (default 5)
-  --include-contextual        Show findings held back as contextual
+  --all-findings              Show lower-confidence findings held back by default (alias: --include-contextual)
   --ignore RULE               Skip a rule (repeatable)
   --json                      Print JSON`;
 
@@ -432,13 +433,20 @@ function redactFinding(finding: Finding, redact: Redactor): Finding {
 }
 
 function printText(write: (line: string) => unknown, result: DbResult, options: DbOptions) {
-  for (const finding of result.findings) {
-    const reason = finding.contextualReason ? ` (${finding.contextualReason})` : '';
-    write(`${findingLocation(finding)} ${findingLabel(finding)} ${finding.message}${reason}`);
-    const impact = formatImpact(finding.impact);
-    if (impact) write('  ' + impact);
-    if (finding.measurement) write(`  Measured: ${finding.measurement}.`);
-  }
+  printFindingSections(
+    result.findings,
+    options['include-contextual'],
+    (shown) => {
+      for (const finding of shown) {
+        const reason = finding.contextualReason ? ` (${finding.contextualReason})` : '';
+        write(`${findingLocation(finding)} ${findingLabel(finding)} ${finding.message}${reason}`);
+        const impact = formatImpact(finding.impact);
+        if (impact) write('  ' + impact);
+        if (finding.measurement) write(`  Measured: ${finding.measurement}.`);
+      }
+    },
+    write,
+  );
   for (const note of result.notes) write('Note: ' + note);
   const roundTrip = result.roundTrip
     ? ` Round trip ${formatMs(result.roundTrip.medianMs)} ms measured from this host (median of ` +
@@ -446,7 +454,7 @@ function printText(write: (line: string) => unknown, result: DbResult, options: 
     : '';
   write(`${result.engine} ${result.serverVersion}: ${result.findings.length} finding(s).${roundTrip}`);
   if (result.contextualCount && !options['include-contextual']) {
-    write(`${result.contextualCount} contextual finding(s) available with --include-contextual.`);
+    write(hiddenFindingsLine(result.contextualCount, { triage: false }));
   }
 }
 

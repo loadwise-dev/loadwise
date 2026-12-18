@@ -38,6 +38,8 @@ interface PendingSummary {
   truncated: boolean;
   readsOwnPlaceholder: boolean;
   placeholder: number[];
+  // Renewed whenever a lookup made while this summary is the innermost one could answer differently.
+  epoch: number;
 }
 
 // A summary that never reached the depth limit. `deepestUncut` is the deepest nesting it was computed
@@ -49,10 +51,13 @@ interface FinalSummary {
 
 // The summaries object plus a counter that moves whenever a summary was computed from an unfinished
 // one, so callers can tell a result that is not yet final, and the current summary nesting depth, on
-// which a result computed inside a summary depends.
+// which a result computed inside a summary depends. `summaryEpoch` identifies the state a result that
+// is not final was computed under: the summaries in progress with their placeholders, and the stored
+// summaries. While it is unchanged, computing that result again gives the same answer.
 type TaintSummaryEngine = TaintSummaries & {
   incompleteEvents(): number;
   summaryDepth(): number;
+  summaryEpoch(): number;
   hasNamedCalls(fn: SignatureDeclaration): boolean;
   uncappedCallSites(fn: SignatureDeclaration): readonly CallExpression[] | undefined;
 };
@@ -214,6 +219,7 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
       truncated: false,
       readsOwnPlaceholder: false,
       placeholder: [],
+      epoch: nextEpoch++,
     };
     pending.push(frame);
     try {
@@ -223,6 +229,7 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
       // A summary cut short by the depth limit holds only for the depth it was computed at.
       if (frame.truncated) storeTruncatedSummary(fn, sinkKind, depth, indexes);
       else byKind.set(sinkKind, { indexes, deepestUncut: depth });
+      renewEpochs();
       return indexes;
     } finally {
       pending.pop();
@@ -259,6 +266,7 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
       indexes = computed;
       if (!frame.readsOwnPlaceholder || unchanged) break;
       frame.placeholder = indexes;
+      frame.epoch = nextEpoch++;
     }
     return indexes;
   }
@@ -273,6 +281,14 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
   // summary whose placeholder this one read.
   const pending: PendingSummary[] = [];
   let incompleteEvents = 0;
+  let nextEpoch = 1;
+  let idleEpoch = 0;
+
+  // A newly stored summary can change the answer of a lookup at any nesting depth.
+  function renewEpochs(): void {
+    idleEpoch = nextEpoch++;
+    for (const frame of pending) frame.epoch = nextEpoch++;
+  }
 
   // A depth limit cut every summary in progress short; each is still final for its own depth.
   function noteTruncated(): void {
@@ -378,6 +394,7 @@ function createSummaries(program: ProgramAdapter): TaintSummaryEngine {
     localCallee: (call: CallExpression) => localCallee(call, checker),
     incompleteEvents: () => incompleteEvents,
     summaryDepth: () => pending.length,
+    summaryEpoch: () => pending.at(-1)?.epoch ?? idleEpoch,
   };
 }
 

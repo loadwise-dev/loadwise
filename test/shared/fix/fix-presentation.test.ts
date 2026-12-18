@@ -30,6 +30,7 @@ import type { TestContext } from 'node:test';
 import { exampleFor } from '../../../lib/editor/performance-examples.js';
 import { packagePath, packageRoot } from '../../../lib/shared/package-root.js';
 import { tempDirectory } from '../temp-project.js';
+import { reviewFirstOptInConfig } from '../show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 const loadwisePrettier = path.dirname(fileURLToPath(import.meta.resolve('prettier/package.json')));
@@ -82,8 +83,10 @@ function buildFix(entry: LoadedFile, edits: TextEdit[], findingOffset: number) {
   return fix;
 }
 
+// The fixtures' rules are hidden by default; `loadwise fix` sees them only when the config opts in.
 function temporaryDirectory(context: TestContext, prefix: string) {
   const directory = tempDirectory(context, prefix);
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   return directory;
 }
 
@@ -154,7 +157,7 @@ function identifiersOf(code: string) {
 }
 
 test('the why-comment names no identifier of the rule example that the fixed file lacks', () => {
-  const scan = spawnSync(process.execPath, [bin, 'perf', 'examples/slow.ts', '--json'], {
+  const scan = spawnSync(process.execPath, [bin, 'perf', 'examples/slow.ts', '--json', '--include-contextual'], {
     cwd: packageRoot,
     encoding: 'utf8',
   });
@@ -580,7 +583,15 @@ test('the Biome deadline skips unstarted work and reaps a running probe before r
   const unchanged = { file, steps: [text] };
   assert.deepEqual(formatBiome(project, input, performance.now()), unchanged);
   assert.equal(fs.existsSync(calls), false);
-  assert.deepEqual(formatBiome(project, input, performance.now() + 2000), unchanged);
+  // The fixture binary is a fresh copy or link of node. Its first start (including an antivirus scan of the new
+  // file) can outlast the deadline under parallel load and kill the probe before it records its pid, so start it
+  // once, without the fixture preload, before timing it. The deadline stays below the 5 s per-file probe cap, so
+  // the deadline, not that cap, reaps the probe.
+  const warmEnvironment = { ...process.env };
+  delete warmEnvironment.NODE_OPTIONS;
+  const executable = path.join(root, 'node_modules', fixtureBiomeBinary());
+  assert.equal(spawnSync(executable, ['-e', ''], { env: warmEnvironment, windowsHide: true }).status, 0);
+  assert.deepEqual(formatBiome(project, input, performance.now() + 4000), unchanged);
   const pid = Number(fs.readFileSync(path.join(root, 'probe.pid'), 'utf8'));
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   assert.equal(fs.existsSync(path.join(root, 'probe-finished')), false);

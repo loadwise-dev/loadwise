@@ -1,6 +1,7 @@
 import { baselineNoteLines } from '../../shared/reporting/baseline.js';
 import type { Finding, PackageScope, ScanResult } from '../../shared/types.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
+import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
 import { printFindings, findingLabel } from '../cli/finding-text.js';
 
 type PrintLine = (line: string) => void;
@@ -53,10 +54,17 @@ function printFullReport(
   baseline: BaselineSummary | undefined,
   print: PrintLine,
 ): void {
-  for (const [title, findings] of findingGroups(result)) {
-    if (title) print(`-- ${title} --`);
-    printFindings(findings, values.fixCommand, print);
-  }
+  printFindingSections(
+    result.findings,
+    values['include-contextual'],
+    (shown) => {
+      for (const [title, findings] of findingGroups({ ...result, findings: shown })) {
+        if (title) print(`-- ${title} --`);
+        printFindings(findings, values.fixCommand, print);
+      }
+    },
+    print,
+  );
   const summary = `${result.scannedFiles} file(s) checked, ${result.findings.length} finding(s)`;
   print(
     values['fail-on'] === 'contract'
@@ -68,7 +76,7 @@ function printFullReport(
     print(`Standalone reliability checks: ${checked} included above, ${skipped} skipped, ${excluded} excluded.`);
   }
   if (result.contextualFindingCount && !values['include-contextual']) {
-    print(`${result.contextualFindingCount} contextual finding(s) available with --include-contextual.`);
+    print(hiddenFindingsLine(result.contextualFindingCount, { triage: true }));
   }
   if (baseline) for (const line of baselineNoteLines(baseline)) print(line);
   const fixableIds = result.findings

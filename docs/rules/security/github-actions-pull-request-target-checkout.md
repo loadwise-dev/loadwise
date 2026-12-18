@@ -16,6 +16,8 @@ Not flagged: the same checkout under `pull_request`, and a `pull_request_target`
 
 Build untrusted code in a `pull_request` workflow, and if a privileged step must follow, pass its results through an artifact to a separate `workflow_run` job that does not execute them.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -33,6 +33,7 @@ description: "Symptoms, causes and fixes for incomplete scans, memory and time l
 - Run fewer checkers at once with `--only`, or narrow the scan with a directory or `--workspace`.
 - Raise the limit with `NODE_OPTIONS=--max-old-space-size=<megabytes>`. A value you set is never overridden.
 - Try `--engine native`, which uses less memory on most projects.
+- Lower `--concurrency`, or set `--concurrency off`, so fewer TypeScript programs are in memory at once.
 - Raise or unset `LOADWISE_CHECKER_TIMEOUT_MS` if the time limit was yours.
 - A checker whose output exceeds the size limit is named with the limit; narrow the scan the same way.
 

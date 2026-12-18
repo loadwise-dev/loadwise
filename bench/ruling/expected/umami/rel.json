@@ -1,0 +1,226 @@
+{
+  "repo": "umami",
+  "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+  "checker": "rel",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "error-logged-without-stack",
+      "file": "scripts/test-api.ts",
+      "lineHash": "cdb72d92e8a7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "scripts/telemetry.js",
+      "lineHash": "d303ef2166f8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "scripts/test-api.ts",
+      "lineHash": "8bc338f2608d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "src/lib/fetch.ts",
+      "lineHash": "2d5a710d466e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "src/recorder/index.js",
+      "lineHash": "0a623aeb52ef",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "src/recorder/index.js",
+      "lineHash": "44ea27bf723e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "src/store/version.ts",
+      "lineHash": "1caa7530483c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "0439a050b120",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "http-call-without-timeout",
+      "file": "src/tracker/index.ts",
+      "lineHash": "aec34fa5a19e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "scripts/bump-components.js",
+      "lineHash": "f7e3c5b09de0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "scripts/check-missing-messages.js",
+      "lineHash": "0c436494a240",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "scripts/generate-api-client.ts",
+      "lineHash": "283378b061d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "json-parse-unguarded",
+      "file": "src/openapi/document.ts",
+      "lineHash": "bd138471c4cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "numeric-array-default-sort",
+      "file": "src/lib/utils.test.ts",
+      "lineHash": "df9c05dd5d5d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "promise-return-escapes-catch",
+      "file": "src/app/api/send/route.ts",
+      "lineHash": "2c4ddb78d28c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "scripts/build-geo.js",
+      "lineHash": "3ae910bc2ed0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "scripts/download-country-names.js",
+      "lineHash": "3ae910bc2ed0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "stream-pipe-unhandled-error",
+      "file": "scripts/download-language-names.js",
+      "lineHash": "3ae910bc2ed0",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/lib/auth.ts",
+      "lineHash": "17e177897e0d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/lib/auth.ts",
+      "lineHash": "ae559f64f297",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/recorder/index.js",
+      "lineHash": "ad888817dbc6",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "swallowed-error",
+      "file": "src/tracker/index.ts",
+      "lineHash": "b320b0d5d981",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "throw-non-error",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "8cfd0ef42912",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "src/permissions/board.ts",
+      "lineHash": "0dc0e0b9eb34",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unbounded-promise-all",
+      "file": "src/permissions/website.ts",
+      "lineHash": "5e2db5382efe",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "scripts/generate-api-client.ts",
+      "lineHash": "0e2ba6b9af1f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "scripts/generate-api-client.ts",
+      "lineHash": "283378b061d3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "src/lib/clickhouse.ts",
+      "lineHash": "c6cce4db2e1e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "src/openapi/document.ts",
+      "lineHash": "bd138471c4cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "src/tracker/errors.ts",
+      "lineHash": "25d602778815",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unchecked-json-cast",
+      "file": "src/tracker/index.ts",
+      "lineHash": "011609c5b56a",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

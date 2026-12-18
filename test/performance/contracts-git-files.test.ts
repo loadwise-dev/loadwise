@@ -5,7 +5,7 @@ import childProcess, { execFileSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
-import { readAtBase, readManyAtBase } from '../../lib/performance/contracts/git-files.js';
+import { listProjectFiles, readAtBase, readManyAtBase } from '../../lib/performance/contracts/git-files.js';
 
 // Git runs by absolute path on Windows behind leading global options (`-c`/`-C` pairs and flags such as
 // `--no-optional-locks`), so match by name and skip them.
@@ -70,4 +70,14 @@ test('batched base reads match one git show per file, including multi-byte text 
   for (const file of requested) assert.equal(batched.get(file), readAtBase('HEAD', file, root), file);
   assert.equal(batched.get('src/unicode.ts'), files['src/unicode.ts']);
   assert.equal(batched.get('src/absent.ts'), null);
+});
+
+test('listProjectFiles leaves out entries Git records as symbolic links', (context) => {
+  const root = tempDirectory(context, 'loadwise-git-files-links-');
+  git(root, 'init', '-q');
+  fs.writeFileSync(path.join(root, 'regular.ts'), 'export {};\n');
+  fs.writeFileSync(path.join(root, 'link.ts'), 'regular.ts');
+  const blob = execFileSync('git', ['hash-object', '-w', 'link.ts'], { cwd: root, encoding: 'utf8' }).trim();
+  git(root, 'update-index', '--add', '--cacheinfo', `120000,${blob},link.ts`);
+  assert.deepEqual(listProjectFiles(root), ['regular.ts']);
 });

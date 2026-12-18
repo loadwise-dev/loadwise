@@ -10,6 +10,7 @@ import type { FileMap } from '../../types/project-files.js';
 import type { FixtureTsconfig } from '../../types/site-fixes.js';
 import * as nativeRuntime from '../../../lib/performance/engine/native-runtime.js';
 import { packageRoot } from '../../../lib/shared/package-root.js';
+import { showReviewFirst } from '../../shared/show-review-first.js';
 
 const root = packageRoot;
 const bin = path.join(root, 'dist/bin/loadwise.js');
@@ -29,10 +30,14 @@ const source = [
 ].join('\n');
 
 function run(directory: string, engine: string, ...options: string[]) {
-  return spawnSync(process.execPath, [bin, 'perf', '--engine', engine, '-p', 'tsconfig.json', '--json', ...options], {
-    cwd: directory,
-    encoding: 'utf8',
-  });
+  return spawnSync(
+    process.execPath,
+    [bin, ...showReviewFirst(['perf', '--engine', engine, '-p', 'tsconfig.json', '--json', ...options])],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+    },
+  );
 }
 
 type CompilerOptionsJson = NonNullable<FixtureTsconfig['compilerOptions']>;
@@ -136,6 +141,11 @@ test('native keeps the project runtime evidence when translating node10 resoluti
     types: ['web-env'],
   };
   fs.writeFileSync(path.join(directory, 'tsconfig.json'), JSON.stringify({ compilerOptions }));
+  // The rule is hidden by default; the test is about how the browser-only runtime classifies it.
+  fs.writeFileSync(
+    path.join(directory, 'loadwise.config.json'),
+    JSON.stringify({ rules: { 'unbounded-module-cache': 'error' } }),
+  );
   const types = path.join(directory, 'node_modules/@types/web-env');
   fs.mkdirSync(types, { recursive: true });
   fs.writeFileSync(path.join(types, 'index.d.ts'), 'declare const browserOnlyMarker: true;');

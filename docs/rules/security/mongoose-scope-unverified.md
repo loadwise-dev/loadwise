@@ -21,7 +21,9 @@ For a direct `find` or `findOne`, the checker accepts a single unconditional `pr
 
 A clone of a previously executed local query also needs a scoped filter. For a directly observed clone execution in the same block, the checker reports a replacement filter or fluent condition that removes the configured scope. An opaque later change receives a contextual finding.
 
-Contextual findings are excluded from the default security exit status. Use `--include-contextual` to include them in the report and apply the configured failure threshold.
+Contextual findings are excluded from the default security exit status. Use `--all-findings` to include them in the report and apply the configured failure threshold.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

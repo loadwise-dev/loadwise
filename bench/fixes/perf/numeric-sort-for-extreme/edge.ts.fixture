@@ -1,0 +1,4 @@
+export function smallest(values: number[]): number {
+  // lowest first
+  return [...values].sort((left, right) => left - right)[0]; // trailing note
+}

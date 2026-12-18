@@ -73,7 +73,7 @@ function readConfig<Shape extends object>(root: string, file: string): Partial<S
   const absolute = path.join(root, file);
   const text = ts.sys.readFile(absolute);
   if (text === undefined) return {};
-  return ts.parseConfigFileTextToJson(absolute, text).config ?? {};
+  return ts.parseConfigFileTextToJson(normalizeSlashes(absolute), text).config ?? {};
 }
 
 function stringValues(value: unknown): string[] {

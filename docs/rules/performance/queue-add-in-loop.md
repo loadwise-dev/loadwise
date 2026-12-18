@@ -16,6 +16,8 @@ An SQS message with a `MessageGroupId` (FIFO) and a Kafka message with a `key` o
 
 Not covered: agenda has no bulk insert API, amqplib `publish` and `sendToQueue` only write to a local buffer, and the AWS SDK v2 is out of support.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Collect the jobs or messages and send them in one batch call, unless a later job needs the earlier job's result or id. The inline fix rewrites a BullMQ loop into `addBulk`; the other libraries have no automatic fix.

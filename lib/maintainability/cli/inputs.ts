@@ -12,7 +12,7 @@ import type {
   StringLiteralLike,
 } from 'typescript';
 import type { ModuleResolver, UnscannedLocation } from '../types/module-resolver.js';
-import { coveringConfig, missingPackageBase } from '../../shared/workspaces.js';
+import { coveringConfig, generatedConfigHint, missingPackageBase } from '../../shared/workspaces.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
 
@@ -63,7 +63,9 @@ function noteMissingBase(diagnostic: Diagnostic, notedBases: Set<string | undefi
     const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
     location = diagnostic.file.fileName + '(' + (line + 1) + ',' + (character + 1) + ') ';
   }
-  console.error(`Note: ${location}${message} Checked with this config's own settings until it is installed.`);
+  console.error(
+    `Note: ${location}${message} Checked with this config's own settings until it is installed. ${generatedConfigHint(base)}`.trimEnd(),
+  );
 }
 
 // `declarationFiles` are .d.ts files that are never import targets but still resolve their own

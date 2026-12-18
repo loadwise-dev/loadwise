@@ -11,7 +11,7 @@ Source scan options
   -p <project>  --workspace <name|path>  --engine <auto|native|js>
   --loadwise-config <file>  --policy <file>  --schema <file>
   --staged | --changed-since <git-ref>  --ignore <rule-id>
-  --json | --format <text|json|sarif|github>  --include-contextual
+  --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
   --min-impact <low|medium|high|critical>  --fail-on <all|contract>
   --baseline [file] | --write-baseline [file]
   --fix [--yes | --only <ids>] [--no-comments] [--no-format]

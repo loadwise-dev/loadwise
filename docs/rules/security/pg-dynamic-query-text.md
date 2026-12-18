@@ -17,6 +17,8 @@ Runtime fragments enter SQL text directly.
 
 Other PostgreSQL clients are covered by their own rules: Prisma, TypeORM, Sequelize, Knex, Drizzle, Kysely and MikroORM.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Bind data as parameters and verify how any dynamic identifiers are chosen and quoted. A finding is a code-review prompt.

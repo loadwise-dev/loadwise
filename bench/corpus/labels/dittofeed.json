@@ -1,0 +1,587 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/dashboard/src/components/journeys/store.ts",
+    "line": 149,
+    "code": "4ade075e4a09",
+    "verdict": "fp",
+    "note": "nodes is the per-journey UI node list (tens of nodes) and the find runs per child edge, so the quadratic cost is negligible at store.ts:149."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/dashboard/src/components/usersTable.tsx",
+    "line": 202,
+    "code": "4598a4e29593",
+    "verdict": "fp",
+    "note": "The stringify is per-row inside a useMemo map over one page of users (currentPageUserIds) and each row needs its own serialized string for the grid."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/api/src/controllers/eventsController.ts",
+    "line": 39,
+    "code": "595992f80614",
+    "verdict": "fp",
+    "note": "The close listener is attached to request.raw, which is destroyed with the request, so it cannot accumulate across requests; it only aborts the query."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/backend-lib/src/integrations/hubspot/activities.ts",
+    "line": 842,
+    "code": "631725f3f986",
+    "verdict": "fp",
+    "note": "HubSpot list pagination is hard-capped at 100 pages (count >= 100 break at activities.ts:848), so the concat copy cost is bounded."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "examples/supabase/app/supabase-provider.tsx",
+    "line": 47,
+    "code": "1bc2689bf485",
+    "verdict": "tp",
+    "note": "The Provider value is a fresh { supabase, session } object each render, so every useSupabase consumer re-renders with the provider; useMemo would fix it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/dashboard/src/components/journeys/store.ts",
+    "line": 184,
+    "code": "4c11617dec1c",
+    "verdict": "fp",
+    "note": "Same journey-node lookup as line 149, bounded by journey size in the dashboard store (tens of nodes)."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/backend-lib/src/apps/batch.ts",
+    "line": 59,
+    "code": "0694d53350b0",
+    "verdict": "fp",
+    "note": "Each batch message needs its own serialized messageRaw string and the batch is request-size bounded; there is no hoistable serialization."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/api/src/controllers/deliveriesController.ts",
+    "line": 68,
+    "code": "595992f80614",
+    "verdict": "fp",
+    "note": "Listener is on request.raw which is torn down with the request, and it only logs and aborts the controller; no cross-request accumulation."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+    "line": 3041,
+    "code": "d7055fc8080f",
+    "verdict": "fp",
+    "note": "Loop is over a workspace segment definitions and each iteration appends a small sub-query list, so the repeated concat is minor at real definition counts."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/dashboard/src/components/deliveriesTable.tsx",
+    "line": 458,
+    "code": "7ffda5c38f1d",
+    "verdict": "fp",
+    "note": "The stringify runs once per delivery row in a page of results and only for webhook variants to render the body, so it is not a hoistable loop cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/api/src/controllers/deliveriesController.ts",
+    "line": 32,
+    "code": "595992f80614",
+    "verdict": "fp",
+    "note": "Listener is attached to request.raw which is destroyed when the request ends, so it cannot leak across requests."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+    "line": 3065,
+    "code": "d7055fc8080f",
+    "verdict": "fp",
+    "note": "Same as line 3041: bounded by the number of user property definitions, small per-iteration additions."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/api/src/controllers/segmentsController.ts",
+    "line": 311,
+    "code": "020d24460357",
+    "verdict": "fp",
+    "note": "The handlers are attached to a per-upload parser stream created inside the request and released when the stream ends."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/admin-cli/src/commandDefinitions.ts",
+    "line": 623,
+    "code": "5e2db5382efe",
+    "verdict": "fp",
+    "note": "Admin CLI command over the workspaces matched by the supplied ids; workspace counts are small and it is a one-off operator command."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/api/src/controllers/webhooksController.ts",
+    "line": 200,
+    "code": "c8fe70056e3e",
+    "verdict": "fp",
+    "note": "request.body is typed by the ResendEvent TypeBox schema (backend-lib types.ts:625) with data.tags required, and Fastify validates it before the handler."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/admin-cli/src/spawn.ts",
+    "line": 40,
+    "code": "42b55d94a8bc",
+    "verdict": "fp",
+    "note": "Admin CLI helper where an unhandled spawn error crashes the process with the ENOENT message, which is the desired fail-fast behavior for a CLI."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/dashboard/src/lib/useCreateBroadcastMutation.ts",
+    "line": 54,
+    "code": "892dcafcfbfb",
+    "verdict": "fp",
+    "note": "Browser-side axios call in a React Query mutation hook; a hung request affects only that user tab, not a server socket pool."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/admin-cli/src/commandDefinitions.ts",
+    "line": 519,
+    "code": "8032654d1117",
+    "verdict": "tp",
+    "note": "spawnWithEnv rejects on a non-zero exit and is neither awaited nor caught in the yargs handler, so failure surfaces as an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/dashboard/src/components/authorizeGmail.tsx",
+    "line": 57,
+    "code": "99b072dc230e",
+    "verdict": "fp",
+    "note": "Browser interval callback that only awaits react-query refetch, which does not reject by default, and the timer is cleared before the await."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/activities/computeProperties.ts",
+    "line": 464,
+    "code": "db2eeaf2f910",
+    "verdict": "tp",
+    "note": "break follows return computePropertiesGroup(...) in the same case block, so it is dead code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow.ts",
+    "line": 82,
+    "code": "e746567d1886",
+    "verdict": "fp",
+    "note": "The workflow loop intentionally logs a failed recompute and retries on the next cycle; the catch is the loop resilience policy."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "packages/dashboard/src/components/journeys/sidebar.tsx",
+    "line": 126,
+    "code": "d3270f852a92",
+    "verdict": "tp",
+    "note": "The mapped fragment <>...</> cannot carry a key, so React warns and reconciles the error list without stable identities."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/backend-lib/src/messaging.ts",
+    "line": 1155,
+    "code": "9fb8b59003f0",
+    "verdict": "fp",
+    "note": "The Promise.all covers the attachments of one message template, a small user-defined list, not an unbounded collection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "packages/admin-cli/src/spawn.ts",
+    "line": 17,
+    "code": "42b55d94a8bc",
+    "verdict": "fp",
+    "note": "CLI passthrough where a spawn failure crashing the process with ENOENT is acceptable fail-fast behavior."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/dashboard/src/lib/useDeleteMessageTemplateMutation.ts",
+    "line": 47,
+    "code": "38ff9445dfa0",
+    "verdict": "fp",
+    "note": "Browser-side axios delete in a React Query mutation; no server resource is held by a hung request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/admin-cli/src/commandDefinitions.ts",
+    "line": 502,
+    "code": "8032654d1117",
+    "verdict": "tp",
+    "note": "spawnWithEnv promise is not awaited in the yargs handler, so a non-zero exit becomes an unhandled rejection after the handler returns."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/backend-lib/src/computedProperties/computePropertiesIncremental.ts",
+    "line": 4548,
+    "code": "db2eeaf2f910",
+    "verdict": "tp",
+    "note": "break after return [] in the default case is unreachable dead code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/backend-lib/src/computedProperties/computePropertiesWorkflow/lifecycle.ts",
+    "line": 370,
+    "code": "5e2db5382efe",
+    "verdict": "tp",
+    "note": "Resets computed-property workflows for every workspace with an unbounded Promise.all of Temporal calls, which can saturate Temporal on large installs."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/dashboard/src/lib/useJourneyMutation.ts",
+    "line": 35,
+    "code": "78da73a1e1f1",
+    "verdict": "fp",
+    "note": "Browser-side axios put in a mutation hook; the UI tolerates a slow request and no server socket is held."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/dashboard/src/components/journeys/nodeTypes/journeyNode.tsx",
+    "line": 265,
+    "code": "db2eeaf2f910",
+    "verdict": "tp",
+    "note": "break after the return in the DelayNode case is unreachable."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/admin-cli/src/upgrades.ts",
+    "line": 297,
+    "code": "258d82d2b5a5",
+    "verdict": "fp",
+    "note": "mvQueries is built from the fixed GROUP_MATERIALIZED_VIEWS constant list, so it is bounded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/dashboard/src/lib/usePermissionsMutations.ts",
+    "line": 114,
+    "code": "282aa4b0a5f0",
+    "verdict": "fp",
+    "note": "Browser-side axios put in a mutation hook; no server resource is held by a hung request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unreachable-code",
+    "file": "packages/dashboard/src/lib/oauth.ts",
+    "line": 236,
+    "code": "db2eeaf2f910",
+    "verdict": "tp",
+    "note": "break after return ok(...) in the case block is unreachable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/emailo/src/tipTapExtensions/unsubscribeLink/utils.ts",
+    "line": 13,
+    "code": "f8dcbbe2f7aa",
+    "verdict": "fp",
+    "note": "The expression is built in the template editor from the author own variable names for a Liquid template, so no attacker-controlled input reaches an execution context."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-build-publish.yaml",
+    "line": 32,
+    "code": "ffabd650274f",
+    "verdict": "tp",
+    "note": "docker/setup-qemu-action is on the mutable tag v2 while docker/login-action in the same workflow is pinned to a SHA, so the pinning is inconsistent in a publishing workflow with Docker Hub secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "packages/backend-lib/src/destinations/amazonses.ts",
+    "line": 291,
+    "code": "cf1e4a4b4340",
+    "verdict": "fp",
+    "note": "The SNS message signature is verified by validSNSSignature before confirmSubscription is called (webhooksController.ts:132), and SubscribeURL is part of the signed payload."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "render/clickhouse/Dockerfile",
+    "line": 1,
+    "code": "04b65f33660c",
+    "verdict": "fp",
+    "note": "The official clickhouse-server image entrypoint drops privileges to the clickhouse user, so the process does not run as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/backend-lib/src/logger.ts",
+    "line": 64,
+    "code": "dd5687ed777f",
+    "verdict": "tp",
+    "note": "A HyperDX API key is committed as a string literal in the logger transport options instead of being read from config."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/api/src/controllers/webhooksController.ts",
+    "line": 672,
+    "code": "1c441d0af6c0",
+    "verdict": "tp",
+    "note": "The x-signature header is compared with !== against an HMAC digest, which is a non-constant-time comparison of a computed secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "escape-replace-incomplete",
+    "file": "packages/emailo/src/tipTapExtensions/userProperty/utils.ts",
+    "line": 23,
+    "code": "f8dcbbe2f7aa",
+    "verdict": "fp",
+    "note": "Duplicate of the unsubscribe utils: the expression is built from the template author own variable names, not attacker input."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-build-publish.yaml",
+    "line": 35,
+    "code": "ad2322117310",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action is on the mutable tag v2 in a workflow that holds Docker Hub credentials, while another action is pinned to a SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "render/temporal/web/Dockerfile",
+    "line": 1,
+    "code": "384b2c648a2d",
+    "verdict": "tp",
+    "note": "FROM temporalio/web:1.13.0 with no USER and a custom ENTRYPOINT, so the Node server runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/api/src/controllers/singleTenantController.ts",
+    "line": 32,
+    "code": "0fbe36c13038",
+    "verdict": "tp",
+    "note": "The single-tenant login password is compared with !== against the configured secret, which leaks timing on a login endpoint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-build-publish.yaml",
+    "line": 17,
+    "code": "a58db4c2d4ff",
+    "verdict": "tp",
+    "note": "jlumbroso/free-disk-space@main is a third-party action on a mutable branch in a workflow that publishes images with registry secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "render/temporal/server/auto-setup/Dockerfile",
+    "line": 1,
+    "code": "5f6169d61148",
+    "verdict": "fp",
+    "note": "The temporalio/auto-setup image switches to the temporal user itself and this Dockerfile only copies a config file into it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/api/src/controllers/webhooksController.ts",
+    "line": 497,
+    "code": "d5e99c0f0925",
+    "verdict": "tp",
+    "note": "The webhook signature is compared with !== against an HMAC-SHA1 computed from the webhook key, so the comparison is not constant time."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "packages/admin-cli/Dockerfile",
+    "line": 2,
+    "code": "a5d7ecc29051",
+    "verdict": "tp",
+    "note": "Single-stage node image with no USER instruction, so the admin CLI container runs as root."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/emailo/src/components/panels/colorpicker.tsx",
+    "line": 59,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The hex input at colorpicker.tsx:59 has only a placeholder and no label or aria-label, so screen readers get no accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/emailo/src/tipTapExtensions/image.tsx",
+    "line": 44,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The Alt Text <label> at image.tsx:43 has no htmlFor and does not wrap the input, so the input has no programmatic label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/emailo/src/tipTapExtensions/image.tsx",
+    "line": 34,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The URL <label> at image.tsx:33 has no htmlFor and does not wrap the input, so the input has no programmatic label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/dashboard/src/lib/usePermissionsMutations.ts",
+    "line": 72,
+    "code": "0d1ed6aa5aed",
+    "verdict": "tp",
+    "note": "Three permission mutation hooks carry an identical onSuccess handler invalidating PERMISSIONS_QUERY_KEY; a shared helper would remove the copies."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/emailo/src/components/panels.tsx",
+    "line": 1,
+    "code": "2abf8711374d",
+    "verdict": "tp",
+    "note": "panels.tsx does export * from \"./panels\", which resolves to itself, a real self re-export cycle."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/backend-lib/src/broadcasts/broadcastWorkflowV2.ts",
+    "line": 358,
+    "code": "4ce9ee8334c2",
+    "verdict": "tp",
+    "note": "The sleepTime check sits four levels deep inside the localized-delivery branch of the workflow."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/dashboard/src/components/journeys/store.ts",
+    "line": 1533,
+    "code": "d1580a540c2a",
+    "verdict": "tp",
+    "note": "journeyBranchToState takes six positional parameters including two similarly typed state arrays, which is easy to mis-order."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/emailo/src/tipTapExtensions/trailingNode.ts",
+    "line": 4,
+    "code": "33f251d9f906",
+    "verdict": "tp",
+    "note": "@ts-ignore on nodeEqualsType has no reason and hides the untyped destructured parameters."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "focused-test-committed",
+    "file": "packages/dashboard/src/components/journeys/store.test.ts",
+    "line": 869,
+    "code": "fad7c34382df",
+    "verdict": "tp",
+    "note": "it.only is committed in store.test.ts:869, so the rest of that test file is skipped by the runner."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/emailo/src/components/textMenu/hooks/useTextmenuContentTypes.ts",
+    "line": 1,
+    "code": "d3214e85aada",
+    "verdict": "tp",
+    "note": "useMemo is imported in useTextmenuContentTypes.ts and never used in the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "tsconfig-strict-disabled",
+    "file": "tsconfig.json",
+    "line": 1,
+    "code": "60ba4b2daa4e",
+    "verdict": "fp",
+    "note": "The root tsconfig.json sets \"strict\": true at line 22, so strict mode is enabled."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "packages/emailo/src/tipTapExtensions/slashCommand.ts",
+    "line": 182,
+    "code": "e4b1aa2cd526",
+    "verdict": "tp",
+    "note": "editorXOffset is computed at slashCommand.ts:182 and never used; the returned DOMRect ignores it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/backend-lib/src/bootstrap.ts",
+    "line": 1,
+    "code": "ac5677e6a521",
+    "verdict": "tp",
+    "note": "bootstrap.ts is 630 lines mixing workspace, secret and write-key bootstrapping, over the 600 limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/backend-lib/src/gmail.ts",
+    "line": 167,
+    "code": "674d44bb3123",
+    "verdict": "tp",
+    "note": "userInfoResponse.data is forced through unknown into GoogleOAuthErrorData, hiding that the shape does not match."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/admin-cli/src/upgrades.ts",
+    "line": 605,
+    "code": "e99e46d89682",
+    "verdict": "tp",
+    "note": "backfillInternalEvents has many parameter defaults and nested branches, with complexity 24 in one function that is hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/emailo/src/tipTapExtensions/unsubscribeLink/utils.ts",
+    "line": 5,
+    "code": "2d17b21784bc",
+    "verdict": "tp",
+    "note": "userPropertyToExpression is byte-identical to the copy in userProperty/utils.ts:15, so the two can drift."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/backend-lib/src/userProperties.ts",
+    "line": 658,
+    "code": "2b8e912198ea",
+    "verdict": "tp",
+    "note": "The parsed.isErr() check is nested four levels deep inside the assignment loop at userProperties.ts:658."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/dashboard/src/components/journeys/store.ts",
+    "line": 693,
+    "code": "f8f61bfb93da",
+    "verdict": "tp",
+    "note": "journeyDefinitionFromStateBranch takes six positional parameters, several with overlapping node and edge types."
+  }
+]

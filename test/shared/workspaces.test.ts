@@ -23,6 +23,10 @@ import { packagePath } from '../../lib/shared/package-root.js';
 
 import { workspaceTarget } from '../../lib/performance/cli/cli-policy.js';
 import { sourceSweepFiles } from '../../lib/performance/analysis/unscanned-javascript.js';
+import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
+import { showUnprovenRulesInChildren } from './show-review-first.js';
+
+showUnprovenRulesInChildren();
 
 let nativeSkip: string | false = false;
 try {
@@ -180,7 +184,16 @@ test('workspace globs keep manifestless source folders in configless package and
 });
 
 function loadwise(root: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
+  return loadwiseDefault(root, ...showReviewFirst(args));
+}
+
+// Runs without --include-contextual, for tests that assert the default output of a project that opts in by config.
+function loadwiseDefault(root: string, ...args: string[]) {
+  const run = spawnSync(process.execPath, [cli, ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -229,6 +242,7 @@ test('inferred projects report findings but only an explicitly selected project 
   const root = monorepo(context, {
     'apps/api/tsconfig.json': tsconfig,
     'apps/api/index.ts': slowSource,
+    'apps/api/loadwise.config.json': reviewFirstOptInConfig,
   });
   const source = path.join(root, 'apps/api/index.ts');
   assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
@@ -260,8 +274,8 @@ test('inferred projects, loose sources and other nested configs share one reposi
     'apps/one/index.ts': quietSource,
     'services/two/tsconfig.json': tsconfig,
     'services/two/index.ts': quietSource,
-    'other/tsconfig.json': tsconfig,
-    'other/index.ts': quietSource,
+    'examples/other/tsconfig.json': tsconfig,
+    'examples/other/index.ts': quietSource,
   });
   assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
   const spawn = context.mock.method(childProcess, 'spawnSync');
@@ -272,7 +286,7 @@ test('inferred projects, loose sources and other nested configs share one reposi
   });
   const target = workspaceTarget({ project: root, workspace: [] }, []);
   assert.deepEqual(target?.standaloneFiles, [path.join(root, 'root.ts')]);
-  assert.deepEqual(target?.skippedSources, [path.join(root, 'other', 'index.ts')]);
+  assert.deepEqual(target?.skippedSources, [path.join(root, 'examples', 'other', 'index.ts')]);
   const listings = spawn.mock.calls.filter(
     ({ arguments: [command, args] }) => gitListingDirectory(command, args) !== undefined,
   );
@@ -517,7 +531,7 @@ test('workspace listing shares the repository listing for a Windows path typed i
   // Some terminals and editors pass a lower-case drive letter.
   const retyped = root[0].toLowerCase() + root.slice(1);
   const gitEntries = workspaceGitEntries(retyped);
-  assert.deepEqual(gitEntries(path.join(retyped, 'PACKAGES', 'App')), ['index.ts', 'package.json']);
+  assert.deepEqual(gitEntries(path.join(retyped, 'PACKAGES', 'App'))?.entries, ['index.ts', 'package.json']);
 });
 
 test('workspace listing falls back when Git records a canonically equivalent directory name', (context) => {
@@ -552,10 +566,10 @@ test('workspace listing falls back when Git records a canonically equivalent dir
 
     const gitEntries = workspaceGitEntries(root);
     // A directory can be rejected before anything is listed, so the root lookup fills the shared inventory.
-    assert.deepEqual(gitEntries(root), [`packages/${recorded}/source.ts`]);
+    assert.deepEqual(gitEntries(root)?.entries, [`packages/${recorded}/source.ts`]);
     spawn.mock.resetCalls();
     assert.equal(gitEntries(directory), undefined);
-    assert.deepEqual(gitEntries(empty), []);
+    assert.deepEqual(gitEntries(empty)?.entries, []);
     assert.equal(spawn.mock.callCount(), 0);
   }
 });
@@ -1330,7 +1344,7 @@ test('workspace reliability sweeps do not revive sources under skipped project c
   }
 });
 
-test('partial configless scans report skipped nested projects in direct and publishing-root scans', (context) => {
+test('configless scans infer nested projects directly and report them skipped in publishing-root scans', (context) => {
   const emptyCatch = 'export function run(work: () => void) { try { work(); } catch {} }\n';
   const direct = monorepo(context, {
     'package.json': { name: 'plain' },
@@ -1349,6 +1363,15 @@ test('partial configless scans report skipped nested projects in direct and publ
     for (const engine of nativeSkip ? ['js'] : ['js', 'native']) {
       const run = loadwise(root, 'rel', '--engine', engine, '--json');
       assert.equal(run.code, 1, run.stderr);
+      // Without declared workspaces the nested project is inferred and scanned with its own config.
+      if (root === direct) {
+        assert.match(run.stderr, /scanned 1 nested project\(s\) with their own config: nested\./);
+        assert.deepEqual(findingFiles(JSON.parse(run.stdout).findings), [
+          'index.ts swallowed-error',
+          'nested/index.ts swallowed-error',
+        ]);
+        continue;
+      }
       assert.match(
         run.stderr,
         /sub-folder's own tsconfig\.json or jsconfig\.json holds some sources; skipped those sources/,
@@ -1361,13 +1384,14 @@ test('partial configless scans report skipped nested projects in direct and publ
 test('fixes guard nested workspace containers within the selected scope', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },
+    'loadwise.config.json': reviewFirstOptInConfig,
     'packages/group/package.json': { name: 'group', main: 'index.js', workspaces: ['children/*'] },
     'packages/group/index.js': 'export {};\n',
     ...packageFiles('packages/group/children/child', 'child', slowSource),
     ...packageFiles('packages/sibling', 'sibling', slowSource),
   });
   const sibling = path.join(root, 'packages/sibling/index.ts');
-  const check = loadwise(root, 'check', '--only', 'perf');
+  const check = loadwiseDefault(root, 'check', '--only', 'perf');
   assert.equal(check.code, 1, check.stderr);
   assert.match(check.stdout, /packages\/sibling\/index\.ts/);
   assert.match(check.stdout, /Resolve the incomplete scan before previewing automatic fixes/);
@@ -1377,7 +1401,7 @@ test('fixes guard nested workspace containers within the selected scope', (conte
     ['perf', '--fix', '--yes'],
     ['perf', '--workspace', 'group', '--workspace', 'sibling', '--fix', '--yes'],
   ]) {
-    const fix = loadwise(root, ...args);
+    const fix = loadwiseDefault(root, ...args);
     assert.equal(fix.code, 2, `${args.join(' ')}\n${fix.stderr}\n${fix.stdout}`);
     assert.match(fix.stderr, /Workspace packages are missing a source config: group\. No fixes applied/);
     assert.equal(fs.readFileSync(sibling, 'utf8'), slowSource);
@@ -1390,7 +1414,7 @@ test('fixes guard nested workspace containers within the selected scope', (conte
     ['fix', '--all', '--only', 'perf'],
     ['perf', '--fix', '--yes'],
   ]) {
-    const fix = loadwise(root, ...args);
+    const fix = loadwiseDefault(root, ...args);
     assert.equal(fix.code, 0, `${args.join(' ')}\n${fix.stderr}\n${fix.stdout}`);
   }
   fs.writeFileSync(
@@ -1399,12 +1423,12 @@ test('fixes guard nested workspace containers within the selected scope', (conte
   );
   fs.unlinkSync(path.join(root, 'packages/group/index.js'));
   fs.writeFileSync(sibling, slowSource);
-  const complete = loadwise(root, 'perf', '--fix', '--yes');
+  const complete = loadwiseDefault(root, 'perf', '--fix', '--yes');
   assert.equal(complete.code, 0, complete.stderr + complete.stdout);
   assert.notEqual(fs.readFileSync(sibling, 'utf8'), slowSource);
 
   fs.writeFileSync(sibling, slowSource);
-  const scan = loadwise(root, 'perf', '--workspace', 'sibling', '--json');
+  const scan = loadwiseDefault(root, 'perf', '--workspace', 'sibling', '--json');
   assert.equal(scan.code, 1, scan.stderr + scan.stdout);
   assert.doesNotMatch(scan.stderr, /workspace group/);
 });

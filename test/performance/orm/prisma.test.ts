@@ -662,3 +662,34 @@ test('a source-only tRPC input validated as an unbounded Zod array proves per-re
     assert.match(control.message, /later.*returned row/);
   }
 });
+
+const pageDelegateFiles = {
+  'node_modules/@prisma/client/index.d.ts': `
+    export interface UserDelegate {
+      findMany(options?: object): Promise<{ id: number; createdAt: Date }[]>;
+      upsert(options: object): Promise<{ id: number }>;
+    }
+    export declare class PrismaClient { user: UserDelegate }`,
+};
+
+function loopFindings(source: string) {
+  return lint(source, pageDelegateFiles)
+    .filter((finding) => finding.ruleId === 'prisma-query-in-loop')
+    .map((finding) => [finding.line, !!finding.contextualReason]);
+}
+
+test('a loop that isolates each item failure stays visible with a review reason', () => {
+  const isolated = `import { PrismaClient } from '@prisma/client';
+    export async function sync(db: PrismaClient, profiles: { id: number }[]) {
+      for (const profile of profiles) {
+        try {
+          await db.user.upsert({ where: { id: profile.id }, create: {}, update: {} });
+        } catch (error) {
+          console.error(error);
+        }
+      }
+    }`;
+  assert.deepEqual(loopFindings(isolated), [[5, true]]);
+  const unguarded = isolated.replaceAll(/try \{|\} catch \(error\) \{\s*console.error\(error\);\s*\}/g, '');
+  assert.deepEqual(loopFindings(unguarded), [[5, false]]);
+});

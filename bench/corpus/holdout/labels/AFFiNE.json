@@ -1,0 +1,929 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "dom-layout-thrashing",
+    "file": "blocksuite/affine/inlines/link/src/link-node/link-popup/link-popup.ts",
+    "line": 209,
+    "code": "240f903538df",
+    "verdict": "fp",
+    "note": "The styles are written to a detached mockSelection element that is only appended via the fragment after the loop (link-popup.ts:217), so no style invalidation precedes the next getBoundingClientRect read."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "list-query-overfetch",
+    "file": "packages/backend/server/src/models/workspace-user.ts",
+    "line": 361,
+    "code": "18191e9dd981",
+    "verdict": "fp",
+    "note": "The query uses include with a narrow select (workspaceUserSelect) for the user and only fetches admin members of one workspace; the columns named are small enum-like text values, not large payloads."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/backend/server/migrations/20260512133700_workspace_runtime_states/migration.sql",
+    "line": 138,
+    "code": "d46b49cf9ca7",
+    "verdict": "tp",
+    "note": "(workspace_id, status) is a leading prefix of workspace_invitations_workspace_status_created_at_idx (workspace_id, status, created_at) created in migration 20260706010719:123, so it adds write cost for no lookup benefit."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/frontend/component/src/ui/button/icon-button.stories.tsx",
+    "line": 61,
+    "code": "ef19a0c39aaf",
+    "verdict": "fp",
+    "note": "Storybook story file; the interval just toggles the loading demo state and the story is unmounted with the page, so no production leak."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/common/reader/src/reader.ts",
+    "line": 705,
+    "code": "55f3443c1eeb",
+    "verdict": "fp",
+    "note": "Each block is a distinct object and the stringified ref is its own value, so there is nothing to hoist out of the loop; the loop is the one-pass indexing of blocks."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "blocksuite/affine/blocks/note/src/note-keymap.ts",
+    "line": 59,
+    "code": "c9ffb7a4633a",
+    "verdict": "fp",
+    "note": "Both reduces run over tiny static lists (moveBlockConfigs and each config.hotkey, a few keys), built once per keymap construction."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/frontend/admin/src/modules/setup/form.tsx",
+    "line": 92,
+    "code": "81f14db27898",
+    "verdict": "tp",
+    "note": "api.on(\"select\") inside a useEffect with no off/unsubscribe and deps that include navigate and serverConfig.initialized, so re-runs stack duplicate listeners on the same embla api."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "packages/backend/server/src/models/permission-write.ts",
+    "line": 590,
+    "code": "0e66b4a3f0a6",
+    "verdict": "tp",
+    "note": "batchSetUserRoles upserts docGrant one awaited round trip per userId (permission-write.ts:589); batch grant of doc roles scales with the invited user list and the loop sits in one transaction."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "packages/backend/server/src/core/mail/__tests__/mailer.spec.ts",
+    "line": 305,
+    "code": "1518aa88e1b9",
+    "verdict": "fp",
+    "note": "Test spec reading back a single mailDelivery row to assert status; wide projection on a test helper query is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "blocksuite/affine/blocks/surface/src/renderer/canvas-renderer.ts",
+    "line": 1066,
+    "code": "635531b7a5a6",
+    "verdict": "fp",
+    "note": "Loop is over canvas layers (a handful, allCanvasLayers) and concat is per-layer, so the quadratic copy is over a very small count."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "vue-v-for-missing-key",
+    "file": "blocksuite/docs-site/.vitepress/theme/components/blog-list-layout.vue",
+    "line": 4,
+    "code": "5b32b412d665",
+    "verdict": "fp",
+    "note": "posts comes from VitePress blog data and is a static build-time list; no reordering at runtime, so a missing key has no practical effect."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-missing-filter",
+    "file": "packages/backend/server/src/core/workspaces/service.ts",
+    "line": 93,
+    "code": "26dbc66b4976",
+    "verdict": "fp",
+    "note": "Runs once in workspace deletion cleanup (service.ts:87) with distinct userId; a one-off scan on a rare admin operation is not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "graphql-n-plus-one-resolver",
+    "file": "packages/backend/server/src/core/workspaces/resolvers/workspace.ts",
+    "line": 84,
+    "code": "548e2f9aa010",
+    "verdict": "fp",
+    "note": "initialized is a single primary-key existence check (models.doc.exists) on a workspaces list that is per-user and small, with complexity cost declared on the field."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/backend/server/src/data/commands/create.ts",
+    "line": 41,
+    "code": "da6a36efa50a",
+    "verdict": "fp",
+    "note": "CLI command that scaffolds a migration file in a developer terminal (data/commands/create.ts); sync fs is irrelevant to server throughput."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-relation-count-in-list",
+    "file": "packages/backend/server/src/models/copilot-session.ts",
+    "line": 1212,
+    "code": "1c5d01aa1ed8",
+    "verdict": "tp",
+    "note": "_count on messages with a role filter is computed by Prisma as a join/group over the whole messages table, and toBeGenerateTitle runs periodically with take 100 over a table that grows with every copilot message."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/common/nbstore/src/connection/shared-connection.ts",
+    "line": 17,
+    "code": "46786f9304b1",
+    "verdict": "fp",
+    "note": "CONNECTIONS is keyed by shareId which is a per-storage-database identifier (idb/disk db names), so the key space is bounded by the number of workspaces/stores a client opens."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/frontend/core/src/blocksuite/database-block/calendar/workspace-calendar-source.ts",
+    "line": 237,
+    "code": "a5ee18a4d12f",
+    "verdict": "fp",
+    "note": "Lookup array is a user own calendar subscriptions (a handful per workspace), so the find per subscription is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/backend/server/migrations/20241129062332_workspace_invite_status/migration.sql",
+    "line": 12,
+    "code": "2235efb8ff7f",
+    "verdict": "tp",
+    "note": "workspace_features_workspace_id_idx duplicates the leading column of the (workspace_id, name, activated) index (schema.prisma:552 and :555), so it is pure write overhead."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/frontend/core/src/components/page-list/list.tsx",
+    "line": 52,
+    "code": "07025f014639",
+    "verdict": "fp",
+    "note": "The effect does return a cleanup removing both listeners (list.tsx:55-58); the detector flagged the add line only."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/frontend/templates/build-edgeless.mjs",
+    "line": 161,
+    "code": "d3460dad149d",
+    "verdict": "fp",
+    "note": "Each iteration serializes a different template into its own output file in a one-off build script."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "blocksuite/framework/std/src/view/element/block-component.ts",
+    "line": 164,
+    "code": "4c89ad7eeb54",
+    "verdict": "fp",
+    "note": "Loop is over a block widgets map (a few widget names) for a getter; copy cost is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "blocksuite/playground/apps/_common/components/starter-debug-menu.ts",
+    "line": 144,
+    "code": "fb333a223d02",
+    "verdict": "fp",
+    "note": "Debug menu of the blocksuite playground; listeners live for the page lifetime of a dev tool."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "packages/backend/server/src/data/commands/run.ts",
+    "line": 60,
+    "code": "8c67931e8beb",
+    "verdict": "fp",
+    "note": "Migration runner loops over the fixed list of data migrations at startup, a few dozen at most, one-time."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-wide-projection",
+    "file": "packages/backend/server/src/__tests__/e2e/test.ts",
+    "line": 24,
+    "code": "ad15748057fd",
+    "verdict": "fp",
+    "note": "Test e2e helper reading the root snapshot and then using root.blob (line 25), so the projection is not wasteful."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "blocksuite/affine/gfx/turbo-renderer/src/text-utils.ts",
+    "line": 132,
+    "code": "dd82a5437c29",
+    "verdict": "fp",
+    "note": "Loop iterates occurrences of a sentence in one text node; very few matches, so concat copying is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "graphql-n-plus-one-resolver",
+    "file": "packages/backend/server/src/core/comment/resolver.ts",
+    "line": 216,
+    "code": "5e14c8e96067",
+    "verdict": "fp",
+    "note": "Single comment-count query per request in a doc comments field (resolver.ts:215) alongside the list query; not repeated per parent item."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/frontend/templates/build-edgeless.mjs",
+    "line": 38,
+    "code": "33339b1d84be",
+    "verdict": "fp",
+    "note": "Build script for template assets with a handful of one-time mkdirSync calls."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "blocksuite/playground/apps/_common/mock-services.ts",
+    "line": 59,
+    "code": "20629e662580",
+    "verdict": "fp",
+    "note": "Dev-only playground mock service; slotMap holds one Subject per document id in a single dev page."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/frontend/core/src/desktop/dialogs/setting/workspace-setting/byok/model-utils.ts",
+    "line": 174,
+    "code": "5eca6133892d",
+    "verdict": "fp",
+    "note": "models are the BYOK model declarations of one provider (tens), so the find per model is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/backend/server/migrations/20240506051856_add_user_and_features_index/migration.sql",
+    "line": 5,
+    "code": "3541d5f06b8a",
+    "verdict": "tp",
+    "note": "users_email_idx duplicates the unique index users_email_key since User.email is @unique (schema.prisma:17), and schema.prisma:59 still declares @@index([email])."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "blocksuite/affine/widgets/linked-doc/src/transformers/zip.ts",
+    "line": 162,
+    "code": "a1eccf98e8e7",
+    "verdict": "fp",
+    "note": "Zip import collects one task per attachment block per doc; the work is local hashing of in-memory blobs and counts are user-document sized, not an unbounded fan-out."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "child-process-without-error-listener",
+    "file": "tools/cli/bin/runner.js",
+    "line": 74,
+    "code": "fcc4dcf87cd4",
+    "verdict": "fp",
+    "note": "CLI launcher spawning the current node binary with stdio inherit; a spawn failure of process.execPath is not realistic and the exit code is forwarded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-logged-without-stack",
+    "file": "packages/backend/server/src/core/workspaces/abuse.ts",
+    "line": 312,
+    "code": "23ce2e00e13d",
+    "verdict": "tp",
+    "note": "Logs only error.message (abuse.ts:318), dropping the stack of a failed quota disposition action that is otherwise swallowed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/frontend/admin/src/modules/accounts/components/use-user-management.ts",
+    "line": 327,
+    "code": "5afe277d002d",
+    "verdict": "tp",
+    "note": "navigator.clipboard.writeText is not awaited and callback?.() runs right after (use-user-management.ts:328), so a rejected write (permission/focus) is an unhandled rejection while the UI reports success."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "blocksuite/affine/gfx/template/src/toolbar/template-panel.ts",
+    "line": 302,
+    "code": "2ff7fb0683bc",
+    "verdict": "fp",
+    "note": "Browser-side fetch of template assets inside try/catch; browsers enforce their own network timeouts and the user can cancel, so the Node undici concern does not apply."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "find-then-create-race",
+    "file": "packages/backend/server/src/models/user-feature.ts",
+    "line": 72,
+    "code": "2928361fb9b4",
+    "verdict": "tp",
+    "note": "user_features has no unique constraint on (userId, name) (schema.prisma:530-531), so two concurrent add() calls can both pass the findFirst and insert duplicate activated features."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "tests/kit/src/utils/cloud.ts",
+    "line": 28,
+    "code": "3b690717e539",
+    "verdict": "fp",
+    "note": "Playwright test-kit helper against local mailhog; a missing items array just fails the test."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "lit-state-mutated-in-place",
+    "file": "blocksuite/affine/widgets/frame-title/src/frame-title.ts",
+    "line": 102,
+    "code": "fd9ed207a24d",
+    "verdict": "fp",
+    "note": "this.model is a block model not a Lit reactive property; the mutation is followed by gfx.grid.update(this.model) (frame-title.ts:111), so propagation is explicit."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/frontend/apps/electron/src/main/deep-link.ts",
+    "line": 149,
+    "code": "7295241defa7",
+    "verdict": "fp",
+    "note": "Fire-and-forget restore of the main window on hidden-window close; logging is the only sensible handling and nothing awaits it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/backend/server/src/core/user/controller.ts",
+    "line": 42,
+    "code": "57ce8db4410f",
+    "verdict": "tp",
+    "note": "body.pipe(res) with no error handler on the storage stream (user/controller.ts:42); a mid-stream storage error leaves the response hanging and the stream unreleased."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "tools/utils/src/format.ts",
+    "line": 10,
+    "code": "cf82568b7d51",
+    "verdict": "fp",
+    "note": "Build tooling reading the repo own .oxfmtrc.json; a malformed file fails the tool loudly, which is the desired behavior."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/common/nbstore/src/sync/blob/index.ts",
+    "line": 282,
+    "code": "4d3f22b3d70b",
+    "verdict": "fp",
+    "note": "Promise.all over this.peers (a few sync peers) for one blob store, not an unbounded collection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "tests/kit/src/utils/keyboard.ts",
+    "line": 118,
+    "code": "f89cb6b7f8b9",
+    "verdict": "fp",
+    "note": "Playwright clipboard helper in test-kit with an explicit lint disable; the test would fail anyway on clipboard errors."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/backend/server/src/core/config/resolver.ts",
+    "line": 129,
+    "code": "324fc5590084",
+    "verdict": "tp",
+    "note": "The release-check fetch to affine.pro (config/resolver.ts:129) has no timeout or signal inside a GraphQL resolver, so a hung upstream holds the request for undici defaults."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "tools/changelog/index.js",
+    "line": 140,
+    "code": "4584dac9bfed",
+    "verdict": "fp",
+    "note": "Release tooling script reading its own repo package.json; a missing dependency throws in a maintainer-run script."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "lit-state-mutated-in-place",
+    "file": "blocksuite/affine/gfx/shape/src/text/edgeless-shape-text-editor.ts",
+    "line": 181,
+    "code": "d70733488389",
+    "verdict": "fp",
+    "note": "element is a gfx model (not a Lit reactive property); textDisplay is a model field written through the store and the editor removes itself right after (line 183)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/frontend/apps/electron/src/main/windows-manager/context-menu.ts",
+    "line": 41,
+    "code": "588f1aa6c33b",
+    "verdict": "fp",
+    "note": "Electron context menu click handler logs the failure of reload/addTab; there is no caller to propagate to."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/backend/server/src/core/workspaces/controller.ts",
+    "line": 488,
+    "code": "57ce8db4410f",
+    "verdict": "tp",
+    "note": "Same unguarded body.pipe(res) for comment attachments (workspaces/controller.ts:488) with no stream error handling after headers are set."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/frontend/core/src/components/hooks/use-app-config-storage.ts",
+    "line": 46,
+    "code": "00ae45d72576",
+    "verdict": "fp",
+    "note": "Reads own localStorage app_config key inside AppConfigStorage; only a user hand-corrupted value could throw and the stored value is always written by JSON.stringify (line 47)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/backend/server/src/core/auth/dev.ts",
+    "line": 68,
+    "code": "5e2db5382efe",
+    "verdict": "fp",
+    "note": "Dev-only login helper (auth/dev.ts) over the dev user own workspaces, a handful of rows."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "tests/kit/src/utils/drop-file.ts",
+    "line": 19,
+    "code": "785e7da15714",
+    "verdict": "fp",
+    "note": "Playwright drop-file test helper fetching a data: URL built in the page; no network involved."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "lit-state-mutated-in-place",
+    "file": "blocksuite/affine/data-view/src/core/utils/uni-component/uni-component.ts",
+    "line": 51,
+    "code": "6162fff16b4f",
+    "verdict": "fp",
+    "note": "ref is a plain { value } holder, not a Lit reactive property, and the write is intentional to publish the expose value."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/frontend/core/src/components/notification/list.tsx",
+    "line": 981,
+    "code": "6a6b91a5a9a0",
+    "verdict": "fp",
+    "note": "Marking a notification read is fire-and-forget in a click handler and failure is logged via console.error; navigation proceeds and nothing else depends on it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "tools/cli/src/init.ts",
+    "line": 54,
+    "code": "7cc874edb1b0",
+    "verdict": "fp",
+    "note": "CLI init command reading the repo own .oxfmtrc.json in a maintainer tool; failure surfaces as a thrown error."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/backend/server/src/plugins/copilot/transcript/resolver.ts",
+    "line": 351,
+    "code": "c6c3f3f11517",
+    "verdict": "fp",
+    "note": "allBlobs is the set of files attached to a single transcription mutation, bounded by upload limits for one request."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/backend/server/src/core/storage/r2-proxy.ts",
+    "line": 77,
+    "code": "a3e7973708b6",
+    "verdict": "fp",
+    "note": "Upload proxy accepts a short-lived signed token with expiresAt (r2-proxy.ts:78) issued for this exact key/contentLength; a presigned-URL style design where header auth is not possible for the client PUT."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/backend/server/src/plugins/copilot/controller.ts",
+    "line": 298,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "The fetch target is the fixed host api.unsplash.com; request params are only appended as a query string, so no request-derived URL or redirect SSRF."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/actions/setup-node/action.yml",
+    "line": 58,
+    "code": "735c63e050ba",
+    "verdict": "tp",
+    "note": "Third-party action kenchan0130/actions-system-info@master runs from a mutable branch in a composite action that all CI jobs use."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": ".render/Dockerfile",
+    "line": 4,
+    "code": "8d4057fd540b",
+    "verdict": "tp",
+    "note": ".render/Dockerfile extends ghcr.io/toeverything/affine:stable without a USER directive and the upstream image sets none, so the server runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "packages/backend/server/src/core/config/service.ts",
+    "line": 322,
+    "code": "efd2b53b5cc7",
+    "verdict": "fp",
+    "note": "keys are validated against the config schema before saving (service.ts:~270-285) and config.id are stored schema keys, so __proto__ cannot reach set()."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "plaintext-password-storage",
+    "file": "packages/backend/server/src/core/selfhost/controller.ts",
+    "line": 65,
+    "code": "b598e13ffba4",
+    "verdict": "fp",
+    "note": "Password is hashed with crypto.encryptPassword in models/user.ts:135-136 before persistence."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/backend/server/src/plugins/calendar/controller.ts",
+    "line": 104,
+    "code": "8743e8042676",
+    "verdict": "tp",
+    "note": "Google channel token compared with !== against the expected webhook secret (calendar/controller.ts:104) leaks timing; timingSafeEqual is trivial to use."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/frontend/apps/electron-renderer/src/background-worker/index.ts",
+    "line": 61,
+    "code": "a1d4c5c6bf4c",
+    "verdict": "fp",
+    "note": "Listener lives in the hidden Electron background-worker window that hosts no embedded or remote content, so only the app own windows can post the worker-connect message."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/backend/server/src/core/storage/r2-proxy.ts",
+    "line": 154,
+    "code": "a3e7973708b6",
+    "verdict": "fp",
+    "note": "Upload part proxy uses the same signed, expiring token tied to key/uploadId/contentLength, the presigned-URL pattern."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-test.yml",
+    "line": 1256,
+    "code": "4b618cd8159e",
+    "verdict": "tp",
+    "note": "codecov/codecov-action@v5 is a mutable tag of a third-party action given CODECOV_TOKEN secret (build-test.yml:1258)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": ".github/deployment/node/Dockerfile",
+    "line": 21,
+    "code": "802c784a05cf",
+    "verdict": "tp",
+    "note": "Final stage of the node image has no USER (only FROM at Dockerfile:21 and later steps), so the server runs as root in the published image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "packages/backend/server/src/core/config/service.ts",
+    "line": 326,
+    "code": "e81915294ac4",
+    "verdict": "fp",
+    "note": "Same as :322: the key comes from schema-validated config keys (keys[index]) and not from arbitrary user paths."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/backend/server/src/plugins/copilot/attachment-controller.ts",
+    "line": 89,
+    "code": "0f3d9d8daa19",
+    "verdict": "fp",
+    "note": "Attachment key is the sha256 of the uploaded body, a public content checksum rather than a secret, and the caller is already authorized."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/frontend/core/src/desktop/pages/import-clipper/index.tsx",
+    "line": 27,
+    "code": "e6faaef27316",
+    "verdict": "tp",
+    "note": "window message listener on the import-clipper page accepts payload and port from any origin or source with no origin check (index.tsx:27), so any page that opens it can inject import content."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-test.yml",
+    "line": 423,
+    "code": "2546de6db877",
+    "verdict": "tp",
+    "note": "maxim-lobanov/setup-xcode@v1 is a third-party action on a mutable tag in the iOS build job."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "packages/backend/server/src/core/config/service.ts",
+    "line": 346,
+    "code": "bde947ada27f",
+    "verdict": "fp",
+    "note": "Keys come from the validated keys list and values from the effective config, filtered by secret-keys; no attacker-chosen paths."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/frontend/apps/electron-renderer/src/app/effects/store-manager.ts",
+    "line": 33,
+    "code": "559d7f1587be",
+    "verdict": "fp",
+    "note": "The handler requires ev.data.portId to equal a freshly generated uuid (store-manager.ts:19-21), which is an effective guard against spoofed messages."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-images.yml",
+    "line": 220,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 is a third-party action referenced by mutable tag in the image publishing workflow that has registry write credentials."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "blocksuite/docs-site/.vitepress/theme/components/blog-list-layout.vue",
+    "line": 10,
+    "code": "3d94d6365584",
+    "verdict": "tp",
+    "note": "The Read more link repeats identical text for every post and duplicates the title link, so link lists are indistinguishable for screen readers."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-media-autoplay",
+    "file": "packages/frontend/core/src/desktop/dialogs/setting/star-affine-modal/index.tsx",
+    "line": 17,
+    "code": "3e915c7c2c85",
+    "verdict": "tp",
+    "note": "The looping video autoplays with no controls or pause (lines 17-23), a WCAG 2.2.2 barrier for motion."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/frontend/core/src/components/sign-in/background-arts/index.tsx",
+    "line": 12,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "img has no alt (index.tsx:12); it is decorative art so it should have alt=\"\" to avoid the file name being announced."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/frontend/core/src/modules/doc-info/views/database-properties/cells/link.tsx",
+    "line": 106,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "The textarea has only a placeholder as its accessible name (link.tsx:106-118) with no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/frontend/core/src/blocksuite/database-block/properties/member/multi-member-select/index.tsx",
+    "line": 206,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Member option is a div with onClick only, no role, tabIndex or key handling, so the select list cannot be operated by keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/frontend/core/src/desktop/dialogs/setting/general-setting/plans/index.tsx",
+    "line": 56,
+    "code": "fdb429af2b34",
+    "verdict": "tp",
+    "note": "Retry anchor has onClick and no href (plans/index.tsx:56), so it is not focusable or activatable by keyboard."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-media-autoplay",
+    "file": "packages/frontend/core/src/desktop/dialogs/setting/issue-feedback-modal/index.tsx",
+    "line": 17,
+    "code": "3e915c7c2c85",
+    "verdict": "tp",
+    "note": "Looping autoplay video without controls or pause (issue-feedback-modal:17-23), same barrier as the other modal."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/frontend/core/src/components/affine/onboarding/articles/article-2.tsx",
+    "line": 35,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Article illustration img has no alt (article-2.tsx:35) and conveys content next to the text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/frontend/admin/src/modules/dashboard/index.tsx",
+    "line": 767,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The file input is className hidden (display none), so it is not exposed to assistive tech and is triggered from the labelled button."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/frontend/core/src/components/tags/tag-edit-menu.tsx",
+    "line": 211,
+    "code": "58d940563154",
+    "verdict": "fp",
+    "note": "Mobile-only wrapper div around the actual trigger children (tag-edit-menu.tsx:211-213) that calls stopPropagation; the interactive child carries the semantics."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/frontend/core/src/modules/open-in-app/views/open-in-app-page.tsx",
+    "line": 116,
+    "code": "76249b4aa1b1",
+    "verdict": "tp",
+    "note": "Anchor with onClick, no href (open-in-app-page.tsx:116), so Open here is not keyboard reachable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/frontend/core/src/components/affine/onboarding/articles/article-3.tsx",
+    "line": 85,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Illustration img in onboarding article has no alt (article-3.tsx:85)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/frontend/admin/src/modules/accounts/components/import-users/file-upload-area.tsx",
+    "line": 113,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "Hidden file input (className hidden) opened by the drop zone click handler; not in the accessibility tree."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/frontend/core/src/modules/app-sidebar/views/index.tsx",
+    "line": 187,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "Floating sidebar backdrop mask closing the overlay on click is a mouse-only convenience; the sidebar has other close paths."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/frontend/core/src/blocksuite/database-block/properties/file/view.tsx",
+    "line": 427,
+    "code": "655fdd918bb5",
+    "verdict": "tp",
+    "note": "Upgrade to Pro anchor has onClick and no href (file/view.tsx:427), unreachable by keyboard."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/frontend/apps/electron/src/main/windows-manager/tab-views.ts",
+    "line": 1,
+    "code": "86d262e33318",
+    "verdict": "tp",
+    "note": "tab-views.ts is 1295 lines mixing tab, view and window management in one module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/common/reader/src/doc-parser/delta-to-md/delta-to-md.ts",
+    "line": 2,
+    "code": "518a63deee75",
+    "verdict": "tp",
+    "note": "File carries both oxlint-disable and @ts-nocheck (delta-to-md.ts:1-2) with no explanation, disabling all type checks on an untyped legacy converter."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "blocksuite/affine/shared/src/adapters/pdf/delta-converter.ts",
+    "line": 94,
+    "code": "78ad56f40042",
+    "verdict": "tp",
+    "note": "The decoration branch is nested five levels deep in the link handler (delta-converter.ts:94) and can be flattened."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/frontend/track/src/events.ts",
+    "line": 751,
+    "code": "760df1b7db5f",
+    "verdict": "tp",
+    "note": "option and method are typed any in a telemetry event type (events.ts:750-751) while sibling events use literal unions."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "blocksuite/affine/shared/src/services/telemetry-service/database.ts",
+    "line": 55,
+    "code": "ce88aeae0ca5",
+    "verdict": "fp",
+    "note": "Empty-payload event entries in a telemetry event map use {} intentionally to mean no arguments; consistent with sibling entries and harmless."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "blocksuite/affine/blocks/database/src/adapters/utils.ts",
+    "line": 33,
+    "code": "741721424e60",
+    "verdict": "tp",
+    "note": "formatTable is duplicated verbatim in blocks/table/src/adapters/utils.ts:54 and blocks/database/src/adapters/utils.ts:33."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/backend/server/src/plugins/copilot/mcp/controller.ts",
+    "line": 152,
+    "code": "4c2595d1d51c",
+    "verdict": "tp",
+    "note": "handleMessage is one JSON-RPC dispatcher with many parsing and method branches (controller.ts:152), hard to test as a unit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "blocksuite/affine/data-view/src/view-presets/calendar/pc/view.ts",
+    "line": 85,
+    "code": "613cc2aab0b6",
+    "verdict": "tp",
+    "note": "CalendarViewUILogic has 35 members covering dnd, layout, selection and rendering logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "tests/kit/src/utils/cloud.ts",
+    "line": 141,
+    "code": "b0bceb4bdec2",
+    "verdict": "fp",
+    "note": "console.log of timing in the Playwright test-kit user helper, not server code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "packages/common/reader/src/doc-parser/delta-to-md/delta-converters.ts",
+    "line": 88,
+    "code": "4738b981f840",
+    "verdict": "tp",
+    "note": "var count in a nested else-if branch (delta-converters.ts:88) leaks into the function scope; let/const is a trivial fix."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/frontend/admin/src/modules/accounts/components/use-user-management.ts",
+    "line": 237,
+    "code": "02da554ca104",
+    "verdict": "tp",
+    "note": "await on a .then().catch() chain mixes promise styles in handleImportUsers (use-user-management.ts:237) and can be a try/catch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/backend/server/src/plugins/copilot/runtime/tool/native-adapter.ts",
+    "line": 312,
+    "code": "949a0c5a1ef6",
+    "verdict": "tp",
+    "note": "event as unknown as { text } bypasses the stream-event union (native-adapter.ts:312) where narrowing on the case discriminator would give a real type."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "tests/blocksuite/e2e/utils/actions/click.ts",
+    "line": 5,
+    "code": "77688aba2fbc",
+    "verdict": "fp",
+    "note": "Cycle between Playwright e2e action helpers (click.ts imports edgeless.js and back) is function-level, test-only and harmless at runtime."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "blocksuite/affine/blocks/surface/src/utils/rough/canvas.ts",
+    "line": 89,
+    "code": "2b2305f0650c",
+    "verdict": "fp",
+    "note": "arc mirrors the roughjs/canvas arc API signature (x,y,w,h,start,stop,closed,options); a ported API surface rather than a self-made long list."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/frontend/core/src/modules/at-menu-config/services/index.ts",
+    "line": 1,
+    "code": "56b9dce3a26b",
+    "verdict": "fp",
+    "note": "609 code lines is barely above the 600 limit for a cohesive service; splitting would not help a maintainer."
+  }
+]

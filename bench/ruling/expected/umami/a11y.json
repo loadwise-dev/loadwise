@@ -1,0 +1,23 @@
+{
+  "repo": "umami",
+  "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+  "checker": "a11y",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "a11y-clickable-non-interactive",
+      "file": "src/app/(main)/websites/[websiteId]/(reports)/journeys/Journey.tsx",
+      "lineHash": "d0d5392cf2a7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "a11y-html-missing-lang",
+      "file": "src/app/layout.tsx",
+      "lineHash": "0fe0bb445f51",
+      "contextual": false,
+      "confidence": null
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Loadwise agent triage report",
+  "description": "Output of `loadwise agent triage --json`. The report can be passed to `loadwise agent verify` as a scan report.",
+  "type": "object",
+  "required": ["version", "checkers", "findings", "remembered", "incompleteCheckers", "outcome"],
+  "properties": {
+    "version": { "const": 1 },
+    "checkers": {
+      "type": "array",
+      "items": { "enum": ["perf", "rel", "maint", "sec", "a11y"] }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "checker", "ruleId", "file", "line", "message", "reviewFirst", "excerpt", "checklist"],
+        "properties": {
+          "id": { "type": "string" },
+          "checker": { "enum": ["perf", "rel", "maint", "sec", "a11y"] },
+          "ruleId": { "type": "string" },
+          "file": { "type": "string", "description": "Relative to the folder the command ran in." },
+          "line": { "type": "integer", "minimum": 1 },
+          "column": { "type": "integer", "minimum": 1 },
+          "message": { "type": "string" },
+          "reviewFirst": {
+            "type": "boolean",
+            "description": "True when the rule is hidden by default because it is usually wrong without project context."
+          },
+          "excerpt": {
+            "type": "object",
+            "required": ["startLine", "lines"],
+            "properties": {
+              "startLine": { "type": "integer", "minimum": 1 },
+              "lines": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "checklist": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "What to check, then when the finding is worth acting on and when it is not."
+          }
+        }
+      }
+    },
+    "remembered": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Findings held back by an earlier false-positive or intentional verdict whose line is unchanged."
+    },
+    "incompleteCheckers": {
+      "type": "array",
+      "items": { "enum": ["perf", "rel", "maint", "sec", "a11y"] }
+    },
+    "skippedFiles": { "type": "integer", "minimum": 1 },
+    "outcome": {
+      "type": "object",
+      "description": "The outcomes file shape `loadwise agent verify --outcomes` accepts; see loadwise.outcomes.schema.json.",
+      "required": ["statuses", "example", "record", "remembered"],
+      "properties": {
+        "statuses": {
+          "type": "array",
+          "items": { "enum": ["fixed", "verified", "intentional", "false-positive", "deferred"] }
+        },
+        "example": { "type": "object" },
+        "record": { "type": "string" },
+        "remembered": { "type": "string" }
+      }
+    }
+  }
+}

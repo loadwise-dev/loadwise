@@ -895,14 +895,20 @@ test(
   async (context) => {
     const base = temporaryBase();
     const source = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
+    const rule = 'array-repeated-membership';
+    // The rule is hidden by default; "warn" shows it, and "off" in the second folder hides it again.
+    const shown = JSON.stringify({ rules: { [rule]: 'warn' } });
     const folders = ['first', 'second'].map((name) =>
-      createWorkspace(base, name, { 'tsconfig.json': JSON.stringify({ files: ['slow.ts'] }), 'slow.ts': source }),
+      createWorkspace(base, name, {
+        'tsconfig.json': JSON.stringify({ files: ['slow.ts'] }),
+        'slow.ts': source,
+        'loadwise.config.json': shown,
+      }),
     );
     const client = await startServer(context, folders[0], {
       initializationOptions: {},
       clientCapabilities: { workspace: { workspaceFolders: true } },
     });
-    const rule = 'array-repeated-membership';
     const visible = (index: number) => codes(client.diagnostics.get(fileUri(folders[index], 'slow.ts'))).includes(rule);
     await until(() => visible(0), 'first findings', 60_000);
     client.notify('workspace/didChangeWorkspaceFolders', {
@@ -918,7 +924,7 @@ test(
     await scan();
     await until(() => !visible(0) && !visible(1), 'external additions reflected', 60_000);
     fs.unlinkSync(dismissal);
-    fs.unlinkSync(config);
+    fs.writeFileSync(config, shown);
     await scan();
     await until(() => visible(0) && visible(1), 'external removals reflected', 60_000);
   },
@@ -1105,6 +1111,8 @@ test(
     const workspace = createWorkspace(temporaryBase(), 'shop', {
       'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true }, include: ['slow.ts'] }),
       'slow.ts': example,
+      // The rule is hidden by default.
+      'loadwise.config.json': JSON.stringify({ rules: { 'array-repeated-membership': 'warn' } }),
     });
     // On macOS the temporary folder is reached through a /var symlink, and file-system events for the
     // config under that spelling can go unreported for a minute, so the watcher polls the config instead.
@@ -1323,8 +1331,10 @@ const finding = (file: string, ruleId: string, line = 1) => ({ file, line, colum
 
 test('a live editor policy change keeps Vue findings with their selected checker', async (context) => {
   const policy = 'loadwise.config.json';
+  // vue-v-for-missing-key is hidden by default, so each policy shows it.
+  const shown = { 'vue-v-for-missing-key': 'warn' };
   const workspace = createWorkspace(temporaryBase(), 'views', {
-    [policy]: '{"checkers":["perf"]}',
+    [policy]: JSON.stringify({ checkers: ['perf'], rules: shown }),
     'View.vue': '<template><span v-for="item in items" /><img src="icon.png" /></template>',
   });
   const client = await startServer(context, workspace, {
@@ -1344,7 +1354,7 @@ test('a live editor policy change keeps Vue findings with their selected checker
     [['perf'], 'vue-v-for-missing-key'],
   ] as const) {
     const previous = finishes();
-    fs.writeFileSync(path.join(workspace.root, policy), JSON.stringify({ checkers }));
+    fs.writeFileSync(path.join(workspace.root, policy), JSON.stringify({ checkers, rules: shown }));
     client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
     await until(() => finishes() > previous, checkers.join(',') + ' rescan', rescanTimeoutMs);
     assert.equal(current(), expected, client.logs().join('\n'));

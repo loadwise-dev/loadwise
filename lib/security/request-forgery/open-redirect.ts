@@ -23,8 +23,17 @@ import { isUnshadowedGlobal, staticPropertyName } from '../../shared/analysis/as
 import { isGuardedByCondition } from '../taint/guards.js';
 import { trustedBindingAt, withBindingGuidance } from '../trusted-bindings.js';
 import { isUrlConstructor } from '../taint/url-parts.js';
-import { step } from '../taint/trace-nodes.js';
+import { fixesUrlHost } from '../taint/url-concatenation.js';
+import { isThirdPartyControllable } from '../taint/sources.js';
 import { queryOnlyRedirect } from './open-redirect-query.js';
+import { requestDecidesTarget } from './open-redirect-host-lead.js';
+import {
+  isOwnRoutePath,
+  isPathOnRequestOrigin,
+  requestPathLabel,
+  requestPathStartsOnSite,
+  usesRequestPathBinding,
+} from './open-redirect-request-path.js';
 import { isParsedHostAllowlisted } from './parsed-host-guard.js';
 import { frameworkRedirectTarget } from './open-redirect-frameworks.js';
 import type {
@@ -55,7 +64,12 @@ const basedParseReason =
   "Host checked after resolving against a base; a scheme-only target like `https:evil.com` keeps that host only on a page served over the base's scheme; confirm, or redirect to the parsed `href`.";
 const namedValidationReason =
   'The target went through a validation helper (named like valid/allow/safe/trusted/site-url/resolve-redirect) before the redirect; confirm it rejects other hosts.';
-const requestPathLabel = /\.(?:path|pathname|originalUrl)$/;
+// CodeQL's third-party-controllable input: a link or a cross-site form chooses it for the visitor.
+const confirmedDetails = {
+  confidence: 'confirmed' as const,
+  confidenceReason:
+    "The target comes from the request's URL, query, route parameters or body, which a link or form on another site chooses, and no check Loadwise recognises clears it before the redirect.",
+};
 // A helper whose name says it validates or allowlists, such as `isValidReturnTo` or
 // `resolveLoginRedirect`.
 const validationName = /valid|allow|safe|trusted|siteurl|sameorigin|resolve\w*redirect/i;
@@ -139,10 +153,6 @@ function nestRedirectTarget(statement: ReturnStatement, context: SecurityRuleCon
   return decorated ? propertyValue(value, 'url') : undefined;
 }
 
-// A path that starts with one `/` and a literal character that is not `/` or `\` cannot leave the
-// site. A relative path such as `original?` also stays on the site: a scheme would need a `:`
-// before the first separator.
-const fixedPathStart = /^(?:\/[^/\\\t\r\n]|[^:/\\?#\s][^:/\\?#]*[/?#])/;
 // URL parsing discards tabs and line breaks before interpreting leading slashes.
 function stripsPathPrefix(pattern: string) {
   const match = /^\/\^\[((?:\\[\\/trns]|\/)+)\]\+\/[dgimsuy]*$/.exec(pattern);
@@ -166,9 +176,9 @@ function stripsLeadingSlashes(node: Expression) {
 // A fixed path segment or a slash followed by a path with all leading separators removed.
 function startsWithFixedPath(node: Expression, context: SecurityRuleContext): boolean {
   const value = strip(node);
-  if (ts.isStringLiteralLike(value)) return fixedPathStart.test(value.text);
+  if (ts.isStringLiteralLike(value)) return fixesUrlHost(value.text);
   if (ts.isTemplateExpression(value)) {
-    return fixedPathStart.test(value.head.text) || startsWithFixedConstant(value, context);
+    return fixesUrlHost(value.head.text) || startsWithFixedConstant(value, context);
   }
   if (!ts.isBinaryExpression(value) || value.operatorToken.kind !== ts.SyntaxKind.PlusToken) return false;
   const left = strip(value.left);
@@ -193,7 +203,7 @@ function startsWithFixedConstant(template: TemplateExpression, context: Security
   const literal = initializer && strip(initializer);
   if (!literal || !ts.isStringLiteralLike(literal)) return false;
   const prefix = literal.text + template.templateSpans[0].literal.text;
-  if (fixedPathStart.test(prefix)) return true;
+  if (fixesUrlHost(prefix)) return true;
   if (/^[a-z][a-z\d+.-]*:\/[^/\\\s]/i.test(prefix) && URL.canParse(prefix) && new URL(prefix).host === '') return true;
   const authority = /^[a-z][a-z\d+.-]*:\/\/(.*)$/is.exec(prefix);
   if (!authority || !URL.canParse(prefix)) return false;
@@ -297,40 +307,10 @@ function isPassedToNamedValidator(sink: Node, target: Expression, checker: Check
   );
 }
 
-// Both parts of a split URL have the same source. Only the first binding carries the path.
-function usesRequestPathBinding(trace: Trace): boolean {
-  const source = trace.sourceNode;
-  if (!ts.isPropertyAccessExpression(source) || source.name.text !== 'url' || !ts.isIdentifier(source.expression))
-    return false;
-  const member = source.parent;
-  if (!ts.isPropertyAccessExpression(member) || member.name.text !== 'split') return false;
-  const split = member.parent;
-  if (!ts.isCallExpression(split) || split.expression !== member) return false;
-  const [separator] = split.arguments;
-  if (!separator || !ts.isStringLiteralLike(separator) || separator.text !== '?') return false;
-  const declaration = split.parent;
-  if (!ts.isVariableDeclaration(declaration) || !ts.isArrayBindingPattern(declaration.name)) return false;
-  const [first] = declaration.name.elements;
-  if (
-    !first ||
-    !ts.isBindingElement(first) ||
-    !ts.isIdentifier(first.name) ||
-    first.dotDotDotToken ||
-    first.initializer
-  )
-    return false;
-  const origin = step(source);
-  const binding = step(first);
-  const index = trace.steps.findIndex(
-    ({ line, file, text }) => line === origin.line && file === origin.file && text === origin.text,
-  );
-  const next = trace.steps[index + 1];
-  return index >= 0 && next?.line === binding.line && next.file === binding.file && next.text === binding.text;
-}
-
 function contextualReasonFor(node: Node, target: Expression, trace: Trace, context: SecurityRuleContext) {
   if (isPassedToNamedValidator(node, target, context.checker)) return namedValidationReason;
-  if (requestPathLabel.test(trace.label)) return requestPathReason;
+  if (requestPathLabel.test(trace.label) && requestPathStartsOnSite(node, target, trace, context))
+    return requestPathReason;
 }
 
 const originFields = new Set(['origin', 'hostname', 'host']);
@@ -482,6 +462,7 @@ function wholeTargetTrace(site: Node, target: Expression, context: SecurityRuleC
   const { trace } = control;
   // The victim's browser sends its own Host header, so a host taken from it cannot point elsewhere.
   if (isHostHeader(trace)) return;
+  if (isOwnRoutePath(site, target, trace, context) || isPathOnRequestOrigin(target, context)) return;
   if (
     isRelativeRedirect(site, target, context) ||
     isProjectValidated(site, target, validatedKinds, context) ||
@@ -526,16 +507,22 @@ function reportTarget(node: Node, target: Expression, context: SecurityRuleConte
         : (hopReason(trace) ??
           (refererLabel.test(trace.label) ? refererReason : undefined) ??
           contextualReasonFor(node, target, trace, context));
+  const predicate = configuredPredicate(node, target, context);
   const guidance = withBindingGuidance(
     message(trace.label),
-    configuredPredicate(node, target, context),
+    predicate,
     'is checked before this redirect. Verify that it rejects destinations outside the allowed origins.',
   );
   const advice =
     !reason && usesRequestPathBinding(trace)
       ? `${guidance} Removing the query string does not constrain the redirect origin.`
       : guidance;
-  context.report(node, ruleId, advice, reason, { taint: trace });
+  // Decided from the source and the configured predicate alone: the settings withdraw it while a
+  // contextual reason remains, so a reason a later stage clears does not lose it. A configured
+  // predicate checks the target, so the site is not proven open. Request data that only selects a stored record, or
+  // that follows a stored value in the target, does not choose the site.
+  const confirmed = !predicate && isThirdPartyControllable(trace) && requestDecidesTarget(target, context);
+  context.report(node, ruleId, advice, reason, confirmed ? { taint: trace, ...confirmedDetails } : { taint: trace });
 }
 
 function checkRedirectCall(call: CallExpression, context: SecurityRuleContext) {

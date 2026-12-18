@@ -1,0 +1,533 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/web/src/features/poll/invite/components/invite-open-recorder.tsx",
+    "line": 33,
+    "code": "528d151c0f88",
+    "verdict": "fp",
+    "note": "The listener is registered with an AbortController signal and the effect returns () => controller.abort() (line 52), which removes every listener."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/translations/src/posts.ts",
+    "line": 281,
+    "code": "be02f5e5b62c",
+    "verdict": "fp",
+    "note": "The stringify at line 281 runs once per locale to write a small lock file, not per item in a hot loop; it is a CLI translation script."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/translations/src/posts.ts",
+    "line": 162,
+    "code": "b97f134894fd",
+    "verdict": "fp",
+    "note": "existsSync in posts.ts:162 runs once at the start of a developer CLI that translates posts; there is no server event loop to block."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/database/prisma/migrations/20251202151504_better_auth_joins/migration.sql",
+    "line": 14,
+    "code": "72241d0d83f8",
+    "verdict": "tp",
+    "note": "Schema user.prisma:134 declares @@index([identifier]) next to @unique on identifier, and the migration creates both verifications_identifier_key and _idx on the same column, so the plain index only adds write cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/web/src/lib/datetime/format.ts",
+    "line": 86,
+    "code": "f0485aeca0a2",
+    "verdict": "fp",
+    "note": "Map is keyed by locale|zone with IANA zones validated by Intl (invalid ones throw before caching), so it is capped at locales x zones, a few thousand tiny formatter objects at most."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/ui/src/event-calendar/event-calendar-month-view.tsx",
+    "line": 265,
+    "code": "9838fb83e125",
+    "verdict": "tp",
+    "note": "Provider value {view: \"month\"} is a constant literal re-created each render, so every consumer of the calendar view context re-renders with the large month grid; a module constant fixes it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/translations/src/posts.ts",
+    "line": 236,
+    "code": "a2c9e7c7ce73",
+    "verdict": "fp",
+    "note": "mkdirSync runs inside the CLI translation worker (posts.ts:236) for a one-off dev script; blocking calls on a few files have no measurable effect."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/database/prisma/migrations/20260514165732_migrate_hash_indexes_to_btree_small_tables/migration.sql",
+    "line": 47,
+    "code": "59da1153ddfa",
+    "verdict": "tp",
+    "note": "scheduled_events_space_id_idx(space_id) is a leading prefix of scheduled_events_space_id_status_start_idx added in migration 20260703161929, so the single-column index is redundant write overhead."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/web/src/lib/datetime/format.ts",
+    "line": 58,
+    "code": "a856600ea4ac",
+    "verdict": "fp",
+    "note": "Key is locale plus the options object built from a small fixed set of format options, so the cache is bounded by a handful of combinations."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/src/features/navigation/components/settings-search.tsx",
+    "line": 83,
+    "code": "e5a5c9cb43a7",
+    "verdict": "fp",
+    "note": "Value {open} is small and the only consumers are the search trigger; a render of this provider re-renders few components, so the cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/translations/src/posts.ts",
+    "line": 229,
+    "code": "c5d430b84ef2",
+    "verdict": "fp",
+    "note": "existsSync in the CLI translation worker (posts.ts:229) on a local file; there is no concurrent request load to block."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/database/prisma/migrations/20220511180705_naming_convention_update/migration.sql",
+    "line": 107,
+    "code": "8d716fc12da6",
+    "verdict": "tp",
+    "note": "The 2022 rename (line 47 RENAME User to users) left the old User_email_key unique index in place, and line 107 creates users_email_key on the same column; no migration drops either, so both exist."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/web/src/lib/datetime/locales.ts",
+    "line": 85,
+    "code": "06033c6b1686",
+    "verdict": "fp",
+    "note": "weekdayCache is keyed by locale, a bounded set of supported locales, and each entry holds seven small objects."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/src/features/contact/client.tsx",
+    "line": 65,
+    "code": "5c398095d139",
+    "verdict": "fp",
+    "note": "Value holds isNavigating/groupIds state that change together on navigation; consumers re-render when that state changes anyway, and the subtree is small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/translations/src/posts.ts",
+    "line": 229,
+    "code": "c5d430b84ef2",
+    "verdict": "fp",
+    "note": "readFileSync in the developer-only translation CLI (posts.ts:229); blocking is irrelevant for a script."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "apps/web/src/lib/datetime/locales.ts",
+    "line": 104,
+    "code": "a41347b5cd26",
+    "verdict": "fp",
+    "note": "cache is keyed by locale, a bounded set of supported locales, with a tiny object value."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/web/src/features/navigation/components/command-menu/command-menu.tsx",
+    "line": 521,
+    "code": "e5a5c9cb43a7",
+    "verdict": "fp",
+    "note": "Provider value {open} wraps a few components of the command menu; re-render cost is negligible and the menu is rendered once per layout."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/test-helpers/src/mailpit.ts",
+    "line": 136,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "Test helper against local Mailpit, polled in a retry loop with its own overall timeout (line 134); a hang only affects the e2e test run."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/translations/src/check.ts",
+    "line": 20,
+    "code": "e498405ba5b5",
+    "verdict": "fp",
+    "note": "readObject at check.ts:13 parses the repository's own locale JSON in a CLI check, where throwing on malformed JSON is the desired failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/ui/src/hooks/use-highlighted-code.ts",
+    "line": 23,
+    "code": "8ff16d8b82ea",
+    "verdict": "fp",
+    "note": "The empty catch is intentional: it ignores a failed highlighter load and the code renders unhighlighted, with cancellation handled by the flag at line 27."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "retry-without-backoff",
+    "file": "apps/web/src/features/conferencing/service.ts",
+    "line": 530,
+    "code": "5c9c87dc1600",
+    "verdict": "fp",
+    "note": "The loop is two attempts of a best-effort delete of a Teams check meeting, each with AbortSignal.timeout; the failure is logged at line 547 and nothing depends on speed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/test-helpers/src/mailpit.ts",
+    "line": 61,
+    "code": "e6a5fbe02672",
+    "verdict": "fp",
+    "note": "Test helper hitting local Mailpit in e2e; no production impact, a hung call fails the test run."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/translations/src/locales.ts",
+    "line": 51,
+    "code": "ac05b13797c2",
+    "verdict": "fp",
+    "note": "readMessages parses the repo's own locale files in the translation CLI, so a malformed file should fail loudly."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/src/app/[locale]/(space)/settings/general/components/custom-branding-section.tsx",
+    "line": 82,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "The mutation failure is already surfaced by the global MutationCache onError (trpc/client/provider.tsx:236), so the empty catch only stops the success toast."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/web/src/lib/oauth/providers/microsoft.ts",
+    "line": 101,
+    "code": "5c9c87dc1600",
+    "verdict": "tp",
+    "note": "The Microsoft Graph /me fetch in the OAuth login path has no timeout or signal, so a hung upstream stalls the sign-in request for the undici default."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/src/app/[locale]/(space)/settings/api-keys/components/create-api-key-button.tsx",
+    "line": 165,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Global MutationCache onError (trpc/client/provider.tsx:236) already reports the failure; the catch only skips the reset and navigation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/landing/src/lib/og-image.ts",
+    "line": 29,
+    "code": "bd6aef3f6e94",
+    "verdict": "tp",
+    "note": "Font loading for OG images fetches Google Fonts with no timeout; a hung upstream stalls image rendering, though a caller catches errors and falls back."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/web/src/app/[locale]/(space)/settings/general/components/custom-branding-section.tsx",
+    "line": 90,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "The mutation failure is already surfaced by the global MutationCache onError (trpc/client/provider.tsx:236), so the empty catch only stops the success toast."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "server-action-missing-auth",
+    "file": "apps/web/src/features/auth/actions.ts",
+    "line": 26,
+    "code": "6b3dfad750e7",
+    "verdict": "fp",
+    "note": "setPasswordForUser is a plain helper, not a Server Action; it is only called from setPasswordAction, which uses authActionClient with a rate limit and uses ctx.user."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "open-redirect",
+    "file": "apps/web/src/app/api/unsubscribe/[token]/route.ts",
+    "line": 46,
+    "code": "d7e68453d4de",
+    "verdict": "fp",
+    "note": "The redirect target is a fixed /unsubscribe/<encoded token> path resolved against request.url, so it always stays on the same origin."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 24,
+    "code": "1d749dc8d281",
+    "verdict": "tp",
+    "note": "ncipollo/release-action@v1 is a third-party action on a mutable tag in the release workflow, which holds publish credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/web/src/app/api/unsubscribe/[token]/route.ts",
+    "line": 12,
+    "code": "496451240c6b",
+    "verdict": "fp",
+    "note": "The route is an RFC 8058 one-click unsubscribe authenticated by a signed token and it is not a login endpoint; guessing a signed token is infeasible."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "regex-catastrophic-backtracking",
+    "file": "apps/landing/src/lib/markdown-negotiation.ts",
+    "line": 45,
+    "code": "c6b56b4e53f7",
+    "verdict": "tp",
+    "note": "isHomePath calls pathname.replace(/\\/+$/, \"\") on an attacker-controlled path; a long run of slashes ending in another char is quadratic, though bounded by the max URL length."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "apps/web/src/app/api/storage/[...key]/route.ts",
+    "line": 97,
+    "code": "7fb4d682e607",
+    "verdict": "fp",
+    "note": "This is a PUT of a signed upload URL: the token is an HMAC bound to the key (verifyUploadToken) and is the intended presigned-URL design for self-hosted storage."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "packages/utils/src/encryption.ts",
+    "line": 26,
+    "code": "693b33f0b821",
+    "verdict": "fp",
+    "note": "PBKDF2 here derives an AES key from the server SECRET_PASSWORD env var with a random salt, not a user password hash; the comment cites the OWASP 2024 minimum."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-image.yml",
+    "line": 88,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 is referenced by mutable tag in a workflow that pushes images with registry credentials; pin to a commit SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "packages/utils/src/encryption.ts",
+    "line": 89,
+    "code": "693b33f0b821",
+    "verdict": "fp",
+    "note": "Same key-derivation use as line 26: decrypt re-derives the AES key from the server secret, not a user password hash."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-image.yml",
+    "line": 102,
+    "code": "238e3f79eaa3",
+    "verdict": "tp",
+    "note": "docker/build-push-action@v5 is referenced by mutable tag in the image publishing workflow; pin to a commit SHA."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/docker-image.yml",
+    "line": 75,
+    "code": "bbcce53d4b4d",
+    "verdict": "tp",
+    "note": "docker/metadata-action@v5 is referenced by mutable tag in the image publishing workflow; pin to a commit SHA."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/event-calendar/event-calendar-resource-view.tsx",
+    "line": 386,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The all-day cell div handles pointerdown/click to create events with no role, tabIndex or key handler (onKeyDown only exists in event-calendar-dnd.tsx), so keyboard users cannot create all-day events here."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/src/components/image-upload/image-upload.tsx",
+    "line": 212,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The file input is className=\"hidden\" (display none) and is opened through fileInputRef by a visible button, so it is not exposed to screen readers."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/ui/src/event-calendar/event-calendar-time-grid.tsx",
+    "line": 734,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "The time-grid all-day cell is a div with pointerdown/click slot creation and no keyboard path or role, the same barrier as the resource view."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/src/features/poll/components/invite-by-email-dialog.tsx",
+    "line": 722,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The CSV input is className=\"hidden\" and triggered programmatically from a labelled button, so it is not reachable or announced."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "apps/web/src/features/contact/components/import-contacts-dialog.tsx",
+    "line": 244,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The CSV input is className=\"hidden\" and triggered programmatically from the dialog's import button, so it is not reachable or announced."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/src/lib/chunk-registration-log.ts",
+    "line": 91,
+    "code": "451ff88ee00d",
+    "verdict": "fp",
+    "note": "The cast is globalThis as unknown as ChunkRegistrationGlobal to read a global written by an injected inline script, and the result is checked with Array.isArray at line 94."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web/src/app/[locale]/(space)/(dashboard)/home-page.tsx",
+    "line": 126,
+    "code": "bb52456491b3",
+    "verdict": "tp",
+    "note": "hrefFor in home-page.tsx:126 is identical to hrefFor in components/page-pagination.tsx:38 and could reuse that component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/web/src/features/poll/invite/components/accessible-ballot.tsx",
+    "line": 1,
+    "code": "8907792eb084",
+    "verdict": "tp",
+    "note": "The file is 2155 lines, far beyond the 600 limit, and mixes the ballot's rendering and logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/ui/src/event-calendar/event-calendar-lib.tsx",
+    "line": 298,
+    "code": "708694329d6c",
+    "verdict": "tp",
+    "note": "for cluster, for item, while and if reach four levels in the column-span packing in event-calendar-lib.tsx:298, though a short helper would flatten it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/translations/src/cli.ts",
+    "line": 87,
+    "code": "2956184cda23",
+    "verdict": "fp",
+    "note": "console.error is a startup status line in the translations CLI script (cli.ts), where stderr is the right output."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "apps/web/src/features/poll/mutations.ts",
+    "line": 907,
+    "code": "0d2b6747f972",
+    "verdict": "tp",
+    "note": "The Prisma transaction callback starting at mutations.ts:907 has many branches (about 22) and is hard to test as a single unit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "apps/landing/src/types.ts",
+    "line": 1,
+    "code": "adcb47eadd1c",
+    "verdict": "tp",
+    "note": "apps/landing/src/types.ts is imported nowhere (PropsOf and ReactTag are used only inside it), so it is dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "apps/web/src/features/api-keys/utils.ts",
+    "line": 139,
+    "code": "309077072539",
+    "verdict": "fp",
+    "note": "crypto.scrypt with a callback is already wrapped once in a promise helper (scryptAsync, utils.ts:132), which is the recommended pattern."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "apps/landing/src/components/home/hero-demo/demo-frame.tsx",
+    "line": 13,
+    "code": "0d3bc953c562",
+    "verdict": "tp",
+    "note": "DemoFrame is exported at demo-frame.tsx:13 but no file imports it (other files import only DemoWindow and DemoScreen), so the export is unused."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/web/src/features/webhook/mutations.ts",
+    "line": 122,
+    "code": "7b7270ee5d68",
+    "verdict": "fp",
+    "note": "The double cast at webhook/mutations.ts:122 converts a typed payload object to Prisma.InputJsonObject, the standard way to store typed JSON in Prisma."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/web/src/lib/oauth/providers/google.ts",
+    "line": 74,
+    "code": "e595f3a0be01",
+    "verdict": "tp",
+    "note": "The exchangeCode implementations in google, microsoft and webex are structurally identical wrappers around validateAuthorizationCode and could share a base method."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/web/src/features/poll/data.ts",
+    "line": 1,
+    "code": "75e7159f828f",
+    "verdict": "tp",
+    "note": "data.ts is 1010 lines, over the 600 limit, and mixes many poll data queries."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/translations/src/run.ts",
+    "line": 337,
+    "code": "59e1e18dc4e8",
+    "verdict": "tp",
+    "note": "The loop in run.ts around line 337 nests for, if, if and nested branches to four levels in the report formatter, which could use early continues."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/translations/src/cli.ts",
+    "line": 101,
+    "code": "58b5578d71ed",
+    "verdict": "fp",
+    "note": "console.log prints the final markdown report in the translations CLI, which is its intended output."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/translations/src/check.ts",
+    "line": 34,
+    "code": "b184379dcf2f",
+    "verdict": "tp",
+    "note": "checkLocales at check.ts:34 has about 19 branches over locale files, lock entries and posts, so it is hard to test in pieces."
+  }
+]

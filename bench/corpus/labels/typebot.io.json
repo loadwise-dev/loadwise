@@ -1,0 +1,830 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/variables/src/extractVariablesFromObject.ts",
+    "line": 16,
+    "code": "e070df038214",
+    "verdict": "fp",
+    "note": "Matches come from one stringified block object, so only a handful of variable references; the quadratic copy is negligible at this size."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "packages/prisma/postgresql/migrations/20220218171811_add_unique_constraints/migration.sql",
+    "line": 10,
+    "code": "95b40b9a8f15",
+    "verdict": "tp",
+    "note": "Coupon_pkey is already PRIMARY KEY (\"code\") in 20220214162352_initial_schema/migration.sql:137, so this unique index on the same column is redundant write cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "packages/scripts/src/migrateSubscriptionsToUsageBased.ts",
+    "line": 248,
+    "code": "1a19eb5ca8f3",
+    "verdict": "fp",
+    "note": "One-off migration script whose per-workspace update follows Stripe API calls in the same iteration, so the extra DB round trip is not the cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/forge/blocks/openai/src/handlers/askModelHandler.ts",
+    "line": 233,
+    "code": "2259fbbc7e09",
+    "verdict": "fp",
+    "note": "The stringify is a small error object in a per-function-call map branch, not serialization of growing data."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/bot-engine/src/blocks/logic/script/legacyClientActions.test.ts",
+    "line": 81,
+    "code": "f462cfd3cdd0",
+    "verdict": "fp",
+    "note": "Test file; the JSON round trip deliberately validates the serialized API contract."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "apps/builder/src/features/blocks/integrations/httpRequest/helpers/convertVariablesForTestToVariables.ts",
+    "line": 16,
+    "code": "7b7f620bb033",
+    "verdict": "fp",
+    "note": "variablesForTest is a short user-entered list of test variables, so the rescan is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/variables/src/executeFunction.ts",
+    "line": 96,
+    "code": "42af1e62fd99",
+    "verdict": "fp",
+    "note": "Sequential awaits are the redirect-following loop, each hop depends on the previous response and is capped by a redirect counter."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/embeds/js/src/features/standard/components/Standard.tsx",
+    "line": 42,
+    "code": "819152e4d668",
+    "verdict": "tp",
+    "note": "Standard.tsx onCleanup (line 85) only disconnects the IntersectionObserver; the window message listener added at line 42 is never removed, so remounts stack listeners."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/builder/src/components/StackWithGhostableItems.tsx",
+    "line": 31,
+    "code": "c22f3f38cf4e",
+    "verdict": "fp",
+    "note": "Provider holds three props and re-renders only when they change, over a small subtree, so memoizing the value gains nothing real."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "apps/builder/src/features/typebot/helpers/sanitizers.ts",
+    "line": 111,
+    "code": "65c4c131a5a2",
+    "verdict": "tp",
+    "note": "Two independent prisma.credentials.findFirst lookups (sanitizers.ts:119) are awaited back to back inside the literal and could run with Promise.all."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "apps/viewer/src/pages/_document.tsx",
+    "line": 6,
+    "code": "2214cd080a0b",
+    "verdict": "fp",
+    "note": "/__ENV.js must run synchronously before the app bundles to inject runtime env; async or defer would break it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/builder/src/hooks/useOutsideClick.ts",
+    "line": 36,
+    "code": "3b966461a47e",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup that removes the same pointerdown listener at lines 39-43, so the finding misread the code."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "filter-for-existence",
+    "file": "apps/builder/src/features/blocks/integrations/pixel/components/PixelSettings.tsx",
+    "line": 131,
+    "code": "7213298b6b4c",
+    "verdict": "fp",
+    "note": "pixelObjectProperties is a small static constant array and the filter runs in a render check, so full scan cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "packages/results/src/streamAllResultsToCsv.ts",
+    "line": 136,
+    "code": "908138c258b1",
+    "verdict": "fp",
+    "note": "This is cursor-style batch pagination (take BATCH_SIZE, lastCreatedAt) so the per-iteration query is the intended streaming design."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/forge/blocks/openai/src/handlers/askModelHandler.ts",
+    "line": 245,
+    "code": "2259fbbc7e09",
+    "verdict": "fp",
+    "note": "Small constant-shape error object serialized per failed function call, not a repeated large serialization."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/results/src/streamAllResultsToCsvV2.ts",
+    "line": 103,
+    "code": "00696232676e",
+    "verdict": "fp",
+    "note": "Column ids are bounded by the results table columns (tens), so the find per column is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/embeds/js/src/features/blocks/inputs/payment/components/StripePaymentForm.tsx",
+    "line": 54,
+    "code": "b4fc7444302b",
+    "verdict": "fp",
+    "note": "paymentElement.on(\"ready\") is registered once on an element created in onMount and is destroyed with the Stripe elements instance, so nothing accumulates."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/builder/src/features/graph/providers/GraphDndProvider.tsx",
+    "line": 102,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "Value changes whenever the provider own state changes, which is the only normal cause of re-render, so useMemo would rarely avoid a re-render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "apps/builder/src/pages/_document.tsx",
+    "line": 12,
+    "code": "2214cd080a0b",
+    "verdict": "fp",
+    "note": "/__ENV.js must load synchronously before app scripts to define runtime env, so blocking is intentional."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/landing-page/src/features/homepage/use-cases/UseCases.tsx",
+    "line": 74,
+    "code": "4827765f7007",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at lines 86-90 that clears the interval, so the finding is wrong."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "packages/billing/src/api/handleStripeWebhook.ts",
+    "line": 358,
+    "code": "c8c444fe9fbe",
+    "verdict": "fp",
+    "note": "Each typebot gets a different settings payload built from its own settings (lines 358-366), so the writes cannot be combined into one updateMany."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/results/src/streamAllResultsToCsv.ts",
+    "line": 100,
+    "code": "00696232676e",
+    "verdict": "fp",
+    "note": "Header ids are bounded by the results table columns, so the repeated find is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "apps/builder/src/features/graph/components/nodes/block/BlockNode.tsx",
+    "line": 149,
+    "code": "55244eab79f9",
+    "verdict": "tp",
+    "note": "removeEventListener is passed a fresh arrow function (lines 152-154), so it never matches and the pointerdown listener is never removed."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/ui/src/components/EmojiPicker.tsx",
+    "line": 65,
+    "code": "f47b8855be6e",
+    "verdict": "fp",
+    "note": "The value depends on searchQuery and recentEmojis state, which already change on each re-render of this provider, so memoization would not help."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/ui/src/hooks/useOutsideClick.ts",
+    "line": 40,
+    "code": "3b966461a47e",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup that removes the same pointerdown listener at lines 43-47."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "prisma-query-in-loop",
+    "file": "packages/scripts/src/migrateSubscriptionsToUsageBased.ts",
+    "line": 282,
+    "code": "1a19eb5ca8f3",
+    "verdict": "fp",
+    "note": "One-off migration script; the per-workspace update sits next to Stripe calls and runs rarely, so batching is not worthwhile."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/ai/src/runGenerateVariables.ts",
+    "line": 55,
+    "code": "c78fec727301",
+    "verdict": "fp",
+    "note": "LLM-generated object has a few keys and the workspace variables list is small, so the find per key is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "apps/builder/src/features/user/UserProvider.tsx",
+    "line": 133,
+    "code": "f47b8855be6e",
+    "verdict": "tp",
+    "note": "UserProvider wraps the whole builder and its value includes new function identities each render, so every user-context consumer re-renders on any provider re-render."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "apps/builder/src/components/VideoUploadContent/PexelsPicker.tsx",
+    "line": 289,
+    "code": "b7c8c4f416b7",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup at lines 299-303 that clears the interval, so the finding misread the code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/embeds/js/src/features/blocks/inputs/fileUpload/components/FileUploadForm.tsx",
+    "line": 76,
+    "code": "7dc057b376fe",
+    "verdict": "fp",
+    "note": "startFilesUpload handles upload errors through the uploadFiles result type and a toaster, so there is no meaningful unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/forge/cli/src/index.ts",
+    "line": 297,
+    "code": "47a508e89c7f",
+    "verdict": "fp",
+    "note": "The CLI scaffolder intentionally logs a non-critical formatting failure and finishes, since the generated files are still valid."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/embeds/js/src/features/blocks/integrations/openai/streamChat.ts",
+    "line": 56,
+    "code": "2071eb1bf21f",
+    "verdict": "fp",
+    "note": "The returned recursive call is the same function with its own try/catch, so a rejection is handled by the inner invocation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/config/src/workflowsRpcProtocol.ts",
+    "line": 25,
+    "code": "0a84f06307a6",
+    "verdict": "fp",
+    "note": "This is an Effect HttpClient pipe, not a Node stream pipe; there is no stream error to forward."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "apps/builder/src/features/blocks/logic/typebotLink/api/getLinkedTypebots.ts",
+    "line": 138,
+    "code": "e711e03bb0d5",
+    "verdict": "fp",
+    "note": "The set is the typebots linked from one typebot, small and bounded by the blocks present, so concurrency limiting is unnecessary."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/ui/src/components/IconPicker.tsx",
+    "line": 84,
+    "code": "42f119c27d56",
+    "verdict": "fp",
+    "note": "The value is only written by the app own code (localStorage recent icons), so the parse throws only if the user manually corrupts storage."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "packages/emails/transactional/DefaultBotNotificationEmail.tsx",
+    "line": 40,
+    "code": "d3270f852a92",
+    "verdict": "tp",
+    "note": "The fragment inside the split(\"\\n\").map at line 40 has no key, so React warns and cannot reconcile the list."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/lib/src/s3/uploadFileWithPresignedPostData.ts",
+    "line": 31,
+    "code": "d54845b38804",
+    "verdict": "fp",
+    "note": "Presigned S3 upload of user files of arbitrary size; an overall timeout would abort legitimate slow large uploads."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/forge/blocks/nocodb/src/helpers/linkRelationUpdatesIfAny.ts",
+    "line": 29,
+    "code": "44eae028e281",
+    "verdict": "fp",
+    "note": "The NocoDB table meta endpoint always returns columns and the response is typed via json<TableMetaResponse>, so a missing columns field is not a realistic failure."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/whatsapp/src/getOrUploadMedia.ts",
+    "line": 94,
+    "code": "2e6f4046d608",
+    "verdict": "tp",
+    "note": "insertMediaIdToCache is an async prisma upsert (mediaCache/insertMediaIdToCache.ts) called without await or catch, so a DB error becomes an unhandled rejection in the server."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/forge/cli/src/index.ts",
+    "line": 278,
+    "code": "60f9ecda18e1",
+    "verdict": "fp",
+    "note": "The CLI scaffolder intentionally continues after a failed dependency install and reports it."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/builder/src/features/results/api/handleTriggerSendExportResultsToEmail.ts",
+    "line": 86,
+    "code": "fc876fea7cea",
+    "verdict": "fp",
+    "note": "This is an Effect pipe, not a Node stream pipe; the finding misread the code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/telemetry/src/registerNodeTelemetry.ts",
+    "line": 97,
+    "code": "6053a3cc23d6",
+    "verdict": "fp",
+    "note": "Two shutdown promises with an intentional catch during process exit, so bounded and harmless."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "apps/viewer/src/app/api/v2/sessions/[sessionId]/streamMessage/route.ts",
+    "line": 30,
+    "code": "60d27255f97c",
+    "verdict": "tp",
+    "note": "JSON.parse(body) on a public POST route runs outside any try/catch, so a malformed body throws and returns a 500 instead of a 400."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/builder/src/features/customDomains/api/handleVerifyCustomDomain.ts",
+    "line": 110,
+    "code": "ebc081084aae",
+    "verdict": "tp",
+    "note": "The Vercel verify fetch has no timeout or abort signal inside a request handler, so a slow Vercel API hangs the builder request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/scripts/src/generateWorkspaceSummary.ts",
+    "line": 321,
+    "code": "06638a08f465",
+    "verdict": "fp",
+    "note": "Internal analytics summary script reading PostHog groupidentify events that always carry $group_key and $group_set."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/embeds/js/src/components/ConversationContainer/ChatContainer.tsx",
+    "line": 373,
+    "code": "433d44786865",
+    "verdict": "fp",
+    "note": "saveLogs wraps its work and saveClientLogsQuery catches errors internally (queries/saveClientLogsQuery.ts:16), so no rejection escapes."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/viewer/src/pages/[[...publicId]].tsx",
+    "line": 92,
+    "code": "47a508e89c7f",
+    "verdict": "fp",
+    "note": "getServerSideProps deliberately logs and falls back to returning only the url prop so the page still renders."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "apps/builder/src/features/results/api/handleGetExportJobStatus.ts",
+    "line": 72,
+    "code": "8b35f7a504dc",
+    "verdict": "fp",
+    "note": "This is an Effect pipe, not a Node stream pipe."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/ui/src/components/EmojiPicker.tsx",
+    "line": 53,
+    "code": "43f90b525dd3",
+    "verdict": "fp",
+    "note": "The value is only written by the app own code (recent emojis), so the parse throws only if storage is manually corrupted."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "apps/builder/src/features/customDomains/api/handleVerifyCustomDomain.ts",
+    "line": 78,
+    "code": "ebc081084aae",
+    "verdict": "tp",
+    "note": "The Vercel domain fetch has no timeout or abort signal inside a request handler, so a slow Vercel API hangs the builder request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/scripts/src/generateWorkspaceSummary.ts",
+    "line": 321,
+    "code": "06638a08f465",
+    "verdict": "fp",
+    "note": "Internal analytics summary script reading PostHog groupidentify events that always carry $group_key and $group_set."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/embeds/js/src/components/ConversationContainer/ChatContainer.tsx",
+    "line": 365,
+    "code": "433d44786865",
+    "verdict": "fp",
+    "note": "saveLogs catches errors internally (saveClientLogsQuery.ts:16), so not awaiting it cannot leave an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "apps/builder/src/features/editor/components/BlocksSideBar.tsx",
+    "line": 132,
+    "code": "00d0bbbf8ff5",
+    "verdict": "fp",
+    "note": "Deliberate try/catch around localStorage.setItem for private-mode failures; the lock state still updates in memory."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/lib/src/s3/signedUploadProxy.ts",
+    "line": 150,
+    "code": "130001b90d26",
+    "verdict": "tp",
+    "note": "Readable.from(...).pipe(transform) does not forward a source error (client aborting the upload) to the transform, so putObject can hang waiting on a stream that never ends."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-sign-without-expiry",
+    "file": "apps/builder/src/pages/feedback.tsx",
+    "line": 39,
+    "code": "816a60d417f3",
+    "verdict": "tp",
+    "note": "The Sleekplan SSO token carrying email and id is signed with no exp claim, so a leaked token stays valid forever."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/viewer/src/app/api/uploads/[token]/route.ts",
+    "line": 19,
+    "code": "6ba502a2065c",
+    "verdict": "fp",
+    "note": "This is a signed-token upload proxy, not a login or credential endpoint; the token is unguessable and size limits are enforced."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/embeds/js/src/features/blocks/inputs/time/components/TimeForm.tsx",
+    "line": 37,
+    "code": "819152e4d668",
+    "verdict": "fp",
+    "note": "The handler only accepts setInputValue and submitInput commands from the host page, which cannot be origin-restricted for an embeddable widget."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 40,
+    "code": "10e18c603c6f",
+    "verdict": "tp",
+    "note": "docker/build-push-action runs from the mutable v6 tag in the release job that pushes images with Docker Hub secrets, so a compromised tag could exfiltrate them."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 105,
+    "code": "94f834152f20",
+    "verdict": "fp",
+    "note": "The final stage inherits release-base which sets USER node at Dockerfile:88, so the image does not run as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.example",
+    "line": 2,
+    "code": "40f5f8089572",
+    "verdict": "fp",
+    "note": "Documented placeholder in .env.example whose comment tells users to replace it with their own random string."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-sign-without-expiry",
+    "file": "packages/forge/blocks/zendesk/src/handlers.ts",
+    "line": 16,
+    "code": "b1874499effd",
+    "verdict": "tp",
+    "note": "The Zendesk user JWT is signed with no exp, so a leaked token authenticates that user forever."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "apps/builder/src/app/api/uploads/[token]/route.ts",
+    "line": 19,
+    "code": "6ba502a2065c",
+    "verdict": "fp",
+    "note": "This is a signed-token upload proxy, not a login or credential endpoint; the token is unguessable and size limits are enforced."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/embeds/js/src/features/blocks/inputs/phone/components/PhoneInput.tsx",
+    "line": 100,
+    "code": "819152e4d668",
+    "verdict": "fp",
+    "note": "The handler only accepts setInputValue and submitInput commands from the host page, which cannot be origin-restricted for an embeddable widget."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 143,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action is a third-party action pinned to the mutable v3 tag inside the release workflow that handles registry secrets."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.dev.example",
+    "line": 13,
+    "code": "8dc6626a33bd",
+    "verdict": "tp",
+    "note": "GITHUB_CLIENT_SECRET is a 40-char hex value next to a concrete client id, which looks like a real GitHub OAuth app secret rather than a placeholder."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-sign-without-expiry",
+    "file": "packages/forge/blocks/zendesk/src/handlers.ts",
+    "line": 28,
+    "code": "b1874499effd",
+    "verdict": "tp",
+    "note": "The Zendesk user JWT is signed with no exp, so a leaked token authenticates that user forever."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/embeds/js/src/features/standard/components/Standard.tsx",
+    "line": 42,
+    "code": "819152e4d668",
+    "verdict": "fp",
+    "note": "The handler only applies prefilled data and launch commands from the host page, which cannot be origin-restricted for an embeddable widget."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/publish-typebot-js.yml",
+    "line": 25,
+    "code": "8335025adb91",
+    "verdict": "tp",
+    "note": "oven-sh/setup-bun@v2 is a mutable tag in the workflow that publishes the npm package, so a compromised tag could steal the publish token."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": ".env.dev.example",
+    "line": 1,
+    "code": "69862c7989c8",
+    "verdict": "fp",
+    "note": "Local-development example value for a localhost stack, not a production credential."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "jwt-sign-without-expiry",
+    "file": "apps/builder/src/pages/feedback/[feedbackId].ts",
+    "line": 40,
+    "code": "816a60d417f3",
+    "verdict": "tp",
+    "note": "The Sleekplan SSO token carrying email and id is signed with no exp claim, so a leaked token stays valid forever."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/embeds/js/src/features/blocks/inputs/number/components/NumberInput.tsx",
+    "line": 60,
+    "code": "819152e4d668",
+    "verdict": "fp",
+    "note": "The handler only accepts setInputValue and submitInput commands from the host page, which cannot be origin-restricted for an embeddable widget."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 90,
+    "code": "611c8ff17a19",
+    "verdict": "tp",
+    "note": "docker/login-action@v2 is an old mutable tag that receives the Docker Hub username and password secrets."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/embeds/js/src/features/blocks/inputs/time/components/TimeForm.tsx",
+    "line": 57,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The time input has no label, aria-label or aria-labelledby, so screen readers cannot say what to enter."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/builder/src/features/results/components/table/Row.tsx",
+    "line": 25,
+    "code": "06f66cac9017",
+    "verdict": "tp",
+    "note": "The row click only reveals the expand button, which is otherwise hover-driven, so keyboard users cannot reach it from a plain tr."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-link-text-not-descriptive",
+    "file": "packages/emails/transactional/ResultsExportLinkEmail.tsx",
+    "line": 29,
+    "code": "006b8b2bc58b",
+    "verdict": "tp",
+    "note": "The export email link text is just \"here\", which is not descriptive out of context."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/embeds/js/src/features/blocks/inputs/phone/components/PhoneInput.tsx",
+    "line": 132,
+    "code": "44f21f45edc1",
+    "verdict": "tp",
+    "note": "The country select is an invisible overlay (opacity-0) with no aria-label, so assistive tech announces an unnamed combobox."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "apps/builder/src/features/graph/components/nodes/item/ItemNodesList.tsx",
+    "line": 144,
+    "code": "d0d5392cf2a7",
+    "verdict": "fp",
+    "note": "The wrapper div only stops click propagation inside the graph surface and carries explained biome-ignore comments; it has no interactive behaviour."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "apps/builder/src/app/api/[[...rest]]/route.ts",
+    "line": 25,
+    "code": "e45b8fcadbb4",
+    "verdict": "fp",
+    "note": "console.error inside the oRPC onError interceptor is the repo-wide server error logging convention and carries the full error object."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/bot-engine/src/continueBotFlow.ts",
+    "line": 1,
+    "code": "f81d9ed8f25c",
+    "verdict": "tp",
+    "note": "continueBotFlow.ts has 724 lines of code mixing reply parsing, validation and block processing in one module."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/embeds/js/src/features/popup/components/Popup.tsx",
+    "line": 34,
+    "code": "11952e68befc",
+    "verdict": "tp",
+    "note": "The Solid component context argument is typed any although only element is read, so it could be typed as an HTMLElement."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/forge/blocks/openai/src/helpers/splitUserTextMessageIntoOpenAIBlocks.ts",
+    "line": 29,
+    "code": "3176bbc54417",
+    "verdict": "tp",
+    "note": "Five nested levels (for, if, for, try, catch, if) in a helper that also does fetching and logging; the HTTPError branch can be extracted."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/builder/src/features/publish/components/deploy/dialogs/nextjs/NextjsBubbleSnippet.tsx",
+    "line": 8,
+    "code": "797eaa4d9860",
+    "verdict": "fp",
+    "note": "Sibling snippet components differ in their generated template string and props, so sharing code would add indirection for a trivial gain."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/scripts/src/helpers/cleanArchivedData.ts",
+    "line": 115,
+    "code": "bdb2817a7a07",
+    "verdict": "tp",
+    "note": "The bare @ts-expect-error at cleanArchivedData.ts:115 hides a type mismatch on archiveResults with no reason recorded."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/whatsapp/src/convertInputToWhatsAppMessage.ts",
+    "line": 24,
+    "code": "ff8baf6e9411",
+    "verdict": "tp",
+    "note": "convertInputToWhatsAppMessages branches on many input types and options in one function, which is genuinely hard to test."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/lib/src/s3/S3UploadClient.ts",
+    "line": 100,
+    "code": "6ea327977c2d",
+    "verdict": "fp",
+    "note": "The cast bridges Effect Stream.toReadableStream to Node Readable.fromWeb, whose web stream types are incompatible; a narrow interop cast."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "apps/builder/src/app/api/v2/sessions/[sessionId]/streamMessage/route.ts",
+    "line": 25,
+    "code": "d5555791d277",
+    "verdict": "fp",
+    "note": "console.error logs the stream failure with message, status and context, matching the repo server logging convention."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "apps/landing-page/src/features/blog/components/HtmlFormGenerator.tsx",
+    "line": 1,
+    "code": "3eba01595611",
+    "verdict": "fp",
+    "note": "At 615 lines it is barely over the limit and is a cohesive single-purpose form generator component."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "apps/builder/src/features/forge/components/zodLayouts/ZodObjectLayout.tsx",
+    "line": 21,
+    "code": "314067ffeab8",
+    "verdict": "tp",
+    "note": "ZodObjectLayout props use any for data and onDataChange, losing type checking for every nested layout, where unknown or Record would work."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/whatsapp/src/forwardWhatsAppWebhooks.ts",
+    "line": 176,
+    "code": "f6d66a27f00c",
+    "verdict": "fp",
+    "note": "Flat traversal of a fixed WhatsApp webhook payload with the inner check already inverted into continue; the nesting is the payload shape."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "apps/builder/src/features/forge/components/zodLayouts/getDiscriminatedUnionOptionsMap.ts",
+    "line": 5,
+    "code": "93136663eda3",
+    "verdict": "fp",
+    "note": "unwrapSchema intentionally differs from getZodInnerSchema by not merging layout meta, so it is not an identical duplicate."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/bot-engine/src/continueBotFlow.ts",
+    "line": 341,
+    "code": "81a79e895953",
+    "verdict": "tp",
+    "note": "processNonInputBlock has many branches for reply type, block type and variable handling in one function, with complexity 19."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "apps/viewer/src/pages/[[...publicId]].tsx",
+    "line": 38,
+    "code": "add13f0d3e55",
+    "verdict": "fp",
+    "note": "Casting the Node socket to read encrypted is the standard idiom for TLS detection in Next getServerSideProps."
+  }
+]

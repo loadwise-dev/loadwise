@@ -588,3 +588,32 @@ test('finds query credentials through proven handlers and stable request aliases
     [33, false],
   ]);
 });
+
+test('a Meta Graph API call with the documented access_token query is contextual, other hosts are not', () => {
+  const graph = findingsOf(
+    ruleId,
+    [header, 'fetch(`https://graph.threads.net/v1.0/me?access_token=${accessToken}`);'].join('\n'),
+  );
+  assert.equal(graph.length, 1);
+  assert.ok(graph[0].contextualReason);
+  const other = findingsOf(
+    ruleId,
+    [header, 'fetch(`https://api.example.com/me?access_token=${accessToken}`);'].join('\n'),
+  );
+  assert.equal(other.length, 1);
+  assert.equal(other[0].contextualReason, undefined);
+});
+
+test('a token read in a file-route export named for an invite or confirmation is a link token', () => {
+  const lines = [
+    header,
+    "export async function GET(req: Request) { return new URL(req.url).searchParams.get('token'); }",
+  ];
+  assert.deepEqual(flagsInFile('routes/invite-accept.ts', lines), [[6, true]]);
+  assert.deepEqual(flagsInFile('routes/download.ts', lines), [[6, false]]);
+});
+
+test('the file name does not describe a handler with its own route in a controller file', () => {
+  const lines = [header, "app.get('/x', (req, res) => { res.send(new URL(req.url).searchParams.get('token')); });"];
+  assert.deepEqual(flagsInFile('verification.controller.ts', lines), [[6, false]]);
+});

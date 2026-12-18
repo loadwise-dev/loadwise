@@ -1,0 +1,1661 @@
+{
+  "repo": "rallly",
+  "commit": "3eb3a9700163a27b1b2514723786a058df1b74cc",
+  "checker": "maint",
+  "status": "complete",
+  "skippedFiles": 0,
+  "findings": [
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/translations/src/check.ts",
+      "lineHash": "8193012c84ba",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/translations/src/run.ts",
+      "lineHash": "59e1e18dc4e8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/translations/src/validate.ts",
+      "lineHash": "2dfec1408185",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/ui/src/event-calendar/event-calendar-lib.tsx",
+      "lineHash": "708694329d6c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/ui/src/event-calendar/event-calendar-lib.tsx",
+      "lineHash": "b941fcd188c2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/ui/src/event-calendar/event-calendar-recurrence.tsx",
+      "lineHash": "7b541b84fd6c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "deep-control-flow",
+      "file": "packages/ui/src/event-calendar/event-calendar-time-grid.tsx",
+      "lineHash": "9ca65d8736db",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "apps/web/scripts/generate-openapi.ts",
+      "lineHash": "74ae29534bf4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "7b7270ee5d68",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "7b7270ee5d68",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "apps/web/src/lib/chunk-registration-log.ts",
+      "lineHash": "451ff88ee00d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "apps/web/src/lib/chunk-registration-log.ts",
+      "lineHash": "451ff88ee00d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "double-type-assertion",
+      "file": "packages/database/src/client.ts",
+      "lineHash": "aa23173cda64",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/landing/src/app/[locale]/(main)/pricing/pricing-controls.tsx",
+      "lineHash": "8ea9427fbe8f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/landing/src/components/home/how-it-works/demo-cursor.tsx",
+      "lineHash": "0a874a3fbd81",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/landing/src/components/home/how-it-works/press-button.tsx",
+      "lineHash": "81a03e4591d1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/landing/src/components/tools/time-zone-planner/how-to-illustrations.tsx",
+      "lineHash": "0b282b71684f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/web/src/app/[locale]/(space)/(dashboard)/home-page.tsx",
+      "lineHash": "bb52456491b3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/web/src/features/billing/webhook/mutations.ts",
+      "lineHash": "ec69aec6af0a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/web/src/lib/cache/index.ts",
+      "lineHash": "ae78c3e814a3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/web/src/lib/oauth/providers/google.ts",
+      "lineHash": "e595f3a0be01",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/web/src/lib/oauth/providers/webex.ts",
+      "lineHash": "ad7d00506689",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "apps/web/tests/member-removal-content.spec.ts",
+      "lineHash": "da3cbe00a4ca",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/posthog/src/scripts/backfill-space-type.ts",
+      "lineHash": "b59cd2c6210d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "duplicate-implementation",
+      "file": "packages/screenshots/capture/blog-free-finalizing.spec.ts",
+      "lineHash": "93eaa5cf32f9",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "apps/web/src/features/calendars/types.ts",
+      "lineHash": "5976076253bf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "apps/web/src/lib/oauth/providers/base.ts",
+      "lineHash": "cc2d0c43fa47",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "apps/web/src/lib/utils/get-value-by-path.ts",
+      "lineHash": "c83ad3c6ca1e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/ui/src/event-calendar/event-calendar-event.tsx",
+      "lineHash": "b0c2e1e5c611",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/ui/src/event-calendar/event-calendar.tsx",
+      "lineHash": "749cc29c972e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/ui/src/event-calendar/event-calendar.tsx",
+      "lineHash": "9484752d55bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "explicit-any",
+      "file": "packages/ui/src/event-calendar/event-calendar.tsx",
+      "lineHash": "faad7301a6e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/app/[locale]/(auth)/login/components/login-email-form.tsx",
+      "lineHash": "1dd5df8d00a6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/app/[locale]/(space)/settings/billing/components/pro-plan-card.tsx",
+      "lineHash": "b5886ea353f2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/app/[locale]/invite/[urlId]/page.tsx",
+      "lineHash": "99f9800c1d0e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/features/billing/utils.ts",
+      "lineHash": "9ea564f6efce",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/features/poll/components/invite-by-email-dialog.tsx",
+      "lineHash": "706e8e2b61da",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/features/poll/invite/components/accessible-ballot.tsx",
+      "lineHash": "4b4eafa708ff",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/features/poll/invite/components/accessible-ballot.tsx",
+      "lineHash": "e231b3c7c405",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/features/poll/mutations.ts",
+      "lineHash": "0d2b6747f972",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "apps/web/src/features/poll/mutations.ts",
+      "lineHash": "b0b5e4f3aaae",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/billing/src/scripts/cleanup-portal-configurations.ts",
+      "lineHash": "3d0228d7e72d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/billing/src/scripts/invoice-pending-prorations.ts",
+      "lineHash": "49993ffeb6cb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/database/prisma/seed/activity.ts",
+      "lineHash": "3a096e86f9bd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/translations/src/check.ts",
+      "lineHash": "b184379dcf2f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/translations/src/validate.ts",
+      "lineHash": "fde46d033f4d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/ui/src/event-calendar/event-calendar-dnd.tsx",
+      "lineHash": "a3a0564cc476",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/ui/src/event-calendar/event-calendar-event.tsx",
+      "lineHash": "d1c05b7cd6f3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "high-branch-complexity",
+      "file": "packages/ui/src/event-calendar/event-calendar-recurrence.tsx",
+      "lineHash": "80224fdc5fd2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/landing/src/app/[locale]/(main)/pricing/page.tsx",
+      "lineHash": "74d2ec021686",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/landing/src/app/[locale]/(main)/tools/time-zone-meeting-planner/page.tsx",
+      "lineHash": "74d2ec021686",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/app/[locale]/(space)/(dashboard)/polls/[pollId]/components/poll-activity.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/app/[locale]/(space)/(dashboard)/polls/[pollId]/components/poll-results.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/app/api/v1/[...route]/route.ts",
+      "lineHash": "703afc5d760b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/app/api/v1/schemas.ts",
+      "lineHash": "88e40a15149e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/features/poll/components/invite-by-email-dialog.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/features/poll/data.ts",
+      "lineHash": "75e7159f828f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/features/poll/invite/components/accessible-ballot.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/features/poll/mutations.ts",
+      "lineHash": "75e7159f828f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/features/poll/participant/actions.ts",
+      "lineHash": "ef7859b7e71e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/features/poll/schedule/mutations.ts",
+      "lineHash": "75e7159f828f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "apps/web/src/lib/auth.ts",
+      "lineHash": "6512bad20851",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/database/prisma/seed/data.ts",
+      "lineHash": "00a264ec3b88",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/ui/src/event-calendar/event-calendar-dnd.tsx",
+      "lineHash": "f4ff3aca8365",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/ui/src/event-calendar/event-calendar-month-view.tsx",
+      "lineHash": "426a6927c978",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/ui/src/event-calendar/event-calendar-resource-view.tsx",
+      "lineHash": "7eb1bb40d1bd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/ui/src/event-calendar/event-calendar-time-grid.tsx",
+      "lineHash": "b205d4c44c7f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/ui/src/event-calendar/event-calendar.tsx",
+      "lineHash": "c3625cae040c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "large-module",
+      "file": "packages/ui/src/sidebar.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "node-callback-api",
+      "file": "apps/web/src/features/api-keys/utils.ts",
+      "lineHash": "309077072539",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "apps/web/src/features/licensing/mutations.test.ts",
+      "lineHash": "75e85aef04ee",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "then-chain-in-async",
+      "file": "apps/web/src/features/poll/schedule/mutations.ts",
+      "lineHash": "6cd121a3e2e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "apps/landing/src/types.ts",
+      "lineHash": "adcb47eadd1c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "apps/web/src/components/animated-height.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "apps/web/src/components/date-icon.tsx",
+      "lineHash": "a7881c8636ae",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "apps/web/src/components/pill-variants.ts",
+      "lineHash": "2f194c3ef6f6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "apps/web/src/features/poll/components/vote-options.tsx",
+      "lineHash": "8907792eb084",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unreferenced-file",
+      "file": "apps/web/src/lib/flash/server.ts",
+      "lineHash": "75e7159f828f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/error-page.tsx",
+      "lineHash": "68e2f3b584fb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/home/hero-demo/demo-frame.tsx",
+      "lineHash": "0d3bc953c562",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/home/how-it-works/motion.ts",
+      "lineHash": "766a394c7e6e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/tools/time-zone-planner/cities.ts",
+      "lineHash": "ba4bf8d70c05",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/tools/time-zone-planner/state.ts",
+      "lineHash": "67606f00bee7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/tools/time-zone-planner/state.ts",
+      "lineHash": "cd0779396b0e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/tools/time-zone-planner/time.ts",
+      "lineHash": "d670e80ebf63",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/components/tools/time-zone-planner/time.ts",
+      "lineHash": "f051f554d8bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/i18n/settings.ts",
+      "lineHash": "11768e3a7209",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/i18n/settings.ts",
+      "lineHash": "5560f49a609d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/lib/api.ts",
+      "lineHash": "a7e37550a83e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/lib/currency.ts",
+      "lineHash": "72c7e4511fa7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/landing/src/proxy.ts",
+      "lineHash": "99ce29edfbbf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/date-card.tsx",
+      "lineHash": "b8cd03df005f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/environment.tsx",
+      "lineHash": "0b09262208af",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/list-selection.tsx",
+      "lineHash": "bccb37eb9eaf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/modal/modal-provider.tsx",
+      "lineHash": "0efb6461f048",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-icons.tsx",
+      "lineHash": "2c3785b6051c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-icons.tsx",
+      "lineHash": "b644a424bfd6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-icons.tsx",
+      "lineHash": "c17a29542bf7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-icons.tsx",
+      "lineHash": "cb74e654c5cc",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-icons.tsx",
+      "lineHash": "d6fc81bf3db7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-icons.tsx",
+      "lineHash": "ddca813846d4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "3a46406206f2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "519d0be96bf2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "53968458d615",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "79220eb1e00f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "88073e19c28f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "af383b388303",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/components/page-layout.tsx",
+      "lineHash": "e07bbabb8ab4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/activity/schema.ts",
+      "lineHash": "1128b1087abd",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/activity/schema.ts",
+      "lineHash": "d91834e8d6e1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/api-keys/ability.ts",
+      "lineHash": "56f14e4879e7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/billing/client.tsx",
+      "lineHash": "43b731828016",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/billing/mutations.ts",
+      "lineHash": "1eb8b390209b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/billing/mutations.ts",
+      "lineHash": "60fa162de465",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/billing/mutations.ts",
+      "lineHash": "c44dcab4c340",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/contact/data.ts",
+      "lineHash": "6030bf808ad4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/contact/loaders.ts",
+      "lineHash": "81e76209e8e4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/credentials/schema.ts",
+      "lineHash": "0735a13504c4",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/credentials/schema.ts",
+      "lineHash": "927460234b48",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/credentials/schema.ts",
+      "lineHash": "b2c45d3604c2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "33fe2ac8eaa1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "a8e6f53cb70f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "ae6919b1a2ce",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "bffebc3b994f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "caebeaa312ad",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "de4f400e370a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/email-queue/mutations.ts",
+      "lineHash": "deefab699d99",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/event-types/schema.ts",
+      "lineHash": "9349213290d1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/feedback/schema.ts",
+      "lineHash": "8d1fa0300d2f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/instance-settings/schema.ts",
+      "lineHash": "b4eb33648a37",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/instance-settings/schema.ts",
+      "lineHash": "cd796cc1a214",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/data.ts",
+      "lineHash": "090b371129ed",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/data.ts",
+      "lineHash": "2368ff142ed5",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/schema.ts",
+      "lineHash": "06a2a5cf72ec",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/schema.ts",
+      "lineHash": "1132e7123d0f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/schema.ts",
+      "lineHash": "83d6da83655e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/schema.ts",
+      "lineHash": "a6b056ac1d83",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/licensing/utils.ts",
+      "lineHash": "0f2a4cff89bb",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/moderation/mutations.ts",
+      "lineHash": "d7babb5a2ce2",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/navigation/client.tsx",
+      "lineHash": "0d08cddace41",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/navigation/client.tsx",
+      "lineHash": "1641112ce78e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/navigation/client.tsx",
+      "lineHash": "d2ea7010eb05",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/desktop-poll/participant-row-form.tsx",
+      "lineHash": "9ac117cd63c7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/desktop-poll/participant-row.tsx",
+      "lineHash": "32770ba45f50",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/desktop-poll/participant-row.tsx",
+      "lineHash": "918f4dec5bde",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/event-card.tsx",
+      "lineHash": "eb33c3702780",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/event-meta.tsx",
+      "lineHash": "6178b7b1ae6f",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/event-meta.tsx",
+      "lineHash": "922865455132",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/event-meta.tsx",
+      "lineHash": "b15c13bb43f7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/finalize-poll-dialog.tsx",
+      "lineHash": "e28bc3d72cc3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/forms/poll-options-form/date-navigation-toolbar.tsx",
+      "lineHash": "590657ed2750",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/forms/poll-options-form/month-calendar/time-picker.tsx",
+      "lineHash": "58f5eadcd393",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/forms/types.ts",
+      "lineHash": "4947ce8a350b",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/mobile-poll/date-option.tsx",
+      "lineHash": "014a185becbd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/mobile-poll/grouped-options.tsx",
+      "lineHash": "633e7ce6fa15",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/mobile-poll/poll-options.tsx",
+      "lineHash": "5d037037f87f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/mobile-poll/time-slot-option.tsx",
+      "lineHash": "4f7d32c9de69",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/participant-dropdown.tsx",
+      "lineHash": "36b087f58ddf",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/poll-context.tsx",
+      "lineHash": "29c0c9d775ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/score-summary.tsx",
+      "lineHash": "def230623f9d",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/truncated-linkify.tsx",
+      "lineHash": "c8658ee32738",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/types.ts",
+      "lineHash": "f17f0fd939e6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/visibility.tsx",
+      "lineHash": "724456dbfb6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/visibility.tsx",
+      "lineHash": "b4c916040dd7",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/vote-breakdown-dialog.tsx",
+      "lineHash": "56b1681d4e34",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/vote-selector.tsx",
+      "lineHash": "176e42c7f97e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/vote-selector.tsx",
+      "lineHash": "662743972962",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/voting-footer.tsx",
+      "lineHash": "3608cdd13aea",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/voting-footer.tsx",
+      "lineHash": "75afb38566f1",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/components/voting-footer.tsx",
+      "lineHash": "8ef835d1e4c1",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/invite/client.tsx",
+      "lineHash": "8b10d80fdefb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/invite/client.tsx",
+      "lineHash": "b10f6c5079ac",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/invite/components/ballot-breakdown.tsx",
+      "lineHash": "794dd9a85f6a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/invite/components/ballot-pill.tsx",
+      "lineHash": "39d63be8fd27",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/loaders.ts",
+      "lineHash": "a5f3f6a5126c",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/loaders.ts",
+      "lineHash": "bd3b7110bf81",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/mutations.ts",
+      "lineHash": "6fc4626a98e9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/participant/schema.ts",
+      "lineHash": "1b505982edf8",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/poll/vote/loaders.ts",
+      "lineHash": "1c1bebf4dc48",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/scheduled-event/data.ts",
+      "lineHash": "183d087a240c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/scheduled-event/data.ts",
+      "lineHash": "922e3593cd7f",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/scheduled-event/data.ts",
+      "lineHash": "a87260131d21",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/scheduled-event/data.ts",
+      "lineHash": "be6f9626c750",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/ability.ts",
+      "lineHash": "99b086502ed4",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/components/space-tier.tsx",
+      "lineHash": "44361418f8f0",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/member/ability.ts",
+      "lineHash": "60acdf5d2123",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/member/mutations.ts",
+      "lineHash": "3984606d6803",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/member/mutations.ts",
+      "lineHash": "75536f0d83da",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/member/mutations.ts",
+      "lineHash": "f732b7654aa9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/space/member/schema.ts",
+      "lineHash": "5f5f33121e81",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/user/mutations.ts",
+      "lineHash": "b82493b2ddd6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/ability.ts",
+      "lineHash": "4e9897f6f41b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/data.ts",
+      "lineHash": "61a8971ae09d",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "09832216f4d7",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "3682b87583fd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "3e9d57a265f9",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "7ed01836f59c",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "b2f60a8705ec",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "b5a6c6c5e243",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/mutations.ts",
+      "lineHash": "c4e2c0fc7d5a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "33a01a43ca8b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "4afa04182f76",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "564457ae2fb6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "67afb1b01ee8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "7703309138da",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "95a9cb718788",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "dbad20464fdb",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "dd3547ed8385",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/schema.ts",
+      "lineHash": "fd05853176c2",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/features/webhook/utils.ts",
+      "lineHash": "a4db71ae932b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/i18n/settings.ts",
+      "lineHash": "7adb877d6b04",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/i18n/settings.ts",
+      "lineHash": "9f247eba2bb3",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/asset-load-report.ts",
+      "lineHash": "653dc6f2acaf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/asset-load-report.ts",
+      "lineHash": "abd952713ab5",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/chunk-registration-log.ts",
+      "lineHash": "f1b9dedde454",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/datetime/schema.ts",
+      "lineHash": "d39cb08080b3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/image-processing.ts",
+      "lineHash": "e3124a503c3a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/oauth/oauth2.ts",
+      "lineHash": "f18bf0ac15cd",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/oauth/providers/base.ts",
+      "lineHash": "020d3c30b407",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/oauth/providers/base.ts",
+      "lineHash": "95b4f05084f6",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/oauth/types.ts",
+      "lineHash": "25c38fa3c6c3",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/outbound-proxy.ts",
+      "lineHash": "92ee3266c275",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/lib/storage/asset-upload.ts",
+      "lineHash": "27712fafb92e",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/proxy.ts",
+      "lineHash": "99ce29edfbbf",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/trpc/server/create-ssr-helper.ts",
+      "lineHash": "869529e8e708",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/trpc/trpc.ts",
+      "lineHash": "3c7191528271",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "apps/web/src/trpc/trpc.ts",
+      "lineHash": "bdf4f79cc31a",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/emails/src/components/styled-components.tsx",
+      "lineHash": "051f14262c8b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/emails/src/components/styled-components.tsx",
+      "lineHash": "0ee3d348083b",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/emails/src/components/styled-components.tsx",
+      "lineHash": "2db5d71730e8",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/emails/src/components/styled-components.tsx",
+      "lineHash": "378527fbd6ff",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/emails/src/components/styled-components.tsx",
+      "lineHash": "8c7bf99f0053",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/emails/src/transport.ts",
+      "lineHash": "5458ce05466a",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/translations/src/locales.ts",
+      "lineHash": "eabd0c6e666e",
+      "contextual": false,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/translations/src/prompt.ts",
+      "lineHash": "2d9d2dcf6847",
+      "contextual": true,
+      "confidence": null
+    },
+    {
+      "rule": "unused-export",
+      "file": "packages/translations/src/prompt.ts",
+      "lineHash": "c58bb3e0b2c6",
+      "contextual": true,
+      "confidence": null
+    }
+  ]
+}

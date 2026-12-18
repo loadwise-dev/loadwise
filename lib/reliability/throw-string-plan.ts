@@ -20,7 +20,8 @@ import type { Node, SourceFile, StringLiteralLike } from 'typescript';
 const throwStringPlan = Symbol('throwStringPlan');
 
 interface ThrowStringFinding extends Finding {
-  [throwStringPlan]?: { source: SourceFile; snapshot: FixSourceSnapshot; edit: TextEdit };
+  // Only the text and name of the source, which is all the fix reads, so the plan can cross to another thread.
+  [throwStringPlan]?: { source: Pick<SourceFile, 'text' | 'fileName'>; snapshot: FixSourceSnapshot; edit: TextEdit };
 }
 
 const errorName = 'Error';

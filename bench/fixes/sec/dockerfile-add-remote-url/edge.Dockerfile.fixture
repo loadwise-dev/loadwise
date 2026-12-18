@@ -1,0 +1,5 @@
+# fetch the tool
+FROM node:20
+ADD   https://example.com/tool.tar.gz   /opt/tool.tar.gz
+# keep the user
+USER node

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
 import { tempProject } from '../shared/temp-project.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const tsconfig = JSON.stringify({ compilerOptions: { strict: true, types: [] }, include: ['*.ts'] });
@@ -91,7 +92,8 @@ test('disabled Kubernetes checks leave other security diagnostics and path overr
   assert.equal(noted.code, 0, noted.stderr);
   assert.equal(JSON.parse(noted.stdout).skippedFiles, undefined);
   assert.match(noted.stderr, renderingNote);
-  const ignored = check('--ignore', ruleId);
+  // The Dockerfile rule is hidden by default, so it is listed only as a contextual finding.
+  const ignored = check('--ignore', ruleId, '--include-contextual');
   assert.equal(ignored.code, 0, ignored.stderr);
   assert.doesNotMatch(ignored.stderr, renderingNote);
   assert.ok(
@@ -121,7 +123,11 @@ test('disabled Kubernetes checks leave other security diagnostics and path overr
 
 test('incomplete component coverage blocks bulk fixes and reports explicitly chosen edits', (context) => {
   const original = 'export const database = { ssl: { rejectUnauthorized: false } };\n';
-  const root = project(context, { 'database.config.ts': original, 'Large.svelte': oversizedComponent });
+  const root = project(context, {
+    'database.config.ts': original,
+    'Large.svelte': oversizedComponent,
+    'loadwise.config.json': reviewFirstOptInConfig,
+  });
   const filename = path.join(root, 'database.config.ts');
   const ignored = ['--ignore', 'template-raw-html-binding', '--ignore', 'template-javascript-url'];
   const listed = sec(root, '--json', ...ignored);
@@ -171,7 +177,7 @@ test('combined baseline updates report which checker is incomplete', (context) =
 });
 
 test('a security finding exits 1 with an id, an example and a fix command for sec', (context) => {
-  const root = project(context, { 'query.ts': dynamicQuery });
+  const root = project(context, { 'query.ts': dynamicQuery, 'loadwise.config.json': reviewFirstOptInConfig });
   const text = sec(root);
   assert.equal(text.code, 1, text.stderr);
   assert.match(text.stdout, /^query\.ts:2:\d+ \[pg-dynamic-query-text #[0-9a-f]{12}\] /);
@@ -191,7 +197,7 @@ test('--ignore jwt-weak-secret-literal leaves a weak JWT key to hardcoded-secret
     'token.ts': "import jwt from 'jsonwebtoken';\nexport const token = jwt.sign({ sub: 1 }, 'secret');\n",
   });
   const secretRules = (...args: string[]) =>
-    JSON.parse(sec(root, '--json', ...args).stdout)
+    JSON.parse(sec(root, '--json', '--include-contextual', ...args).stdout)
       .findings.filter(({ ruleId }: { ruleId: string }) => ruleId.includes('secret'))
       .map(({ ruleId, line }: { ruleId: string; line: number }) => [ruleId, line]);
   assert.deepEqual(secretRules(), [['jwt-weak-secret-literal', 2]]);
@@ -201,12 +207,12 @@ test('--ignore jwt-weak-secret-literal leaves a weak JWT key to hardcoded-secret
 });
 
 test('--ignore accepts every checker and project rule, --fail-on contract passes and bad input exits 2', (context) => {
-  const root = project(context, { 'query.ts': dynamicQuery });
+  const root = project(context, { 'query.ts': dynamicQuery, 'loadwise.config.json': reviewFirstOptInConfig });
   assert.equal(sec(root, '--ignore', 'pg-dynamic-query-text').code, 0);
   assert.equal(sec(root, '--ignore', 'array-repeated-find').code, 1);
   fs.writeFileSync(
     path.join(root, 'loadwise.config.json'),
-    JSON.stringify({ rulePacks: ['team.loadwise-rules.json'] }),
+    JSON.stringify({ ...JSON.parse(reviewFirstOptInConfig), rulePacks: ['team.loadwise-rules.json'] }),
   );
   fs.writeFileSync(
     path.join(root, 'team.loadwise-rules.json'),
@@ -221,6 +227,11 @@ test('--ignore accepts every checker and project rule, --fail-on contract passes
   assert.equal(result.code, 1, result.stderr);
   assert.match(result.stdout, /pg-dynamic-query-text/);
   assert.equal(sec(root, '--ignore', 'project-team--unknown').code, 2);
+  // Without the opt-in the finding is hidden by default, and a hidden finding never counts.
+  fs.writeFileSync(
+    path.join(root, 'loadwise.config.json'),
+    JSON.stringify({ rulePacks: ['team.loadwise-rules.json'] }),
+  );
   assert.equal(sec(root, '--fail-on', 'contract').code, 0);
   const unknown = sec(root, '--ignore', 'sql-everything');
   assert.equal(unknown.code, 2);
@@ -237,7 +248,64 @@ test('a reviewed comment moves the finding to the contextual count', (context) =
   const root = project(context, { 'query.ts': reviewed });
   const run = sec(root);
   assert.equal(run.code, 0, run.stderr);
-  assert.match(run.stdout, /1 contextual finding\(s\) available with --include-contextual\./);
+  assert.match(
+    run.stdout,
+    /1 lower-confidence finding\(s\) hidden: add --all-findings to show them, or run `loadwise agent triage` to have them checked\./,
+  );
+});
+
+function checkSecurity(root: string, ...args: string[]) {
+  const run = spawnSync(process.execPath, [bin, 'check', '--only', 'sec', ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  return { code: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+function projectWithDefaultAndReviewedFindings(context: TestContext) {
+  const reviewed = dynamicQuery.replace(
+    'export const',
+    '// loadwise-reviewed pg-dynamic-query-text -- the table comes from a fixed enum\nexport const',
+  );
+  const insecureTls = 'export const database = { ssl: { rejectUnauthorized: false } };\n';
+  return project(context, {
+    'a-default.ts': insecureTls,
+    'b-reviewed.ts': reviewed,
+    'loadwise.config.json': reviewFirstOptInConfig,
+  });
+}
+
+test('--all-findings lists the same findings and exit code as --include-contextual', (context) => {
+  const root = projectWithDefaultAndReviewedFindings(context);
+  const hidden = sec(root, '--json');
+  const alias = sec(root, '--json', '--include-contextual');
+  const primary = sec(root, '--json', '--all-findings');
+  assert.equal(primary.code, alias.code);
+  assert.equal(primary.stdout, alias.stdout);
+  assert.ok(JSON.parse(primary.stdout).findings.length > JSON.parse(hidden.stdout).findings.length);
+  const checkAlias = checkSecurity(root, '--json', '--include-contextual');
+  const checkPrimary = checkSecurity(root, '--json', '--all-findings');
+  assert.equal(checkPrimary.code, checkAlias.code);
+  assert.equal(checkPrimary.stdout, checkAlias.stdout);
+});
+
+test('text output lists lower-confidence findings after the default ones under their own heading', (context) => {
+  const root = projectWithDefaultAndReviewedFindings(context);
+  const { stdout } = sec(root, '--all-findings');
+  const heading = stdout.indexOf('Needs review (lower confidence): 1 finding(s)');
+  assert.ok(heading > 0, stdout);
+  assert.ok(stdout.indexOf('a-default.ts') < heading, stdout);
+  assert.ok(stdout.indexOf('b-reviewed.ts') > heading, stdout);
+  assert.ok(!sec(root).stdout.includes('Needs review'));
+});
+
+test('check names the hidden lower-confidence findings and how to show them', (context) => {
+  const root = projectWithDefaultAndReviewedFindings(context);
+  assert.match(
+    checkSecurity(root).stdout,
+    /Security: 1 lower-confidence finding hidden: add --all-findings to show them, or run `loadwise agent triage` to have them checked\./,
+  );
 });
 
 test('perf no longer reports the moved rules and still accepts them in --ignore', (context) => {
@@ -270,6 +338,7 @@ test('bcrypt cost uses the default, global configuration, and file override', (c
   ].join('\n');
   const root = project(context, {
     'default.ts': source,
+    'loadwise.config.json': reviewFirstOptInConfig,
     'settings/ordinary.ts': source,
     'settings/strict.ts': source,
     'settings/checker.json': JSON.stringify({
@@ -384,6 +453,7 @@ test('private queries remain contextual while unknown helpers need authenticatio
       'export async function getPrivateData() { return db.user.findMany(); }',
       'export async function listUsers() { return service.process(); }',
     ].join('\n'),
+    'loadwise.config.json': reviewFirstOptInConfig,
   });
   const actionLines = (...args: string[]) =>
     JSON.parse(sec(root, '--json', ...args).stdout)

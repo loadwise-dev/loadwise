@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { checkGithubActions, isGithubActionsFile } from '../../lib/security/files/github-actions.js';
 import { hasInfrastructureFiles, scanProjectFiles } from '../../lib/security/files/index.js';
@@ -747,3 +750,157 @@ test('the project scan reads workflow files and reports them with YAML examples'
   assert.equal(finding?.line, 6);
   assert.equal(Reflect.get(Object(finding?.example), 'language'), 'yaml');
 });
+
+test('nested workflows, lock-verified refs and same-owner actions are contextual; other refs still report', (context) => {
+  const steps = (...uses: string[]) =>
+    `on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n${uses.map((use) => `      - uses: ${use}\n`).join('')}`;
+  const root = tempProject(context, {
+    '.git/config': '[core]\n\tbare = false\n[remote "origin"]\n\turl = git@github.com:Changesets/changesets.git\n',
+    '.github/workflows/actions.lock': [
+      'version: v0.0.3',
+      'dependencies:',
+      "  'codecov/codecov-action@v7.1.1':",
+      "    ref: 'v7.1.1'",
+      "    commit: 'sha1-303a32d7a59b442fa8d48b6a1cc6825c09c847a5'",
+      "  'pnpm/action-setup@v4':",
+      "    ref: 'v4'",
+      '',
+    ].join('\n'),
+    '.github/workflows/ci.yml': steps(
+      'codecov/codecov-action@v7.1.1',
+      'codecov/codecov-action@v7.1.0',
+      'pnpm/action-setup@v4',
+      'changesets/action@v1',
+    ),
+    'packages/lib/.github/workflows/publish.yml': steps('pnpm/action-setup@v4'),
+    'packages/lib/action.yml': 'runs:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v4\n',
+  });
+  const findings = scanProjectFiles([root]).findings.filter(
+    ({ ruleId }) => ruleId === 'github-actions-unpinned-action',
+  );
+  // Every step still reports; a reason only moves a finding out of the default output.
+  assert.equal(findings.length, 6);
+  const reasonAt = (file: string, line: number) => {
+    const matching = findings.filter((finding) => finding.file?.endsWith(file) && finding.line === line);
+    assert.equal(matching.length, 1, `${file}:${line}`);
+    return matching[0].contextualReason;
+  };
+  const ci = '.github/workflows/ci.yml';
+  assert.match(reasonAt(ci, 6) ?? '', /actions\.lock/);
+  // A different tag of a locked action, and a lock entry without a commit, are not pinned.
+  assert.equal(reasonAt(ci, 7), undefined);
+  assert.equal(reasonAt(ci, 8), undefined);
+  assert.match(reasonAt(ci, 9) ?? '', /repository's own owner/);
+  assert.match(reasonAt('packages/lib/.github/workflows/publish.yml', 6) ?? '', /never executes/);
+  // A composite action runs wherever a workflow calls it, so it stays in scope.
+  assert.equal(reasonAt('packages/lib/action.yml', 4), undefined);
+});
+
+test('without a github.com origin, an action of the same name still reports', (context) => {
+  const root = tempProject(context, {
+    '.git/config': '[remote "origin"]\n\turl = https://gitlab.com/changesets/changesets.git\n',
+    '.github/workflows/ci.yml':
+      'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: changesets/action@v1\n',
+  });
+  const findings = unpinnedFindings(root);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
+function unpinnedFindings(root: string) {
+  return scanProjectFiles([root]).findings.filter(({ ruleId }) => ruleId === 'github-actions-unpinned-action');
+}
+
+const workflowSteps = (...uses: string[]) =>
+  `on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n${uses.map((use) => `      - uses: ${use}\n`).join('')}`;
+const lockedCommitId = 'sha1-' + '303a32d7a59b442fa8d48b6a1cc6825c09c847a5';
+const lockEntry = (key: string, ref: string, commit = lockedCommitId) =>
+  [`  '${key}':`, `    ref: '${ref}'`, `    commit: '${commit}'`].join('\n');
+const lockDocument = (...entries: string[]) => ['version: v0.0.3', 'dependencies:', ...entries, ''].join('\n');
+const gitConfig = (url: string) => `[remote "origin"]\n\turl = ${url}\n`;
+
+test('a remote on a host that only ends in github.com gives no owner', (context) => {
+  for (const url of ['https://notgithub.com/changesets/changesets.git', 'git@github.com.evil.test:changesets/x.git']) {
+    const root = tempProject(context, {
+      '.git/config': gitConfig(url),
+      '.github/workflows/ci.yml': workflowSteps('changesets/action@v1'),
+    });
+    const findings = unpinnedFindings(root);
+    assert.equal(findings.length, 1, url);
+    assert.equal(findings[0].contextualReason, undefined, url);
+  }
+  for (const url of ['https://github.com/changesets/changesets.git', 'ssh://git@github.com/changesets/changesets']) {
+    const root = tempProject(context, {
+      '.git/config': gitConfig(url),
+      '.github/workflows/ci.yml': workflowSteps('changesets/action@v1'),
+    });
+    assert.match(unpinnedFindings(root)[0]?.contextualReason ?? '', /repository's own owner/, url);
+  }
+});
+
+test('a lock file pins only a well-formed entry of a valid document', (context) => {
+  const cases = {
+    duplicateKey: lockDocument(lockEntry('pnpm/action-setup@v4', 'v4'), "  'pnpm/action-setup@v4':\n    ref: 'v4'"),
+    mismatchedRef: lockDocument(lockEntry('pnpm/action-setup@v4', 'v5')),
+    unknownDigest: lockDocument(lockEntry('pnpm/action-setup@v4', 'v4', 'sha7-' + 'a'.repeat(41))),
+    shortDigest: lockDocument(lockEntry('pnpm/action-setup@v4', 'v4', 'sha256-' + 'a'.repeat(40))),
+  };
+  for (const [name, lock] of Object.entries(cases)) {
+    const root = tempProject(context, {
+      '.git/config': gitConfig('https://gitlab.com/example/project.git'),
+      '.github/workflows/actions.lock': lock,
+      '.github/workflows/ci.yml': workflowSteps('pnpm/action-setup@v4'),
+    });
+    const findings = unpinnedFindings(root);
+    assert.equal(findings.length, 1, name);
+    assert.equal(findings[0].contextualReason, undefined, name);
+  }
+});
+
+test('lock evidence is read per scan and only from a file the scan may read', (context) => {
+  const root = tempProject(context, {
+    '.git/config': gitConfig('https://gitlab.com/example/project.git'),
+    '.github/workflows/actions.lock': lockDocument(lockEntry('pnpm/action-setup@v4', 'v4')),
+    '.github/workflows/ci.yml': workflowSteps('pnpm/action-setup@v4'),
+  });
+  assert.match(unpinnedFindings(root)[0]?.contextualReason ?? '', /actions\.lock/);
+  fs.rmSync(path.join(root, '.github/workflows/actions.lock'));
+  const findings = unpinnedFindings(root);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
+test('an untracked lock file does not pin the actions of a tracked workflow', (context) => {
+  const root = tempProject(context, {
+    '.github/workflows/actions.lock': lockDocument(lockEntry('pnpm/action-setup@v4', 'v4')),
+    '.github/workflows/ci.yml': workflowSteps('pnpm/action-setup@v4'),
+  });
+  git(root, 'init', '-q');
+  git(root, 'add', '.github/workflows/ci.yml');
+  const findings = unpinnedFindings(root);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].contextualReason, undefined);
+});
+
+test('outside a repository a workflow is not assumed never to run, whatever the working directory', (context) => {
+  const workspace = tempProject(context, {
+    'app/.github/workflows/ci.yml': workflowSteps('pnpm/action-setup@v4'),
+    'app/packages/lib/.github/workflows/publish.yml': workflowSteps('pnpm/action-setup@v4'),
+  });
+  const previousDirectory = process.cwd();
+  process.chdir(workspace);
+  let findings: ReturnType<typeof unpinnedFindings>;
+  try {
+    findings = unpinnedFindings(path.join(workspace, 'app'));
+  } finally {
+    // The temporary folder is removed after the test, which Windows refuses while it is the working directory.
+    process.chdir(previousDirectory);
+  }
+  assert.equal(findings.length, 2);
+  for (const finding of findings) assert.doesNotMatch(finding.contextualReason ?? '', /never executes/, finding.file);
+});
+
+function git(root: string, ...args: string[]) {
+  const run = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true });
+  assert.equal(run.status, 0, run.stderr);
+}

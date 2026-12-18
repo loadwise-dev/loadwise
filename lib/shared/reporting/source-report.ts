@@ -19,8 +19,10 @@ import { normalizeSlashes } from '../system/posix-path.js';
 import { reportTextFindings } from './automatic-fix-signal.js';
 import { assignFindingIds as assignFindingIdsFindingIds } from '../../performance/cli/finding-ids.js';
 import { keepChangedFindings } from '../../performance/cli/changed-lines.js';
+import { hiddenFindingsLine, printFindingSections } from './needs-review.js';
 import { attachExample, printFindings, findingLabel } from '../../performance/cli/finding-text.js';
 import { createTestWriteClassifier } from '../../performance/analysis/review-context.js';
+import { withdrawConfirmation } from './confidence.js';
 import { attachSiteFixes, loadBuilders } from '../../performance/site-fix.js';
 import { incompleteDependencyCoverage } from '../../security/deps/scan.js';
 
@@ -45,6 +47,7 @@ function selectFindings(result: SourceReportResult, values: SourceReportValues):
       const reason = finding.contextualReason || classifyTestWrite(finding.file ?? '', finding.ruleId);
       if (!reason) return true;
       finding.contextualReason = reason;
+      withdrawConfirmation(finding);
       contextualCount++;
       return values['include-contextual'];
     });
@@ -119,7 +122,9 @@ async function printResult(
   printSourceReport(result, values, baseline, { format, print, incomplete });
   const exitCount =
     values.settings?.exitCount(result.findings, contractOnly ? isContract : undefined) ??
-    (contractOnly ? result.contractFindingCount : result.findings.length);
+    (contractOnly
+      ? result.contractFindingCount
+      : result.findings.filter((finding: Finding) => !finding.contextualReason).length);
   if (incomplete || blockBaselineWrite) return 2;
   return exitCount ? 1 : 0;
 }
@@ -153,7 +158,12 @@ function printSourceReport(
 }
 
 function printTextSummary(result: SourceReportResult, values: SourceReportValues, print: LinePrinter): void {
-  printFindings(result.findings, values.fixCommand, print);
+  printFindingSections(
+    result.findings,
+    values['include-contextual'],
+    (group) => printFindings(group, values.fixCommand, print),
+    print,
+  );
   const summary = `${result.scannedFiles} file(s) checked, ${result.findings.length} finding(s)`;
   print(
     values['fail-on'] === 'contract'
@@ -161,7 +171,7 @@ function printTextSummary(result: SourceReportResult, values: SourceReportValues
       : summary + '.',
   );
   if (result.contextualFindingCount && !values['include-contextual']) {
-    print(`${result.contextualFindingCount} contextual finding(s) available with --include-contextual.`);
+    print(hiddenFindingsLine(result.contextualFindingCount, { triage: true }));
   }
   const fixableIds = result.findings
     .filter((finding: Finding) => finding.fixable && !needsFixReview(finding.fix))

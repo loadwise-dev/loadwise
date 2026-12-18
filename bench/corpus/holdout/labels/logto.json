@@ -1,0 +1,722 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/core/src/app/init.ts",
+    "line": 117,
+    "code": "7f128b5e4e65",
+    "verdict": "fp",
+    "note": "Two readFile calls for the HTTPS cert and key run once at server startup inside createHttp2Server; overlapping them saves microseconds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/console/src/utils/connector-form.ts",
+    "line": 24,
+    "code": "404ed6319efb",
+    "verdict": "fp",
+    "note": "Each iteration stringifies a different form item's value (init.ts:24 maps over connector form items), so there is no repeated serialization to hoist."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/connectors/connector-aliyun-sms/src/utils.ts",
+    "line": 52,
+    "code": "9f12913388b8",
+    "verdict": "fp",
+    "note": "Reduces over a handful of Aliyun request parameters (about 15 entries), so the copying is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-missing-cleanup",
+    "file": "packages/console/src/pages/SignInExperience/PageContent/Content/LanguagesForm/ManageLanguage/LanguageEditor/AddLanguageSelector.tsx",
+    "line": 49,
+    "code": "c2b32d4fd105",
+    "verdict": "fp",
+    "note": "The effect returns a cleanup that removes the same mousedown listener (lines 54-58), so the listener is released."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/console/src/ds-components/CopyToClipboard/index.tsx",
+    "line": 69,
+    "code": "898b1364ad1b",
+    "verdict": "fp",
+    "note": "Listener is attached once ([] deps) to a ref'd element that is destroyed with the component, so nothing outlives it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/core/src/utils/connectors/index.ts",
+    "line": 132,
+    "code": "1f1f2d87f523",
+    "verdict": "fp",
+    "note": "loadConnectorFactories runs once at core startup, so a single existsSync on a directory does not stall request handling."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/console/src/utils/connector-form.ts",
+    "line": 46,
+    "code": "f5a21a88acaa",
+    "verdict": "fp",
+    "note": "formItems is the connector's config form definition (a few to a dozen fields), so the find per config key is trivial."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/core/src/routes/cimd.ts",
+    "line": 63,
+    "code": "31253e756370",
+    "verdict": "tp",
+    "note": "The two groupScopesByResource calls (cimd.ts:32-40) each issue independent findResourceById lookups and are awaited one after the other in a request handler; Promise.all would halve the latency."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/schemas/alterations/1.3.0-1683292832-update-hooks.ts",
+    "line": 87,
+    "code": "128eca377ebe",
+    "verdict": "fp",
+    "note": "Migration script: each iteration stringifies a distinct updatedConfig for a different row, and the inserts are inherently per-row."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/core/src/routes/interaction/verifications/mfa-verification.ts",
+    "line": 102,
+    "code": "6b56e2ef1c66",
+    "verdict": "fp",
+    "note": "The accumulator holds one entry per MFA factor type (at most four), so quadratic copying is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/demo-app/src/App.tsx",
+    "line": 114,
+    "code": "1edc61174336",
+    "verdict": "fp",
+    "note": "The effect's cleanup (lines 116-120) removes the same onThemeChange listener from matchMedia."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/core/src/license/usage.ts",
+    "line": 90,
+    "code": "56e8c0c7d912",
+    "verdict": "fp",
+    "note": "Both queries use the same slonik transaction connection (usage.ts:80-94), which executes statements serially, so Promise.all would not overlap them."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/schemas/alterations/1.3.0-1683292832-update-hooks.ts",
+    "line": 63,
+    "code": "c578362bb49a",
+    "verdict": "fp",
+    "note": "Migration script: each loop iteration serializes a different hook's config for its own update statement."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/experience/src/hooks/use-identifier-params.ts",
+    "line": 15,
+    "code": "eaca30acf1f8",
+    "verdict": "fp",
+    "note": "Splits a space-separated URL parameter into a few identifiers, so the accumulator never exceeds a handful of entries."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/console/src/pages/SignInExperience/PageContent/AccountCenter/IntegratePrebuiltUi/PrebuiltUiUrlItem.tsx",
+    "line": 29,
+    "code": "847645dc7f94",
+    "verdict": "fp",
+    "note": "Listener is attached once ([] deps) to a ref'd button that is destroyed with the component, so nothing outlives it."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/core/src/license/usage.ts",
+    "line": 203,
+    "code": "30c6758487db",
+    "verdict": "fp",
+    "note": "Both queries run on the same transaction connection (usage.ts:194-204), which serializes statements, so parallelizing gains nothing."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/schemas/alterations/1.0.0-1678425761-m2m-app-for-tenants.ts",
+    "line": 113,
+    "code": "13cae38429b2",
+    "verdict": "fp",
+    "note": "One-off migration inserts one row per iteration with distinct metadata objects; there is no repeated serialization."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/console/src/pages/SignInExperience/PageContent/Content/LanguagesForm/ManageLanguage/LanguageEditor/utils.ts",
+    "line": 26,
+    "code": "e6efbeb8e2ae",
+    "verdict": "fp",
+    "note": "Recursion over the English translation tree with small per-level key sets, run once per language editor load; the copying is negligible."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/core/src/utils/cloudflare/index.ts",
+    "line": 40,
+    "code": "7b9e5cbb1906",
+    "verdict": "tp",
+    "note": "got.get to the Cloudflare API has no timeout (cloudflare/index.ts:40, no timeout option anywhere in the file), so a hung Cloudflare call holds the request indefinitely."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/console/src/utils/storage.ts",
+    "line": 29,
+    "code": "2d195f3983b6",
+    "verdict": "fp",
+    "note": "The parse is inside trySafe (storage.ts:27) and the result goes through a zod guard, so malformed storage yields undefined instead of throwing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/console/src/pages/EnterpriseSsoDetails/Experience/index.tsx",
+    "line": 180,
+    "code": "2bf6ce6b7cba",
+    "verdict": "fp",
+    "note": "The access is behind the metadata.code check (lines 172-175) for domain error codes whose payload is documented as { data: string[] } by the server."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/cli/src/commands/database/alteration/version.ts",
+    "line": 16,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "The empty catch intentionally makes an unparseable filename produce undefined, and getAlterationVersions filters those out (lines 19-22)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/core/src/routes/experience/classes/libraries/adaptive-mfa-validator/index.ts",
+    "line": 156,
+    "code": "a1eccf98e8e7",
+    "verdict": "fp",
+    "note": "tasks is a fixed list of at most three DB writes built in persistContext (lines 128-154), so it is not an unbounded collection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/experience/src/hooks/use-single-sign-on-watch.ts",
+    "line": 128,
+    "code": "c3243a655f2c",
+    "verdict": "fp",
+    "note": "The async timeout callback awaits fetchSsoConnectors, which uses the request helper returning a [error, result] tuple (use-single-sign-on-watch.ts:40) and handles the missing-result case, so rejection is not expected."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/connectors/connector-smsaero/src/index.ts",
+    "line": 49,
+    "code": "7f6c77c799c4",
+    "verdict": "tp",
+    "note": "The SMSAero SMS send uses got.post with no timeout (smsaero/index.ts:49) while sibling connectors pass defaultTimeout, so a hung SMS provider stalls the verification request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/connectors/connector-github/src/index.ts",
+    "line": 128,
+    "code": "a11a1b227998",
+    "verdict": "fp",
+    "note": "The parse is wrapped in trySafe (github/index.ts:128) and the call also sets timeout: defaultTimeout, so malformed bodies do not throw."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/console/src/components/Topbar/index.tsx",
+    "line": 127,
+    "code": "fc75307f4c45",
+    "verdict": "fp",
+    "note": "The code checks isKeyInObject, typeof string and startsWith('v') with short-circuit (Topbar:125-127) inside trySafe, so a missing latestRelease cannot throw."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/cli/src/commands/database/seed/oidc-config.ts",
+    "line": 43,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Intentional: a row that fails the zod guards returns undefined and is filtered out as a missing key (oidc-config.ts:35-46), which is how invalid config is detected."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/core/src/build-integrity/verify.ts",
+    "line": 91,
+    "code": "7d10ad8e2949",
+    "verdict": "fp",
+    "note": "Fans out over readdir of a build output directory, a few hundred entries at most, in a one-shot integrity check."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/core/src/utils/cloudflare/index.ts",
+    "line": 67,
+    "code": "f9c07098b051",
+    "verdict": "tp",
+    "note": "got.post to the Cloudflare custom-hostnames API has no timeout (cloudflare/index.ts:67), so a hung upstream blocks the tenant request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/core/src/routes/swagger/utils/documents.ts",
+    "line": 259,
+    "code": "33df2441ea9c",
+    "verdict": "fp",
+    "note": "Parses the repo's own supplement JSON files at startup (documents.ts:255-262); they are trusted build assets, and a corrupt one should fail loudly."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/console/src/pages/Connectors/Guide/index.tsx",
+    "line": 153,
+    "code": "823cfaca3948",
+    "verdict": "fp",
+    "note": "The access is inside the metadata.code === targetErrorCode branch (line 152), where the server error carries connectorName data."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/console/src/pages/CustomizeJwtDetails/utils/format.ts",
+    "line": 60,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "The catch deliberately returns undefined for invalid JSON; callers treat undefined as no sample (format.ts:52-61), and the comment notes backend validation."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/console/src/assets/docs/guides/generate-metadata.js",
+    "line": 11,
+    "code": "cb76d60bb8b0",
+    "verdict": "fp",
+    "note": "Dev build script over the guides directory (a few dozen folders), run manually and not at runtime."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/core/src/utils/cloudflare/kv.ts",
+    "line": 59,
+    "code": "5799790f6eae",
+    "verdict": "tp",
+    "note": "got.delete to the Cloudflare KV API has no timeout (kv.ts:59), so a hung call blocks the protected-app cleanup request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/core/src/libraries/hook/utils.ts",
+    "line": 25,
+    "code": "cbf218d07911",
+    "verdict": "fp",
+    "note": "The parse is inside trySafe (hook/utils.ts:25) with a String(body) fallback, so malformed webhook bodies do not throw."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/experience/src/hooks/use-native-message-listener.ts",
+    "line": 37,
+    "code": "b320b0d5d981",
+    "verdict": "fp",
+    "note": "Ignoring a failed JSON.stringify of a native message is deliberate: the toast is skipped for unserializable payloads, and the handler already checks origin and isObject (lines 34-38)."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/schemas/src/gen/index.ts",
+    "line": 42,
+    "code": "1e971787b9ae",
+    "verdict": "fp",
+    "note": "Build-time code generator over the schemas SQL files (a few dozen); it is not a runtime path."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "packages/core/src/routes/applications/application-sign-in-experience.ts",
+    "line": 36,
+    "code": "b7dbcf19e9fa",
+    "verdict": "fp",
+    "note": "The PUT is a Management API route behind application auth, not a credential or login endpoint, so the brute-force premise does not apply."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/phrases/src/locales/ja/translation/admin-console/signing-keys.ts",
+    "line": 36,
+    "code": "55c469ef5fcc",
+    "verdict": "fp",
+    "note": "The match is localized UI text about deleting an OIDC private key; no credential exists in the string."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/connectors/connector-wechat-native/src/index.ts",
+    "line": 71,
+    "code": "43978740c4b0",
+    "verdict": "fp",
+    "note": "The WeChat OAuth API requires appid and secret as query parameters; the call is server to server with a request timeout, so the maintainer cannot move them to a header."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/main.yml",
+    "line": 185,
+    "code": "354f23539ab4",
+    "verdict": "fp",
+    "note": "silverhand-io is the project's own organization (the maintainers control that action), so tag pinning adds little supply-chain protection here."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile.integration",
+    "line": 2,
+    "code": "0433416049ed",
+    "verdict": "fp",
+    "note": "Dockerfile.integration builds an ephemeral CI test image, not a deployed runtime image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-cipher",
+    "file": "packages/core/src/utils/firebase-scrypt.ts",
+    "line": 56,
+    "code": "edfa805a1a24",
+    "verdict": "fp",
+    "note": "The zero IV is documented at lines 53-54 and is required to reproduce Firebase's scrypt/AES-CTR password hash for migrating users; it is not encrypting new data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "compose-hardcoded-secret",
+    "file": "docker-compose.integration.yml",
+    "line": 58,
+    "code": "d415eac57882",
+    "verdict": "fp",
+    "note": "docker-compose.integration.yml is a throwaway CI fixture alongside other test values (p0stgr3s, test-status-api-key); the KEK protects no real data."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "postmessage-missing-origin-check",
+    "file": "packages/console/src/pages/TenantSettings/Subscription/ConsoleEmbeddedPricing/index.tsx",
+    "line": 98,
+    "code": "559d7f1587be",
+    "verdict": "fp",
+    "note": "The listener only reads a sender tag and a content height to resize the pricing iframe; spoofed messages can at most change the iframe height."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "packages/core/src/routes/logto-config/id-token.ts",
+    "line": 32,
+    "code": "b7dbcf19e9fa",
+    "verdict": "fp",
+    "note": "The PUT is a Management API route behind authorization and a quota guard, not a login or credential endpoint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/connectors/connector-alipay-web/src/mock.ts",
+    "line": 16,
+    "code": "7e45f6fd4362",
+    "verdict": "fp",
+    "note": "It is a mock Alipay key in mock.ts used only by connector unit tests."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/connectors/connector-wecom/src/index.ts",
+    "line": 169,
+    "code": "c0a3b634ce85",
+    "verdict": "fp",
+    "note": "The WeCom API requires access_token in the query string; the call is server to server with a request timeout, so it cannot be moved to a header."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 192,
+    "code": "354f23539ab4",
+    "verdict": "fp",
+    "note": "silverhand-io is the project's own organization, so pinning the tag adds little protection."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 60,
+    "code": "ebc7c6b27ed1",
+    "verdict": "tp",
+    "note": "The final Dockerfile stage (line 60) has no USER instruction (grep shows none), so the production Logto container runs as root."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "packages/core/src/routes/admin-user/mfa-verifications.ts",
+    "line": 79,
+    "code": "ff0d2d3e703b",
+    "verdict": "fp",
+    "note": "The POST is a Management API route for admins to create MFA verifications for a user, behind management authorization, so it is not a user-facing credential endpoint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/phrases/src/locales/zh-cn/translation/admin-console/signing-keys.ts",
+    "line": 32,
+    "code": "4f5a021cdece",
+    "verdict": "fp",
+    "note": "The match is localized UI text about rotating signing keys; no credential exists in the string."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/connectors/connector-qq/src/index.ts",
+    "line": 122,
+    "code": "43978740c4b0",
+    "verdict": "fp",
+    "note": "The QQ OAuth token endpoint requires client_secret as query parameters; the call is server to server, so the maintainer cannot move it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/main.yml",
+    "line": 129,
+    "code": "b32255e8c2e1",
+    "verdict": "tp",
+    "note": "codecov/codecov-action@v4 is a third-party action on a mutable tag and receives CODECOV_TOKEN (main.yml:129-133), so pinning it to a SHA is reasonable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "packages/core/src/routes/sign-in-experience/custom-ui-assets/index.ts",
+    "line": 109,
+    "code": "ff0d2d3e703b",
+    "verdict": "fp",
+    "note": "The POST is a Management API route for uploading custom UI assets, behind authorization and a quota guard, not a credential endpoint."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "hardcoded-secret",
+    "file": "packages/phrases/src/locales/ja/translation/admin-console/signing-keys.ts",
+    "line": 32,
+    "code": "2b96d03501e0",
+    "verdict": "fp",
+    "note": "The match is localized UI text about deleting a signing key; no credential exists in the string."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-in-url-query",
+    "file": "packages/connectors/connector-wechat-web/src/index.ts",
+    "line": 100,
+    "code": "c0a3b634ce85",
+    "verdict": "fp",
+    "note": "The WeChat API requires access_token and openid in the query string; the call is server to server with a request timeout."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release.yml",
+    "line": 56,
+    "code": "936c3341cabe",
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 is a mutable tag in the release workflow that handles signing-key secrets (release.yml:48-56), so SHA pinning is reasonable."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/experience/src/shared/components/VerificationCode/index.tsx",
+    "line": 196,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The OTP digit inputs (VerificationCode:196-213) have no label, aria-label or aria-labelledby, so screen readers announce unnamed number fields."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-placeholder-link-action",
+    "file": "packages/console/src/ds-components/TabNav/TabNavItem.tsx",
+    "line": 48,
+    "code": "fe587445158a",
+    "verdict": "fp",
+    "note": "The anchor has role=tab, tabIndex=0 and an onKeyDown handler (TabNavItem.tsx:48), so it is keyboard operable as a tab rather than a fake link."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/console/src/ds-components/Table/index.tsx",
+    "line": 183,
+    "code": "06f66cac9017",
+    "verdict": "tp",
+    "note": "The tr onClick (Table/index.tsx:183) has no role, tabIndex or key handler, so row activation is mouse-only unless a cell contains its own link."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/console/src/components/MultiOptionInput/index.tsx",
+    "line": 147,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The tag input at MultiOptionInput:147 has no label, aria-label or placeholder, so screen readers announce it without a name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/console/src/pages/EnterpriseSsoDetails/Experience/DomainsInput/index.tsx",
+    "line": 119,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "The domains input's placeholder is the only name and is hidden once values exist (DomainsInput:124), so it lacks a stable accessible name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/device-demo-app/src/DevPanel.tsx",
+    "line": 175,
+    "code": "aea23aaf0d3e",
+    "verdict": "fp",
+    "note": "The input is in the internal device-flow demo app's developer panel (DevPanel.tsx:175); the placeholder is a dev convenience and not a user-facing barrier."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/core/src/oidc/init.ts",
+    "line": 133,
+    "code": "9c16851b4ccb",
+    "verdict": "tp",
+    "note": "initOidc takes six positional dependencies (init.ts:133-140), including several similarly typed library objects that are easy to swap."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/schemas/alterations/1.0.0_rc.1-1676190092-migrate-admin-data.ts",
+    "line": 193,
+    "code": "e6ac101cdadc",
+    "verdict": "fp",
+    "note": "The console.log is in a one-off migration script run by the CLI, where stdout progress output is intended (no logger in alteration scripts)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "node-callback-api",
+    "file": "packages/core/src/utils/firebase-scrypt.ts",
+    "line": 38,
+    "code": "ca7eb53f699b",
+    "verdict": "fp",
+    "note": "crypto.scrypt is already wrapped once in a Promise that rejects on error (firebase-scrypt.ts:37-51), so errors follow the same await path."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/console/src/pages/Actions/ActionDetails/MainContent/ScriptSection/use-test-handler.ts",
+    "line": 43,
+    "code": "71a9abe06f82",
+    "verdict": "tp",
+    "note": "The function mixes await with a .then/.catch chain (use-test-handler.ts:43-55), which splits error handling across two styles."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/core/src/routes/experience/classes/experience-interaction.ts",
+    "line": 1,
+    "code": "2d8614e7a89b",
+    "verdict": "tp",
+    "note": "The module has 1465 lines of code and an eslint-disable max-lines at line 1, so the limit is being bypassed instead of splitting the file."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/core/src/utils/outbound-request.ts",
+    "line": 102,
+    "code": "b6ea8a79f25f",
+    "verdict": "fp",
+    "note": "The double cast is documented as necessary to reach the non-public createConnection API on http.Agent (outbound-request.ts:92-102) and is isolated to one helper."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/core/src/routes/experience/classes/experience-interaction.ts",
+    "line": 217,
+    "code": "bec4369ece63",
+    "verdict": "tp",
+    "note": "ExperienceInteraction is a 68-member class (experience-interaction.ts:217) covering profile, MFA, verification and provisioning flows, which is a real multi-responsibility smell."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "packages/schemas/alterations/1.0.0-1678259693-remove-branding-style-config.ts",
+    "line": 12,
+    "code": "6681714fd30e",
+    "verdict": "tp",
+    "note": "deprecatedDefaultSlogan at line 12 is declared and never used, so it is dead code in the migration."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/schemas/alterations/1.47.0-1794295827-widen-tenant-id-columns.ts",
+    "line": 119,
+    "code": "563faa998a4d",
+    "verdict": "fp",
+    "note": "The extra depth comes from a plain rethrow guard inside the retry loop's catch (widen-tenant-id-columns.ts:116-122), which reads clearly and is already commented."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/core/src/routes/interaction/index.test.ts",
+    "line": 122,
+    "code": "bdb2817a7a07",
+    "verdict": "tp",
+    "note": "The bare @ts-expect-error at index.test.ts:122 gives no reason for the type error it hides on the cast."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/core/src/middleware/koa-slonik-error-handler.ts",
+    "line": 24,
+    "code": "9d03f963eec3",
+    "verdict": "tp",
+    "note": "koaSlonikErrorHandler is one large function mapping many database error codes through nested branches, and an eslint-disable complexity at line 22 suppresses the warning."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/account/src/Providers/AppBoundary/use-color-theme.ts",
+    "line": 27,
+    "code": "c29842d6467d",
+    "verdict": "tp",
+    "note": "useColorTheme repeats the same implementation as its sibling in another package, so a change in one will miss the other."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/core/src/libraries/sign-in-experience/index.ts",
+    "line": 81,
+    "code": "47bdbd1331da",
+    "verdict": "tp",
+    "note": "createSignInExperienceLibrary takes six positional dependencies (index.ts:81-88), which is easy to mis-order at the call site."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/schemas/alterations/utils/1796777607-sync-management-api-scopes.ts",
+    "line": 250,
+    "code": "8f40882495b9",
+    "verdict": "fp",
+    "note": "The console.log is in a one-off alteration script for the CLI, where the printed progress line is intended output."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/core/src/oidc/init.ts",
+    "line": 1,
+    "code": "2d8614e7a89b",
+    "verdict": "tp",
+    "note": "oidc/init.ts is 771 lines and disables max-lines at line 1, so the limit is being bypassed instead of splitting the file."
+  }
+]

@@ -25,6 +25,10 @@ It accepts these limiters: express-rate-limit, rate-limiter-flexible, express-sl
 
 Catch-all routes such as `[...nextauth]` and files that import an auth library or hosted identity service (NextAuth/Auth.js, better-auth, Clerk, Supabase, Firebase, Kinde, WorkOS, @sidebase/nuxt-auth) are skipped: the library owns the credential check and its limits. Lucia is not skipped, because it manages sessions and leaves the password check to your code. A limit enforced only at the edge, such as a Vercel or Cloudflare firewall rule, is not visible in code: dismiss it with a review comment. nuxt-security is seen only when `nuxt.config` is part of the scanned program.
 
+A finding is marked `confidence: "confirmed"`, which puts it first in `loadwise agent triage`, when the route's middleware or handler verifies the submitted credentials, directly or through project functions it calls: bcrypt, bcryptjs or argon2 password checks, `crypto.scrypt` or `crypto.pbkdf2` compared with a stored hash in the same function, `crypto.timingSafeEqual` on a submitted password, secret or code (not an HMAC or hash digest), an otplib or speakeasy OTP check, or `passport.authenticate("local")`. Token verification with `jsonwebtoken` or `jose` does not confirm a route: it checks an existing session rather than a guess. A route that only renders a page or redirects is not confirmed.
+
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

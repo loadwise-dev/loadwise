@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
+import { reviewFirstOptInConfig } from './show-review-first.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const slow = fs.readFileSync(packagePath('examples/slow.ts'), 'utf8');
@@ -32,6 +33,7 @@ function fixture(context: TestContext) {
   fs.mkdirSync(path.join(root, 'maintainability,security'));
   const files = {
     'package.json': '{}',
+    'loadwise.config.json': reviewFirstOptInConfig,
     'tsconfig.json': '{"files":["slow.ts","validation.ts"]}',
     'node_modules/@nestjs/common/index.d.ts': 'export declare class ValidationPipe { constructor(options?: object); }',
     'slow.ts': slow,
@@ -177,4 +179,29 @@ test('a rule filter without a checker list scans only the checker that owns the 
   assert.match(preview.stdout, /^Checkers: perf$/m);
   assert.match(preview.stdout, /perf\/array-repeated-membership/);
   assert.equal(project.read('slow.ts'), slow);
+});
+
+test('fixes carry a safety tier; --apply writes safe fixes and --unsafe-fixes also writes unsafe ones', (context) => {
+  const project = fixture(context);
+  const preview = JSON.parse(project.run('--only', 'perf', '--dry-run', '--json').stdout);
+  const fixes = [...preview.applied, ...preview.pendingReview].map((finding) => finding.fix);
+  assert.ok(fixes.length > 0);
+  for (const fix of fixes) {
+    assert.ok(fix.safety === 'safe' || fix.safety === 'unsafe', JSON.stringify(fix));
+    assert.equal(Boolean(fix.requiresReview), fix.safety === 'unsafe');
+  }
+  const safeOnly = project.run('--only', 'perf', '--apply', '--dry-run', '--json');
+  const withUnsafe = project.run('--only', 'perf', '--apply', '--unsafe-fixes', '--dry-run', '--json');
+  const safeReport = JSON.parse(safeOnly.stdout);
+  const unsafeReport = JSON.parse(withUnsafe.stdout);
+  assert.ok(safeReport.applied.every((finding: { fix: { safety: string } }) => finding.fix.safety === 'safe'));
+  assert.ok(unsafeReport.applied.length >= safeReport.applied.length);
+  assert.ok(
+    unsafeReport.applied.some((finding: { fix: { safety: string } }) => finding.fix.safety === 'unsafe') ||
+      !safeReport.pendingReview.length,
+  );
+  assert.ok(unsafeReport.pendingReview.length <= safeReport.pendingReview.length);
+  const text = project.run('--only', 'perf', '--dry-run');
+  if (safeReport.pendingReview.length) assert.match(text.stdout, /more fix(es)? available with --unsafe-fixes/);
+  assert.equal(project.run('--unsafe-fixes', '--handoff').status, 2);
 });

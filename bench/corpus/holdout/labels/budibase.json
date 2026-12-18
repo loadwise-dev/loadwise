@@ -1,0 +1,965 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "sequential-http-in-loop",
+    "file": "packages/worker/scripts/load/heavyUse.js",
+    "line": 82,
+    "code": "a3ece7d0dcc1",
+    "verdict": "fp",
+    "note": "Manual load-test script in worker/scripts/load that seeds a handful of fixed USERS, one-off setup; latency of a few sequential POSTs is irrelevant."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/server/src/escalation/queue.ts",
+    "line": 1021,
+    "code": "57968f127987",
+    "verdict": "fp",
+    "note": "Inflates a single escalation context snapshot on a rare human-approval resume path; one small base64 doc per call, not a hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/server/src/api/controllers/table/bulkFormula.ts",
+    "line": 149,
+    "code": "ae503d68da89",
+    "verdict": "fp",
+    "note": "Inner find runs over the tables of one related-formula update, a few to tens of tables, so quadratic cost is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/pro/src/sdk/backups/processing.ts",
+    "line": 407,
+    "code": "c69c69ebd257",
+    "verdict": "fp",
+    "note": "rmSync of one temp file at the end of a restore job after much heavier async work; the existsSync/rmSync pair is microseconds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/builder/src/pages/builder/workspace/[workspaceId]/design/_components/NewScreen/DatasourceModal.svelte",
+    "line": 42,
+    "code": "f0eed137bca7",
+    "verdict": "fp",
+    "note": "Builder UI modal concatenating tables and views of the datasources for one workspace; tens of items at most."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "svelte-each-missing-key",
+    "file": "packages/builder/src/components/integration/QueryBindingBuilder.svelte",
+    "line": 48,
+    "code": "e3e782f3cfb2",
+    "verdict": "fp",
+    "note": "Each row binds bind:value to queryBindings[idx] by position and deletion splices the same array, so index-based reuse stays consistent with the data; no per-row local state."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "frontend-render-blocking-script",
+    "file": "packages/client/src/components/ClientApp.svelte",
+    "line": 195,
+    "code": "dbbb32c41b63",
+    "verdict": "fp",
+    "note": "Script elements created by Svelte inside svelte:head are inserted dynamically after load, which makes them async and non-blocking; they are plugin bundles, not parser-blocking head scripts."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-crypto-in-async",
+    "file": "packages/backend-core/src/security/encryption.ts",
+    "line": 42,
+    "code": "26fe02302ec0",
+    "verdict": "fp",
+    "note": "stretchString is used by encryptFile for backup export and by encrypt/decrypt of rare secrets; ITERATIONS is 10000 (encryption.ts:11), about 10 ms, and not on a per-request hot path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/builder/src/components/integration/ConnectedQueryUsage.svelte",
+    "line": 45,
+    "code": "9331ed255e9e",
+    "verdict": "fp",
+    "note": "Filters the automations of one workspace in the builder UI, stringifying each once; client-side, tens to low hundreds of items, runs only when derived inputs change."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/server/src/utilities/rowProcessor/attachments.ts",
+    "line": 170,
+    "code": "18db94c3c72b",
+    "verdict": "fp",
+    "note": "Reduce runs over the columns of a single row schema when collecting attachments; column count is small so copying is negligible."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "packages/server/src/sdk/workspace/ai/agentRequests/requestInbox.ts",
+    "line": 234,
+    "code": "1689e64256d2",
+    "verdict": "tp",
+    "note": "getWorkspaceName and resolveSubmittedBy are independent lookups awaited back to back in the response literal, so request detail latency is the sum; they could be run with Promise.all."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "unbounded-module-cache",
+    "file": "packages/server/src/sdk/workspace/ai/configs/litellm.ts",
+    "line": 645,
+    "code": "b047d65b764d",
+    "verdict": "fp",
+    "note": "Keyed by LiteLLM model id with a TTL check on read (litellm.ts:645 MODEL_INFO_TTL_MS); the set of configured models is small and fixed so growth is bounded."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "sql-select-star-in-query",
+    "file": "packages/backend-core/src/sql/sql.ts",
+    "line": 1709,
+    "code": "24468d7b01f7",
+    "verdict": "fp",
+    "note": "select(*) is the outer wrapper over a subquery that already has an explicit column list (sql.ts:1713-1718); it only re-aliases the subquery output for MS SQL."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-roundtrip-clone",
+    "file": "packages/frontend-core/src/components/Chatbox/index.svelte",
+    "line": 282,
+    "code": "a1981e17a6d9",
+    "verdict": "tp",
+    "note": "snapshotMessages deep-clones every message through JSON on each publishChatMessages call (lines 316, 320, 378), including streamed updates per the comment at 276-278; cost grows with conversation length and tool outputs."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/client/src/components/preview/GridDNDHandler.svelte",
+    "line": 307,
+    "code": "96d4b81e0d5e",
+    "verdict": "fp",
+    "note": "Listener added in onMount and removed in onDestroy (lines 310-314) with the same handler references, so there is no leak."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/server/src/sdk/workspace/escalations.ts",
+    "line": 67,
+    "code": "57968f127987",
+    "verdict": "fp",
+    "note": "Single small compressed resume result inflated once per escalation fetch; rare human-in-the-loop path."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/worker/src/api/controllers/global/groups.ts",
+    "line": 209,
+    "code": "a18730ed3022",
+    "verdict": "fp",
+    "note": "Lookup of an email in the users array fetched from an emails batch for one group-add request; admin-sized lists and no meaningful cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/worker/src/api/controllers/global/templates.ts",
+    "line": 132,
+    "code": "d4bec2f64972",
+    "verdict": "fp",
+    "note": "Writes a small generated YAML of email templates in an admin-only export endpoint; negligible blocking."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/server/src/sdk/workspace/tables/getters.ts",
+    "line": 189,
+    "code": "e72dd63b84c5",
+    "verdict": "fp",
+    "note": "Concatenates entity lists per external datasource; the number of datasources is small and the result is cached/traced per call."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "svelte-each-missing-key",
+    "file": "packages/bbui/src/Banner/BannerDisplay.svelte",
+    "line": 13,
+    "code": "ef3e8ee9ab7c",
+    "verdict": "fp",
+    "note": "Banner messages are a handful of transient items; unkeyed each with transitions has no stateful inputs to lose."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/string-templates/src/index.ts",
+    "line": 351,
+    "code": "1a7819829761",
+    "verdict": "fp",
+    "note": "JSON.stringify of a short token string inside a single linear scan of the template; no repeated serialization of large data."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/server/src/integrations/utils/utils.ts",
+    "line": 389,
+    "code": "7f2518bc6a26",
+    "verdict": "fp",
+    "note": "Spread-reduce over the tables of one external datasource used for sorted output; table counts are typically tens to a few hundred, one-off at datasource refresh."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-event-listener-leak",
+    "file": "packages/client/src/components/preview/GridDNDHandler.svelte",
+    "line": 305,
+    "code": "ed13143b6c6f",
+    "verdict": "fp",
+    "note": "Same component adds in onMount and removes in onDestroy (lines 310-314); not a repeated or per-request registration."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-compression-in-async",
+    "file": "packages/server/src/escalation/processors/bull.ts",
+    "line": 51,
+    "code": "d9b41cb77b40",
+    "verdict": "fp",
+    "note": "Deflates one escalation context when creating an escalation, a rare operation with a modest JSON."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "array-repeated-find",
+    "file": "packages/server/src/api/controllers/row/internal.ts",
+    "line": 261,
+    "code": "f2773a72b769",
+    "verdict": "fp",
+    "note": "links.find runs over the link values of one field of a single row; per-field link counts are small."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "node-sync-fs-in-async",
+    "file": "packages/server/src/utilities/fileSystem/plugin.ts",
+    "line": 74,
+    "code": "2cc031145491",
+    "verdict": "fp",
+    "note": "Plugin download writes a small metadata hash file once per plugin download; plugin file itself is streamed with pipeline."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "loop-copy-accumulator",
+    "file": "packages/server/src/websockets/websocket.ts",
+    "line": 141,
+    "code": "1408647b268a",
+    "verdict": "fp",
+    "note": "concat over the redis room-key map values for a websocket room list; number of rooms is tiny."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "svelte-each-missing-key",
+    "file": "packages/builder/src/components/integration/ExtraQueryConfig.svelte",
+    "line": 20,
+    "code": "336a7adc4a87",
+    "verdict": "fp",
+    "note": "extraFields is a static list of a datasource config fields (a few items) derived from config keys; fields are not reordered."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "json-stringify-in-loop",
+    "file": "packages/builder/src/helpers/data/utils.ts",
+    "line": 200,
+    "code": "33f66f4c7a33",
+    "verdict": "fp",
+    "note": "Serializes only object-typed cell values once each while building a CSV; linear, not repeated work."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "reduce-copy-accumulator",
+    "file": "packages/server/src/sdk/workspace/rows/search/internal/internal.ts",
+    "line": 295,
+    "code": "72f07ac9c53c",
+    "verdict": "fp",
+    "note": "Per-row reduce is quadratic only in the number of columns (tens), applied once per search result row; milliseconds in practice."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/worker/src/utilities/users.ts",
+    "line": 14,
+    "code": "1f04a58ee36a",
+    "verdict": "tp",
+    "note": "The caught DB error is dropped, so a CouchDB failure surfaces only as a generic message with no cause or stack for diagnosis."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/builder/src/stores/portal/banners.ts",
+    "line": 16,
+    "code": "19b3cad47e53",
+    "verdict": "fp",
+    "note": "Value is read from localStorage under a key the app itself writes (banners.ts:23 subscribe); corruption is improbable and failure would be a same-origin browser issue."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "switch-not-exhaustive",
+    "file": "packages/builder/src/settings/pages/plugins/_components/AddPluginModal.svelte",
+    "line": 63,
+    "code": "4b2119bf77aa",
+    "verdict": "fp",
+    "note": "authFor intentionally returns undefined for NPM and FILE, which need no auth; infoMessage at lines 48-58 handles the cases that matter."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/server/src/koa.ts",
+    "line": 90,
+    "code": "17c8f01ae093",
+    "verdict": "fp",
+    "note": "A rejection from shutdown inside the uncaughtException handler would reach the unhandledRejection handler registered at koa.ts:103, which logs and exits."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/server/src/api/controllers/ai/sharepointAuth.ts",
+    "line": 176,
+    "code": "dc3603b27f45",
+    "verdict": "tp",
+    "note": "Graph /me call has no timeout or abort signal in the OAuth callback, so a hung Microsoft endpoint holds the request open until the undici defaults."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "packages/cli/src/backups/utils.ts",
+    "line": 50,
+    "code": "f405f41c0dbd",
+    "verdict": "tp",
+    "note": "CLI throws raw strings (also line 56), so there is no stack and any instanceof Error handling by callers fails; trivial to fix."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/server/src/sdk/workspace/ai/helpers/rows.ts",
+    "line": 73,
+    "code": "4f5fded2aa79",
+    "verdict": "fp",
+    "note": "Promise.all over entries of an AI-generated seed dataset created in one tool call, bounded by the model output size, not by external input volume."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/server/scripts/dev/import-couch-dump.js",
+    "line": 176,
+    "code": "fb1b46d6c0f4",
+    "verdict": "fp",
+    "note": "Dev import script; the line above (171) already verifies data.rows is an array before mapping."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/pro/src/sdk/backups/processing.ts",
+    "line": 426,
+    "code": "7ee1016b521c",
+    "verdict": "tp",
+    "note": "return runBackup(...) inside try without await means a failed backup bypasses the catch that logs and records the backup error status (lines 431+), so failures are not tracked."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "packages/worker/scripts/load/heavyUse.js",
+    "line": 151,
+    "code": "2495fd747d67",
+    "verdict": "fp",
+    "note": "Load-test script whose interval is intended to run until the process is killed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "packages/server/src/api/controllers/row/index.ts",
+    "line": 229,
+    "code": "d9430641a588",
+    "verdict": "fp",
+    "note": "Reached only after the isDeleteRows/isDeleteRow checks on the body (row/index.ts:221-226, caller at 254), so request.rows shape is verified before use."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/server/src/api/controllers/ai/chatConversations.ts",
+    "line": 219,
+    "code": "b81c3e711b83",
+    "verdict": "fp",
+    "note": "Best-effort status update for an already-running chat; the failure is logged with ids and the main conversation flow should continue."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "stream-pipe-unhandled-error",
+    "file": "packages/backend-core/src/security/encryption.ts",
+    "line": 133,
+    "code": "5b90767b6827",
+    "verdict": "tp",
+    "note": "pipe chain gzip, cipher, outputFile has no error handlers and the returned promise only resolves on finish, so a read or write error leaves the backup export hanging or crashes the process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/builder/src/stores/portal/users.ts",
+    "line": 174,
+    "code": "61b82dac07ec",
+    "verdict": "fp",
+    "note": "Quota refresh after a completed delete is best-effort UI state; a failure only yields an unhandled rejection in the browser console and the delete already succeeded."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/backend-core/src/auth/auth.ts",
+    "line": 70,
+    "code": "5a84607fa295",
+    "verdict": "tp",
+    "note": "The OIDC fetch or strategy error is replaced by a generic message with no cause, hiding why a token refresh failed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "json-parse-unguarded",
+    "file": "packages/server/src/utilities/fileSystem/clientLibrary.ts",
+    "line": 165,
+    "code": "05892d1ebc1d",
+    "verdict": "fp",
+    "note": "Parses the manifest.json that the app just produced and stored from its own client library bundle; not external input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "packages/server/src/watch.ts",
+    "line": 21,
+    "code": "10aa974a4770",
+    "verdict": "fp",
+    "note": "Dev-only file watcher; the body wraps its work in try/catch (line 27), so a rejection is unlikely."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/server/src/api/controllers/templates.ts",
+    "line": 19,
+    "code": "45e39dbd72fb",
+    "verdict": "tp",
+    "note": "node-fetch to S3 for the template manifest has no timeout or signal, and node-fetch waits indefinitely, so a hung connection holds the request."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "throw-non-error",
+    "file": "packages/server/src/sdk/workspace/rows/external.ts",
+    "line": 69,
+    "code": "9fb42e191356",
+    "verdict": "fp",
+    "note": "Deliberate pattern in this codebase: the external row controller (row/external.ts:81) throws the same validation shape and the error middleware turns it into a 400."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "packages/server/src/automations/rehydrate.ts",
+    "line": 119,
+    "code": "f3290b260e32",
+    "verdict": "fp",
+    "note": "Awaited per workspace at startup, with a handful of cron/email automations each; bounded by configured automations, not by user input."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unguarded-boundary-access",
+    "file": "packages/server/src/api/controllers/dev.ts",
+    "line": 21,
+    "code": "6fc18e4116ea",
+    "verdict": "fp",
+    "note": "devPath is a route wildcard param (always present when the route matches) and the code already handles the array and string cases."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "promise-return-escapes-catch",
+    "file": "packages/server/src/integrations/rest.ts",
+    "line": 302,
+    "code": "eb9bcff557d3",
+    "verdict": "fp",
+    "note": "handleFileResponse is awaited by the async caller anyway; the catch only handles JSON/XML parse fallbacks, which do not apply to file responses."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unchecked-json-cast",
+    "file": "packages/server/src/api/controllers/workspace/backups.ts",
+    "line": 139,
+    "code": "397fd39b07c5",
+    "verdict": "fp",
+    "note": "Body is guarded with optional chaining and the only value read is validated against BackupTrigger at lines 140-144; the rest is passed to a query helper."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "packages/builder/src/components/backend/DataTable/modals/CreateEditColumn.svelte",
+    "line": 410,
+    "code": "f9a9a5041fe1",
+    "verdict": "fp",
+    "note": "Intentional best-effort refetch of agents after the column was saved successfully; failure of the refresh must not fail the column save."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/builder/src/stores/portal/users.ts",
+    "line": 179,
+    "code": "61b82dac07ec",
+    "verdict": "fp",
+    "note": "Quota usage refresh fires after the API call already succeeded and returns res; failure only affects a display counter."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "web-server-version-exposed",
+    "file": "hosting/proxy/nginx.prod.conf",
+    "line": 335,
+    "code": "3d6bac923ffb",
+    "verdict": "fp",
+    "note": "Intentional per the comment at line 334: this is an internal status location where the version must be retrievable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "packages/server/src/sdk/workspace/rowActions/crud.ts",
+    "line": 210,
+    "code": "1fa54932475f",
+    "verdict": "fp",
+    "note": "viewId is checked by guardView, and actions[rowActionId] resolves to an existing action doc entry; a __proto__ key would hit undefined .permissions and throw before any prototype write."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "hosting/single/Dockerfile",
+    "line": 52,
+    "code": "2198dd4d1d44",
+    "verdict": "fp",
+    "note": "All-in-one image that runs couchdb, redis and minio under one supervisor and is not designed for a non-root user; the runner stage is the intended deployment shape."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "tls-verification-disabled",
+    "file": "packages/backend-core/src/objectStore/objectStore.ts",
+    "line": 154,
+    "code": "93b437ca40be",
+    "verdict": "fp",
+    "note": "Gated behind explicit opt-in S3_IGNORE_SELF_SIGNED=true for self-signed object stores; documented operator choice."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "packages/worker/Dockerfile",
+    "line": 67,
+    "code": "690bffbec03a",
+    "verdict": "fp",
+    "note": "PostHog project API key is a public client-side write-only token, not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "packages/client/src/stores/routes.ts",
+    "line": 58,
+    "code": "346d922fca1b",
+    "verdict": "fp",
+    "note": "routeSessionId is a client-side cache-busting identifier for the router, not a token or secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/budibase_ci.yml",
+    "line": 685,
+    "code": "238e3f79eaa3",
+    "verdict": "fp",
+    "note": "CI job with push: false that only builds an image for a test; no credentials in this step, so a mutable tag has low impact."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-unpinned-base-image",
+    "file": "hosting/proxy/Dockerfile",
+    "line": 1,
+    "code": "8e43da62d0e3",
+    "verdict": "tp",
+    "note": "Proxy image uses nginx:latest, so builds are not reproducible and can silently pick up a breaking or vulnerable base image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-request-url",
+    "file": "packages/server/src/utilities/workerRequests.ts",
+    "line": 172,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "Request host is fixed to env.WORKER_URL; ctx.params.userId only lands in the path of an internal worker API call, so no host control."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/backend-core/src/utils/utils.ts",
+    "line": 186,
+    "code": "e83894e4f43b",
+    "verdict": "tp",
+    "note": "INTERNAL_API_KEY is compared with === against attacker-supplied input in the auth path; use timingSafeEqual."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "packages/server/src/api/routes/chat.ts",
+    "line": 20,
+    "code": "6bb8415957ae",
+    "verdict": "fp",
+    "note": "Public chat-link handoff confirmation guarded by an unguessable per-link token in the URL; not a password or OTP login surface."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "error-stack-in-response",
+    "file": "packages/server/src/api/routes/public/middleware/testErrorHandling.ts",
+    "line": 25,
+    "code": "898d0e86251f",
+    "verdict": "fp",
+    "note": "Middleware is only registered when env.isTest() (public/index.ts:130), so stack traces never reach production responses."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "compose-hardcoded-secret",
+    "file": "packages/server/scripts/integrations/mssql/docker-compose.yaml",
+    "line": 26,
+    "code": "cd3efd84d4fd",
+    "verdict": "fp",
+    "note": "Local developer docker-compose for an MSSQL integration test fixture with a throwaway password."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/server/src/sdk/workspace/ai/agentLogs/liteLLM.ts",
+    "line": 101,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "URL is built from liteLLMUrl configuration, not request input; redirects are not attacker steerable."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/server/src/api/controllers/ai/files.ts",
+    "line": 48,
+    "code": "d61841501970",
+    "verdict": "fp",
+    "note": "unlink of the upload temp path produced by the multipart parser, not a user-supplied filename."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "committed-secret",
+    "file": "hosting/.env",
+    "line": 9,
+    "code": "b4d90974cbcf",
+    "verdict": "fp",
+    "note": "Template env file with the default Minio access key name budibase; the secret half MINIO_SECRET_KEY is blank and must be generated."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "prototype-pollution",
+    "file": "packages/server/src/sdk/workspace/rowActions/crud.ts",
+    "line": 198,
+    "code": "44784dbc09c3",
+    "verdict": "fp",
+    "note": "Same as crud.ts:210; actions[rowActionId] must already exist, so a prototype key would throw on .permissions rather than pollute."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "packages/worker/Dockerfile",
+    "line": 1,
+    "code": "835e296acf30",
+    "verdict": "tp",
+    "note": "Worker image has no USER instruction, so the Node service runs as root in the container."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-secret-in-build",
+    "file": "packages/server/Dockerfile",
+    "line": 14,
+    "code": "690bffbec03a",
+    "verdict": "fp",
+    "note": "PostHog project API key is a public client-side token, not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "insecure-random-for-secret",
+    "file": "packages/client/src/stores/routes.ts",
+    "line": 28,
+    "code": "b651619287e0",
+    "verdict": "fp",
+    "note": "Initial routeSessionId is a client-side cache-busting value, not a secret."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/release-database.yml",
+    "line": 83,
+    "code": "238e3f79eaa3",
+    "verdict": "tp",
+    "note": "Release workflow that logs in with Docker Hub secrets and pushes images uses docker/build-push-action by mutable tag v5, a supply-chain exposure."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "secret-compared-non-constant-time",
+    "file": "packages/server/src/api/controllers/webhook.ts",
+    "line": 131,
+    "code": "c6550950b762",
+    "verdict": "tp",
+    "note": "schemaToken is compared with !== to an attacker-supplied route param, so timing is observable; use timingSafeEqual."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "auth-route-without-rate-limit",
+    "file": "packages/worker/src/api/routes/global/auth.ts",
+    "line": 30,
+    "code": "56d8495a8249",
+    "verdict": "fp",
+    "note": "The login route is guarded by ipLockout and emailLockout middleware (auth.ts:35-36)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "ssrf-redirect-bypass",
+    "file": "packages/server/src/sdk/workspace/ai/agentLogs/liteLLM.ts",
+    "line": 63,
+    "code": "5f30c44beed7",
+    "verdict": "fp",
+    "note": "URL is built from liteLLMUrl configuration, not request input."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "path-traversal",
+    "file": "packages/server/src/api/controllers/static/index.ts",
+    "line": 196,
+    "code": "7a35aed55e46",
+    "verdict": "fp",
+    "note": "filePath is the multipart temp upload path chosen by the server, not a user-controlled name."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/bbui/src/Table/Table.svelte",
+    "line": 429,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Sortable table header cell is a div with a click handler and no role, tabindex or key handler, so keyboard users cannot sort columns."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "packages/client/src/components/app/deprecated/Card.svelte",
+    "line": 40,
+    "code": "b0cbe62e48e2",
+    "verdict": "tp",
+    "note": "Card renders h2 then h4 for the description, skipping level 3 and misusing a heading for body text."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/frontend-core/src/components/Chatbox/index.svelte",
+    "line": 827,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "Chat input textarea has only placeholder text Ask... and no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/frontend-core/src/components/grid/cells/SignatureCell.svelte",
+    "line": 88,
+    "code": "a0dcbc96287d",
+    "verdict": "tp",
+    "note": "Signature image has no alt; the svelte-ignore at line 87 suppresses the compiler warning rather than adding a description."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/bbui/src/PhosphorIconPicker/PhosphorIconPicker.svelte",
+    "line": 75,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Icon choices are divs with click handlers only, so keyboard and screen reader users cannot pick an icon."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-heading-level-skipped",
+    "file": "hosting/proxy/error.html",
+    "line": 167,
+    "code": "d34745dc96a7",
+    "verdict": "tp",
+    "note": "Static error page jumps from h1 to h3 for the message, skipping a level."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/frontend-core/src/components/ArrayValueInput.svelte",
+    "line": 120,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Readonly text input shows only a placeholder as its name; the wrapper has aria attributes but the input itself has no label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/bbui/src/Form/Core/Signature.svelte",
+    "line": 150,
+    "code": "3a107b137bd0",
+    "verdict": "tp",
+    "note": "Signature image has no alt; the svelte-ignore at line 148 suppresses the compiler warning."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/builder/src/components/settings/UserGroupPicker.svelte",
+    "line": 142,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "List rows are divs with onclick only and no role, tabindex or key handler, so selecting users or groups needs a mouse."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/builder/src/components/integration/APIEndpointViewer.svelte",
+    "line": 1028,
+    "code": "aea23aaf0d3e",
+    "verdict": "tp",
+    "note": "Query name input uses only the placeholder Untitled request and has no label or aria-label."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "packages/builder/src/settings/pages/auth/index.svelte",
+    "line": 439,
+    "code": "d0d5392cf2a7",
+    "verdict": "tp",
+    "note": "Copy control is a div with onclick only, not keyboard reachable and unnamed."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-missing-form-label",
+    "file": "packages/builder/src/components/automation/AutomationBuilder/FlowChart/FlowCanvas/nodes/StickyNoteNode.svelte",
+    "line": 657,
+    "code": "0aa155d3f8e4",
+    "verdict": "tp",
+    "note": "Sticky note textarea has no label or aria-label."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/backend-core/src/environment.ts",
+    "line": 286,
+    "code": "aa8e2357c347",
+    "verdict": "tp",
+    "note": "setEnv is duplicated across backend-core/src/environment.ts:286 and server/src/environment.ts:207 with an identical body; a shared helper would avoid drift."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/server/src/api/controllers/query/import/sources/openapi2.ts",
+    "line": 93,
+    "code": "5bd9cf3299aa",
+    "verdict": "tp",
+    "note": "buildRestTemplateMetadata takes six positional parameters of mixed types, easy to misorder at call sites."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deprecated-node-api",
+    "file": "packages/server/src/jsRunner/vm/isolated-vm.ts",
+    "line": 75,
+    "code": "b6d0d9d81b6f",
+    "verdict": "tp",
+    "note": "url.parse is deprecated and used to strip the protocol via format(); new URL would be safer."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/backend-core/src/queue/inMemoryQueue.ts",
+    "line": 310,
+    "code": "fc98d69f4fb2",
+    "verdict": "fp",
+    "note": "In-memory queue is a deliberate test/dev stand-in for the Bull Queue type and the chaining methods return this; the cast at 310 and 315 is a contained fake."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-local-variable",
+    "file": "scripts/listReleasedIssues.js",
+    "line": 139,
+    "code": "277c01eb63a3",
+    "verdict": "tp",
+    "note": "name is computed in parseReleaseSections and never used, dead variable."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/server/src/api/routes/public/tests/Request.ts",
+    "line": 7,
+    "code": "d4aa41488cbd",
+    "verdict": "tp",
+    "note": "ViewV2 is imported in the test helper but not referenced."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "var-declaration",
+    "file": "packages/server/src/api/controllers/public/metrics.ts",
+    "line": 40,
+    "code": "0ee875323060",
+    "verdict": "tp",
+    "note": "var used for outputString in metrics.ts:40 when const/let would do; function-scoped var for an accumulator."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/pro/src/sdk/groups/groups.ts",
+    "line": 294,
+    "code": "8a737578bd8a",
+    "verdict": "tp",
+    "note": "Nesting reaches four levels (if roles changed, if creator differs, if count>0) inside async group update code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/server/src/api/controllers/webhook/chatHandler.ts",
+    "line": 511,
+    "code": "e5ca64187b14",
+    "verdict": "tp",
+    "note": "handleChatMessage callback has branch complexity 42 with channel, link, attachment and error branches in one function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-class",
+    "file": "packages/backend-core/src/db/couch/DatabaseImpl.ts",
+    "line": 119,
+    "code": "e6390bc4e1a3",
+    "verdict": "fp",
+    "note": "DatabaseImpl is a single cohesive CouchDB wrapper implementing the Database interface; 34 methods mostly 1:1 with that interface, slightly over the limit."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/frontend-core/src/utils/utils.ts",
+    "line": 91,
+    "code": "a73c01d4951f",
+    "verdict": "tp",
+    "note": "throttle accepts callback: Function, so the arguments and result are unchecked."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "packages/server/src/automations/actions.ts",
+    "line": 128,
+    "code": "bdb2817a7a07",
+    "verdict": "tp",
+    "note": "@ts-expect-error at actions.ts:128 has no reason text; the surrounding comment does not say what error is expected."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "packages/worker/src/api/controllers/global/configs.ts",
+    "line": 1,
+    "code": "23adbdbaf771",
+    "verdict": "tp",
+    "note": "configs.ts is 687 lines mixing several config types (SMTP, OIDC, Google, settings) in one controller."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "packages/server/src/workspaceMigrations/index.ts",
+    "line": 110,
+    "code": "2445819430d7",
+    "verdict": "tp",
+    "note": "console.log in the migration wait path server code writes unstructured stdout; project has a logging helper (logging.logAlert used in koa.ts)."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "packages/builder/src/stores/builder/appUrls.ts",
+    "line": 2,
+    "code": "a209d64be893",
+    "verdict": "tp",
+    "note": "appUrls.ts imports from the stores/builder index which re-exports appUrls, a genuine import cycle through the barrel."
+  }
+]

@@ -1,0 +1,242 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "src/migrations/postgres/1797179746395-init-schema.ts",
+    "line": 23,
+    "verdict": "tp",
+    "note": "The single-column role_id index duplicates the leading column of the (role_id, menu_id) primary key created on line 22, so any role_id lookup can use the PK B-tree."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "index-redundant-prefix",
+    "file": "src/migrations/postgres/1797179746395-init-schema.ts",
+    "line": 26,
+    "verdict": "tp",
+    "note": "The single-column user_id index duplicates the leading column of the (user_id, role_id) primary key created on line 25, so it only adds write cost."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "redis-command-in-loop",
+    "file": "src/modules/system/menu/menu.service.ts",
+    "line": 261,
+    "verdict": "fp",
+    "note": "Each redis.set stores the result of that user's own getPermissions call inside a Promise.all, so the sets are issued concurrently, not as serial round trips."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "service-query-in-loop",
+    "file": "src/modules/user/user.service.ts",
+    "line": 377,
+    "verdict": "fp",
+    "note": "multiForbidden is only reached from the admin batch delete at user.controller.ts:86 and single-user forbidden, so the uid list is the handful of users an admin selected."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "service-query-in-loop",
+    "file": "src/modules/system/menu/menu.service.ts",
+    "line": 260,
+    "verdict": "tp",
+    "note": "refreshOnlineUserPerms runs getPermissions (role lookup plus menu query) for every online user concurrently with no limit on each role/menu change event (permission-sync.listener.ts:29), so a single admin edit issues 2N queries."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/modules/sse/sse.controller.ts",
+    "line": 39,
+    "verdict": "fp",
+    "note": "addOnlineUser is deliberately fire-and-forget bookkeeping; the SSE stream should still open and the failure is logged at error level."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "src/modules/tools/storage/storage.service.ts",
+    "line": 51,
+    "verdict": "tp",
+    "note": "deleteFile wraps fs.rm (file.util.ts:98), which can still reject on EPERM/EISDIR; the forEach drops the promise so a rejection becomes an unhandled rejection after the DB rows are gone."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "unbounded-promise-all",
+    "file": "src/modules/netdisk/storage/s3.storage.ts",
+    "line": 63,
+    "verdict": "fp",
+    "note": "The Promise.all is over the worker array created with Math.min(limit, items.length), so concurrency is bounded by the limit argument."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/modules/sse/sse.controller.ts",
+    "line": 51,
+    "verdict": "fp",
+    "note": "removeOnlineUser runs in a req 'close' listener where there is no caller to report to; the error is logged and the connection is already gone."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "swallowed-error",
+    "file": "src/modules/sse/sse.service.ts",
+    "line": 84,
+    "verdict": "fp",
+    "note": "broadcast is a fire-and-forget pub/sub publish for SSE notifications; there is no caller awaiting it and the failure is logged at error level."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-stable.yml",
+    "line": 23,
+    "verdict": "tp",
+    "note": "docker/build-push-action@v5 runs from a mutable tag in a job that has DOCKERHUB_TOKEN and pushes the stable image."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-stable.yml",
+    "line": 15,
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v3 runs from a mutable tag in the same job that later logs in with DOCKERHUB_TOKEN."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-rc.yml",
+    "line": 15,
+    "verdict": "tp",
+    "note": "docker/setup-buildx-action@v2 runs from a mutable tag in the RC job that also uses DockerHub credentials."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/build-rc.yml",
+    "line": 17,
+    "verdict": "tp",
+    "note": "docker/login-action@v2 receives DOCKERHUB_USERNAME and DOCKERHUB_TOKEN while pinned only to a mutable tag."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "typeorm-dynamic-query-text",
+    "file": "src/modules/system/task/task.service.ts",
+    "line": 87,
+    "verdict": "fp",
+    "note": "type is passed as a property in the .where({...}) object, which TypeORM parameterises; no SQL text is built from it."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "dockerfile-runs-as-root",
+    "file": "Dockerfile",
+    "line": 31,
+    "verdict": "tp",
+    "note": "The final stage runs as root from node:24-slim; the comment at Dockerfile:38 says it is kept root only so bind-mounted upload/log dirs are writable, which a chown or USER node with volume ownership would solve."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "weak-password-hash",
+    "file": "src/utils/crypto.util.ts",
+    "line": 56,
+    "verdict": "fp",
+    "note": "This is the legacy md5 verification path; a successful match returns needsRehash so user.service.ts:57 immediately replaces it with scrypt, and new passwords use hashPassword (scrypt)."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "typeorm-dynamic-query-text",
+    "file": "src/modules/system/role/role.service.ts",
+    "line": 54,
+    "verdict": "fp",
+    "note": "status is passed inside the .where({...}) object, which TypeORM binds as a parameter; no SQL text is built from the DTO."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "typeorm-dynamic-query-text",
+    "file": "src/modules/tools/storage/storage.service.ts",
+    "line": 68,
+    "verdict": "fp",
+    "note": "type is spread into the .where({...}) object, which TypeORM binds as a parameter; no SQL text is built from it."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/shared/database/typeorm-logger.ts",
+    "line": 40,
+    "verdict": "fp",
+    "note": "parameters?: any[] mirrors the TypeORM Logger interface signature this class implements, so the type is dictated by the library."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "src/migrations/postgres/seed/initial-data.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "The file is a single exported seed-data object exported from deploy/sql; it has one responsibility and its length is data, not mixed logic."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unreferenced-file",
+    "file": "src/repl.ts",
+    "line": 1,
+    "verdict": "fp",
+    "note": "src/repl.ts is the entry for the package.json script `repl` (nest start --entryFile repl), so it is not meant to be imported."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "dependency-cycle",
+    "file": "src/modules/system/serve/serve.module.ts",
+    "line": 3,
+    "verdict": "tp",
+    "note": "ServeModule imports SystemModule via forwardRef, but ServeService and ServeController only use systeminformation and ServeService, so the cycle is unnecessary."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/modules/auth/dto/captcha.dto.ts",
+    "line": 51,
+    "verdict": "tp",
+    "note": "CheckCodeDto has no references anywhere in src or tests; it is dead code."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/shared/database/typeorm-logger.ts",
+    "line": 22,
+    "verdict": "fp",
+    "note": "parameters?: any[] mirrors the TypeORM Logger.logQueryError signature this class implements."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/constants/oss.constant.ts",
+    "line": 1,
+    "verdict": "tp",
+    "note": "OSS_CONFIG is referenced nowhere in src or tests; it is a leftover qiniu config key."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/common/interceptors/idempotence.interceptor.ts",
+    "line": 33,
+    "verdict": "tp",
+    "note": "handler's return value is only passed to Promise.resolve and emitted (idempotence.interceptor.ts:89), so unknown would serve without disabling checks."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/helper/paginate/interface.ts",
+    "line": 32,
+    "verdict": "tp",
+    "note": "IPaginationLinks is referenced nowhere; the pagination helpers never produce links."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "src/socket/base.gateway.ts",
+    "line": 6,
+    "verdict": "tp",
+    "note": "message is only placed into the returned payload object, so unknown (or a generic) would work and any needlessly disables checking for gateway payloads."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-export",
+    "file": "src/modules/system/dept/dept.dto.ts",
+    "line": 32,
+    "verdict": "tp",
+    "note": "TransferDeptDto is referenced nowhere in src or tests; no controller route uses it."
+  }
+]

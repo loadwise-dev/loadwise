@@ -4,7 +4,7 @@
 // - check-then-update-race
 // - payment-missing-idempotency-key
 // - webhook-missing-idempotency-check
-import { ts } from '../../shared/analysis/compiler.js';
+import { syntaxKindSet, ts } from '../../shared/analysis/compiler.js';
 import { isTestSource } from '../analysis/review-context.js';
 import { enclosingRequestHandler } from './request-handlers.js';
 import { checkSequentialHttp } from './sequential-http.js';
@@ -48,8 +48,8 @@ const SINGLE_ROW_RE = /\bwhere\b[\s\S]*\bid\s*=|\blimit\s+1\b/i;
 
 const TRANSACTION_CALLBACK_METHODS = new Set(['transaction', 'transactional', 'withTransaction']);
 const QUERY_CHAIN_PROXIES = new Set(['session', 'lean', 'select', 'exec', 'populate']);
-const compoundArithmetic = new Set([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
-const arithmetic = new Set([ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
+const compoundArithmetic = syntaxKindSet(() => [ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken]);
+const arithmetic = syntaxKindSet(() => [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken]);
 
 // ---- sql-select-star-in-query ----
 

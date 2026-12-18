@@ -13,6 +13,7 @@ import type { SourceAnalyzer } from '../../lib/performance/types/source-analyzer
 import type { Finding, ProgramAdapter, RulePolicy, ScanResult, SkippedFile } from '../../lib/shared/types.js';
 import { fileOf } from '../types/finding-fix.js';
 import * as nativeRuntime from '../../lib/performance/engine/native-runtime.js';
+import { reviewFirstOptInConfig } from '../shared/show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -27,6 +28,7 @@ const findingFile =
 
 function createProject(context: TestContext) {
   const directory = tempDirectory(context, 'loadwise-skipped-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.writeFileSync(path.join(directory, 'flag.ts'), findingFile);
   fs.writeFileSync(path.join(directory, 'clean.ts'), 'export const message = "ok";');
   fs.writeFileSync(path.join(directory, 'broken.ts'), 'export const broken = ;');
@@ -152,6 +154,7 @@ test('shared scans attribute analyzer failures separately and share parser error
 
 test('a selected standalone file disappearing after inventory only affects reliability', (context) => {
   const directory = tempDirectory(context, 'loadwise-standalone-read-');
+  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), reviewFirstOptInConfig);
   fs.writeFileSync(path.join(directory, 'tsconfig.json'), '{"files":["app.ts"]}');
   fs.writeFileSync(path.join(directory, 'app.ts'), 'export {};');
   const script = path.join(directory, 'script.ts');

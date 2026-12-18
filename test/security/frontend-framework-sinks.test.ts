@@ -217,3 +217,35 @@ test('postmessage-missing-origin-check: Angular listeners that check the sender 
   for (const source of clean)
     assert.equal(findingsOf('postmessage-missing-origin-check', source, angularCore).length, 0, source);
 });
+
+// directus v-field-template.vue before cd96879: `vue` is not installed, so `ref` returns `any`.
+test('dom-xss-sink: an uninstalled Vue template ref typed with a DOM element is an HTML holder', () => {
+  const source = [
+    "import { ref } from 'vue';",
+    'const contentEl = ref<HTMLElement | null>(null);',
+    'export function render(model: string) {',
+    '  const html = model.split(/x/).map((part) => `<span>${part}</span>`).join("");',
+    '  if (contentEl.value) contentEl.value.innerHTML = html;',
+    '  contentEl.value!.innerHTML = location.hash;',
+    '}',
+  ].join('\n');
+  const findings = findingsOf('dom-xss-sink', source);
+  assert.deepEqual(
+    findings.map((finding) => [finding.line, Boolean(finding.contextualReason)]),
+    [
+      [5, true],
+      [6, false],
+    ],
+  );
+});
+
+test('dom-xss-sink: Vue refs that do not name a DOM element, or are not Vue refs, stay unreported', () => {
+  const clean = [
+    "import { ref } from 'vue';\nconst state = ref<{ innerHTML: string }>({ innerHTML: '' });\nstate.value.innerHTML = location.hash;",
+    "import { ref } from 'vue';\nconst el = ref(null);\nel.value.innerHTML = location.hash;",
+    "import { ref } from 'vue';\nlet el = ref<HTMLElement | null>(null);\nel = ref<HTMLElement | null>(null);\nel.value.innerHTML = location.hash;",
+    "import { ref } from './local-ref';\nconst el = ref<HTMLElement | null>(null);\nel.value.innerHTML = location.hash;",
+    "import { ref } from 'vue';\ninterface HTMLWidgetElement { innerHTML: string }\nconst el = ref<HTMLWidgetElement>();\nel.value.innerHTML = location.hash;",
+  ];
+  for (const source of clean) assert.equal(findingsOf('dom-xss-sink', source).length, 0, source);
+});

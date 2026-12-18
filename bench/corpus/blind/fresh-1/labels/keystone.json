@@ -1,0 +1,362 @@
+[
+  {
+    "pillar": "perf",
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "file": "docs/components/primitives/GitHubButton.tsx",
+    "line": 19,
+    "verdict": "fp",
+    "note": "The effect has no dependency array, but repo is a stable prop and every response sets the same star count, so no stale or racing value can land; the real defect is the missing deps array, not a missing abort."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "serial-awaits-in-literal",
+    "file": "examples/custom-session-jwt/keystone.ts",
+    "line": 60,
+    "verdict": "fp",
+    "note": "One-time onConnect debug print in an example; jwtSign (keystone.ts:26) is a local in-process signature whose key pair promise is already resolved, so serial awaits cost microseconds."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "packages/core/src/admin-ui/context.tsx",
+    "line": 234,
+    "verdict": "tp",
+    "note": "The value object (and `lists ?? {}`) is rebuilt on every render of InternalKeystoneProvider, which re-renders with router/props changes from KeystoneProvider (context.tsx:250), so every useKeystone/useList consumer across the Admin UI re-renders even though each member is already memoized."
+  },
+  {
+    "pillar": "perf",
+    "ruleId": "react-context-value-recreated",
+    "file": "docs/components/Header.tsx",
+    "line": 483,
+    "verdict": "fp",
+    "note": "Header re-renders essentially only when mobileNavIsOpen/desktopOpenState or the pathname change, which already change the value, and the only consumers are two small docs nav components and MobileMenu."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "async-callback-unhandled-rejection",
+    "file": "examples/extend-express-app/keystone.ts",
+    "line": 63,
+    "verdict": "tp",
+    "note": "The async 'request' listener awaits commonContext.withHeaders and a DB query with no try/catch; a DB error becomes an unhandled rejection that crashes Node and leaves the request unanswered, and users copy this example."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "packages/core/src/scripts/dev.ts",
+    "line": 199,
+    "verdict": "tp",
+    "note": "extendHttpServer is typed to return MaybePromise<void> (types/config/index.ts:142) and lib/express.ts:68 awaits it, but dev.ts drops the promise, so an async extendHttpServer that rejects in `keystone dev` is an unhandled rejection."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "docs/app/(site)/docs/walkthroughs/page-client.tsx",
+    "line": 58,
+    "verdict": "tp",
+    "note": "FeaturedCard elements returned from walkthroughs.map have no key; React warns on every render, and the item href is available as a stable key."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "examples/document-field-customisation/nextjs-frontend/src/graphql.ts",
+    "line": 6,
+    "verdict": "fp",
+    "note": "Example Next.js frontend calling its own co-deployed Keystone API (default localhost:3000); not a third-party upstream and the example is not production code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "interval-not-cleared",
+    "file": "examples/extend-graphql-subscriptions/websocket.ts",
+    "line": 56,
+    "verdict": "fp",
+    "note": "extendHttpServer runs once per process (dev.ts strips it on rebuild via stripExtendHttpServer at dev.ts:35), so this is a single process-lifetime demo ticker, not an accumulating timer."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/core/src/fields/types/timestamp/index.ts",
+    "line": 42,
+    "verdict": "fp",
+    "note": "Config-time validation that intentionally replaces the GraphQL scalar parse error with a message stating the exact required format; the swallowed parse error carries no extra diagnostic value."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "examples/graphql-ts-gql/keystone.ts",
+    "line": 16,
+    "verdict": "fp",
+    "note": "Dev-only example hook importing a declared dependency (@ts-gql/compiler in examples/graphql-ts-gql/package.json:23); the import cannot realistically fail and this is example code."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "react-list-missing-key",
+    "file": "packages/core/src/admin-ui/pages/ListPage/index.tsx",
+    "line": 793,
+    "verdict": "fp",
+    "note": "The mapped array is reduced to a single element by .pop() (ListPage/index.tsx:806), so React receives one element, not a list, and no key is needed."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "packages/core/src/lib/telemetry.ts",
+    "line": 211,
+    "verdict": "fp",
+    "note": "Telemetry is fire-and-forget from dev.ts:236 (not awaited) and errors resolve the promise, so a hung endpoint only holds one idle socket in a long-running dev process and blocks nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "error-rethrown-without-cause",
+    "file": "packages/core/src/fields/types/calendarDay/index.ts",
+    "line": 47,
+    "verdict": "fp",
+    "note": "Same pattern as timestamp: config-time defaultValue validation whose replacement message names the field and expected full-date format; the inner parse error adds nothing."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "floating-promise",
+    "file": "examples/auth-magic-link/schema.ts",
+    "line": 135,
+    "verdict": "tp",
+    "note": "The IIFE is deliberately not awaited, but it has no .catch; a failure in findOne/updateOne (schema.ts:139-148) becomes an unhandled rejection that crashes the server process."
+  },
+  {
+    "pillar": "rel",
+    "ruleId": "http-call-without-timeout",
+    "file": "examples/framework-nextjs-two-servers/nextjs-frontend/src/graphql.ts",
+    "line": 6,
+    "verdict": "fp",
+    "note": "Example Next.js frontend calling its own Keystone API (default localhost:3000) in a two-server demo; not a third-party upstream."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/actions/ci-setup-examples/action.yml",
+    "line": 7,
+    "verdict": "tp",
+    "note": "actions/setup-node@main runs from a mutable branch in the composite setup action used by CI; pinning to a SHA (or at least a release tag) is the real supply-chain fix."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/tests_ci.yml",
+    "line": 72,
+    "verdict": "tp",
+    "note": "actions/checkout@main tracks a mutable branch, so any push to that branch changes code running in this CI job."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/tests_ci.yml",
+    "line": 20,
+    "verdict": "tp",
+    "note": "actions/checkout@main tracks a mutable branch in the linting job."
+  },
+  {
+    "pillar": "sec",
+    "ruleId": "github-actions-unpinned-action",
+    "file": ".github/workflows/version_packages.yml",
+    "line": 30,
+    "verdict": "tp",
+    "note": "Third-party changesets/action@v1 runs in the release workflow with GITHUB_TOKEN (version_packages.yml:34) from a mutable tag."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "packages/core/static/dev-loading.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "Static dev-loading page served to the browser has <html> without lang."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "docs/components/MobileMenu.tsx",
+    "line": 165,
+    "verdict": "fp",
+    "note": "Click-to-close backdrop overlay; keyboard users close the menu via the Escape handler (MobileMenu.tsx:25) and the close button (MobileMenu.tsx:142)."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/cloudinary/src/views/index.tsx",
+    "line": 18,
+    "verdict": "tp",
+    "note": "Admin UI list-cell thumbnail <img> has no alt at all, so screen readers announce the URL; alt=\"\" or the filename is needed."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-positive-tabindex",
+    "file": "docs/components/docs/Heading.tsx",
+    "line": 79,
+    "verdict": "tp",
+    "note": "tabIndex={1} on the heading wrapper span puts every heading ahead of natural tab order on docs pages."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-invalid-aria",
+    "file": "docs/components/Header.tsx",
+    "line": 217,
+    "verdict": "tp",
+    "note": "role=\"menu-item\" is not a valid ARIA role (menuitem), so the role is ignored."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "packages/core/static/admin-error.html",
+    "line": 2,
+    "verdict": "tp",
+    "note": "Static admin-error page served to the browser has <html> without lang."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-clickable-non-interactive",
+    "file": "docs/components/Header.tsx",
+    "line": 161,
+    "verdict": "fp",
+    "note": "The div's onClick only receives clicks bubbling from the inner <button aria-expanded> (Header.tsx:169), which is keyboard-operable, so no keyboard barrier exists."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-img-missing-alt",
+    "file": "packages/fields-media-multipart/src/image/views/index.tsx",
+    "line": 18,
+    "verdict": "tp",
+    "note": "Image field list-cell thumbnail <img> has no alt, so screen readers announce the URL."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "examples/framework-nextjs-app-directory/src/app/layout.tsx",
+    "line": 5,
+    "verdict": "tp",
+    "note": "Example root layout renders <html> without lang."
+  },
+  {
+    "pillar": "a11y",
+    "ruleId": "a11y-html-missing-lang",
+    "file": "docs/app/keystatic/layout.tsx",
+    "line": 5,
+    "verdict": "tp",
+    "note": "Keystatic admin root layout in the docs site renders <html> without lang."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/core/src/lib/core/resolve-relationships.ts",
+    "line": 102,
+    "verdict": "tp",
+    "note": "resolveRelationships is one ~150-line function with nested loops, six throws and the one/many relation-mode branching all inline; the mode cases could be separate functions."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "tests2/utils2.ts",
+    "line": 389,
+    "verdict": "fp",
+    "note": "Test helper (tests2/utils2.ts) for API tests; explicit-any is meant to skip test helpers and the context type is not part of any shipped surface."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unused-import",
+    "file": "packages/create/starter/schema.ts",
+    "line": 13,
+    "verdict": "tp",
+    "note": "select is imported but never used in the create-keystone-app starter schema, which is copied into every new project."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/fields-document/src/DocumentEditor/component-blocks/with-component-blocks.ts",
+    "line": 258,
+    "verdict": "tp",
+    "note": "insertBreak nests if/if/if/if (with-component-blocks.ts:242-258) inside the editor override; the conditions could be inverted into early returns."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "ts-suppression-without-reason",
+    "file": "tests/api-tests/fields/files.test.ts",
+    "line": 15,
+    "verdict": "tp",
+    "note": "@ts-expect-error on the graphql-upload/Upload.mjs import has no reason comment explaining it is a missing type declaration."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "unsafe-wide-type",
+    "file": "packages/core/src/types/item-callback.ts",
+    "line": 95,
+    "verdict": "fp",
+    "note": "callbackReadsItemField only uses the argument as a Set key (item-callback.ts:96); identity lookup needs no call signature, and the generic siblings already use Fn extends Function."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "double-type-assertion",
+    "file": "packages/fields-document/src/DocumentEditor/component-blocks/fields-ui-empty.tsx",
+    "line": 13,
+    "verdict": "fp",
+    "note": "Intentional stub module: fields-ui-empty exports throwing placeholders cast to the real UI component types for the non-UI entry point."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "long-parameter-list",
+    "file": "packages/fields-document/src/DocumentEditor/component-blocks/field-assertions.ts",
+    "line": 17,
+    "verdict": "fp",
+    "note": "Private recursive helper threading recursion state; the six parameters have distinct types (schema, arrays of different element types, Set, ReadonlySet, literal union), so TypeScript rejects transposed arguments."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "duplicate-implementation",
+    "file": "packages/core/src/fields/resolve-hooks.ts",
+    "line": 31,
+    "verdict": "tp",
+    "note": "merge in core/src/fields/resolve-hooks.ts is a byte-for-byte copy of merge in packages/fields-media-multipart/src/resolve-hooks.ts:32, so fixes to hook merging must be made twice."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "then-chain-in-async",
+    "file": "packages/core/src/admin-ui/utils/useCreateItem.ts",
+    "line": 83,
+    "verdict": "tp",
+    "note": "await tryCreateItem(...).then(x => { if...; if...; throw }) uses a multi-statement .then handler inside an async function already using try/catch."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "stray-console",
+    "file": "tests/admin-ui-tests/utils.ts",
+    "line": 154,
+    "verdict": "fp",
+    "note": "Test helper output gated behind process.env.VERBOSE (utils.ts:152) to echo a child process's stdout during admin UI tests; not server logging."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "large-module",
+    "file": "docs/app/(site)/why-keystone/page-client.tsx",
+    "line": 1,
+    "verdict": "fp",
+    "note": "Marketing page made almost entirely of static JSX, only 2 lines over the 600 limit; it has a single responsibility."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "high-branch-complexity",
+    "file": "packages/core/src/lib/core/mutations/select.ts",
+    "line": 70,
+    "verdict": "tp",
+    "note": "mutationSelections packs two inner builders with loops and many flag-setting branches into one function; existing() alone could be split per field/hook concern."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "explicit-any",
+    "file": "packages/core/src/types/type-info.ts",
+    "line": 38,
+    "verdict": "fp",
+    "note": "prismaClientOptions?: any sits in BaseKeystoneTypeInfo, the base constraint that the generated per-project types (generated/keystone/types) specialize; it means any instantiation, and the generated type supplies the concrete Prisma options type."
+  },
+  {
+    "pillar": "maint",
+    "ruleId": "deep-control-flow",
+    "file": "packages/core/src/lib/core/queries/resolvers.ts",
+    "line": 113,
+    "verdict": "fp",
+    "note": "The fourth level is a one-line null filter inside a for-of in a 25-line recursive walker (resolvers.ts:113); there is no hidden condition to guard-clause away."
+  }
+]

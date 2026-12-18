@@ -15,6 +15,8 @@ A Prisma `findUnique`, `findUniqueOrThrow`, `findFirst`, `findFirstOrThrow` or `
 
 The rule stays quiet when it cannot follow the result: it is returned, passed to a function, spread, serialized or stored, read by a computed key, or loaded with `include`. Only an inline options object is read, so a query whose options are held in a variable or contain a spread is skipped. It also needs a parseable `schema.prisma` with a PostgreSQL, CockroachDB, MySQL, SQLite or MongoDB provider. An `omit` entry set to `false` keeps its column, and a `findMany` with a literal `take: 0` loads no rows, so it is skipped. If any project file passes an `omit` option to a constructor or `super()` call, such as `new PrismaClient({ omit })` or an options variable holding one, the rule stays quiet for the whole project, whatever the class is called, since it does not track which client a call uses. A `findMany` with inline options, no `omit` and no `take` of 100 rows or fewer is left to `list-query-overfetch`, unless that rule is turned off for the file.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

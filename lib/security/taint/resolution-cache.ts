@@ -6,6 +6,9 @@ interface ResolutionFrame {
   depth: number;
   generation: number;
   blockers?: Set<ResolutionFrame>;
+  // Set on a clean result computed from an unfinished or depth-limited return summary: the summary
+  // state it holds for.
+  summaryEpoch?: number;
 }
 
 const noBlockers: ReadonlySet<ResolutionFrame> = new Set();
@@ -37,16 +40,24 @@ type ResolveExpression = (expression: Expression, state: TaintState) => TaintRes
 // `incompleteEvents` counts results computed from an unfinished return summary; a clean result seen
 // while it moved may only be an artifact of that placeholder, so it is not stored. `summaryDepth` is
 // the return summary nesting depth: a result found with more depth left must not answer a deeper
-// lookup.
-function createResolutionCache(
-  evaluate: ResolveExpression,
-  incompleteEvents = () => 0,
-  summaryDepth = () => 0,
-): ResolveExpression {
+// lookup. `summaryEpoch` changes whenever a summary lookup could answer differently.
+interface SummaryState {
+  incompleteEvents(): number;
+  summaryDepth(): number;
+  summaryEpoch(): number;
+}
+
+const noSummaries: SummaryState = { incompleteEvents: () => 0, summaryDepth: () => 0, summaryEpoch: () => 0 };
+
+function createResolutionCache(evaluate: ResolveExpression, summaries: SummaryState = noSummaries): ResolveExpression {
+  const { incompleteEvents, summaryDepth, summaryEpoch } = summaries;
   const results = new Map<Expression, Map<string, { value: TaintResult | undefined }>>();
   const traversal = new Map<Expression, Map<string, ResolutionFrame>>();
   let current: ResolutionFrame | undefined;
   let generation = 0;
+  // Reusing a result that leaned on an unfinished summary makes the reader lean on it too.
+  let provisionalReuses = 0;
+  const incompleteReads = () => incompleteEvents() + provisionalReuses;
   const objectIds = new WeakMap<object, number>();
   let nextObjectId = 1;
   function objectId(value: object | undefined): string {
@@ -71,10 +82,27 @@ function createResolutionCache(
       return true;
     }
     if (cached.kind !== 'clean' || cached.generation !== generation) return false;
+    const provisional = cached.summaryEpoch !== undefined;
+    // Under another summary state the same lookup could find a value this one missed.
+    if (provisional && cached.summaryEpoch !== summaryEpoch()) return false;
     const blockers = activeBlockers(cached);
     if (!blockers) return false;
     for (const blocker of blockers) recordBlocker(current, blocker);
+    if (provisional) provisionalReuses++;
     return true;
+  }
+
+  // A clean result computed from an unfinished summary is never settled. Within the lookup it is kept
+  // for the summary state it was computed under, since recomputing it there walks the same path to
+  // the same miss; dropping it instead re-walks every path to it, which is exponential in their depth.
+  function keepProvisional(
+    frame: ResolutionFrame,
+    epochBefore: number,
+    byKey: Map<string, ResolutionFrame>,
+    key: string,
+  ) {
+    if (summaryEpoch() === epochBefore) frame.summaryEpoch = epochBefore;
+    else byKey.delete(key);
   }
 
   return (expression, state) => {
@@ -100,20 +128,21 @@ function createResolutionCache(
     const frame: ResolutionFrame = { kind: 'pending', depth: (outer?.depth ?? -1) + 1, generation };
     current = frame;
     byKey.set(key, frame);
-    const incompleteBefore = incompleteEvents();
+    const incompleteBefore = incompleteReads();
+    const epochBefore = summaryEpoch();
     try {
       const value = evaluate(expression, state);
       const blockers = frame.blockers;
+      const incomplete = incompleteReads() !== incompleteBefore;
       if (value) generation++;
-      if (value || (!blockers && incompleteEvents() === incompleteBefore)) {
+      if (value || (!blockers && !incomplete)) {
         let settled = results.get(expression);
         if (!settled) results.set(expression, (settled = new Map()));
         settled.set(key, { value });
       }
       // A value discovered during this evaluation may change a path that stopped at a cycle.
       frame.kind = frame.generation === generation ? 'clean' : 'invalid';
-      // A clean result computed from an unfinished summary is redone once that summary is revised.
-      if (!value && incompleteEvents() !== incompleteBefore) byKey.delete(key);
+      if (!value && incomplete) keepProvisional(frame, epochBefore, byKey, key);
       if (blockers) for (const blocker of blockers) recordBlocker(outer, blocker);
       return value;
     } catch (error) {

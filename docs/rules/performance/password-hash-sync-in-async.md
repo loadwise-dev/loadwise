@@ -14,6 +14,8 @@ fixable: inline
 
 A sync bcrypt call reached through more than one helper is also reported, up to four project calls deep; for `@node-rs/argon2` only the direct call and one helper are followed.
 
+This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
 ## How to review or fix
 
 Use the promise form. The inline fix covers `bcrypt` and `bcryptjs`; rewrite `@node-rs` calls by hand.

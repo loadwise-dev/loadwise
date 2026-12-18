@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isSecretKey, isPlaceholderValue } from './secret-values.js';
+import { argumentDefaults, candidateBaseStages } from './dockerfile-dynamic-base.js';
 import type { FileFinding } from '../types/file-finding.js';
 
 const dockerfileName = /^(?:.+\.)?Dockerfile(?:\..+)?$/i;
@@ -33,6 +34,17 @@ const developmentFolderWords = new Set([
 ]);
 const developmentReason = 'Development or test image.';
 const nonRootImage = /nonroot|unprivileged|rootless/i;
+// Official server images whose entrypoint starts as root only to prepare data and then drops to the
+// service account for the long-running process. nginx is absent: its master process stays root.
+const privilegeDroppingImage = /^(?:postgres|mysql|mariadb|mongo|redis)$/i;
+const privilegeDroppingReason =
+  'The official image starts as root and its entrypoint drops privileges to the service account; confirm the process does.';
+// Gitpod workspace images set `USER gitpod` themselves.
+const gitpodWorkspaceImage = /^gitpod\/workspace/i;
+const gitpodReason = 'The Gitpod workspace base image runs as the non-root gitpod user.';
+const privilegeDropTool = /\b(?:gosu|su-exec|setpriv)\b/;
+const privilegeDropReason =
+  'The image installs a privilege-dropping tool and has an ENTRYPOINT; confirm the entrypoint drops root before starting the service.';
 const secretFile =
   /^(?:\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:key|p12|pfx)|.*(?:priv|key|secret).*\.pem)$/i;
 const templateEnvFile = /^\.env\.(?:example|sample|template|dist)$/i;
@@ -218,24 +230,59 @@ function registryImage(stage: DockerStage, stages: readonly DockerStage[], visit
   return registryImage(base, stages, visited.add(stage));
 }
 
-function rootFinding(stages: readonly DockerStage[]): FileFinding | undefined {
+// Every stage the dynamic name can select ends as a non-root user.
+function dynamicBaseRunsAsNonRoot(
+  final: DockerStage,
+  stages: readonly DockerStage[],
+  instructions: readonly DockerInstruction[],
+): boolean {
+  const defaults = argumentDefaults(instructions, final.line);
+  const candidates = candidateBaseStages(final.image, stages.slice(0, -1), defaults);
+  return (
+    candidates.length > 0 &&
+    candidates.every((candidate) => {
+      const name = effectiveUser(candidate, stages)?.args.trim().split(':')[0];
+      return name !== undefined && !name.includes('$') && !/^(?:root|0)$/i.test(name);
+    })
+  );
+}
+
+function inheritedRootReason(image: string): string | undefined {
+  const imageName = baseNameOf(image).split(':')[0];
+  if (privilegeDroppingImage.test(imageName)) return privilegeDroppingReason;
+  return gitpodWorkspaceImage.test(image) ? gitpodReason : undefined;
+}
+
+function rootFinding(
+  stages: readonly DockerStage[],
+  instructions: readonly DockerInstruction[],
+): FileFinding | undefined {
   const final = stages[stages.length - 1];
   const user = effectiveUser(final, stages);
   if (!user) {
     const image = registryImage(final, stages);
     if (image === 'scratch' || nonRootImage.test(image)) return undefined;
+    if (dynamicBaseRunsAsNonRoot(final, stages, instructions)) return undefined;
+    const contextualReason = inheritedRootReason(image);
     return {
       ruleId: 'dockerfile-runs-as-root',
       line: final.line,
+      ...(contextualReason && { contextualReason }),
       message:
         'The final stage inherits its user from the base image. Verify the inherited user is non-root or set USER explicitly.',
     };
   }
   const name = user.args.trim().split(':')[0];
   if (name.includes('$') || !/^(?:root|0)$/i.test(name)) return undefined;
+  const dropsPrivileges =
+    final.instructions.some(({ name: instructionName }) => instructionName === 'ENTRYPOINT') &&
+    final.instructions.some(
+      ({ name: instructionName, args }) => instructionName === 'RUN' && privilegeDropTool.test(args),
+    );
   return {
     ruleId: 'dockerfile-runs-as-root',
     line: user.line,
+    ...(dropsPrivileges && { contextualReason: privilegeDropReason }),
     message: 'The final USER is root, so the container runs as root. Switch to a non-root account.',
   };
 }
@@ -499,7 +546,7 @@ function checkDockerfile(file: string, text: string, lockfileBeside = hasLockfil
   if (languageExtension.test(baseNameOf(file)) && !startsAsDockerfile(instructions)) return [];
   const stages = parseStages(instructions);
   if (!stages.length) return [];
-  const findings: (FileFinding | undefined)[] = [rootFinding(stages)];
+  const findings: (FileFinding | undefined)[] = [rootFinding(stages, instructions)];
   stages.forEach((stage, index) => findings.push(unpinnedFinding(stage, stages.slice(0, index))));
   const stagesWithLockfile = new Set<string>();
   for (const stage of stages) {

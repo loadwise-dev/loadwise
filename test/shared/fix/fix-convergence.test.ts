@@ -10,6 +10,7 @@ import ts from 'typescript';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
 import { checkStagedTypes } from '../../../lib/shared/fix/fix-typecheck.js';
 import type { Finding, FixChange } from '../../../lib/shared/types.js';
+import { withReviewFirstOptIn } from '../show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 
@@ -67,7 +68,10 @@ function tempProject(context: { after(cleanup: () => void): void }, files: Reado
   fs.mkdirSync(base, { recursive: true });
   const root = fs.mkdtempSync(path.join(base, 'loadwise-convergence-test-'));
   context.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  for (const [name, content] of Object.entries({ 'package.json': '{ "private": true }\n', ...files })) {
+  // Fixtures opt in to the rules hidden by default, so these tests still see their findings.
+  for (const [name, content] of Object.entries(
+    withReviewFirstOptIn({ 'package.json': '{ "private": true }\n', ...files }),
+  )) {
     fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     fs.writeFileSync(path.join(root, name), content);
   }

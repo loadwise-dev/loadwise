@@ -4,6 +4,7 @@
     "ruleId": "deep-control-flow",
     "file": "apps/api/v2/src/modules/auth/guards/roles/roles.guard.ts",
     "line": 139,
+    "code": "4760d3535459",
     "verdict": "tp",
     "note": "if inside else inside loop reaches four nested levels"
   },
@@ -12,6 +13,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/api/v2/src/lib/services/qualified-hosts.service.ts",
     "line": 23,
+    "code": "5a4df16ec17e",
     "verdict": "tp",
     "note": "two methods have identical bodies"
   },
@@ -20,6 +22,7 @@
     "ruleId": "duplicate-implementation",
     "file": "apps/api/v2/src/modules/webhooks/services/event-type-webhooks.service.ts",
     "line": 12,
+    "code": "4052130e0e34",
     "verdict": "tp",
     "note": "createEventTypeWebhook body matches a sibling service"
   },
@@ -28,6 +31,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/api/v2/src/modules/auth/guards/roles/roles.guard.ts",
     "line": 53,
+    "code": "e28c37a99ef9",
     "verdict": "tp",
     "note": "checkUserRoleAccess has branch complexity 18"
   },
@@ -36,6 +40,7 @@
     "ruleId": "large-class",
     "file": "apps/api/v2/src/modules/users/users.repository.ts",
     "line": 16,
+    "code": "aa7de0d03e97",
     "verdict": "fp",
     "note": "cohesive single-table repository just over the limit"
   },
@@ -44,6 +49,7 @@
     "ruleId": "large-module",
     "file": "apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts",
     "line": 1,
+    "code": "23adbdbaf771",
     "verdict": "tp",
     "note": "1072 lines of code"
   },
@@ -52,6 +58,7 @@
     "ruleId": "long-parameter-list",
     "file": "apps/api/v2/src/modules/destination-calendars/destination-calendars.repository.ts",
     "line": 8,
+    "code": "2d3c837c7451",
     "verdict": "tp",
     "note": "six positional parameters"
   },
@@ -60,6 +67,7 @@
     "ruleId": "swallowed-error",
     "file": "apps/api/v2/src/middleware/request-ids/request-id.interceptor.ts",
     "line": 32,
+    "code": "47a508e89c7f",
     "verdict": "fp",
     "note": "body is stringified only for a log line, so continuing after the catch is intended"
   },
@@ -68,6 +76,7 @@
     "ruleId": "swallowed-error",
     "file": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx",
     "line": 177,
+    "code": "f040fa227022",
     "verdict": "tp",
     "note": "empty catch hides polling failures"
   },
@@ -76,6 +85,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "apps/api/v2/src/modules/auth/decorators/get-membership/get-membership.decorator.ts",
     "line": 22,
+    "code": "ba8de6d0cc86",
     "verdict": "fp",
     "note": "reduces over the literal key list passed to the decorator"
   },
@@ -84,6 +94,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/features/bookings/lib/handleNewBooking/loadAndValidateUsers.ts",
     "line": 175,
+    "code": "34a29c2662eb",
     "verdict": "missed",
     "note": "reduce spreads the accumulator across all hosts"
   },
@@ -92,6 +103,7 @@
     "ruleId": "service-query-in-loop",
     "file": "apps/api/v2/src/modules/teams/event-types/services/output-team-event-types.service.ts",
     "line": 178,
+    "code": "337f1c53ca66",
     "verdict": "missed",
     "note": "findById per child inside a for loop"
   },
@@ -100,6 +112,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/oauth-clients/controllers/oauth-flow/oauth-flow.controller.ts",
     "line": 80,
+    "code": "51fb3a4d76c7",
     "verdict": "fp",
     "note": "redirectUri is checked against the client allowlist before redirecting"
   },
@@ -108,6 +121,7 @@
     "ruleId": "ssrf-request-url",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 114,
+    "code": "807ff56a0352",
     "verdict": "fp",
     "note": "host is a fixed config origin, only the path is tainted"
   },
@@ -116,6 +130,7 @@
     "ruleId": "deep-control-flow",
     "file": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.ts",
     "line": 99,
+    "code": "f743aad72682",
     "verdict": "tp",
     "note": "try>if>if>try>catch>if nesting in authenticate"
   },
@@ -124,6 +139,7 @@
     "ruleId": "large-module",
     "file": "apps/api/v2/src/platform/bookings/2024-08-13/services/input.service.ts",
     "line": 1,
+    "code": "6c53b2fa6bdf",
     "verdict": "tp",
     "note": "764-line input service mixing many booking input transforms"
   },
@@ -132,6 +148,7 @@
     "ruleId": "large-class",
     "file": "apps/api/v2/src/platform/event-types/event-types_2024_06_14/services/input-event-types.service.ts",
     "line": 56,
+    "code": "507bc1480bc3",
     "verdict": "tp",
     "note": "32 members, over limit; mixes create/update event-type input transforms"
   },
@@ -140,6 +157,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/api/v2/src/modules/auth/strategies/api-auth/api-auth.strategy.ts",
     "line": 55,
+    "code": "6488f53a248f",
     "verdict": "tp",
     "note": "authenticate chains many auth-method branches"
   },
@@ -148,6 +166,7 @@
     "ruleId": "long-parameter-list",
     "file": "apps/api/v2/src/modules/slots/slots-2024-09-04/slots.repository.ts",
     "line": 59,
+    "code": "aada7a989439",
     "verdict": "tp",
     "note": "createSlot takes six positional params of mixed types"
   },
@@ -156,6 +175,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/conferencing/controllers/conferencing.controller.ts",
     "line": 167,
+    "code": "b71815dd094c",
     "verdict": "tp",
     "note": "returns unvalidated decodedCallbackState.onErrorReturnTo redirect URL"
   },
@@ -164,6 +184,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/conferencing/controllers/conferencing.controller.ts",
     "line": 170,
+    "code": "699b059ab826",
     "verdict": "tp",
     "note": "returns unvalidated decodedCallbackState.onErrorReturnTo fallback redirect URL"
   },
@@ -172,6 +193,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/conferencing/controllers/conferencing.controller.ts",
     "line": 179,
+    "code": "9ec9ba881505",
     "verdict": "tp",
     "note": "returns unvalidated decodedCallbackState.onErrorReturnTo redirect URL in catch"
   },
@@ -180,6 +202,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 116,
+    "code": "b71815dd094c",
     "verdict": "tp",
     "note": "returns unvalidated decodedCallbackState.onErrorReturnTo redirect URL"
   },
@@ -188,6 +211,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 119,
+    "code": "699b059ab826",
     "verdict": "tp",
     "note": "returns unvalidated decodedCallbackState.onErrorReturnTo fallback redirect URL"
   },
@@ -196,6 +220,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 128,
+    "code": "53650e179b73",
     "verdict": "tp",
     "note": "returns unvalidated onErrorReturnTo from query state"
   },
@@ -204,6 +229,7 @@
     "ruleId": "open-redirect",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 144,
+    "code": "9ec9ba881505",
     "verdict": "tp",
     "note": "returns unvalidated decodedCallbackState.onErrorReturnTo redirect URL in catch"
   },
@@ -212,6 +238,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/api/v2/src/platform/calendars/services/apple-calendar.service.ts",
     "line": 82,
+    "code": "8eaf67a9a30a",
     "verdict": "tp",
     "note": "compares decrypted password with ==="
   },
@@ -220,6 +247,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/app/api/cron/bookingReminder/route.ts",
     "line": 19,
+    "code": "0928edf99a0f",
     "verdict": "tp",
     "note": "compares CRON_API_KEY with !=="
   },
@@ -228,6 +256,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/app/api/cron/changeTimeZone/route.ts",
     "line": 27,
+    "code": "0928edf99a0f",
     "verdict": "tp",
     "note": "compares CRON_API_KEY with !=="
   },
@@ -236,6 +265,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/app/api/cron/syncAppMeta/route.ts",
     "line": 23,
+    "code": "0928edf99a0f",
     "verdict": "tp",
     "note": "compares CRON_API_KEY with !=="
   },
@@ -244,6 +274,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/app/api/cron/webhookTriggers/route.ts",
     "line": 11,
+    "code": "0928edf99a0f",
     "verdict": "tp",
     "note": "compares CRON_API_KEY with !=="
   },
@@ -252,6 +283,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/app/api/sync/helpscout/route.ts",
     "line": 46,
+    "code": "95d0095f8509",
     "verdict": "tp",
     "note": "compares HMAC signature with !== instead of timingSafeEqual"
   },
@@ -260,6 +292,7 @@
     "ruleId": "secret-in-url-query",
     "file": "apps/web/app/api/video/recording/route.ts",
     "line": 8,
+    "code": "6812342b01aa",
     "verdict": "tp",
     "note": "reads video token from URL searchParams"
   },
@@ -268,6 +301,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/app/api/webhook/app-credential/route.ts",
     "line": 26,
+    "code": "d7ada7e95c41",
     "verdict": "tp",
     "note": "compares CREDENTIAL_SYNC_SECRET with !=="
   },
@@ -276,6 +310,7 @@
     "ruleId": "insecure-random-for-secret",
     "file": "apps/web/components/apps/make/Setup.tsx",
     "line": 38,
+    "code": "d11ec28c3d34",
     "verdict": "tp",
     "note": "generates apiKey using Math.random()"
   },
@@ -284,6 +319,7 @@
     "ruleId": "secret-in-url-query",
     "file": "apps/web/cron-tester.ts",
     "line": 9,
+    "code": "462fe03fae4d",
     "verdict": "tp",
     "note": "passes CRON_API_KEY in URL query string"
   },
@@ -292,6 +328,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "apps/web/lib/validateCsrfToken.ts",
     "line": 8,
+    "code": "82107e1bd280",
     "verdict": "tp",
     "note": "compares CSRF token with !=="
   },
@@ -300,6 +337,7 @@
     "ruleId": "secret-compared-non-constant-time",
     "file": "example-apps/credential-sync/pages/api/getToken.ts",
     "line": 13,
+    "code": "cd0a1a242346",
     "verdict": "tp",
     "note": "compares CALCOM_CREDENTIAL_SYNC_SECRET with !=="
   },
@@ -308,6 +346,7 @@
     "ruleId": "secret-in-url-query",
     "file": "example-apps/credential-sync/pages/api/setTokenInCalCom.ts",
     "line": 32,
+    "code": "f1e0189f4526",
     "verdict": "tp",
     "note": "passes CALCOM_ADMIN_API_KEY in URL query string"
   },
@@ -316,6 +355,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "packages/embeds/embed-core/src/embed-iframe.ts",
     "line": 559,
+    "code": "ebc4ac3adb57",
     "verdict": "tp",
     "note": "window message listener checks payload originator field without e.origin check"
   },
@@ -324,6 +364,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "packages/embeds/embed-core/src/embed.ts",
     "line": 1569,
+    "code": "ebc4ac3adb57",
     "verdict": "tp",
     "note": "window message listener has no e.origin check"
   },
@@ -332,6 +373,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "packages/embeds/embed-core/src/preview.ts",
     "line": 137,
+    "code": "758b36e4e14e",
     "verdict": "tp",
     "note": "previewWindow message listener checks payload mode without e.origin check"
   },
@@ -340,6 +382,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "apps/api/v2/Dockerfile",
     "line": 1,
+    "code": "cc367c23bd7b",
     "verdict": "tp",
     "note": "Dockerfile has no USER instruction"
   },
@@ -348,6 +391,7 @@
     "ruleId": "dockerfile-runs-as-root",
     "file": "Dockerfile",
     "line": 77,
+    "code": "23f2cd341385",
     "verdict": "tp",
     "note": "final runner stage has no USER instruction"
   },
@@ -356,6 +400,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "apps/api/v2/src/modules/users/users.repository.ts",
     "line": 358,
+    "code": "18a5709d3af5",
     "verdict": "tp",
     "note": "Prisma distinct on user.email deduplicates in memory"
   },
@@ -364,6 +409,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "apps/api/v2/src/modules/users/users.repository.ts",
     "line": 379,
+    "code": "18a5709d3af5",
     "verdict": "tp",
     "note": "Prisma distinct on user.email deduplicates in memory"
   },
@@ -372,6 +418,7 @@
     "ruleId": "list-query-overfetch",
     "file": "apps/api/v2/src/platform/bookings/2024-08-13/repositories/bookings.repository.ts",
     "line": 38,
+    "code": "d835bc539abf",
     "verdict": "tp",
     "note": "findMany with deep include fetches all columns of booking, attendees, bookingSeat, user, eventType"
   },
@@ -380,6 +427,7 @@
     "ruleId": "request-number-unvalidated",
     "file": "apps/api/v2/src/platform/schedules/schedules_2024_04_15/controllers/schedules.controller.ts",
     "line": 108,
+    "code": "4801e1520bc9",
     "verdict": "tp",
     "note": "passes Number(scheduleId) directly without ParseIntPipe or NaN validation"
   },
@@ -388,6 +436,7 @@
     "ruleId": "request-number-unvalidated",
     "file": "apps/api/v2/src/platform/schedules/schedules_2024_06_11/controllers/schedules.controller.ts",
     "line": 159,
+    "code": "4801e1520bc9",
     "verdict": "tp",
     "note": "passes Number(scheduleId) directly without ParseIntPipe or NaN validation"
   },
@@ -396,6 +445,7 @@
     "ruleId": "find-then-create-race",
     "file": "apps/web/app/api/webhook/app-credential/route.ts",
     "line": 90,
+    "code": "b5797dce1fe7",
     "verdict": "tp",
     "note": "read-then-create/update race without upsert or transaction"
   },
@@ -404,6 +454,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/trpc/server/routers/loggedInViewer/addNotificationsSubscription.handler.ts",
     "line": 60,
+    "code": "00c2031bd7a4",
     "verdict": "tp",
     "note": "findFirst followed by create or update without upsert"
   },
@@ -412,6 +463,7 @@
     "ruleId": "index-unusable-pattern",
     "file": "packages/features/auth/signup/username.ts",
     "line": 109,
+    "code": "de7dfd9d900d",
     "verdict": "tp",
     "note": "Prisma contains filter emits unindexed substring LIKE"
   },
@@ -420,6 +472,7 @@
     "ruleId": "index-unusable-pattern",
     "file": "packages/lib/server/username.ts",
     "line": 269,
+    "code": "de7dfd9d900d",
     "verdict": "tp",
     "note": "Prisma contains filter emits unindexed substring LIKE"
   },
@@ -428,6 +481,7 @@
     "ruleId": "unbounded-list-query",
     "file": "packages/trpc/server/routers/viewer/users/_router.ts",
     "line": 60,
+    "code": "1e36bc578357",
     "verdict": "tp",
     "note": "unbounded prisma.user.findMany() with TODO for pagination"
   },
@@ -436,6 +490,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "apps/api/v2/src/modules/users/users.repository.ts",
     "line": 409,
+    "code": "c26b9ce77940",
     "verdict": "tp",
     "note": "Prisma distinct on attendee.email deduplicates in memory"
   },
@@ -444,6 +499,7 @@
     "ruleId": "prisma-distinct-in-memory",
     "file": "packages/trpc/server/routers/viewer/availability/team/listTeamAvailability.handler.ts",
     "line": 36,
+    "code": "9fbed382f447",
     "verdict": "tp",
     "note": "Prisma distinct on membership deduplicates in memory"
   },
@@ -452,6 +508,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/features/bookings/lib/handleConfirmation.ts",
     "line": 170,
+    "code": "aa79ac66c74c",
     "verdict": "tp",
     "note": "findMany without select fetches full booking rows when only id, status, uid are read"
   },
@@ -460,6 +517,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/features/membership/repositories/MembershipRepository.ts",
     "line": 193,
+    "code": "1c481be5e708",
     "verdict": "tp",
     "note": "findMany with nested include fetches full membership and team records"
   },
@@ -468,6 +526,7 @@
     "ruleId": "list-query-overfetch",
     "file": "packages/features/membership/repositories/MembershipRepository.ts",
     "line": 318,
+    "code": "1c481be5e708",
     "verdict": "tp",
     "note": "findMany with nested include fetches full membership and team records"
   },
@@ -476,6 +535,7 @@
     "ruleId": "index-unusable-expression",
     "file": "packages/features/auth/lib/next-auth-options.ts",
     "line": 976,
+    "code": "ba73b97d2a7c",
     "verdict": "tp",
     "note": "case-insensitive email filter prevents plain btree index lookup"
   },
@@ -484,6 +544,7 @@
     "ruleId": "unbounded-list-query",
     "file": "packages/platform/examples/base/src/pages/api/get-users.ts",
     "line": 17,
+    "code": "2755efa9eba1",
     "verdict": "tp",
     "note": "unbounded prisma.user.findMany without take"
   },
@@ -492,6 +553,7 @@
     "ruleId": "react-fetch-in-effect-no-abort",
     "file": "apps/web/modules/auth/forgot-password/[id]/forgot-password-single-view.tsx",
     "line": 80,
+    "code": "69a994652acb",
     "verdict": "tp",
     "note": "fetch in useEffect without AbortController cleanup"
   },
@@ -500,6 +562,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/components/apps/installation/AccountsStepCard.tsx",
     "line": 43,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The account installation card only invokes its selection callback from a div click."
   },
@@ -508,6 +571,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/modules/apps/components/AllApps.tsx",
     "line": 102,
+    "code": "11e08ac1097f",
     "verdict": "tp",
     "note": "The All category filter uses a list item click without a keyboard activation path."
   },
@@ -516,6 +580,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/modules/bookings/components/DryRunMessage.tsx",
     "line": 13,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The dismissible dry-run notice changes visibility only when its div is clicked."
   },
@@ -524,6 +589,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/modules/bookings/components/event-meta/Duration.tsx",
     "line": 121,
+    "code": "11e08ac1097f",
     "verdict": "tp",
     "note": "The duration option is an unfocusable list item that sets the selected duration on click."
   },
@@ -532,6 +598,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/modules/webhooks/components/WebhookForm.tsx",
     "line": 564,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The webhook template variable is inserted by clicking a div with no key handler."
   },
@@ -540,6 +607,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "packages/app-store/giphy/components/SearchDialog.tsx",
     "line": 93,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The Giphy search mode tab is a div that changes the mode on click."
   },
@@ -548,6 +616,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "apps/web/components/dialog/__tests__/EditLocationDialog.test.tsx",
     "line": 162,
+    "code": "44f21f45edc1",
     "verdict": "fp",
     "note": "This select is a test-only replacement for LocationSelect and is never shipped to users."
   },
@@ -556,6 +625,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "packages/emails/src/components/BookingConfirmationForm.tsx",
     "line": 41,
+    "code": "0aa155d3f8e4",
     "verdict": "tp",
     "note": "The separate reason label has no htmlFor and the rejection textarea has no id or accessible name attribute."
   },
@@ -564,6 +634,7 @@
     "ruleId": "a11y-missing-form-label",
     "file": "packages/ui/components/editor/plugins/ToolbarPlugin.tsx",
     "line": 183,
+    "code": "aea23aaf0d3e",
     "verdict": "tp",
     "note": "The link editor input edits the URL without a label or accessible name attribute."
   },
@@ -572,6 +643,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/web/modules/blocklist/components/BlockedEntriesTable.tsx",
     "line": 147,
+    "code": "1b4a5be70db7",
     "verdict": "tp",
     "note": "The decorative empty-state icon has no empty alt to keep it from being announced."
   },
@@ -580,6 +652,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "apps/web/lib/daily-webhook/triggerWebhooks.ts",
     "line": 70,
+    "code": "e2795076597f",
     "verdict": "tp",
     "note": "One webhook delivery starts per matching subscription from a findMany without a row limit."
   },
@@ -588,6 +661,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/app-store/_utils/payments/handlePaymentSuccess.ts",
     "line": 186,
+    "code": "d9afdd332946",
     "verdict": "tp",
     "note": "Payment processing starts a delivery per matching webhook subscription without a concurrency cap."
   },
@@ -596,6 +670,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/emails/email-manager.ts",
     "line": 162,
+    "code": "c7d12be793a8",
     "verdict": "tp",
     "note": "The members loop starts an email and optionally an SMS per member before awaiting the aggregate."
   },
@@ -604,6 +679,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/trpc/server/routers/viewer/apps/toggle.handler.ts",
     "line": 78,
+    "code": "4d3f22b3d70b",
     "verdict": "tp",
     "note": "An unpaginated credential query can fan out disabled-app emails across all users with the app."
   },
@@ -612,6 +688,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/trpc/server/routers/viewer/apps/toggle.handler.ts",
     "line": 121,
+    "code": "4d3f22b3d70b",
     "verdict": "tp",
     "note": "An unpaginated event-type query starts an independent Prisma update for each result."
   },
@@ -620,6 +697,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/app-store/dailyvideo/lib/VideoApiAdapter.ts",
     "line": 436,
+    "code": "77a7b78fc258",
     "verdict": "fp",
     "note": "The awaited helper already completes request batches of five and returns resolved access-link objects."
   },
@@ -628,6 +706,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "apps/web/pages/api/book/recurring-event.ts",
     "line": 34,
+    "code": "a40e57e66cb8",
     "verdict": "tp",
     "note": "The Turnstile branch indexes the first request-body element before the recurring-booking service validates the array."
   },
@@ -636,6 +715,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/app-store/basecamp3/api/callback.ts",
     "line": 83,
+    "code": "7f12a5755ba8",
     "verdict": "tp",
     "note": "The OAuth callback checks HTTP status and session identity but indexes the unvalidated accounts field from the response."
   },
@@ -644,6 +724,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/app-store/basecamp3/api/projectMutation.ts",
     "line": 68,
+    "code": "c91ddaa0a83a",
     "verdict": "tp",
     "note": "An OK response need not contain a schedule dock, but the code dereferences the find result without checking it."
   },
@@ -652,6 +733,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/app-store/giphy/lib/giphyManager.ts",
     "line": 32,
+    "code": "75de3ccc82e9",
     "verdict": "tp",
     "note": "The response is parsed regardless of HTTP status and pagination is dereferenced without checking the JSON shape."
   },
@@ -660,6 +742,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/app-store/zoho-bigin/lib/CrmService.ts",
     "line": 219,
+    "code": "2ebd06b40f78",
     "verdict": "tp",
     "note": "The response data and length checks do not establish a non-null first result in the unvalidated upstream payload."
   },
@@ -668,6 +751,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/app-store/zohocalendar/api/callback.ts",
     "line": 103,
+    "code": "b1da2bcc21b0",
     "verdict": "tp",
     "note": "The callback calls find on the calendars field before checking response status or whether the field is an array."
   },
@@ -676,6 +760,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/embeds/embed-core/src/lib/utils.ts",
     "line": 162,
+    "code": "d1ad08958a4b",
     "verdict": "tp",
     "note": "The embed fetch parses external JSON and checks its status field without establishing that the nested data object exists."
   },
@@ -684,6 +769,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/platform/atoms/scripts/dev-on.js",
     "line": 12,
+    "code": "1e54c5451a2f",
     "verdict": "fp",
     "note": "The developer script edits the fixed neighboring package manifest, which declares exports and its dot entry."
   },
@@ -692,6 +778,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/platform/examples/base/src/pages/api/oauth2-user.ts",
     "line": 76,
+    "code": "8677c093881a",
     "verdict": "tp",
     "note": "The example token exchange reads data.access_token without checking status or validating the response envelope."
   },
@@ -700,6 +787,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/(main-nav)/availability/actions.ts",
     "line": 5,
+    "code": "e45cafc94750",
     "verdict": "tp",
     "note": "revalidateAvailabilityList invalidates /availability without a session check. The client availability view calls it separately after a viewer mutation, and the /availability proxy does not authenticate."
   },
@@ -708,6 +796,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/(main-nav)/event-types/actions.ts",
     "line": 5,
+    "code": "1e73b9817ee0",
     "verdict": "tp",
     "note": "revalidateEventTypesList invalidates /event-types without a session check. The client event-types listing reaches this action through DuplicateDialog after a separate viewer mutation."
   },
@@ -716,6 +805,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/availability/[schedule]/actions.ts",
     "line": 5,
+    "code": "f62d1b9fb015",
     "verdict": "tp",
     "note": "revalidateSchedulePage invalidates the path selected by the schedule ID argument without verifying a session or schedule ownership. The client schedule view calls it separately from the viewer mutation."
   },
@@ -724,6 +814,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/event-types/[type]/actions.ts",
     "line": 5,
+    "code": "30faf5fae685",
     "verdict": "tp",
     "note": "revalidateEventTypeEditPage invalidates the path selected by the event-type ID argument without verifying a session or event ownership. EventTypeWebWrapper calls it from the client after the tRPC update."
   },
@@ -732,6 +823,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/settings/(settings-layout)/developer/api-keys/actions.ts",
     "line": 5,
+    "code": "4aedb2ee3682",
     "verdict": "tp",
     "note": "revalidateApiKeysList invalidates the shared viewer.apiKeys.list tag used by the API-keys page. The client API-keys view invokes the action after a separate mutation and the action has no session check."
   },
@@ -740,6 +832,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/settings/(settings-layout)/developer/webhooks/(with-loader)/actions.ts",
     "line": 5,
+    "code": "67d1e094ef0d",
     "verdict": "tp",
     "note": "revalidateWebhooksList invalidates the developer webhooks settings path. WebhookListItem invokes this action separately from the authenticated mutation and the action does not verify the session."
   },
@@ -748,6 +841,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/settings/(settings-layout)/my-account/appearance/actions.ts",
     "line": 5,
+    "code": "88efa1a81fe1",
     "verdict": "tp",
     "note": "revalidateSettingsAppearance invalidates the appearance settings path without a session check. The client appearance view calls it after the separate profile update."
   },
@@ -756,6 +850,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/(use-page-wrapper)/settings/(settings-layout)/my-account/general/actions.ts",
     "line": 5,
+    "code": "f6ca7eb800f7",
     "verdict": "tp",
     "note": "revalidateSettingsGeneral invalidates the general settings path without a session check. The client general settings view invokes it after a separate viewer mutation."
   },
@@ -764,6 +859,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/cache/membership.ts",
     "line": 24,
+    "code": "0d5128e09ff4",
     "verdict": "tp",
     "note": "revalidateHasTeamPlan invalidates the shared cache tag used by getCachedHasTeamPlan for user-scoped membership lookups. The client appearance view calls the exported invalidator, which checks no session."
   },
@@ -772,6 +868,7 @@
     "ruleId": "server-action-missing-auth",
     "file": "apps/web/app/cache/travelSchedule.ts",
     "line": 24,
+    "code": "73237b352109",
     "verdict": "tp",
     "note": "revalidateTravelSchedules invalidates the shared cache tag used by getTravelSchedule for user-scoped travel schedule reads. The client general settings view calls the exported invalidator, which checks no session."
   },
@@ -780,6 +877,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/app-store/dailyvideo/lib/VideoApiAdapter.ts",
     "line": 454,
+    "code": "77a7b78fc258",
     "verdict": "fp",
     "note": "The other call site also awaits the helper that completes batches, leaving only resolved objects for Promise.all."
   },
@@ -788,6 +886,7 @@
     "ruleId": "unguarded-boundary-access",
     "file": "packages/platform/libraries/scripts/local.js",
     "line": 23,
+    "code": "cbaf6ed50db5",
     "verdict": "fp",
     "note": "The local script edits a fixed checked-in manifest that declares dependencies and the existing package entry."
   },
@@ -796,6 +895,7 @@
     "ruleId": "index-redundant-prefix",
     "file": "packages/prisma/schema.prisma",
     "line": 370,
+    "code": "8c49f64b57d4",
     "verdict": "tp",
     "note": "The PostgreSQL DestinationCalendar userId field is already unique. The extra index covers the same column with the same default ordering and access method."
   },
@@ -804,6 +904,7 @@
     "ruleId": "tsconfig-strict-disabled",
     "file": "example-apps/credential-sync/tsconfig.json",
     "line": 6,
+    "code": "41b1c959b3ff",
     "verdict": "fp",
     "note": "The package README identifies this Next.js credential-sync app as an example and documents local startup. This is sample configuration under the rule’s intended exclusions."
   },
@@ -812,6 +913,7 @@
     "ruleId": "deprecated-node-api",
     "file": "apps/web/playwright/lib/next-server.ts",
     "line": 42,
+    "code": "f77e3acff69e",
     "verdict": "tp",
     "note": "The Playwright fixture’s HTTP handler calls parse imported directly from node:url to parse the request URL. The deprecated API is present in test tooling."
   },
@@ -820,6 +922,7 @@
     "ruleId": "stray-console",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 142,
+    "code": "556364ce3b05",
     "verdict": "tp",
     "note": "A production Stripe callback logs the caught service failure directly to console before selecting its error return URL."
   },
@@ -828,6 +931,7 @@
     "ruleId": "stray-console",
     "file": "apps/api/v2/src/swagger/copy-swagger-module.ts",
     "line": 23,
+    "code": "f6f1f71d4cae",
     "verdict": "fp",
     "note": "This deliberately emits a development script diagnostic when copying the Swagger package. The API package invokes it as copy-swagger-module, outside request handling."
   },
@@ -836,6 +940,7 @@
     "ruleId": "ts-suppression-without-reason",
     "file": "apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/api-key-bookings.e2e-spec.ts",
     "line": 263,
+    "code": "bdb2817a7a07",
     "verdict": "tp",
     "note": "A bare ts-expect-error suppresses the response-body assignment diagnostic. The previous ESLint exclusion gives no reason for the type mismatch."
   },
@@ -844,6 +949,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/api/v2/src/lib/api-versions.ts",
     "line": 12,
+    "code": "b84a7aafec02",
     "verdict": "tp",
     "note": "The version constants are cast through unknown to VersionValue without a compiler-checked assignment or validator."
   },
@@ -852,6 +958,7 @@
     "ruleId": "unused-import",
     "file": "apps/api/v2/src/modules/atoms/controllers/atoms.event-types.controller.ts",
     "line": 18,
+    "code": "d5822ae175c5",
     "verdict": "tp",
     "note": "GetEventTypePublicOutput appears only in its import; the controller never uses it as a value, decorator argument, or type."
   },
@@ -860,6 +967,7 @@
     "ruleId": "unused-local-variable",
     "file": "apps/api/v2/src/platform/bookings/2024-08-13/services/booking-location.service.ts",
     "line": 89,
+    "code": "7793eb3c3f57",
     "verdict": "tp",
     "note": "The oldLocation binding reads existingBooking.location but no later statement reads the captured value."
   },
@@ -868,6 +976,7 @@
     "ruleId": "unused-local-variable",
     "file": "apps/api/v2/src/platform/bookings/2024-08-13/services/bookings.service.ts",
     "line": 915,
+    "code": "8dd193ab5244",
     "verdict": "tp",
     "note": "The awaited cancellation must still run, but no code reads the res binding that captures its result."
   },
@@ -876,6 +985,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "apps/web/app/global-error.tsx",
     "line": 15,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The root Next.js fallback document renders the user-facing error body without a language attribute."
   },
@@ -884,6 +994,7 @@
     "ruleId": "a11y-viewport-zoom-disabled",
     "file": "apps/web/components/PageWrapper.tsx",
     "line": 67,
+    "code": "93cc4884ab26",
     "verdict": "tp",
     "note": "The application page wrapper explicitly disables scaling and caps maximum scale at 1 in its viewport metadata."
   },
@@ -892,6 +1003,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "packages/features/embed/lib/EmbedTabs.tsx",
     "line": 200,
+    "code": "1dec2c1887a0",
     "verdict": "tp",
     "note": "The visible booking embed preview has no title or other accessible name."
   },
@@ -900,6 +1012,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "apps/web/public/country-flag-icons/3x2/index.html",
     "line": 3,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The served country-flag catalog has a text title and country names in a standalone document without a language attribute."
   },
@@ -908,6 +1021,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "apps/api/v2/src/modules/conferencing/controllers/conferencing.controller.ts",
     "line": 177,
+    "code": "30679323e7d3",
     "verdict": "tp",
     "note": "The OAuth callback logs only the error message, then redirects instead of propagating the failure."
   },
@@ -916,6 +1030,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "apps/api/v2/src/modules/stripe/controllers/stripe.controller.ts",
     "line": 142,
+    "code": "556364ce3b05",
     "verdict": "tp",
     "note": "Stripe account setup logs only the caught message and returns its fallback redirect."
   },
@@ -924,6 +1039,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "packages/app-store/vital/api/webhook.ts",
     "line": 151,
+    "code": "8592ef354c2a",
     "verdict": "tp",
     "note": "The sleep-score webhook logs only the exception message plus a fixed summary and continues."
   },
@@ -932,6 +1048,7 @@
     "ruleId": "error-logged-without-stack",
     "file": "packages/features/calendars/lib/tasker/CalendarsTaskService.ts",
     "line": 52,
+    "code": "d9d1e7327b2a",
     "verdict": "tp",
     "note": "Default calendar provisioning adds the user ID but retains only the exception message before returning."
   },
@@ -940,6 +1057,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/app-store/hitpay/lib/PaymentService.ts",
     "line": 191,
+    "code": "0de196abb945",
     "verdict": "tp",
     "note": "Failed booking compensation is replaced by a generic payment error without the database cause."
   },
@@ -948,6 +1066,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/app-store/shimmervideo/lib/VideoApiAdapter.ts",
     "line": 178,
+    "code": "c9625f0d3b1e",
     "verdict": "tp",
     "note": "Recording fetch and response parsing errors are replaced by one new message without their cause."
   },
@@ -956,6 +1075,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/lib/builders/CalendarEvent/builder.ts",
     "line": 124,
+    "code": "87d3cb91c447",
     "verdict": "tp",
     "note": "User lookup replaces any Prisma error with a not-found message and omits the original cause."
   },
@@ -964,6 +1084,7 @@
     "ruleId": "error-rethrown-without-cause",
     "file": "packages/lib/builders/CalendarEvent/builder.ts",
     "line": 167,
+    "code": "1e7c570d931e",
     "verdict": "tp",
     "note": "Event type lookup throws a generic replacement and drops the Prisma error."
   },
@@ -972,6 +1093,7 @@
     "ruleId": "throw-non-error",
     "file": "packages/features/conferencing/lib/videoClient.ts",
     "line": 80,
+    "code": "b5cd3f0b89ca",
     "verdict": "tp",
     "note": "A disabled conferencing integration throws a string which the local fallback logs without an Error stack."
   },
@@ -980,6 +1102,7 @@
     "ruleId": "react-list-missing-key",
     "file": "apps/web/modules/data-table/components/filters/BaseSelectFilterOptions.tsx",
     "line": 126,
+    "code": "d3270f852a92",
     "verdict": "tp",
     "note": "The options map returns an unkeyed fragment around each option and its section divider."
   },
@@ -988,6 +1111,7 @@
     "ruleId": "react-list-missing-key",
     "file": "apps/web/modules/settings/my-account/profile-view.tsx",
     "line": 716,
+    "code": "d3270f852a92",
     "verdict": "tp",
     "note": "The attributes map returns an unkeyed fragment. The key on DisplayInfo belongs to a child of that fragment."
   },
@@ -996,6 +1120,7 @@
     "ruleId": "react-list-missing-key",
     "file": "packages/app-store/AppDependencyComponent.tsx",
     "line": 25,
+    "code": "7f628a3202ba",
     "verdict": "tp",
     "note": "The installed-dependency branch returns the outer div without a key from dependencyData.map."
   },
@@ -1004,6 +1129,7 @@
     "ruleId": "react-list-missing-key",
     "file": "packages/app-store/AppDependencyComponent.tsx",
     "line": 49,
+    "code": "7f628a3202ba",
     "verdict": "tp",
     "note": "The uninstalled-dependency branch returns its own unkeyed outer div from dependencyData.map."
   },
@@ -1012,6 +1138,7 @@
     "ruleId": "react-list-missing-key",
     "file": "packages/features/eventtypes/components/CheckedTeamSelect.tsx",
     "line": 112,
+    "code": "d3270f852a92",
     "verdict": "tp",
     "note": "The selected-host map returns shorthand fragments. The nested li key does not identify the outer element."
   },
@@ -1020,6 +1147,7 @@
     "ruleId": "react-list-missing-key",
     "file": "packages/platform/atoms/connect/OAuthConnect.tsx",
     "line": 138,
+    "code": "d3270f852a92",
     "verdict": "tp",
     "note": "Each connected calendar returns a fragment containing a divider and a keyed div. The fragment is the list item and lacks a key."
   },
@@ -1028,6 +1156,7 @@
     "ruleId": "child-process-without-error-listener",
     "file": "packages/platform/libraries/scripts/postpublish.js",
     "line": 47,
+    "code": "edf3d360e182",
     "verdict": "tp",
     "note": "The postpublish script observes close on the Yarn child. Its try/catch does not handle the asynchronous spawn failure event."
   },
@@ -1036,6 +1165,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/web/components/apps/installation/EventTypeConferencingAppSettings.tsx",
     "line": 75,
+    "code": "5975072b76bc",
     "verdict": "tp",
     "note": "The conferencing settings component creates SkeletonLoader and renders it as customLoader JSX, so parent renders give React a new loader component type."
   },
@@ -1044,6 +1174,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/web/components/booking/actions/BookingActionsDropdown.tsx",
     "line": 322,
+    "code": "2d97a84e460e",
     "verdict": "tp",
     "note": "BookingActionsDropdown declares NoShowAttendeesDialog inside its render scope and renders it as JSX. A parent rerender replaces the dialog component type."
   },
@@ -1052,6 +1183,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/web/components/booking/BookingListItem.tsx",
     "line": 231,
+    "code": "c0bb0838c42b",
     "verdict": "tp",
     "note": "BookingListItem declares RequestSentMessage in its render scope and mounts it in two JSX branches, causing a new child component type on rerender."
   },
@@ -1060,6 +1192,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx",
     "line": 132,
+    "code": "5bc984986738",
     "verdict": "tp",
     "note": "PremiumTextfield creates a fresh ActionButtons component on every render and mounts it as JSX, so its button subtree remounts when the field rerenders."
   },
@@ -1068,6 +1201,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/web/modules/event-types/components/locations/HostLocations.tsx",
     "line": 491,
+    "code": "b40244670781",
     "verdict": "tp",
     "note": "The location control declares OptionWithIcon in its render scope and mounts it under two option presentations, where re-rendering changes its React type identity."
   },
@@ -1076,6 +1210,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "apps/web/modules/event-types/components/tabs/webhooks/EventWebhooksTab.tsx",
     "line": 94,
+    "code": "89f6b9bd91ad",
     "verdict": "tp",
     "note": "The webhook tab creates NewWebhookButton during rendering. Rendering the nested component in the populated and empty views reuses the name but creates a new type on each parent render."
   },
@@ -1084,6 +1219,7 @@
     "ruleId": "react-component-defined-in-component",
     "file": "packages/emails/src/templates/MonthlyDigestEmail.tsx",
     "line": 36,
+    "code": "11e5c44abf41",
     "verdict": "fp",
     "note": "The monthly digest HTML is produced by renderEmail with renderToStaticMarkup. The nested EventsDetails has no persistent client-rendered tree to remount."
   },
@@ -1092,6 +1228,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "apps/api/v2/src/modules/conferencing/services/zoom-video.service.ts",
     "line": 65,
+    "code": "f1e0189f4526",
     "verdict": "tp",
     "note": "The code comes from the public OAuth callback (@Query code) and is interpolated into the token URL without encoding. A caller with any valid state can send code=x%26redirect_uri%3Dhttps%3A%2F%2Fattacker.example and add query fields to a request that follows redirects. Encoding the value leaves only the contextual fixed-endpoint case."
   },
@@ -1100,6 +1237,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/basecamp3/api/callback.ts",
     "line": 25,
+    "code": "666d7c82ec52",
     "verdict": "fp",
     "note": "The token POST uses the fixed 37signals HTTPS endpoint and serializes callback input with URLSearchParams."
   },
@@ -1108,6 +1246,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/giphy/lib/giphyManager.ts",
     "line": 22,
+    "code": "2f6256f2373f",
     "verdict": "fp",
     "note": "The Giphy search origin and API path are fixed. User search text is encoded in URLSearchParams."
   },
@@ -1116,6 +1255,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/intercom/lib/isValidCalURL.ts",
     "line": 29,
+    "code": "1270fee38c56",
     "verdict": "tp",
     "note": "The Intercom link validator checks the supplied address before fetch. The request can still follow redirects without checking the destination."
   },
@@ -1124,6 +1264,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/zoho-bigin/api/callback.ts",
     "line": 71,
+    "code": "013aa4464d4a",
     "verdict": "tp",
     "note": "The OAuth callback allowlists the initial accounts origin. This axios POST omits redirect limits or validation on subsequent destinations."
   },
@@ -1132,6 +1273,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/zohocalendar/api/callback.ts",
     "line": 68,
+    "code": "8b3da1e2b9f9",
     "verdict": "tp",
     "note": "The OAuth token host is assembled from callback location. Fetch omits a redirect policy or subsequent destination check."
   },
@@ -1140,6 +1282,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/zohocalendar/api/callback.ts",
     "line": 93,
+    "code": "fbd77662c238",
     "verdict": "tp",
     "note": "The calendar host is assembled from callback location, and the bearer-authenticated fetch omits a redirect policy or subsequent destination check."
   },
@@ -1148,6 +1291,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/zohocrm/api/callback.ts",
     "line": 66,
+    "code": "494c4c175527",
     "verdict": "tp",
     "note": "The OAuth callback validates the initial accounts origin against exact configured hosts. The axios request has no subsequent redirect destination check."
   },
@@ -1156,6 +1300,7 @@
     "ruleId": "ssrf-redirect-bypass",
     "file": "packages/app-store/zoomvideo/api/callback.ts",
     "line": 19,
+    "code": "f1e0189f4526",
     "verdict": "tp",
     "note": "The callback reads code from req.query and interpolates it into the token URL without encoding. A request with code=x%26redirect_uri%3Dhttps%3A%2F%2Fattacker.example injects extra query fields into a fetch that follows redirects. Encoding the value leaves only the contextual fixed-endpoint case."
   },
@@ -1164,6 +1309,7 @@
     "ruleId": "ssrf-request-url",
     "file": "packages/app-store/zoho-bigin/api/callback.ts",
     "line": 71,
+    "code": "013aa4464d4a",
     "verdict": "fp",
     "note": "The first-hop accounts origin must match an exact Zoho HTTPS allowlist entry before being joined to the fixed token path."
   },
@@ -1172,6 +1318,7 @@
     "ruleId": "ssrf-request-url",
     "file": "packages/app-store/zohocalendar/api/callback.ts",
     "line": 68,
+    "code": "8b3da1e2b9f9",
     "verdict": "tp",
     "note": "The request query location feeds the token hostname. Only two aliases are normalized, and remaining strings reach URL construction without a host allowlist."
   },
@@ -1180,6 +1327,7 @@
     "ruleId": "ssrf-request-url",
     "file": "packages/app-store/zohocalendar/api/callback.ts",
     "line": 93,
+    "code": "fbd77662c238",
     "verdict": "tp",
     "note": "The request query location feeds the calendar API hostname after limited alias normalization. No host allowlist precedes this request."
   },
@@ -1188,6 +1336,7 @@
     "ruleId": "ssrf-request-url",
     "file": "packages/app-store/zohocrm/api/callback.ts",
     "line": 66,
+    "code": "494c4c175527",
     "verdict": "fp",
     "note": "The callback rejects accounts origins outside a fixed exact Zoho HTTPS allowlist before appending the token path."
   },
@@ -1196,6 +1345,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/i18n/server.ts",
     "line": 79,
+    "code": "93ca561aee15",
     "verdict": "missed",
     "note": "The server cache keeps the original locale and namespace in each key. A profile handler can pass an unenumerated locale string. The fallback normalizes the translation resource lookup only, leaving the cached instance key unbounded. The saved report marked it contextual, so the default scan missed it."
   },
@@ -1204,6 +1354,7 @@
     "ruleId": "a11y-iframe-missing-title",
     "file": "apps/web/components/apps/AppPage.tsx",
     "line": 321,
+    "code": "e030c46d913a",
     "verdict": "missed",
     "note": "The app description iframe spreads frontmatter validated by getStaticProps.ts, whose schema retains only src. The app page renders the iframe without a title or another accessible name."
   },
@@ -1212,6 +1363,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/wipemycalother/api/add.ts",
     "line": 28,
+    "code": "b694a24f5980",
     "verdict": "tp",
     "note": "The handler runs findFirst and then create on credential by userId and type, and the Credential model has no unique constraint on those columns, so concurrent installs create duplicates."
   },
@@ -1220,6 +1372,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/larkcalendar/api/callback.ts",
     "line": 71,
+    "code": "b5797dce1fe7",
     "verdict": "tp",
     "note": "The code comment requires one lark credential per user, but userId and type are not unique in the schema, so concurrent callbacks can both create one."
   },
@@ -1228,6 +1381,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/huddle01video/utils/storage.ts",
     "line": 26,
+    "code": "b5797dce1fe7",
     "verdict": "tp",
     "note": "The OAuth callback path runs findFirst, then update or create, with no unique constraint on userId, type and appId and no transaction, so concurrent callbacks duplicate the credential."
   },
@@ -1236,6 +1390,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/feishucalendar/api/callback.ts",
     "line": 71,
+    "code": "b5797dce1fe7",
     "verdict": "tp",
     "note": "This copies the lark callback. The comment requires one credential per user, but userId and type are not unique, so concurrent callbacks can both create one."
   },
@@ -1244,6 +1399,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/sylapsvideo/api/add.ts",
     "line": 30,
+    "code": "b694a24f5980",
     "verdict": "tp",
     "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
   },
@@ -1252,6 +1408,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/alby/api/add.ts",
     "line": 23,
+    "code": "b694a24f5980",
     "verdict": "tp",
     "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
   },
@@ -1260,6 +1417,7 @@
     "ruleId": "find-then-create-race",
     "file": "packages/app-store/googlevideo/api/_getAdd.ts",
     "line": 24,
+    "code": "b694a24f5980",
     "verdict": "tp",
     "note": "The handler runs findFirst and then create on credential by userId and type with no unique constraint, so a double-submitted install creates duplicate credentials."
   },
@@ -1268,6 +1426,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/app-store/office365calendar/lib/CalendarService.ts",
     "line": 710,
+    "code": "7e90446259e7",
     "verdict": "tp",
     "note": "Each successful calendar subresponse concats the prior busy periods. The fetch path follows nextLink pages before reducing."
   },
@@ -1276,6 +1435,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/app-store/office365calendar/lib/CalendarService.ts",
     "line": 713,
+    "code": "1f972cecad2a",
     "verdict": "tp",
     "note": "Every non-free event in the response copies the busy-time array to append one more interval."
   },
@@ -1284,6 +1444,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/features/calendars/lib/CalendarManager.ts",
     "line": 357,
+    "code": "58053e048940",
     "verdict": "tp",
     "note": "Copies all earlier availability intervals per result from the selected calendar credentials."
   },
@@ -1292,6 +1453,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/lib/cva/cva.ts",
     "line": 14,
+    "code": "0b3fb976b50e",
     "verdict": "fp",
     "note": "The static style options are the non-array keys on a component variant declaration, independent of rendered items."
   },
@@ -1300,6 +1462,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/lib/cva/cva.ts",
     "line": 32,
+    "code": "fc427871253d",
     "verdict": "fp",
     "note": "One tuple contributes one value per declared style dimension. The reducer does not run across the Cartesian product itself."
   },
@@ -1308,6 +1471,7 @@
     "ruleId": "reduce-copy-accumulator",
     "file": "packages/trpc/server/routers/viewer/eventTypes/getActiveOnOptions.handler.ts",
     "line": 261,
+    "code": "ba855b488098",
     "verdict": "tp",
     "note": "Spreads all accumulated event options for each qualifying group. Both group and event counts come from the account."
   },
@@ -1316,6 +1480,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/i18n/server.ts",
     "line": 41,
+    "code": "6aca281bff3c",
     "verdict": "fp",
     "note": "The locale is constrained to i18n.locales with an English fallback and the only supported namespace is common."
   },
@@ -1324,6 +1489,7 @@
     "ruleId": "unbounded-module-cache",
     "file": "packages/lib/dateTimeFormatter.ts",
     "line": 34,
+    "code": "24ccef7d85e6",
     "verdict": "tp",
     "note": "The exported date and weekday formatters accept locale strings and cache even unsupported locale tags without an allowlist or eviction."
   },
@@ -1332,6 +1498,7 @@
     "ruleId": "frontend-render-blocking-script",
     "file": "apps/web/pages/_document.tsx",
     "line": 78,
+    "code": "46e1b6339897",
     "verdict": "fp",
     "note": "The injected script is explicitly gated on a non-production Vercel preview. It does not block the deployed site."
   },
@@ -1340,6 +1507,7 @@
     "ruleId": "frontend-render-blocking-script",
     "file": "packages/embeds/embed-core/index.html",
     "line": 12,
+    "code": "326fc4bf6868",
     "verdict": "fp",
     "note": "This is a developer playground loading playground-init.ts before inline setup, outside the production page path."
   },
@@ -1348,6 +1516,7 @@
     "ruleId": "next-missing-route-metadata",
     "file": "apps/web/app/(booking-page-wrapper)/booking-successful/[uid]/page.tsx",
     "line": 9,
+    "code": "0ad3ae355147",
     "verdict": "tp",
     "note": "The booking success page exports no metadata. Its wrapper and root layout provide neither a document title nor a description. The card title is a component prop."
   },
@@ -1356,22 +1525,25 @@
     "ruleId": "frontend-navigation-without-link",
     "file": "apps/web/modules/event-types/views/event-types-listing-view.tsx",
     "line": 688,
-    "verdict": "tp",
-    "note": "This Edit dropdown item navigates exclusively through router.push. Its own target cannot be opened as a native link."
+    "code": "33e9e398e8c6",
+    "verdict": "fp",
+    "note": "Edit menu item in the signed-in event types list routes to /event-types/[id]. Crawlers never reach it, the same as the dub and postiz dashboard buttons labelled fp. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "perf",
     "ruleId": "frontend-navigation-without-link",
     "file": "apps/web/modules/event-types/views/event-types-listing-view.tsx",
     "line": 802,
-    "verdict": "tp",
-    "note": "The second Edit menu branch likewise uses an onClick router push without an href for the event type."
+    "code": "af5e4d0dc28c",
+    "verdict": "fp",
+    "note": "Second Edit menu item in the signed-in event types list routes to /event-types/[id]. Crawlers never reach it, the same as the dub and postiz dashboard buttons labelled fp. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "perf",
     "ruleId": "frontend-navigation-without-link",
     "file": "packages/platform/examples/base/src/pages/[bookingUid].tsx",
     "line": 144,
+    "code": "3ae2e7adbbc4",
     "verdict": "fp",
     "note": "The reschedule button is in the platform base example project rather than a deployed booking page."
   },
@@ -1380,6 +1552,7 @@
     "ruleId": "frontend-navigation-without-link",
     "file": "packages/platform/examples/base/src/pages/bookings.tsx",
     "line": 47,
+    "code": "3ae2e7adbbc4",
     "verdict": "fp",
     "note": "This clickable booking row belongs to the platform example application's demonstration list."
   },
@@ -1388,6 +1561,7 @@
     "ruleId": "async-array-predicate",
     "file": "packages/features/eventtypes/lib/getEventTypesByViewer.ts",
     "line": 298,
+    "code": "a2908b0bae93",
     "verdict": "tp",
     "note": "filterByTeamIds is async at line 231. Array.filter keeps every event because even the false result on line 235 is wrapped in a truthy promise. The earlier membership filter is separate."
   },
@@ -1396,6 +1570,7 @@
     "ruleId": "then-chain-in-async",
     "file": "packages/app-store/salesforce/lib/CrmService.ts",
     "line": 1019,
+    "code": "0be05740dd09",
     "verdict": "tp",
     "note": "createAttendeeRecord returns an awaited Salesforce create chain with both then and catch handlers."
   },
@@ -1404,6 +1579,7 @@
     "ruleId": "github-actions-unpinned-action",
     "file": ".github/workflows/performance-tests.yml",
     "line": 28,
+    "code": "4ce921594b34",
     "verdict": "tp",
     "note": "The performance workflow calls grafana/run-k6-action by the mutable v1 tag instead of a commit SHA."
   },
@@ -1412,6 +1588,7 @@
     "ruleId": "github-actions-script-injection",
     "file": ".github/workflows/production-build-without-database.yml",
     "line": 72,
+    "code": "ee909ecab24e",
     "verdict": "tp",
     "note": "The reusable build interpolates the branch expression into shell source in the cache loop. The PR workflow calls this step for qualifying changes."
   },
@@ -1420,6 +1597,7 @@
     "ruleId": "package-script-tls-verification-disabled",
     "file": "apps/web/package.json",
     "line": 13,
+    "code": "696e5a27e760",
     "verdict": "tp",
     "note": "The dev-https script disables Node certificate verification for the whole Next development process. The effect is limited to this script."
   },
@@ -1428,6 +1606,7 @@
     "ruleId": "error-stack-in-response",
     "file": "packages/app-store/vital/api/webhook.ts",
     "line": 162,
+    "code": "dbb86f5d0bf1",
     "verdict": "fp",
     "note": "The Vital webhook explicitly sets stack to undefined when IS_PRODUCTION is true. The imported flag checks CALCOM_ENV with a NODE_ENV fallback, so JSON omits the stack in production."
   },
@@ -1436,6 +1615,7 @@
     "ruleId": "secret-in-log",
     "file": "packages/app-store/zohocrm/lib/CrmService.ts",
     "line": 254,
+    "code": "e307991002fe",
     "verdict": "tp",
     "note": "The Zoho client passes the raw returned access token as a positional debug log argument. Debug output is configurable and the logger masks named properties."
   },
@@ -1444,6 +1624,7 @@
     "ruleId": "a11y-aria-hidden-focus",
     "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
     "line": 907,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The enabled Cancel button opens cancellation mode inside the booking dialog. The enclosing div at line 503 hides the dialog from assistive technology while the button remains tabbable."
   },
@@ -1452,6 +1633,7 @@
     "ruleId": "a11y-aria-hidden-focus",
     "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
     "line": 1041,
+    "code": "38c32783f424",
     "verdict": "tp",
     "note": "The guest signup anchor has a static destination and no negative tabindex inside the same aria-hidden booking panel at line 503. Its guest-only rendering does not remove it from the tab order once shown."
   },
@@ -1460,6 +1642,7 @@
     "ruleId": "explicit-any",
     "file": "packages/lib/csvUtils.ts",
     "line": 1,
+    "code": "2fe4c8797698",
     "verdict": "tp",
     "note": "downloadAsCsv accepts records whose cell values are any."
   },
@@ -1468,6 +1651,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx",
     "line": 135,
+    "code": "bee7e6fd603c",
     "verdict": "tp",
     "note": "formProp is asserted through unknown to the literal fields."
   },
@@ -1476,6 +1660,7 @@
     "ruleId": "double-type-assertion",
     "file": "apps/api/v2/src/lib/repositories/prisma-features.repository.ts",
     "line": 10,
+    "code": "d35f5c28fa45",
     "verdict": "tp",
     "note": "The write client passes through unknown to PrismaClient before super."
   },
@@ -1484,6 +1669,7 @@
     "ruleId": "large-module",
     "file": "packages/trpc/server/routers/viewer/eventTypes/heavy/update.handler.ts",
     "line": 1,
+    "code": "953247b3d5fe",
     "verdict": "tp",
     "note": "The event type update handler exceeds 600 nonblank source lines even after excluding comment-only lines."
   },
@@ -1492,6 +1678,7 @@
     "ruleId": "deep-control-flow",
     "file": "packages/features/bookings/lib/service/RegularBookingService.ts",
     "line": 1066,
+    "code": "bf2c89834705",
     "verdict": "tp",
     "note": "The booking handler reaches seven levels through seat, booking, group and availability logic."
   },
@@ -1500,6 +1687,7 @@
     "ruleId": "high-branch-complexity",
     "file": "apps/web/modules/embed/components/Embed.tsx",
     "line": 699,
+    "code": "c91ce8bfb561",
     "verdict": "tp",
     "note": "The embed preview dialog uses eleven ternaries and four ifs."
   },
@@ -1508,6 +1696,7 @@
     "ruleId": "duplicate-implementation",
     "file": "packages/app-store/btcpayserver/components/KeyInput.tsx",
     "line": 93,
+    "code": "b7f8edb39dc8",
     "verdict": "tp",
     "note": "getHiddenKey has identical body syntax at all 2 reported sites after excluding comments."
   },
@@ -1516,6 +1705,7 @@
     "ruleId": "a11y-aria-hidden-focus",
     "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
     "line": 740,
+    "code": "3ee301544aa5",
     "verdict": "tp",
     "note": "The UTM toggle can receive focus inside the booking view's aria-hidden container."
   },
@@ -1524,6 +1714,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/components/apps/installation/EventTypesStepCard.tsx",
     "line": 49,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "Selecting an event type depends on clicking a div with no keyboard handler."
   },
@@ -1532,6 +1723,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/components/ui/LimitedBadges.tsx",
     "line": 93,
+    "code": "dd81c962305d",
     "verdict": "tp",
     "note": "Hidden badge items are clickable spans without keyboard access."
   },
@@ -1540,6 +1732,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "apps/web/modules/apps/components/AllApps.tsx",
     "line": 113,
+    "code": "11e08ac1097f",
     "verdict": "tp",
     "note": "Category selection toggles from a list item click with no keyboard handler."
   },
@@ -1548,6 +1741,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "packages/ui/components/editable-heading/EditableHeading.tsx",
     "line": 22,
+    "code": "129ce5ef2aab",
     "verdict": "fp",
     "note": "The nested text input remains tabbable and onFocus sets the same edit state as the wrapper click."
   },
@@ -1556,6 +1750,7 @@
     "ruleId": "a11y-clickable-non-interactive",
     "file": "packages/ui/components/editor/plugins/ToolbarPlugin.tsx",
     "line": 211,
+    "code": "d0d5392cf2a7",
     "verdict": "tp",
     "note": "The edit icon has role=button and tabIndex but no handler for keyboard activation."
   },
@@ -1564,6 +1759,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "packages/embeds/embed-core/index.html",
     "line": 1,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The embed playground has visible page content and no root language."
   },
@@ -1572,6 +1768,7 @@
     "ruleId": "a11y-html-missing-lang",
     "file": "packages/embeds/embed-react/index.html",
     "line": 1,
+    "code": "0fe0bb445f51",
     "verdict": "tp",
     "note": "The embed playground has visible page content and no root language."
   },
@@ -1580,6 +1777,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "apps/web/modules/blocklist/components/PendingReportsTable.tsx",
     "line": 99,
+    "code": "1b4a5be70db7",
     "verdict": "tp",
     "note": "The empty-state icon carries no alt, including no empty alt for decorative use."
   },
@@ -1588,6 +1786,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "packages/emails/templates/confirm-email.html",
     "line": 475,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The email logo image has neither a text alternative nor an empty alt."
   },
@@ -1596,6 +1795,7 @@
     "ruleId": "a11y-img-missing-alt",
     "file": "packages/emails/templates/confirm-email.html",
     "line": 539,
+    "code": "3a107b137bd0",
     "verdict": "tp",
     "note": "The email logo image has neither a text alternative nor an empty alt."
   },
@@ -1604,6 +1804,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/features/cache/decorators/Unmemoize.ts",
     "line": 30,
+    "code": "00d0bbbf8ff5",
     "verdict": "fp",
     "note": "Cache invalidation is explicitly best effort after the operation already yielded its result."
   },
@@ -1612,6 +1813,7 @@
     "ruleId": "swallowed-error",
     "file": "packages/app-store/webex/api/callback.ts",
     "line": 44,
+    "code": "f61b4e5c8215",
     "verdict": "fp",
     "note": "The callback preserves an existing error message and returns HTTP 400 even when parsing the error body fails."
   },
@@ -1620,6 +1822,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
     "line": 398,
+    "code": "ab9f1a61bf69",
     "verdict": "tp",
     "note": "Zoom token exchange posts without a timeout signal."
   },
@@ -1628,6 +1831,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/zohocalendar/lib/CalendarService.ts",
     "line": 106,
+    "code": "26fba84e146b",
     "verdict": "tp",
     "note": "Zoho account lookup has bearer headers but no request deadline."
   },
@@ -1636,6 +1840,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/office365video/lib/VideoApiAdapter.ts",
     "line": 195,
+    "code": "18966f851663",
     "verdict": "tp",
     "note": "Microsoft Graph user lookup does not bound the GET duration."
   },
@@ -1644,6 +1849,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/tandemvideo/lib/VideoApiAdapter.ts",
     "line": 59,
+    "code": "4c580b7e86c7",
     "verdict": "tp",
     "note": "Refresh token POST has no overall time limit."
   },
@@ -1652,6 +1858,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/feishucalendar/lib/CalendarService.ts",
     "line": 71,
+    "code": "7972ff8c4b53",
     "verdict": "tp",
     "note": "Lark access token refresh waits on the remote authentication endpoint without a signal."
   },
@@ -1660,14 +1867,16 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/embeds/embed-core/src/lib/utils.ts",
     "line": 153,
-    "verdict": "tp",
-    "note": "Routing form submission to the headless router API has no request timeout."
+    "code": "989a9930ca25",
+    "verdict": "fp",
+    "note": "embed-core runs in the visitor's browser on the embedding page. A stalled fetch holds no server resources, the same as the other browser fetches labelled fp. Relabelled for consistency; see reviews/label-consistency-0.13.md."
   },
   {
     "pillar": "rel",
     "ruleId": "http-call-without-timeout",
     "file": "packages/lib/holidays/GoogleCalendarClient.ts",
     "line": 60,
+    "code": "1270fee38c56",
     "verdict": "tp",
     "note": "Holiday import requests calendar events by URL alone."
   },
@@ -1676,6 +1885,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/intercom/api/callback.ts",
     "line": 35,
+    "code": "4dcd2fd6d85d",
     "verdict": "tp",
     "note": "Intercom token exchange passes credentials and headers without a deadline."
   },
@@ -1684,6 +1894,7 @@
     "ruleId": "http-call-without-timeout",
     "file": "packages/app-store/jelly/api/callback.ts",
     "line": 21,
+    "code": "da2400ce4b48",
     "verdict": "tp",
     "note": "JellyJelly token POST waits without a timeout."
   },
@@ -1692,6 +1903,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/features/bookings/lib/checkBookingLimits.ts",
     "line": 42,
+    "code": "8e0ed4643b14",
     "verdict": "fp",
     "note": "ascendingLimitKeys comes from intervalLimit.ts and contains exactly four declared periods."
   },
@@ -1700,6 +1912,7 @@
     "ruleId": "unbounded-promise-all",
     "file": "packages/features/bookings/lib/EventManager.ts",
     "line": 1211,
+    "code": "e173b88cbaf4",
     "verdict": "tp",
     "note": "Calendar credentials trigger concurrent updateEvent calls without a limit."
   },
@@ -1708,6 +1921,7 @@
     "ruleId": "orm-deep-offset",
     "file": "apps/api/v2/src/modules/oauth-clients/controllers/oauth-clients/oauth-clients.controller.ts",
     "line": 118,
+    "code": "3962a6335acc",
     "verdict": "fp",
     "note": "The Pagination DTO imported from platform-types caps offset at 250 before the controller forwards it to the managed users query."
   },
@@ -1716,6 +1930,7 @@
     "ruleId": "postmessage-missing-origin-check",
     "file": "packages/app-store/hitpay/components/HitPayDropIn.ts",
     "line": 168,
+    "code": "9056e130c168",
     "verdict": "tp",
     "note": "The checkout message listener dispatches completion callbacks from the message data without verifying the sender origin."
   },
@@ -1724,6 +1939,7 @@
     "ruleId": "database-error-in-response",
     "file": "apps/api/v2/src/modules/selected-calendars/services/selected-calendars.service.ts",
     "line": 62,
+    "code": "3de124237f1d",
     "verdict": "tp",
     "note": "The calendar service forwards an unexpected repository error message. The API's HttpExceptionFilter includes the exception message and details in the response."
   }
