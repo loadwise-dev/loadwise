@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import module, { createRequire } from 'node:module';
 import url from 'node:url';
@@ -23,7 +22,7 @@ function executable(): string {
   try {
     const filename = requireNative('./lib/getExePath.js').default({ fs: unwatchedFs, module, path, url });
     const binaryPackage: PackageManifest = JSON.parse(
-      fs.readFileSync(path.resolve(path.dirname(filename), '../package.json'), 'utf8'),
+      unwatchedFs.readFileSync(path.resolve(path.dirname(filename), '../package.json'), 'utf8'),
     );
     const expected = requireNative('./package.json').version;
     if (binaryPackage.version !== expected)
