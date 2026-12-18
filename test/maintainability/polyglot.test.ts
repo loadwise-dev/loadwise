@@ -731,3 +731,19 @@ test(
     assert.deepEqual([...new Set(report.findings.map((finding: Finding) => finding.file))], ['deep.go']);
   },
 );
+
+test(
+  'a C# assignment with no right-hand side is reported as unparsable, valid conditional assignment is not',
+  nativeOnly,
+  async (context) => {
+    const { root, files, write } = fixture(context);
+    write('Broken.cs', 'class Probe { void Run() { target?.Value = ; } }\n');
+    write('Valid.cs', 'class Probe { object target; void Run() { target?.Value = 1; } }\n');
+    const { unparsable } = await analyzePolyglot({ root, files });
+    assert.deepEqual(
+      unparsable.map(({ file }) => file),
+      ['Broken.cs'],
+    );
+    assert.match(unparsable[0].parseError, /invalid or unsupported syntax/);
+  },
+);

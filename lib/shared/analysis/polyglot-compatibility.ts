@@ -15,12 +15,14 @@ const csharpCandidate = {
   message: 'Candidate for conditional assignment compatibility.',
   rule: { kind: 'conditional_access_expression', inside: { kind: 'ERROR', stopBy: 'end' } },
 };
+// Newer C# grammars recover `target?.Value = ;` as an assignment whose right side is a missing node, not an ERROR.
+const csharpMissingRightSide = { kind: 'assignment_expression', not: { has: { field: 'right', regex: '\\S' } } };
 const csharpMissingAssignmentValue = {
   id: 'polyglot-parse-error-csharp-missing-rhs',
   language: 'CSharp',
   severity: 'warning',
   message: 'The assignment is missing its right-hand expression.',
-  rule: { kind: 'assignment_expression', not: { has: { field: 'right', regex: '\\S' } } },
+  rule: csharpMissingRightSide,
 };
 const javaAnnotatedVarargs =
   /^([\w$.]+(?:<[^()<>{};]+>)?(?:\[\])?\s+)@([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=\s+\.\.\.\s+[A-Za-z_$][\w$]*$)/;
@@ -263,4 +265,11 @@ async function scanInput(
   return code === 0 ? matches : undefined;
 }
 
-export { csharpCandidate, grammarGapCandidate, syntaxError, compatibilityMatch, retryCompatibility };
+export {
+  csharpCandidate,
+  csharpMissingRightSide,
+  grammarGapCandidate,
+  syntaxError,
+  compatibilityMatch,
+  retryCompatibility,
+};

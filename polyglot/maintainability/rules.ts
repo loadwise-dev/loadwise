@@ -1,5 +1,9 @@
 import { duplicateRule } from '../../lib/maintainability/polyglot-duplicates.js';
-import { csharpCandidate, grammarGapCandidate } from '../../lib/shared/analysis/polyglot-compatibility.js';
+import {
+  csharpCandidate,
+  csharpMissingRightSide,
+  grammarGapCandidate,
+} from '../../lib/shared/analysis/polyglot-compatibility.js';
 
 // An ast-grep rule object, restricted to the members these rules use.
 interface RuleMatcher {
@@ -327,7 +331,7 @@ function rulesFor(language: string, { includeDuplicates = true }: RulesOptions =
     id: 'syntax-error',
     language: parser,
     severity: 'warning',
-    rule: { kind: 'ERROR' },
+    rule: parser === 'CSharp' ? { any: [{ kind: 'ERROR' }, csharpMissingRightSide] } : { kind: 'ERROR' },
     message: 'The parser encountered invalid or unsupported syntax.',
   };
   return [
