@@ -60,6 +60,7 @@ import { createSharedLibs } from './shared-libs.js';
 import { entryRootOwners } from './analysis/root-owners.js';
 import { configuredConcurrency, workerCount, type ConcurrencySetting } from './parallel/concurrency.js';
 import { runInWorkers } from './parallel/program-pool.js';
+import { goEngineSelected, runInGoEngine, traceOutcome } from './engine/go-engine.js';
 import { createThreadCaches, runProgramJob } from './parallel/program-job.js';
 import { mergeOutcome, settleProgram, type MergeTargets, type PendingProgram } from './parallel/program-merge.js';
 import { policyRecipeOf, portablePolicy } from './parallel/worker-policy.js';
@@ -276,11 +277,14 @@ function scanSources({
       const schemaUsesReferences = usesReferences || batches.length > 1;
       const merges = usesReferences || mergesFindings || batches.length > 1;
       const recordsEmails = !onlyFiles && !files.length && analyzesSchemaTooling(analyzers);
+      if (!parallel && goEngineSelected())
+        throw new CliUsageError('--engine go cannot scan with --concurrency off or a policy built in code.');
       if (parallel) {
         const { recordsFiles, enables } = schemaTooling.plan(schemaUsesReferences);
         pending.push({
           job: {
             index: plannedPrograms++,
+            ...(config && { config }),
             roots: programRoots,
             inputs: programInputs,
             settings,
@@ -364,12 +368,17 @@ function scanSources({
       parallel.concurrency,
       jobs.map(({ sourceBytes: bytes }) => bytes),
     );
-    const results = workers ? runInWorkers(jobs, workers, parallel.workerSettings) : new Map();
+    const results = goEngineSelected()
+      ? runInGoEngine(jobs, parallel.workerSettings)
+      : workers
+        ? runInWorkers(jobs, workers, parallel.workerSettings)
+        : new Map();
     let inserted = 0;
     for (const program of programs) {
       const outcome = settleProgram(program.job, results.get(program.job.index), printedWorkerLines, (job) =>
         scanOnMainThread(job, parallel.environment),
       );
+      traceOutcome(outcome, program.job);
       inserted += mergeOutcome(outcome, program, mergeTargets, inserted);
     }
   }

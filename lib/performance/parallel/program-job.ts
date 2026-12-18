@@ -25,6 +25,8 @@ const docMode = ts.JSDocParsingMode.ParseForTypeErrors;
 interface ProgramJob {
   /** The program's place in the serial scan, which is the order its effects merge in. */
   index: number;
+  /** The config the settings were read from, which the Go engine parses itself; absent for the config-less sweep. */
+  config?: string;
   roots: string[];
   /** The roots the scan reports on. */
   inputs: string[];

@@ -5,6 +5,7 @@ import { resolveFormat } from '../../shared/formats/index.js';
 import type { BaselineFlagOptions } from '../../shared/types/baseline.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
 import type { SourceCommand } from '../types/source-command.js';
+import { selectGoEngine } from '../engine/go-engine.js';
 
 type BaselineSelection = BaselineFlagOptions;
 
@@ -39,7 +40,13 @@ const sourceCheckOptions = {
 function sourceEngine(values: SourceCheckValues, positionals: readonly string[]): string {
   if (values.native && (values.engine ?? 'native') !== 'native')
     throw new CliUsageError('--native is an alias for --engine native.');
-  const engine = values.native ? 'native' : (values.engine ?? 'auto');
+  let engine = values.native ? 'native' : (values.engine ?? 'auto');
+  // Opt-in while rules are being ported: the Go engine scans the programs the JS planner plans, so the rest of the
+  // run is the JS path.
+  if (engine === 'go') {
+    selectGoEngine();
+    engine = 'js';
+  }
   if (!['auto', 'native', 'js'].includes(engine)) throw new CliUsageError('--engine must be auto, native or js.');
   if (values.watch && engine === 'native')
     throw new CliUsageError('--native supports one-shot checks. Use --watch with the incremental JS compiler.');

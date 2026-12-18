@@ -1,0 +1,82 @@
+package tsx
+
+import (
+	"github.com/microsoft/typescript-go/internal/ast"
+)
+
+// In JavaScript files typescript-go synthesizes nodes from JSDoc, flagged Reparsed: a cast around the expression of
+// `/** @type {T} */ (value)`, type annotations, modifiers, type parameters. TypeScript's tree has none of them. The
+// functions here give the tree as TypeScript shapes it; a rule that reads node.parent, a statement list, a parameter
+// list, a declared type or an expression slot in a file that can be JavaScript goes through them.
+
+// IsReparsed reports whether typescript-go synthesized the node from JSDoc.
+func IsReparsed(node *ast.Node) bool {
+	return node.Flags&ast.NodeFlagsReparsed != 0
+}
+
+// IsReparsedCast reports whether the node is a cast synthesized from a JSDoc `@type` or `@satisfies` tag. Its
+// expression is a real node, which TypeScript holds directly in the slot the cast occupies.
+func IsReparsedCast(node *ast.Node) bool {
+	if !IsReparsed(node) {
+		return false
+	}
+	switch node.Kind {
+	case ast.KindAsExpression, ast.KindTypeAssertionExpression, ast.KindSatisfiesExpression:
+		return true
+	}
+	return false
+}
+
+// Parent is node.parent as TypeScript has it: without the synthesized casts.
+func Parent(node *ast.Node) *ast.Node {
+	parent := node.Parent
+	for parent != nil && IsReparsedCast(parent) {
+		parent = parent.Parent
+	}
+	return parent
+}
+
+// Unreparse drops the synthesized casts around the node an expression slot holds; nil stays nil.
+func Unreparse(node *ast.Node) *ast.Node {
+	for node != nil && IsReparsedCast(node) {
+		node = node.Expression()
+	}
+	return node
+}
+
+// DeclaredType is node.type, which TypeScript leaves undefined for a JSDoc annotation.
+func DeclaredType(node *ast.Node) *ast.Node {
+	typeNode := node.Type()
+	if typeNode != nil && IsReparsed(typeNode) {
+		return nil
+	}
+	return typeNode
+}
+
+// WithoutReparsed drops the synthesized nodes of a list (statements such as a JSDoc typedef, parameters). The list is
+// returned as it is when it holds none.
+func WithoutReparsed(nodes []*ast.Node) []*ast.Node {
+	for index, node := range nodes {
+		if !IsReparsed(node) {
+			continue
+		}
+		kept := append([]*ast.Node{}, nodes[:index]...)
+		for _, rest := range nodes[index+1:] {
+			if !IsReparsed(rest) {
+				kept = append(kept, rest)
+			}
+		}
+		return kept
+	}
+	return nodes
+}
+
+// Statements is block.statements or sourceFile.statements.
+func Statements(node *ast.Node) []*ast.Node {
+	return WithoutReparsed(node.Statements())
+}
+
+// Parameters is function.parameters.
+func Parameters(function *ast.Node) []*ast.Node {
+	return WithoutReparsed(function.Parameters())
+}

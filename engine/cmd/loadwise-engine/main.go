@@ -1,0 +1,56 @@
+// Command loadwise-engine is Loadwise's scan engine. The Node CLI starts it, writes one scan request on stdin and
+// reads newline-delimited replies from stdout (internal/protocol).
+//
+//	loadwise-engine scan     read a request from stdin, answer on stdout
+//	loadwise-engine hello    print the protocol version, the compiler version and the ported rules
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/microsoft/typescript-go/loadwise/internal/engine"
+	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+
+	// Every analyzer and every ported unit registers itself when its package is linked in.
+	_ "github.com/microsoft/typescript-go/loadwise/internal/registry"
+)
+
+const usageExitCode = 2
+
+func main() {
+	command := ""
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	switch command {
+	case "hello":
+		if err := rule.Verify(); err != nil {
+			fail(err)
+		}
+		encoded, _ := json.Marshal(engine.Hello())
+		fmt.Println(string(encoded))
+	case "scan":
+		request := &protocol.Request{}
+		if err := json.NewDecoder(os.Stdin).Decode(request); err != nil {
+			fail(fmt.Errorf("the scan request is not valid JSON: %w", err))
+		}
+		if err := engine.Run(request, os.Stdout); err != nil {
+			fail(err)
+		}
+	case "fixture":
+		if err := engine.RunFixtures(os.Stdin, os.Stdout); err != nil {
+			fail(err)
+		}
+	default:
+		fmt.Fprintln(os.Stderr, "usage: loadwise-engine scan < request.json | loadwise-engine hello")
+		os.Exit(usageExitCode)
+	}
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
+	os.Exit(1)
+}

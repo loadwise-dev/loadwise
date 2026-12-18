@@ -1,0 +1,108 @@
+package engine
+
+import (
+	"sync"
+	"sync/atomic"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/compiler"
+	"github.com/microsoft/typescript-go/internal/core"
+	"github.com/microsoft/typescript-go/internal/diagnostics"
+	"github.com/microsoft/typescript-go/internal/parser"
+	"github.com/microsoft/typescript-go/internal/tsoptions"
+	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/microsoft/typescript-go/internal/vfs"
+)
+
+// parseKey identifies a parsed file. The scan reads each path once, so the text is implied by the path; the remaining
+// fields are everything typescript-go's parser takes from the program.
+type parseKey struct {
+	options    ast.SourceFileParseOptions
+	scriptKind core.ScriptKind
+}
+
+type parseEntry struct {
+	once sync.Once
+	file *ast.SourceFile
+}
+
+// sharedParses holds one syntax tree per (path, parse options) for every program of the scan. typescript-go binds a
+// source file at most once, so the programs share the bound tree as well. Rules must treat trees as read-only.
+type sharedParses struct {
+	entries  sync.Map // parseKey -> *parseEntry
+	requests atomic.Int64
+	parsed   atomic.Int64
+}
+
+func (s *sharedParses) get(options ast.SourceFileParseOptions, text string, scriptKind core.ScriptKind) *ast.SourceFile {
+	s.requests.Add(1)
+	loaded, _ := s.entries.LoadOrStore(parseKey{options, scriptKind}, &parseEntry{})
+	entry := loaded.(*parseEntry)
+	entry.once.Do(func() {
+		s.parsed.Add(1)
+		entry.file = parser.ParseSourceFile(options, text, scriptKind)
+	})
+	return entry.file
+}
+
+// programHost is the compiler host of one planned program.
+type programHost struct {
+	currentDirectory  string
+	fs                *jobFS
+	libPath           string
+	parses            *sharedParses
+	workspacePackages map[string]string
+	workspaceEntries  *workspaceEntries
+	virtualParses     map[string]*ast.SourceFile
+	references        sync.Map // tspath.Path -> *tsoptions.ParsedCommandLine
+}
+
+var (
+	_ compiler.CompilerHost         = (*programHost)(nil)
+	_ compiler.UnresolvedModuleHost = (*programHost)(nil)
+)
+
+func (h *programHost) FS() vfs.FS                             { return h.fs }
+func (h *programHost) DefaultLibraryPath() string             { return h.libPath }
+func (h *programHost) GetCurrentDirectory() string            { return h.currentDirectory }
+func (h *programHost) Trace(_ *diagnostics.Message, _ ...any) {}
+
+func (h *programHost) GetSourceFile(options ast.SourceFileParseOptions) *ast.SourceFile {
+	text, ok := h.fs.ReadFile(options.FileName)
+	if !ok {
+		return nil
+	}
+	scriptKind := core.GetScriptKindFromFileName(options.FileName)
+	// A script block's text belongs to this job only, so its tree is not shared.
+	if _, virtual := h.fs.virtual[virtualKey(options.FileName)]; virtual {
+		return parser.ParseSourceFile(options, text, scriptKind)
+	}
+	return h.parses.get(options, text, scriptKind)
+}
+
+func (h *programHost) GetResolvedProjectReference(fileName string, path tspath.Path) *tsoptions.ParsedCommandLine {
+	if known, ok := h.references.Load(path); ok {
+		return known.(*tsoptions.ParsedCommandLine)
+	}
+	commandLine, _ := tsoptions.GetParsedCommandLineOfConfigFilePath(fileName, path, nil, nil, h, nil)
+	stored, _ := h.references.LoadOrStore(path, commandLine)
+	return stored.(*tsoptions.ParsedCommandLine)
+}
+
+// ResolveUnresolvedModule mirrors resolveWorkspaceSources (lib/performance/workspace-sources.ts): only bare
+// specifiers of known workspace packages fall back, and only after standard resolution failed.
+func (h *programHost) ResolveUnresolvedModule(moduleName string, _ string) string {
+	if len(h.workspacePackages) == 0 || isRelativeOrAbsoluteSpecifier(moduleName) {
+		return ""
+	}
+	name := packageNameOf(moduleName)
+	directory, ok := h.workspacePackages[name]
+	if !ok {
+		return ""
+	}
+	subpath := ""
+	if len(moduleName) > len(name) {
+		subpath = moduleName[len(name)+1:]
+	}
+	return h.workspaceEntries.find(directory, subpath)
+}

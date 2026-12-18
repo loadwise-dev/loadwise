@@ -17,3 +17,7 @@ test/performance/integration/orms/verify.cjs
 # Built by `npm run build:zed` and by Zed development installs
 integrations/zed/target/
 integrations/zed/extension.wasm
+# typescript-go at the commit in engine/typescript-go.pin.json, fetched by scripts/go-engine/pin.mjs
+engine/.typescript-go/
+# Built by scripts/go-engine/build.mjs
+engine/bin/

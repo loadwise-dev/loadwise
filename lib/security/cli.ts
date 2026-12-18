@@ -48,6 +48,7 @@ import { templateRawHtmlRule } from './files/component-markup.js';
 import { templateJavaScriptUrlRule } from './files/template-url-bindings.js';
 import { analyzeSources, preReadSources } from '../performance/projects.js';
 import { describePolicy } from '../performance/parallel/worker-policy.js';
+import { selectGoEngine } from '../performance/engine/go-engine.js';
 import * as report from '../shared/reporting/source-report.js';
 import { sourceHistoryProject } from '../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from '../performance/cli/fix-cli.js';
@@ -175,7 +176,11 @@ function isSourceEngine(engine: string): engine is SourceEngine {
 function sourceEngine(values: Pick<SecurityFlags, 'native' | 'engine'>): SourceEngine {
   if (values.native && (values.engine ?? 'native') !== 'native')
     throw new Error('--native is an alias for --engine native.');
-  const engine = values.native ? 'native' : (values.engine ?? 'auto');
+  let engine = values.native ? 'native' : (values.engine ?? 'auto');
+  if (engine === 'go') {
+    selectGoEngine();
+    engine = 'js';
+  }
   if (!isSourceEngine(engine)) throw new Error('--engine must be auto, native or js.');
   return engine;
 }
