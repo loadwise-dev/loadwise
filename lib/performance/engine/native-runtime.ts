@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import module, { createRequire } from 'node:module';
+import url from 'node:url';
 
 import { packagePath } from '../../shared/package-root.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
@@ -19,7 +20,7 @@ function requireNative(id: string): unknown {
 
 function executable(): string {
   try {
-    const filename = requireNative('./lib/getExePath.js').default();
+    const filename = requireNative('./lib/getExePath.js').default({ fs, module, path, url });
     const binaryPackage: PackageManifest = JSON.parse(
       fs.readFileSync(path.resolve(path.dirname(filename), '../package.json'), 'utf8'),
     );
