@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import module, { createRequire } from 'node:module';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import url from 'node:url';
 
 const fileLimit = 48;
 const maximumFileBytes = 48 * 1024;
@@ -35,7 +36,7 @@ function createParser(engine) {
 
   const requireNative = createRequire(new URL('../lib/performance/vendor/typescript/package.json', import.meta.url));
   const { API } = requireNative('typescript/sync');
-  const executable = requireNative('./lib/getExePath.js').default();
+  const executable = requireNative('./lib/getExePath.js').default({ fs, module, path, url });
   const api = new API({ tsserverPath: executable });
   return {
     parse: ({ file, text }) => {
