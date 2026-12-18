@@ -696,3 +696,5 @@ Pull requests get free AI code review from **[CodeRabbit](https://coderabbit.ai)
 # License
 
 Licensed under the [Apache License 2.0](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE). Copyright © 2026 Ibrahim Hafez.
+
+[Open Source Alternative](https://opensourcealternative.dev/)
