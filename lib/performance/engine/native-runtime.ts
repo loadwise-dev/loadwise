@@ -3,6 +3,7 @@ import path from 'node:path';
 import module, { createRequire } from 'node:module';
 import url from 'node:url';
 
+import { unwatchedFs } from '../../shared/analysis/scan-cache-sources.js';
 import { packagePath } from '../../shared/package-root.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import type { NativeModules, PackageManifest } from '../types/native-modules.js';
@@ -20,7 +21,7 @@ function requireNative(id: string): unknown {
 
 function executable(): string {
   try {
-    const filename = requireNative('./lib/getExePath.js').default({ fs, module, path, url });
+    const filename = requireNative('./lib/getExePath.js').default({ fs: unwatchedFs, module, path, url });
     const binaryPackage: PackageManifest = JSON.parse(
       fs.readFileSync(path.resolve(path.dirname(filename), '../package.json'), 'utf8'),
     );

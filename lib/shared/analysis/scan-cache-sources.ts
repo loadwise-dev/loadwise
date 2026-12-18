@@ -83,6 +83,17 @@ function pathText(file: unknown): string | undefined {
 // Captured before the wrappers replace it, so resolving a watched path does not watch itself.
 const lstatUnwatched = fs.lstatSync;
 
+// Captured before the wrappers replace them. The native compiler's binary lookup probes Loadwise's own install,
+// including package folders that do not exist, and none of that is a project source.
+const unwatchedFs: typeof fs = {
+  ...fs,
+  existsSync: fs.existsSync,
+  lstatSync: fs.lstatSync,
+  readFileSync: fs.readFileSync,
+  realpathSync: fs.realpathSync,
+  statSync: fs.statSync,
+};
+
 // A link anywhere on the path counts, the file itself included, also inside ignored folders and under node_modules.
 // A missing file resolves through its nearest existing folder, since a later read of it would land there, except
 // under a dangling link, whose target can appear anywhere: that path has no known place.
@@ -308,4 +319,11 @@ function inheritedSourceWatch(): SourceWatch | undefined {
 const watchedTopLevel = process.env[topLevelVariable];
 if (watchedTopLevel && process.send) watchSourceReads(watchedTopLevel);
 
-export { inheritedSourceWatch, isOutsideSourceSignal, noteSourcesRead, reportOutsideSource, sourceWatchSpawn };
+export {
+  inheritedSourceWatch,
+  isOutsideSourceSignal,
+  noteSourcesRead,
+  reportOutsideSource,
+  sourceWatchSpawn,
+  unwatchedFs,
+};

@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
+import syncFs from 'node:fs';
 import fs from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import module, { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import url, { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createVSIX } from '@vscode/vsce';
 import { build } from 'esbuild';
@@ -101,7 +102,20 @@ async function bundleNativeBindings(server, inventory) {
     entryPoints,
     outbase: '.',
     outdir: path.join(server, relative),
-    external: ['#getExePath'],
+    // The resolver finds the platform binary from its own location, so it stays unbundled. A shared chunk can land in
+    // another folder than the file that imported it, so every import of it uses the `#getExePath` alias that
+    // stageServer adds to the staged manifest.
+    plugins: [
+      {
+        name: 'external-exe-path',
+        setup(builder) {
+          builder.onResolve({ filter: /(?:^#|\/lib\/)getExePath(?:\.js)?$/ }, () => ({
+            path: '#getExePath',
+            external: true,
+          }));
+        },
+      },
+    ],
     metafile: true,
   });
   return new Set(Object.keys(metafile.inputs).map((input) => path.posix.join(relative, input)));
@@ -149,6 +163,10 @@ async function stageServer(stage) {
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(path.join(root, relative), destination);
   }
+  const vendorManifest = path.join(server, 'lib/performance/vendor/typescript/package.json');
+  const manifest = JSON.parse(await fs.readFile(vendorManifest, 'utf8'));
+  manifest.imports = { ...manifest.imports, '#getExePath': './lib/getExePath.js' };
+  await fs.writeFile(vendorManifest, JSON.stringify(manifest, null, 2));
   const serverRequire = createRequire(path.join(server, 'package.json'));
   const astGrep = serverRequire('@ast-grep/cli/postinstall.js').resolveBinaryPath();
   if (!astGrep) throw new Error(`Missing ast-grep for ${target}`);
@@ -156,7 +174,9 @@ async function stageServer(stage) {
     pathToFileURL(path.join(server, 'lib/performance/vendor/typescript/lib/getExePath.js')).href
   );
   await Promise.all(
-    [astGrep, compiler.default()].map((executable) => execute(executable, ['--version'], { windowsHide: true })),
+    [astGrep, compiler.default({ fs: syncFs, module, path, url })].map((executable) =>
+      execute(executable, ['--version'], { windowsHide: true }),
+    ),
   );
 }
 
