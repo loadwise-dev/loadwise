@@ -740,10 +740,7 @@ test(
     write('Broken.cs', 'class Probe { void Run() { target?.Value = ; } }\n');
     write('Valid.cs', 'class Probe { object target; void Run() { target?.Value = 1; } }\n');
     const { unparsable } = await analyzePolyglot({ root, files });
-    assert.deepEqual(
-      unparsable.map(({ file }) => file),
-      ['Broken.cs'],
-    );
-    assert.match(unparsable[0].parseError, /invalid or unsupported syntax/);
+    const reported = unparsable.map(({ file, parseError }) => [file, /invalid or unsupported syntax/.test(parseError)]);
+    assert.deepEqual(reported, [['Broken.cs', true]]);
   },
 );
