@@ -20,7 +20,12 @@ id: polyglot-parse-error-csharp
 language: CSharp
 severity: warning
 message: The parser encountered invalid or unsupported syntax.
-rule: { kind: ERROR }
+# The C# grammar recovers `target?.Value = ;` as an assignment whose right side is a missing node, not an ERROR.
+rule:
+  any:
+    - kind: ERROR
+    - kind: assignment_expression
+      not: { has: { field: right, regex: '\S' } }
 ---
 id: polyglot-parse-error-rust
 language: Rust
