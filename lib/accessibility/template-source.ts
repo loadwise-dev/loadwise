@@ -21,6 +21,19 @@ function htmlCommentEnd(text: string, start: number): number {
   return end === -1 ? -1 : end + '-->'.length;
 }
 
+/** Offset just after the `>` ending the tag opened at `tagStart`, skipping quoted attribute values; -1 if unterminated. */
+function openingTagEnd(text: string, tagStart: number): number {
+  let quote = '';
+  for (let index = tagStart; index < text.length; index++) {
+    const character = text[index];
+    if (quote) {
+      if (character === quote) quote = '';
+    } else if (character === '"' || character === "'") quote = character;
+    else if (character === '>') return index + 1;
+  }
+  return -1;
+}
+
 /**
  * The region `[0, end)` of one file. `text` is always the full text of the file, so every position refers to it and a
  * Vue `<template>` block or an inline Angular template is addressed by its region rather than sliced out.
@@ -70,4 +83,4 @@ class TemplateSource {
   }
 }
 
-export { htmlCommentEnd, isWhitespace, lineStartOffsets, TemplateSource };
+export { htmlCommentEnd, isWhitespace, lineStartOffsets, openingTagEnd, TemplateSource };

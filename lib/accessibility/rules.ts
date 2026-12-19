@@ -4,7 +4,7 @@ import path from 'node:path';
 import { testPathKind, workspaceScopedPath } from '../shared/analysis/execution-context.js';
 import type { Finding } from '../shared/types.js';
 import { closestAttributeName, suggestedRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
-import { documentLanguageReason, inlineScriptSetsDocumentLanguage } from './document-language.js';
+import { noteInlineDocumentLanguage } from './document-language.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { jinjaHtmlFile } from './jinja-template.js';
 import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
@@ -376,8 +376,7 @@ const htmlMissingLang: ElementRule = (element, { document }) => {
       'The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang="en".',
     );
     markHtmlFixture(document, result);
-    if (!result.contextualReason && inlineScriptSetsDocumentLanguage(document))
-      result.contextualReason = documentLanguageReason;
+    noteInlineDocumentLanguage(document, result);
     return [result];
   }
   return [];

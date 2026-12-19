@@ -1,18 +1,22 @@
 // Note a missing <html lang> when an early classic inline script sets the document language.
 import { ts } from '../shared/analysis/compiler.js';
+import type { Finding } from '../shared/types.js';
 import { wellFormedLanguageTag } from './language-tags.js';
 import { attributeNamed, serverTemplateMarker } from './markup.js';
 import type { MarkupDocument, MarkupElement } from './markup.js';
-import { htmlCommentEnd } from './template-source.js';
+import { offsetOf } from './site-fixes/source-position.js';
+import { htmlCommentEnd, openingTagEnd } from './template-source.js';
 import type {
   ArrowFunction,
   Expression,
+  ExpressionStatement,
   FunctionExpression,
   IfStatement,
   Node,
   ParameterDeclaration,
   SourceFile,
   Statement,
+  VariableStatement,
 } from 'typescript';
 
 const plainHtmlFile = /\.html?$/i;
@@ -48,28 +52,6 @@ const nonVisibleBodyTags: ReadonlySet<string> = new Set([
 ]);
 const rawTextTags: ReadonlySet<string> = new Set(['script', 'style', 'textarea', 'title']);
 const maxInlineScriptLength = 100_000;
-
-function offsetOf(text: string, line: number, column: number): number | undefined {
-  let offset = 0;
-  for (let currentLine = 1; currentLine < line; currentLine++) {
-    const newline = text.indexOf('\n', offset);
-    if (newline === -1) return;
-    offset = newline + 1;
-  }
-  return offset + column - 1;
-}
-
-function openingTagEnd(text: string, tagStart: number): number {
-  let quote = '';
-  for (let index = tagStart; index < text.length; index++) {
-    const character = text[index];
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '>') return index + 1;
-  }
-  return -1;
-}
 
 function skipParentheses(expression: Expression): Expression {
   let current = expression;
@@ -194,40 +176,38 @@ function parametersBindDocument(parameters: readonly ParameterDeclaration[]): bo
   return parameters.some((parameter) => bindingDeclares(parameter.name, 'document'));
 }
 
+// `location` or `window.location`.
+function isLocationObject(expression: Expression): boolean {
+  const value = skipParentheses(expression);
+  if (identifierNamed(value, 'location')) return true;
+  return (
+    ts.isPropertyAccessExpression(value) &&
+    value.name.text === 'location' &&
+    identifierNamed(value.expression, 'window')
+  );
+}
+
+// `location = …`, `location.href = …`, `window.location.href = …` or `window.location = …`.
+function isLocationAssignmentTarget(target: Expression): boolean {
+  const left = skipParentheses(target);
+  if (identifierNamed(left, 'location')) return true;
+  if (!ts.isPropertyAccessExpression(left)) return false;
+  if (left.name.text === 'href') return isLocationObject(left.expression);
+  return left.name.text === 'location' && identifierNamed(left.expression, 'window');
+}
+
 function isLocationRedirect(statement: Statement): boolean {
   if (!ts.isExpressionStatement(statement)) return false;
   const expr = skipParentheses(statement.expression);
-  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-    const left = skipParentheses(expr.left);
-    if (ts.isIdentifier(left) && left.text === 'location') return true;
-    if (ts.isPropertyAccessExpression(left)) {
-      const obj = skipParentheses(left.expression);
-      if (left.name.text === 'href') {
-        if (ts.isIdentifier(obj) && obj.text === 'location') return true;
-        if (
-          ts.isPropertyAccessExpression(obj) &&
-          obj.name.text === 'location' &&
-          identifierNamed(obj.expression, 'window')
-        )
-          return true;
-      }
-      if (left.name.text === 'location' && ts.isIdentifier(obj) && obj.text === 'window') return true;
-    }
-  }
-  if (ts.isCallExpression(expr)) {
-    const callee = skipParentheses(expr.expression);
-    if (ts.isPropertyAccessExpression(callee) && (callee.name.text === 'replace' || callee.name.text === 'assign')) {
-      const obj = skipParentheses(callee.expression);
-      if (ts.isIdentifier(obj) && obj.text === 'location') return true;
-      if (
-        ts.isPropertyAccessExpression(obj) &&
-        obj.name.text === 'location' &&
-        identifierNamed(obj.expression, 'window')
-      )
-        return true;
-    }
-  }
-  return false;
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+    return isLocationAssignmentTarget(expr.left);
+  if (!ts.isCallExpression(expr)) return false;
+  const callee = skipParentheses(expr.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    (callee.name.text === 'replace' || callee.name.text === 'assign') &&
+    isLocationObject(callee.expression)
+  );
 }
 
 function isRedirectAndReturnBranch(statement: Statement): boolean {
@@ -288,48 +268,56 @@ function handleIfFallback(statement: IfStatement, known: Map<string, boolean>): 
   return true;
 }
 
+// The outcome of one statement: true when it sets a proven language, false when the scan must stop
+// without one, and undefined when the next statement decides.
+type LanguageStep = boolean | undefined;
+
+// False when a declaration shadows `document`.
+function declareVariables(statement: VariableStatement, known: Map<string, boolean>): boolean {
+  for (const declaration of statement.declarationList.declarations) {
+    if (!ts.isIdentifier(declaration.name)) continue;
+    if (declaration.name.text === 'document') return false;
+    known.set(declaration.name.text, declaration.initializer ? provenLanguage(declaration.initializer, known) : false);
+  }
+  return true;
+}
+
+function expressionStep(statement: ExpressionStatement, known: Map<string, boolean>): LanguageStep {
+  const expr = skipParentheses(statement.expression);
+  if (isDocumentSetAttributeLang(expr, known)) return true;
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    const left = skipParentheses(expr.left);
+    if (isDocumentLanguageTarget(left)) return provenLanguage(expr.right, known);
+    if (ts.isIdentifier(left) && left.text !== 'document') {
+      known.set(left.text, provenLanguage(expr.right, known));
+      return undefined;
+    }
+  }
+  const invoked = invokedFunction(statement);
+  if (
+    invoked?.body &&
+    ts.isBlock(invoked.body) &&
+    !parametersBindDocument(invoked.parameters) &&
+    statementsSetLanguage(invoked.body.statements, known)
+  )
+    return true;
+  return undefined;
+}
+
+function languageStep(statement: Statement, known: Map<string, boolean>): LanguageStep {
+  if (ts.isEmptyStatement(statement) || ts.isFunctionDeclaration(statement)) return undefined;
+  if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return false;
+  if (ts.isVariableStatement(statement)) return declareVariables(statement, known) ? undefined : false;
+  if (ts.isIfStatement(statement)) return handleIfFallback(statement, known) ? undefined : false;
+  if (ts.isExpressionStatement(statement)) return expressionStep(statement, known);
+  return statementMayExit(statement) ? false : undefined;
+}
+
 function statementsSetLanguage(statements: readonly Statement[], inherited?: ReadonlyMap<string, boolean>): boolean {
   const known = new Map<string, boolean>(inherited);
   for (const statement of statements) {
-    if (ts.isEmptyStatement(statement) || ts.isFunctionDeclaration(statement)) continue;
-    if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return false;
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (!ts.isIdentifier(declaration.name)) continue;
-        if (declaration.name.text === 'document') return false;
-        known.set(
-          declaration.name.text,
-          declaration.initializer ? provenLanguage(declaration.initializer, known) : false,
-        );
-      }
-      continue;
-    }
-    if (ts.isTryStatement(statement)) {
-      if (statementMayExit(statement)) return false;
-      continue;
-    }
-    if (ts.isIfStatement(statement)) {
-      if (!handleIfFallback(statement, known)) return false;
-      continue;
-    }
-    if (ts.isExpressionStatement(statement)) {
-      const expr = skipParentheses(statement.expression);
-      if (isDocumentSetAttributeLang(expr, known)) return true;
-      if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-        const left = skipParentheses(expr.left);
-        if (isDocumentLanguageTarget(left)) return provenLanguage(expr.right, known);
-        if (ts.isIdentifier(left) && left.text !== 'document') {
-          known.set(left.text, provenLanguage(expr.right, known));
-          continue;
-        }
-      }
-      const invoked = invokedFunction(statement);
-      if (invoked?.body && ts.isBlock(invoked.body) && !parametersBindDocument(invoked.parameters)) {
-        if (statementsSetLanguage(invoked.body.statements, known)) return true;
-      }
-      continue;
-    }
-    if (statementMayExit(statement)) return false;
+    const step = languageStep(statement, known);
+    if (step !== undefined) return step;
   }
   return false;
 }
@@ -427,14 +415,9 @@ function leadingBodyScripts(body: MarkupElement, text: string): MarkupElement[] 
 }
 
 function earlyExecutableScripts(html: MarkupElement, text: string): MarkupElement[] {
-  const scripts: MarkupElement[] = [];
-  for (const child of html.children) {
-    if (child.tagName === 'head' && !child.isConditional) {
-      for (const headChild of child.children) {
-        if (isClassicInlineScript(headChild)) scripts.push(headChild);
-      }
-    }
-  }
+  const scripts = html.children
+    .filter((child) => child.tagName === 'head' && !child.isConditional)
+    .flatMap((head) => head.children.filter(isClassicInlineScript));
   const body = html.children.find((child) => child.tagName === 'body');
   if (body) scripts.push(...leadingBodyScripts(body, text));
   return scripts;
@@ -457,4 +440,9 @@ function inlineScriptSetsDocumentLanguage(document: MarkupDocument): boolean {
   });
 }
 
-export { documentLanguageReason, inlineScriptSetsDocumentLanguage };
+function noteInlineDocumentLanguage(document: MarkupDocument, finding: Finding): void {
+  if (!finding.contextualReason && inlineScriptSetsDocumentLanguage(document))
+    finding.contextualReason = documentLanguageReason;
+}
+
+export { documentLanguageReason, noteInlineDocumentLanguage };

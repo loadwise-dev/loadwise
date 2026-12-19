@@ -19,7 +19,9 @@ import {
   vueBlockDocument,
 } from './template-elements.js';
 import type { RawHtmlBinding, TemplateObservers } from './template-elements.js';
-import { htmlCommentEnd } from './template-source.js';
+import { htmlCommentEnd, openingTagEnd } from './template-source.js';
+
+export { openingTagEnd };
 
 // A line this long is a bundler's output, not hand-written markup.
 const minifiedLineLength = 5000;
@@ -97,19 +99,6 @@ function isAngularTemplate(file: string): boolean {
   if (angularComponentTemplatePattern.test(file)) return true;
   const resolved = path.resolve(file);
   return siblingTemplateUrls(path.dirname(resolved)).stylesByTemplate.has(path.basename(resolved));
-}
-
-/** Offset just after the `>` ending the tag opened at `tagStart`, skipping quoted attribute values; -1 if unterminated. */
-export function openingTagEnd(text: string, tagStart: number): number {
-  let quote = '';
-  for (let index = tagStart; index < text.length; index++) {
-    const character = text[index];
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '>') return index + 1;
-  }
-  return -1;
 }
 
 function skipBlock(text: string, name: string, from: number): number {
