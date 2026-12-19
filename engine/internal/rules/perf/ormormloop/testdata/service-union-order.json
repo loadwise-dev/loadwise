@@ -1,0 +1,428 @@
+[
+  {
+    "name": "Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "earlier first.run after Second class exists",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction warm(seconds: Second[], firsts: First[], runner: Runner) {\n  for (const s of seconds) s.other(runner);\n  for (const f of firsts) f.run(runner);\n}\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "earlier first.run only",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction warm(firsts: First[], runner: Runner) { for (const f of firsts) f.run(runner); }\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "earlier second.run, same file declares First before Second",
+    "files": {
+      "both.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"F\"); }\n}\nexport class Second {\n  run(runner: Runner): void { runner.query(\"S0\"); runner.query(\"S1\"); }\n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First, Second } from './both.js';\nfunction warm(seconds: Second[], runner: Runner) { for (const s of seconds) s.run(runner); }\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "both.ts:6",
+      "both.ts:3"
+    ]
+  },
+  {
+    "name": "same file, no warm, First|Second",
+    "files": {
+      "both.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"S0\"); runner.query(\"S1\"); }\n}\nexport class First {\n  run(runner: Runner): void { runner.query(\"F\"); }\n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First, Second } from './both.js';\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "both.ts:3"
+    ]
+  },
+  {
+    "name": "void vs Promise<void>, Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  async run(runner: Runner): Promise<void> { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  \n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "void vs Promise<void>, First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  async run(runner: Runner): Promise<void> { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  \n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "override vs inherit Over | Inh",
+    "files": {
+      "base.ts": "import type { Runner } from 'typeorm';\nexport class Base {\n  run(runner: Runner): void { runner.query(\"Base0\"); }\n  \n}\n",
+      "over.ts": "import type { Runner } from 'typeorm';\nimport { Base } from './base.js';\nexport class Over extends Base {\n  override run(runner: Runner): void { runner.query(\"O0\"); runner.query(\"O1\"); }\n}\n",
+      "inh.ts": "import { Base } from './base.js';\nexport class Inh extends Base {}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { Over } from './over.js';\nimport { Inh } from './inh.js';\nfunction invoke(stores: Array<Over | Inh>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "base.ts:3"
+    ]
+  },
+  {
+    "name": "override vs inherit Inh | Over",
+    "files": {
+      "base.ts": "import type { Runner } from 'typeorm';\nexport class Base {\n  run(runner: Runner): void { runner.query(\"Base0\"); }\n  \n}\n",
+      "over.ts": "import type { Runner } from 'typeorm';\nimport { Base } from './base.js';\nexport class Over extends Base {\n  override run(runner: Runner): void { runner.query(\"O0\"); runner.query(\"O1\"); }\n}\n",
+      "inh.ts": "import { Base } from './base.js';\nexport class Inh extends Base {}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { Over } from './over.js';\nimport { Inh } from './inh.js';\nfunction invoke(stores: Array<Inh | Over>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "base.ts:3"
+    ]
+  },
+  {
+    "name": "three Third | Second | First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Third | Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "three First | Third | Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<First | Third | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "three Second | First | Third",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First | Third>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "three Third | First | Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Third | First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "three with earlier second.run",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction warm(seconds: Second[], runner: Runner) { for (const s of seconds) s.run(runner); }\nfunction invoke(stores: Array<Third | First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "second.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "narrowed Second | First | undefined",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First | undefined>, runner: Runner) { for (const store of stores) if (store) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "narrowed First | Second | undefined",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<First | Second | undefined>, runner: Runner) { for (const store of stores) if (store) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "narrowed undefined | Second | First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<undefined | Second | First>, runner: Runner) { for (const store of stores) if (store) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "import Second before First, union First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { Second } from './second.js';\nimport { First } from './first.js';\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "import Second before First, union Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { Second } from './second.js';\nimport { First } from './first.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "inferred return types Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner) { runner.query(\"First0\"); }\n  \n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner) { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  \n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "inferred return types First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner) { runner.query(\"First0\"); }\n  \n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner) { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  \n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "overloads Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: string): void { runner.query(\"F\"); }\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: string): void { runner.query(\"S0\"); runner.query(\"S1\"); }\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:5"
+    ]
+  },
+  {
+    "name": "overloads First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: string): void { runner.query(\"F\"); }\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: string): void { runner.query(\"S0\"); runner.query(\"S1\"); }\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<First | Second>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:5"
+    ]
+  },
+  {
+    "name": "overloads only in Second, Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: string): void { runner.query(\"S0\"); runner.query(\"S1\"); }\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "receiver union created, then first.run, then union Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction ident<T>(value: T): T { return value; }\nfunction invoke(stores: Array<Second | First>, firsts: First[], runner: Runner) {\n  for (const store of stores) ident(store);\n  for (const f of firsts) f.run(runner);\n  for (const store of stores) store.run(runner);\n}\n",
+    "js": [
+      "first.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "receiver union created, then first.run, then union First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction ident<T>(value: T): T { return value; }\nfunction invoke(stores: Array<First | Second>, firsts: First[], runner: Runner) {\n  for (const store of stores) ident(store);\n  for (const f of firsts) f.run(runner);\n  for (const store of stores) store.run(runner);\n}\n",
+    "js": [
+      "first.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "receiver union created, then second.run, then union First|Second",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction ident<T>(value: T): T { return value; }\nfunction invoke(stores: Array<First | Second>, seconds: Second[], runner: Runner) {\n  for (const store of stores) ident(store);\n  for (const s of seconds) s.run(runner);\n  for (const store of stores) store.run(runner);\n}\n",
+    "js": [
+      "second.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "overloads only in First, Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: string): void { runner.query(\"F\"); }\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "first.ts:5"
+    ]
+  },
+  {
+    "name": "overloads only in First, no identical signature, Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner, tag: number): void;\n  run(runner: Runner, tag: string): void;\n  run(runner: Runner, tag?: unknown): void { runner.query(\"F\"); }\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner, tag?: string | number): void { runner.query(\"S0\"); runner.query(\"S1\"); }\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run(runner, 1); }\n",
+    "js": [
+      "first.ts:5"
+    ]
+  },
+  {
+    "name": "receiver union created by an overload, then first.run, then union Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction keep(value: Second | First): void;\nfunction keep(value: number): void;\nfunction keep(value: unknown): void {}\nfunction invoke(stores: Array<Second | First>, firsts: First[], runner: Runner) {\n  for (const store of stores) keep(store);\n  for (const f of firsts) f.run(runner);\n  for (const store of stores) store.run(runner);\n}\n",
+    "js": [
+      "first.ts:3",
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "optional method in First, Second|First",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run?(runner: Runner): void { runner.query(\"First0\"); }\n  \n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, runner: Runner) { for (const store of stores) store.run?.(runner); }\n",
+    "js": [
+      "first.ts:3"
+    ]
+  },
+  {
+    "name": "both inherit one base",
+    "files": {
+      "base.ts": "import type { Runner } from 'typeorm';\nexport class Base {\n  run(runner: Runner): void { runner.query(\"Base0\"); }\n  \n}\n",
+      "left.ts": "import { Base } from './base.js';\nexport class Left extends Base {}\n",
+      "right.ts": "import { Base } from './base.js';\nexport class Right extends Base {}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { Left } from './left.js';\nimport { Right } from './right.js';\nfunction invoke(stores: Array<Right | Left>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "base.ts:3"
+    ]
+  },
+  {
+    "name": "class and interface member",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n",
+      "shape.ts": "import type { Runner } from 'typeorm';\nexport interface Shape { run(runner: Runner): void }\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nimport type { Shape } from './shape.js';\nfunction invoke(stores: Array<Second | Shape>, runner: Runner) { for (const store of stores) store.run(runner); }\n",
+    "js": [
+      "second.ts:3"
+    ]
+  },
+  {
+    "name": "receiver resolved, then first.run, then union",
+    "files": {
+      "first.ts": "import type { Runner } from 'typeorm';\nexport class First {\n  run(runner: Runner): void { runner.query(\"First0\"); }\n  other(runner: Runner): void {}\n}\n",
+      "second.ts": "import type { Runner } from 'typeorm';\nexport class Second {\n  run(runner: Runner): void { runner.query(\"Second0\"); runner.query(\"Second1\"); }\n  other(runner: Runner): void {}\n}\n",
+      "third.ts": "import type { Runner } from 'typeorm';\nexport class Third {\n  run(runner: Runner): void { runner.query(\"Third0\"); runner.query(\"Third1\"); runner.query(\"Third2\"); }\n  \n}\n"
+    },
+    "main": "import type { Runner } from 'typeorm';\nimport { First } from './first.js';\nimport { Second } from './second.js';\nimport { Third } from './third.js';\nfunction invoke(stores: Array<Second | First>, firsts: First[], runner: Runner) {\n  const copy = stores;\n  for (const f of firsts) f.run(runner);\n  for (const store of copy) store.run(runner);\n}\n",
+    "js": [
+      "first.ts:3",
+      "first.ts:3"
+    ]
+  }
+]

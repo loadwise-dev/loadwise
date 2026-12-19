@@ -27,10 +27,54 @@ function isProjectFunction(declaration: Node | undefined): declaration is Functi
   return !file.isDeclarationFile && !normalizeSlashes(file.fileName).includes('/node_modules/');
 }
 
+// The first implementation by file and position among the class methods a union receiver can
+// call, or undefined when the call is not one. Checkers order union members by lookup history,
+// so their own choice is not stable.
+function canonicalUnionMethod(call: CallExpression, resolved: Node, checker: CheckerAdapter): Node | undefined {
+  const property = call.expression;
+  if (!ts.isPropertyAccessExpression(property) || !ts.isIdentifier(property.name)) return;
+  const receiver = checker.getTypeAtLocation(property.expression);
+  if (!receiver.isUnion() || !receiver.types) return;
+  let chosen: Node | undefined;
+  let includesResolved = false;
+  for (const member of receiver.types) {
+    const symbol = checker.getPropertyOfType(member, property.name.text);
+    const implementation = symbol && classMethodImplementation(symbol.declarations ?? []);
+    if (!implementation) return;
+    includesResolved ||= symbol.declarations?.includes(resolved) === true;
+    if (!chosen || precedes(implementation, chosen)) chosen = implementation;
+  }
+  return includesResolved ? chosen : undefined;
+}
+
+// The one project implementation of a method declared, with any overloads, in a single class.
+function classMethodImplementation(declarations: readonly Node[]): Node | undefined {
+  let implementation: Node | undefined;
+  let owner: Node | undefined;
+  for (const declaration of declarations) {
+    if (!ts.isMethodDeclaration(declaration) || (owner && declaration.parent !== owner)) return;
+    owner = declaration.parent;
+    if (isProjectFunction(declaration) && !implementation) implementation = declaration;
+    else if (declaration.body) return;
+  }
+  return owner && ts.isClassDeclaration(owner) ? implementation : undefined;
+}
+
+// File names compare in UTF-16 order, then positions.
+function precedes(declaration: Node, other: Node): boolean {
+  const file = declaration.getSourceFile().fileName;
+  const otherFile = other.getSourceFile().fileName;
+  return file === otherFile ? declaration.pos < other.pos : file < otherFile;
+}
+
 function serviceSignatureDeclaration(call: CallExpression, checker: CheckerAdapter): Node | undefined {
   const declaration = signatureDeclaration(call, checker);
   if (!declaration || (!ts.isFunctionDeclaration(declaration) && !ts.isMethodDeclaration(declaration)))
     return declaration;
+  if (ts.isMethodDeclaration(declaration)) {
+    const method = canonicalUnionMethod(call, declaration, checker);
+    if (method) return method;
+  }
   if (declaration.body || !declaration.name || declaration.getSourceFile().isDeclarationFile) return declaration;
   // The checker resolves the call to the chosen overload signature. Only use the
   // executable declaration of that same symbol, never a same-named implementation.
