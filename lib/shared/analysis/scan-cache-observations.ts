@@ -130,6 +130,18 @@ export function extraInputs(
   return digest === undefined ? undefined : { names, digest };
 }
 
+// A deletion before the native response leaves no file stamp. Check membership changes
+// at the closest surviving directory once per parent, only when admitting a report.
+function survivingDirectoryUnchanged(root: string, resolved: string, checked: Set<string>, keyStartedAt: number) {
+  for (let directory = resolved; !checked.has(directory); directory = path.dirname(directory)) {
+    const entry = stat(directory, { throwIfNoEntry: false });
+    checked.add(directory);
+    if (entry) return !changedAfter(stamp(entry), keyStartedAt);
+    if (directory === root || directory === path.dirname(directory)) return false;
+  }
+  return true;
+}
+
 // Resolution often tries several extensions in the same folder. Each absent path still gets its
 // own stat, but only its parent can resolve through a link. Never reuse this check across runs.
 function missingParentInside(root: string, file: string, checked: Set<string>, keyStartedAt?: number): boolean {
@@ -137,19 +149,7 @@ function missingParentInside(root: string, file: string, checked: Set<string>, k
   if (checked.has(parent)) return true;
   const resolved = realExistingPrefix(parent);
   if (!isPathInsideOrEqual(root, resolved)) return false;
-  // A deletion before the native response leaves no file stamp. Check membership changes
-  // at the closest surviving directory once per parent, only when admitting a report.
-  if (keyStartedAt !== undefined) {
-    for (let directory = resolved; !checked.has(directory); directory = path.dirname(directory)) {
-      const entry = stat(directory, { throwIfNoEntry: false });
-      checked.add(directory);
-      if (entry) {
-        if (changedAfter(stamp(entry), keyStartedAt)) return false;
-        break;
-      }
-      if (directory === root || directory === path.dirname(directory)) return false;
-    }
-  }
+  if (keyStartedAt !== undefined && !survivingDirectoryUnchanged(root, resolved, checked, keyStartedAt)) return false;
   checked.add(parent);
   return true;
 }
