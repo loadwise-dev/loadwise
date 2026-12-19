@@ -12,6 +12,7 @@ import { collectFixSignals } from '../../shared/reporting/automatic-fix-signal.j
 import { withReviewFixes } from '../../shared/fix/review-fix-mode.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { editorSharedMarkupVariable, isEditorScan } from '../../shared/system/environment.js';
+import { withProbeSnapshot, withoutProbeSnapshot } from '../../shared/system/probe-snapshot.js';
 import { fixPresentation } from '../../shared/fix/fix-presentation.js';
 import {
   editorAnalyzers,
@@ -191,7 +192,7 @@ export async function checkCode(
   baselineFlags: BaselineFlagOptions = {},
   pillar: EngineCommand = performanceCommand,
 ): Promise<number | Finding[]> {
-  return withFrontendListings(() => runCodeCheck(args, report, baselineFlags, pillar));
+  return withFrontendListings(() => withProbeSnapshot(() => runCodeCheck(args, report, baselineFlags, pillar)));
 }
 
 async function runCodeCheck(
@@ -286,7 +287,7 @@ async function runCodeCheck(
   if (values.watch) {
     const { watchSource } = await import('./watch-source.js');
     const watched = { pillar, analyzers: analyzersByCommand[pillar.command] };
-    return watchSource(values, watched, policyFilename, policyForSettings, policy);
+    return withoutProbeSnapshot(() => watchSource(values, watched, policyFilename, policyForSettings, policy));
   }
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
   // Older editors omit the flag and rely on a11y to return both sets of template findings.
@@ -320,7 +321,10 @@ async function runCodeCheck(
   if (!namedFiles.length && pillar.command !== 'a11y')
     appendPrismaSchemaFindings(result, workspace?.configs ?? [project ?? '.'], scope);
   if (values.fix && report === printResult) {
-    return exitCodeWithSkips(result, await applySourceFixes(result, values, onlyIds, project, namedFiles));
+    return exitCodeWithSkips(
+      result,
+      await withoutProbeSnapshot(() => applySourceFixes(result, values, onlyIds, project, namedFiles)),
+    );
   }
   // Only the editor's shared template pass keeps findings from both checkers.
   if (report === printResult && !(sharedMarkup && pillar.command === 'a11y'))

@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { fileKey } from './file-key.js';
 import { runGit } from './git.js';
+import { snapshotListing } from './probe-snapshot.js';
 import { toPosixPath } from './posix-path.js';
 import type { GitEntries, GitEntrySource } from '../types/git-entry-source.js';
 
@@ -24,11 +25,28 @@ const gitLocationOverrides = [
 
 const symbolicLinkMode = '120000';
 
+const listingOverrides = [
+  ...gitLocationOverrides,
+  'GIT_LITERAL_PATHSPECS',
+  'GIT_GLOB_PATHSPECS',
+  'GIT_NOGLOB_PATHSPECS',
+  'GIT_ICASE_PATHSPECS',
+];
+
+function listingOverridden(): boolean {
+  return listingOverrides.some((name) => process.env[name] !== undefined);
+}
+
 // `-s -v` gives each tracked entry its mode and tags untracked ones `? `.
 function listWorkingTree(directory: string) {
-  return runGit(directory, ['ls-files', '-s', '-v', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], {
-    maxBuffer: 128 * 1024 * 1024,
-  });
+  return snapshotListing(
+    path.resolve(directory),
+    () =>
+      runGit(directory, ['ls-files', '-s', '-v', '--cached', '--others', '--exclude-standard', '-z', '--', '.'], {
+        maxBuffer: 128 * 1024 * 1024,
+      }),
+    (listing) => listing.ok && !listingOverridden(),
+  );
 }
 
 // The paths of a listWorkingTree output, and which of them Git records as symbolic links. A checkout without

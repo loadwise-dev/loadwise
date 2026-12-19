@@ -12,6 +12,7 @@ import {
 import { fixLines } from './cli/fix-text.js';
 import { loadSettings } from '../shared/config.js';
 import { parseMaintainabilityArguments } from './cli/scan-arguments.js';
+import { withProbeSnapshot } from '../shared/system/probe-snapshot.js';
 import { resolveFormat, renderReports } from '../shared/formats/index.js';
 import { reportTextFindings } from '../shared/reporting/automatic-fix-signal.js';
 import { reportRulePackFingerprint } from '../shared/reporting/rule-pack-fingerprint.js';
@@ -514,7 +515,7 @@ async function main(args: string[]): Promise<number> {
     workspaceFolders && ((file: string) => workspaceFolders.some((folder) => file.startsWith(folder + '/')));
   const changes = readChanges(root, values);
   if (changes && !changes.size) return await reportEmptyChanges(root, format, onlyIds);
-  const scan = await scanProject(root, values, { changes, inScope });
+  const scan = await withProbeSnapshot(() => scanProject(root, values, { changes, inScope }));
   const { report, policy, settings, identifierIndex } = scan;
   // Named ids are explicit, so they reach contextual findings too.
   if (onlyIds.length) {

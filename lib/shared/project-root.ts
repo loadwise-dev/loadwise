@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { toPosixPath } from './system/posix-path.js';
+import { snapshotRealpath } from './system/probe-snapshot.js';
 
 let cachedTempDirectory: string | undefined;
 
 function realDirectory(directory: string): string {
   try {
-    return fs.realpathSync.native(directory);
+    return snapshotRealpath(directory);
   } catch {
     return path.resolve(directory);
   }
