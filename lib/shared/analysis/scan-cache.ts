@@ -44,7 +44,7 @@ import {
 } from './scan-cache-project-inputs.js';
 import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
 import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
-import { collectObservations, extraInputs, fileSystemNow, readObservedRun } from './scan-cache-observations.js';
+import { collectObservations, createObservedRunReader, extraInputs, fileSystemNow } from './scan-cache-observations.js';
 
 // Earlier builds can share a package version but lack engine and coverage evidence.
 const formatVersion = 6;
@@ -84,6 +84,7 @@ const stats = { hits: 0, misses: 0, bypasses: 0 };
 let toolFingerprint: string | undefined;
 type InputSnapshot = {
   topLevel: string;
+  readReport: ReturnType<typeof createObservedRunReader>;
   listed: ReadonlySet<string>;
   fingerprint: string;
   workspaceInstallFingerprint(directory: string): string | undefined;
@@ -307,6 +308,9 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
   return {
     topLevel,
     listed: names,
+    // Different workspaces can finish hashing at different times even in one
+    // repository. Only consumers of this exact snapshot may share their probes.
+    readReport: createObservedRunReader(),
     fingerprint: hash.digest('hex'),
     workspaceInstallFingerprint: workspaceInstalls(topLevel, names),
     readProjectConfig,
@@ -367,6 +371,7 @@ function cacheKey(
       topLevel: string;
       keyedFiles: string[];
       listed: ReadonlySet<string>;
+      readReport: InputSnapshot['readReport'];
     }
   | undefined {
   const directory = path.resolve(cwd);
@@ -448,6 +453,7 @@ function cacheKey(
     topLevel,
     keyedFiles,
     listed: inputs.listed,
+    readReport: inputs.readReport,
   };
 }
 
@@ -518,7 +524,7 @@ async function cachedRun(
     return run();
   }
   const name = `${cache.key}.json`;
-  const stored = readObservedRun(path.join(directory, name), cache.topLevel);
+  const stored = cache.readReport(path.join(directory, name), cache.topLevel);
   if (stored) {
     stats.hits++;
     cacheDiagnostic('hit', args[0]);
