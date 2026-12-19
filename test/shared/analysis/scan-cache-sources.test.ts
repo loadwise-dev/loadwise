@@ -12,6 +12,10 @@ import { isOutsideSourceSignal, sourceWatchSpawn } from '../../../lib/shared/ana
 // remembered resolutions never outlive the entry they resolved: a repointed link or junction, a swapped
 // folder, a deleted file or a path that only appears mid-run must still classify like a fresh walk.
 const probeFlag = '--probe-source-watch';
+// The probe inputs travel in the environment, not argv, so the child never parses caller-supplied paths from its command line.
+const probeModeVariable = 'LOADWISE_SOURCE_WATCH_PROBE_MODE';
+const probeRepositoryVariable = 'LOADWISE_SOURCE_WATCH_PROBE_REPOSITORY';
+const probeExternalVariable = 'LOADWISE_SOURCE_WATCH_PROBE_EXTERNAL';
 const countKind = 'loadwise-test:realpath-count';
 
 function read(file: string): void {
@@ -34,13 +38,18 @@ function stat(file: string): void {
 function countNativeRealpaths(): () => number {
   const original = fs.realpathSync;
   let calls = 0;
-  const counting = Object.assign((...call: unknown[]) => Reflect.apply(original, fs, call), {
-    native: (...call: unknown[]) => {
-      calls += 1;
-      return Reflect.apply(original.native, fs, call);
+  const counting = Object.assign(
+    function realpathSync(...call: Parameters<typeof original>) {
+      return Reflect.apply(original, fs, call);
     },
-  });
-  fs.realpathSync = counting;
+    {
+      native: function native(...call: Parameters<typeof original.native>) {
+        calls += 1;
+        return Reflect.apply(original.native, fs, call);
+      },
+    },
+  );
+  Reflect.set(fs, 'realpathSync', counting);
   return () => calls;
 }
 
@@ -130,7 +139,13 @@ function probe(mode: string, repository: string, external: string): void {
 }
 
 if (process.argv[2] === probeFlag) {
-  probe(process.argv[3], process.argv[4], process.argv[5]);
+  const mode = process.env[probeModeVariable];
+  const repository = process.env[probeRepositoryVariable];
+  const external = process.env[probeExternalVariable];
+  if (mode === undefined || repository === undefined || external === undefined) {
+    throw new Error('source watch probe started without its inputs');
+  }
+  probe(mode, repository, external);
 } else {
   const fixture = (context: TestContext, files: Record<string, string>) => {
     const base = createTempDirectory('loadwise-source-watch-');
@@ -151,11 +166,17 @@ if (process.argv[2] === probeFlag) {
 
   const collectProbe = async (mode: string, repository: string, external: string) => {
     const watch = sourceWatchSpawn({ topLevel: repository, keyedFiles: [], onOutsideSource() {} });
-    const child = childProcess.spawn(
-      process.execPath,
-      [...watch.execArgv, import.meta.filename, probeFlag, mode, repository, external],
-      { env: { ...process.env, ...watch.env }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true },
-    );
+    const child = childProcess.spawn(process.execPath, [...watch.execArgv, import.meta.filename, probeFlag], {
+      env: {
+        ...process.env,
+        ...watch.env,
+        [probeModeVariable]: mode,
+        [probeRepositoryVariable]: repository,
+        [probeExternalVariable]: external,
+      },
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      windowsHide: true,
+    });
     const seen = new Map<string, string>();
     let refusals = 0;
     let realpathCount: number | undefined;
@@ -163,8 +184,7 @@ if (process.argv[2] === probeFlag) {
       child.on('message', (message) => {
         if (isOutsideSourceSignal(message)) refusals++;
         if (typeof message === 'object' && message && 'kind' in message && message.kind === countKind) {
-          const count = 'count' in message ? message.count : undefined;
-          realpathCount = typeof count === 'number' ? count : undefined;
+          realpathCount = 'count' in message && typeof message.count === 'number' ? message.count : undefined;
         } else if (!collectObservations(message, seen)) reject(new Error('inconsistent source observations'));
       });
       child.on('error', reject);
