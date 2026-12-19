@@ -57,3 +57,47 @@ func TestReplaceAndSplit(t *testing.T) {
 		t.Errorf("split = %q", got)
 	}
 }
+
+func TestCompileReportsWhatNewRegExpThrowsOn(t *testing.T) {
+	for _, valid := range [][2]string{{`a(b)\1`, "gi"}, {`(?<year>\d{4})`, "u"}, {`.`, ""}} {
+		if _, err := Compile(valid[0], valid[1]); err != nil {
+			t.Errorf("Compile(%q, %q) failed: %v", valid[0], valid[1], err)
+		}
+	}
+	for _, invalid := range [][2]string{{`(`, ""}, {`[a`, ""}, {`a`, "gg"}, {`a`, "x"}, {`a`, "uv"}} {
+		if _, err := Compile(invalid[0], invalid[1]); err == nil {
+			t.Errorf("Compile(%q, %q) succeeded", invalid[0], invalid[1])
+		}
+	}
+}
+
+func TestAnchorsFollowJavaScriptLineTerminators(t *testing.T) {
+	cases := []struct {
+		pattern, flags, text string
+		want                 bool
+	}{
+		{`a$`, "", "a\n", false},
+		{`a$`, "", "a", true},
+		{`a$`, "m", "a\nb", true},
+		{`a$`, "m", "a\r\nb", true},
+		{`^b$`, "m", "a\r\nb\r\nc", true},
+		{`^b`, "m", "a\rb", true},
+		{`^b`, "m", "ab", false},
+		{`[^b]$`, "m", "b\nb", false},
+		{`^a.c$`, "ms", "a\nc", true},
+		{`\^a\$`, "m", "^a$", true},
+		{`^a$|b$`, "", "b\n", false},
+		{`[$]$`, "", "$\n", false},
+		{`[$]$`, "", "$", true},
+		{`\$$`, "", "$", true},
+		{`\$`, "", "$\n", true},
+	}
+	for _, test := range cases {
+		if got := MustCompile(test.pattern, test.flags).Test(test.text); got != test.want {
+			t.Errorf("/%s/%s on %q = %v, want %v", test.pattern, test.flags, test.text, got, test.want)
+		}
+	}
+	if got := MustCompile(`$`, "").Replace("x\n", func(*Match) string { return "!" }); got != "x\n!" {
+		t.Errorf("replace at the end of input gave %q", got)
+	}
+}

@@ -11,6 +11,7 @@
 package jsre
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -28,6 +29,37 @@ type Regexp struct {
 // MustCompile compiles `/pattern/flags`. The flags i, m, s and u change matching; g only changes Replace; y is
 // accepted and ignored, so a sticky pattern must be anchored by the caller.
 func MustCompile(pattern string, flags string) *Regexp {
+	compiled, err := compile(pattern, flags)
+	if err != nil {
+		panic(err)
+	}
+	return compiled
+}
+
+// javaScriptFlags are the flags `new RegExp` accepts.
+const javaScriptFlags = "dgimsuvy"
+
+// Compile is `new RegExp(pattern, flags)` inside a try/catch: the error stands for the SyntaxError. Flags are
+// checked as JavaScript checks them (known letters, none twice, not u and v together). The pattern is checked by
+// the regexp2 engine, which accepts and rejects a few rare patterns differently from V8 (the set syntax of the v
+// flag, some named back-reference forms).
+func Compile(pattern string, flags string) (*Regexp, error) {
+	if !validFlags(flags) {
+		return nil, errors.New("Invalid flags supplied to RegExp constructor '" + flags + "'")
+	}
+	return compile(pattern, flags)
+}
+
+func validFlags(flags string) bool {
+	for index, flag := range flags {
+		if !strings.ContainsRune(javaScriptFlags, flag) || strings.ContainsRune(flags[:index], flag) {
+			return false
+		}
+	}
+	return !(strings.Contains(flags, "u") && strings.Contains(flags, "v"))
+}
+
+func compile(pattern string, flags string) (*Regexp, error) {
 	options := regexp2.RegexOptions(regexp2.ECMAScript)
 	if strings.Contains(flags, "u") {
 		options |= regexp2.Unicode
@@ -35,25 +67,37 @@ func MustCompile(pattern string, flags string) *Regexp {
 	if strings.Contains(flags, "i") {
 		options |= regexp2.IgnoreCase
 	}
-	if strings.Contains(flags, "m") {
+	multiline := strings.Contains(flags, "m")
+	if multiline {
 		options |= regexp2.Multiline
 	}
-	translated := pattern
-	if strings.Contains(flags, "s") {
+	dotAll := strings.Contains(flags, "s")
+	if dotAll {
 		options |= regexp2.Singleline
-	} else {
-		translated = withJavaScriptDot(pattern)
 	}
-	return &Regexp{source: pattern, inner: regexp2.MustCompile(translated, options), global: strings.Contains(flags, "g")}
+	inner, err := regexp2.Compile(withJavaScriptLines(pattern, dotAll, multiline), options)
+	if err != nil {
+		return nil, err
+	}
+	return &Regexp{source: pattern, inner: inner, global: strings.Contains(flags, "g")}, nil
 }
 
 // javaScriptDot is what `.` matches in JavaScript without the s flag: anything but the four line terminators. The
 // regexp2 engine stops at \n only.
 const javaScriptDot = `[^\n\r\u2028\u2029]`
 
-// withJavaScriptDot replaces every `.` that stands for "any character": one that is neither escaped nor inside a
-// character class.
-func withJavaScriptDot(pattern string) string {
+// javaScriptLineStart and javaScriptLineEnd are `^` and `$` under the m flag: after or before any of the four line
+// terminators, or at the edge of the text. The regexp2 engine knows \n only, so `$` would not match before the \r of
+// a CRLF line end.
+const (
+	javaScriptLineStart = `(?<=[\n\r\u2028\u2029]|(?<![\s\S]))`
+	javaScriptLineEnd   = `(?=[\n\r\u2028\u2029]|(?![\s\S]))`
+)
+
+// withJavaScriptLines replaces what depends on JavaScript's line terminators and is neither escaped nor inside a
+// character class: every `.` that stands for "any character" (without the s flag) and every `^` and `$` (with the
+// m flag).
+func withJavaScriptLines(pattern string, dotAll bool, multiline bool) string {
 	var translated strings.Builder
 	inClass := false
 	for index := 0; index < len(pattern); index++ {
@@ -69,8 +113,12 @@ func withJavaScriptDot(pattern string) string {
 		case character == ']':
 			inClass = false
 			translated.WriteByte(character)
-		case character == '.' && !inClass:
+		case character == '.' && !inClass && !dotAll:
 			translated.WriteString(javaScriptDot)
+		case character == '^' && !inClass && multiline:
+			translated.WriteString(javaScriptLineStart)
+		case character == '$' && !inClass && multiline:
+			translated.WriteString(javaScriptLineEnd)
 		default:
 			translated.WriteByte(character)
 		}

@@ -1,0 +1,39 @@
+package coresuspicious
+
+import (
+	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+)
+
+const unitID = "R-rel-core-suspicious"
+
+func init() {
+	register := func(name string, check func(*rule.Context, string) []*rule.Finding, rules ...string) {
+		rule.Register(rule.Entry{
+			Hook: rel.HookFile, Name: name, Unit: unitID, Rules: rules,
+			File: func(context *rule.Context) {
+				for _, finding := range check(context, rel.RelativeFile(context)) {
+					context.Emit(finding)
+				}
+			},
+		})
+	}
+	// standalone-sources.ts runs checkSwallowedErrors, without a checker, on files no program holds. It asks the guard
+	// alone about a file that does not parse, to list the file only when the rule would have read it.
+	rule.Register(rule.Entry{
+		Hook: rel.HookFile, Name: "swallowed-errors#checkSwallowedErrors", Unit: unitID, Rules: []string{"swallowed-error"},
+		Standalone: true,
+		Guard: func(context *rule.Context) bool {
+			return SwallowedErrorApplies(context, rel.RelativeFile(context), nil)
+		},
+		File: func(context *rule.Context) {
+			for _, finding := range CheckSwallowedErrors(context, rel.RelativeFile(context), nil) {
+				context.Emit(finding)
+			}
+		},
+	})
+	register("suspicious-logic#checkSuspiciousLogic", CheckSuspiciousLogic,
+		"assignment-in-condition", "loop-index-past-length", "nan-comparison", "invalid-typeof-comparison", "unreachable-code")
+	register("test-cleanup-after-await#checkTestCleanupAfterAwait", CheckTestCleanupAfterAwait, "test-cleanup-after-await")
+	register("switch-exhaustive#checkSwitchExhaustive", CheckSwitchExhaustive, "switch-not-exhaustive")
+}

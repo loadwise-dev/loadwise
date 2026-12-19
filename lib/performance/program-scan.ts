@@ -16,7 +16,7 @@ import {
 import { relativeToWorkingDirectory } from '../shared/system/posix-path.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
-import { recordUnparsedFile } from '../shared/reporting/flow-skips.js';
+import { recordUnparsedFile, unparsedFileNote } from '../shared/reporting/flow-skips.js';
 import * as components from '../shared/analysis/component-scripts.js';
 import { addComponentScriptFindings } from './analysis/component-script-findings.js';
 import {
@@ -145,10 +145,9 @@ function scanProgram({
         code,
         line: source.getLineAndCharacterOfPosition(start).line,
       }));
-      recordUnparsedFile(skippedFiles, source.fileName, failures, (index) => {
-        const reason = describe(syntaxErrors[index]);
-        return { skipped: { file, reason }, note: `${reason} Skipped that file, which does not parse.` };
-      });
+      recordUnparsedFile(skippedFiles, source.fileName, failures, (index) =>
+        unparsedFileNote(file, describe(syntaxErrors[index])),
+      );
       continue;
     }
     collectUnresolvedPackages(program, source, unresolvedPackages);

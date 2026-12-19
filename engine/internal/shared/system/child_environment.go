@@ -1,0 +1,44 @@
+// Port of lib/shared/system/child-environment.ts.
+package system
+
+import (
+	"os"
+	"runtime"
+	"strings"
+
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+)
+
+// Only `perf db` may read a connection string. Copying the whole environment for a child process
+// would read it too, and no other child needs it, so the copy leaves it out.
+// --url-env names an arbitrary variable only for perf db itself. Never read values to guess their type.
+var connectionVariable = jsre.MustCompile(
+	`(?:^|_)(?:(?:DATABASE|DB|POSTGRES|MYSQL|MONGO|MONGODB|REDIS)_(?:URL|URI|PASSWORD)|PGPASSWORD)$`, "")
+
+func isConnectionVariable(name string) bool {
+	if runtime.GOOS == "windows" {
+		name = jskit.ToUpperCase(name)
+	}
+	return connectionVariable.Test(name)
+}
+
+// ChildEnvironment is the parent's environment for a child process, without connection strings, with `overrides`
+// applied (an override of an existing name keeps its position). A variable the TS leaves `undefined` is absent here.
+func ChildEnvironment(overrides *jskit.Map[string, string]) *jskit.Map[string, string] {
+	environment := jskit.NewMap[string, string]()
+	for _, entry := range os.Environ() {
+		name, value, found := strings.Cut(entry, "=")
+		// Windows keeps per-drive working directories as `=C:=...`; Node's process.env does not list them.
+		if !found || name == "" {
+			continue
+		}
+		if !isConnectionVariable(name) {
+			environment.Set(name, value)
+		}
+	}
+	if overrides != nil {
+		overrides.Each(func(name string, value string) { environment.Set(name, value) })
+	}
+	return environment
+}

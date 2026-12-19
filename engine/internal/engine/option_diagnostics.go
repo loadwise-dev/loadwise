@@ -1,0 +1,144 @@
+package engine
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/collections"
+	"github.com/microsoft/typescript-go/internal/core"
+	"github.com/microsoft/typescript-go/internal/diagnosticwriter"
+	"github.com/microsoft/typescript-go/internal/locale"
+	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+// Port of the option-diagnostic part of scanProgram (lib/performance/program-scan.ts), of diagnosticText,
+// withDiagnosticLocation and reportMissingTypeLibraries (lib/performance/project-host.ts) and of withoutEmitOptions
+// (lib/performance/cli/emit-options.ts).
+
+// A `types` entry that is not installed leaves only those globals unresolved; any other option error is fatal.
+const missingTypeLibraryCode = 2688
+
+// Option errors typescript-go reports only because TypeScript 7 removed the option (baseUrl, node10, ES5, ...).
+// TypeScript 6 deprecates these and the planner silences the deprecation (`ignoreDeprecations: '6.0'`), so they never
+// stop a scan of the TypeScript engine.
+const (
+	removedOptionCode      = 5102
+	removedOptionValueCode = 5108
+)
+
+// The same check under its TypeScript 6 wording, which is the wording the TypeScript engine stops a scan with.
+const (
+	nonRelativePathsCode    = 5090
+	nonRelativePathsMessage = "Non-relative paths are not allowed when 'baseUrl' is not set. Did you forget a leading './'?"
+)
+
+var firstQuotedName = regexp.MustCompile(`'([^']+)'`)
+
+// withoutEmitOptions drops the options that only add emit-time checks, as the planner does before it builds a
+// program: Loadwise never emits, and none of them changes the types the rules read.
+func withoutEmitOptions(options *core.CompilerOptions) {
+	options.RootDir = ""
+	options.OutDir = ""
+	options.OutFile = ""
+	options.Declaration = core.TSUnknown
+	options.DeclarationDir = ""
+	options.DeclarationMap = core.TSUnknown
+	options.EmitDeclarationOnly = core.TSUnknown
+	options.IsolatedDeclarations = core.TSUnknown
+	options.Composite = core.TSUnknown
+	options.Incremental = core.TSUnknown
+	options.TsBuildInfoFile = ""
+	options.SourceMap = core.TSUnknown
+	options.InlineSourceMap = core.TSUnknown
+	options.InlineSources = core.TSUnknown
+	options.SourceRoot = ""
+	options.MapRoot = ""
+	options.NoEmitOnError = core.TSUnknown
+}
+
+// withoutBaseUrl is withoutBaseUrl of lib/performance/engine/native-config.ts: typescript-go no longer resolves
+// through `baseUrl`, so the option becomes the `paths` entries TypeScript 6 resolves it as. A pattern of the config
+// replaces the catch-all, and a pattern that matches never falls back to it, as in TypeScript 6.
+func withoutBaseUrl(options *core.CompilerOptions) {
+	if options.BaseUrl == "" {
+		return
+	}
+	baseURL := options.BaseUrl
+	fromBaseURL := func(target string) string {
+		return tspath.ResolvePath(baseURL, target)
+	}
+	paths := collections.NewOrderedMapWithSizeHint[string, []string](options.Paths.Size() + 1)
+	paths.Set("*", []string{fromBaseURL("*")})
+	for pattern, targets := range options.Paths.Entries() {
+		resolved := make([]string, len(targets))
+		for index, target := range targets {
+			resolved[index] = fromBaseURL(target)
+		}
+		paths.Set(pattern, resolved)
+	}
+	options.Paths = paths
+	options.BaseUrl = ""
+}
+
+// flattenedMessage is ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n').
+func flattenedMessage(diagnostic *ast.Diagnostic) string {
+	return diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), "\n", locale.Default)
+}
+
+// withDiagnosticLocation is withDiagnosticLocation of lib/performance/project-host.ts.
+func withDiagnosticLocation(diagnostic *ast.Diagnostic, message string) string {
+	file := diagnostic.File()
+	if file == nil {
+		return message
+	}
+	line, character := tsx.ECMALineAndCharacter(file, diagnostic.Pos())
+	return file.FileName() + "(" + strconv.Itoa(line+1) + "," + strconv.Itoa(character+1) + ") " + message
+}
+
+// optionErrorText is diagnosticText for an option error. The TypeScript engine builds its programs from settings
+// without the config's syntax tree, so its option errors carry no location; typescript-go places them in the config.
+func optionErrorText(diagnostic *ast.Diagnostic) string {
+	if diagnostic.Code() == nonRelativePathsCode {
+		return nonRelativePathsMessage
+	}
+	return flattenedMessage(diagnostic)
+}
+
+// checkOptions is the head of scanProgram: a fatal option error stops the program, and type libraries that are not
+// installed are noted once. Node prints each distinct note once, as noteOnce does across the programs of a thread.
+func checkOptions(program *rule.Program) error {
+	var missingLibraries, fatalErrors []string
+	for _, diagnostic := range program.TS.GetProgramDiagnostics() {
+		switch diagnostic.Code() {
+		case missingTypeLibraryCode:
+			missingLibraries = append(missingLibraries, flattenedMessage(diagnostic))
+		case removedOptionCode, removedOptionValueCode:
+		default:
+			fatalErrors = append(fatalErrors, optionErrorText(diagnostic))
+		}
+	}
+	if len(fatalErrors) > 0 {
+		return errors.New(strings.Join(fatalErrors, "\n"))
+	}
+	if len(missingLibraries) == 0 {
+		return nil
+	}
+	// sortAndDeduplicateDiagnostics orders diagnostics without a file by their message text.
+	jskit.SortStrings(missingLibraries)
+	missingLibraries = slices.Compact(missingLibraries)
+	names := make([]string, 0, len(missingLibraries))
+	for _, text := range missingLibraries {
+		if match := firstQuotedName.FindStringSubmatch(text); match != nil {
+			names = append(names, match[1])
+		}
+	}
+	program.Note("Note: type libraries not installed (" + strings.Join(names, ", ") + "); analysis continued without them.")
+	return nil
+}

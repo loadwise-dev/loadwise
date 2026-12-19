@@ -1,0 +1,798 @@
+// Port of lib/performance/analysis/collection-provenance.ts.
+// Where a collection at a finding site comes from, so size-dependent rules can tell a table, request
+// payload or file listing (large) from a literal or a capped slice (bounded) and everything else
+// (unknown). Tracing follows local consts, destructuring and awaits, one hop into a project helper's
+// returns (in this file or an imported one) and into a parameter through its callers in the program.
+package ormprisma
+
+import (
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/collectionanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+const (
+	maxHelperHops    = 1
+	maxParameterHops = 2
+	maxTraceSteps    = 60
+)
+
+func unknownTrace(reason string) collectionanalysis.Traced {
+	return collectionanalysis.Traced{CollectionProvenance: collectionanalysis.CollectionProvenance{Size: "unknown", Reason: reason}}
+}
+
+func traceCount(result collectionanalysis.Traced) float64 {
+	if result.Count != nil {
+		return *result.Count
+	}
+	return collectionanalysis.SMALL_COLLECTION_LIMIT
+}
+
+func collectionArgument(call *ast.Node, index int) *ast.Node {
+	arguments := tsx.Arguments(call)
+	if index < 0 || index >= len(arguments) {
+		return nil
+	}
+	return tsx.Unreparse(arguments[index])
+}
+
+func memberName(callee *ast.Node) string {
+	if ast.IsIdentifier(callee) {
+		return callee.Text()
+	}
+	if ast.IsPropertyAccessExpression(callee) {
+		return callee.Name().Text()
+	}
+	return ""
+}
+
+func helperReturns(call *ast.Node, trace *collectionanalysis.Trace) *collectionanalysis.Traced {
+	if trace.HelperHops >= maxHelperHops {
+		return nil
+	}
+	helper := collectionanalysis.CalledFunction(call, func(node *ast.Node) *ast.Symbol { return collectionanalysis.SymbolOf(node, trace) })
+	if helper == nil || trace.Visiting[helper] {
+		return nil
+	}
+	returned := collectionanalysis.ReturnedExpressions(helper)
+	if len(returned) == 0 {
+		return nil
+	}
+	trace.Visiting[helper] = true
+	trace.HelperHops++
+	parts := make([]collectionanalysis.Traced, len(returned))
+	for i, expression := range returned {
+		parts[i] = classify(expression, trace)
+	}
+	result := collectionanalysis.Combine(parts)
+	trace.HelperHops--
+	delete(trace.Visiting, helper)
+	if result.Size != "unknown" {
+		result.Reason = "helper returns " + result.Reason
+	}
+	return &result
+}
+
+func isObjectStatic(callee *ast.Node, trace *collectionanalysis.Trace) string {
+	if !ast.IsPropertyAccessExpression(callee) {
+		return ""
+	}
+	receiver := tsx.Unreparse(callee.Expression())
+	if !ast.IsIdentifier(receiver) || (receiver.Text() != "Object" && receiver.Text() != "Array") {
+		return ""
+	}
+	if symbol := trace.Context.Checker.GetSymbolAtLocation(receiver); symbol != nil {
+		for _, declaration := range symbol.Declarations {
+			if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
+				return ""
+			}
+		}
+	}
+	return receiver.Text() + "." + callee.Name().Text()
+}
+
+func classifySlice(call, receiver *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	start, end := collectionArgument(call, 0), collectionArgument(call, 1)
+	if size, ok := collectionanalysis.SmallLiteralValue(start); ok && start != nil && ast.IsPrefixUnaryExpression(ast.SkipOuterExpressions(start, ast.OEKAll)) && end == nil {
+		return collectionanalysis.Bounded(".slice(-N) with small N", size, 0)
+	}
+	// Both bounds must be non-negative: slice(0, -1) keeps every item but the last.
+	if start != nil && end != nil && ast.IsNumericLiteral(ast.SkipOuterExpressions(start, ast.OEKAll)) && ast.IsNumericLiteral(ast.SkipOuterExpressions(end, ast.OEKAll)) {
+		if size, ok := collectionanalysis.SmallLiteralValue(end); ok {
+			return collectionanalysis.Bounded(".slice(0, N) with small N", size, 0)
+		}
+	}
+	return classify(receiver, trace)
+}
+
+func classifyStaticCall(call *ast.Node, staticName string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	first := collectionArgument(call, 0)
+	if first == nil {
+		return collectionanalysis.UNKNOWN
+	}
+	method := strings.Split(staticName, ".")[1]
+	if strings.HasPrefix(staticName, "Object.") && (method == "entries" || method == "keys" || method == "values") {
+		return classify(first, trace)
+	}
+	if staticName == "Array.from" {
+		// Array.from({ length: n }) has n entries, which only a small literal bounds.
+		source := ast.SkipOuterExpressions(first, ast.OEKAll)
+		if !ast.IsObjectLiteralExpression(source) {
+			return classify(first, trace)
+		}
+		for _, property := range source.Properties() {
+			if !ast.IsPropertyAssignment(property) {
+				continue
+			}
+			name, _ := collectionanalysis.PropertyNameText(property.Name())
+			if name != "length" {
+				continue
+			}
+			length := tsx.Unreparse(property.Initializer())
+			if size, ok := collectionanalysis.SmallLiteralValue(length); ok && ast.IsNumericLiteral(ast.SkipOuterExpressions(length, ast.OEKAll)) {
+				return collectionanalysis.Bounded("Array.from with a small literal length", size, 0)
+			}
+			break
+		}
+	}
+	return collectionanalysis.UNKNOWN
+}
+
+func classifyJsonCall(call *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	if first := collectionArgument(call, 0); first != nil {
+		parsed := classify(first, trace)
+		if parsed.Size == "large" {
+			return collectionanalysis.Large("parsed "+parsed.Reason, parsed.Source)
+		}
+	}
+	return collectionanalysis.UNKNOWN
+}
+
+func classifyMemberCall(call, receiver *ast.Node, name string, trace *collectionanalysis.Trace) *collectionanalysis.Traced {
+	var result collectionanalysis.Traced
+	switch name {
+	case "slice":
+		result = classifySlice(call, receiver, trace)
+	case "json", "split":
+		result = classify(receiver, trace)
+		if !result.Response && result.Size == "large" {
+			result = collectionanalysis.Large(result.Reason+" parsed", result.Source)
+		}
+	case "flat", "flatMap":
+		// Each item can expand into any number of entries, so only a large receiver says anything.
+		result = classify(receiver, trace)
+		if result.Size != "large" {
+			result = collectionanalysis.UNKNOWN
+		}
+	case "map", "filter", "sort", "toSorted", "reverse", "toReversed", "concat", "entries", "keys", "values":
+		parts := []collectionanalysis.Traced{classify(receiver, trace)}
+		if name == "concat" {
+			for _, argument := range tsx.Arguments(call) {
+				parts = append(parts, classify(tsx.Unreparse(argument), trace))
+			}
+		}
+		result = collectionanalysis.Sum(parts)
+	default:
+		return nil
+	}
+	return &result
+}
+
+func classifyKnownSourceCall(call *ast.Node, name string, trace *collectionanalysis.Trace) *collectionanalysis.Traced {
+	projectHelper := collectionanalysis.CalledFunction(call, func(node *ast.Node) *ast.Symbol { return collectionanalysis.SymbolOf(node, trace) })
+	// A project helper that happens to be named like a file API says nothing about its result size.
+	if projectHelper == nil {
+		switch name {
+		case "readdir", "readdirSync", "glob", "globSync", "globby", "fastGlob", "fg":
+			result := collectionanalysis.Large("file or directory listing", "file")
+			return &result
+		case "readFile", "readFileSync":
+			result := collectionanalysis.Large("file content", "file")
+			return &result
+		}
+	}
+	if requestsources.IsRequestBodyRead(call, trace.Context.Checker) {
+		result := collectionanalysis.Large("request body", "request")
+		return &result
+	}
+	if requestsources.IsHttpCall(call) {
+		result := unknownTrace("HTTP response")
+		result.Response = true
+		return &result
+	}
+	return ormList(call, trace.Context.Context)
+}
+
+func classifyCall(call *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
+	if staticName := isObjectStatic(callee, trace); staticName != "" {
+		return classifyStaticCall(call, staticName, trace)
+	}
+	if ast.IsPropertyAccessExpression(callee) {
+		receiver := tsx.Unreparse(callee.Expression())
+		if ast.IsIdentifier(receiver) && receiver.Text() == "JSON" {
+			return classifyJsonCall(call, trace)
+		}
+	}
+	name := memberName(callee)
+	if known := classifyKnownSourceCall(call, name, trace); known != nil {
+		return *known
+	}
+	if ast.IsPropertyAccessExpression(callee) {
+		if member := classifyMemberCall(call, tsx.Unreparse(callee.Expression()), name, trace); member != nil {
+			return *member
+		}
+	}
+	if result := helperReturns(call, trace); result != nil {
+		return *result
+	}
+	return collectionanalysis.UNKNOWN
+}
+
+func classifyProperty(container collectionanalysis.Traced, property *string) collectionanalysis.Traced {
+	if container.Response {
+		if property != nil {
+			switch *property {
+			case "data", "items", "results", "records", "rows", "nodes", "edges", "entries", "list":
+				return collectionanalysis.Large("list response ."+*property, "http-response")
+			}
+		}
+		container.Reason = "HTTP response field"
+		return container
+	}
+	if container.Size == "large" {
+		key := "[key]"
+		if property != nil {
+			key = *property
+		}
+		container.Reason += "." + key
+		return container
+	}
+	// A literal object has fixed keys, but the values under them can be any size.
+	return collectionanalysis.UNKNOWN
+}
+
+// Every repeat around node within its function; bounded when nothing repeats it. Nested repeats multiply.
+func classifyRepeats(node, boundary *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	iterables, ok := collectionanalysis.EnclosingIterables(node, boundary)
+	if !ok {
+		return unknownTrace("repeated by a while loop or callback")
+	}
+	if len(iterables) == 0 {
+		return collectionanalysis.Bounded("fixed number of additions", 1, 0)
+	}
+	return classifyIterables(iterables, trace)
+}
+
+func classifyIterables(iterables []collectionanalysis.RepeatDomain, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	parts := make([]collectionanalysis.Traced, len(iterables))
+	for i, iterable := range iterables {
+		parts[i] = classifyIterable(iterable, trace)
+	}
+	return collectionanalysis.Product(parts)
+}
+
+func classifyIterable(iterable collectionanalysis.RepeatDomain, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	if iterable.IsTripCount() {
+		return collectionanalysis.Bounded("counting loop over small literals", iterable.TripCount, 0)
+	}
+	return classify(iterable.Expression, trace)
+}
+
+// The entries one run of mutation adds: each plain argument of push(a, b) adds one entry, a spread adds
+// its whole collection, and list = [...list, row] adds what the new value holds beyond the old one.
+func classifyAddedEntries(mutation, reference *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	if ast.IsCallExpression(mutation) {
+		callee := tsx.Unreparse(mutation.Expression())
+		items := tsx.Arguments(mutation)
+		// splice(start, deleteCount, ...items) only adds its items.
+		if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "splice" {
+			items = items[min(2, len(items)):]
+		}
+		return classifySpreadEntries(items, ast.KindSpreadElement, "pushed entries", trace)
+	}
+	if !ast.IsBinaryExpression(mutation) || tsx.Unreparse(mutation.AsBinaryExpression().Left) != reference {
+		return collectionanalysis.Bounded("one assigned entry", 1, 0)
+	}
+	return classify(tsx.Unreparse(mutation.AsBinaryExpression().Right), trace)
+}
+
+// One mutation repeated repeats times. acc = [...acc, ...acc, row] copies the accumulator twice per run,
+// so its contents multiply by 2 on every repeat; that factor is kept apart and applied to the whole total.
+func repeatedAddition(repeats, added collectionanalysis.Traced) collectionanalysis.Traced {
+	copies := added.SelfReferences
+	total := collectionanalysis.Product([]collectionanalysis.Traced{repeats, added})
+	if copies < 2 || total.Size != "bounded" {
+		return total
+	}
+	growthFactor := math.Pow(copies, traceCount(repeats))
+	if growthFactor > collectionanalysis.SMALL_COLLECTION_LIMIT {
+		return unknownTrace("accumulator copies itself repeatedly")
+	}
+	total.GrowthFactor = &growthFactor
+	return total
+}
+
+// The initial value plus every addition, multiplied by any self-copying growth.
+func withAdditions(initial collectionanalysis.Traced, additions []collectionanalysis.Traced) collectionanalysis.Traced {
+	if len(additions) == 0 {
+		return initial
+	}
+	total := collectionanalysis.Sum(append([]collectionanalysis.Traced{initial}, additions...))
+	growthFactor := 1.0
+	for _, addition := range additions {
+		if addition.GrowthFactor != nil {
+			growthFactor *= *addition.GrowthFactor
+		}
+	}
+	if total.Size == "bounded" && growthFactor > 1 {
+		return collectionanalysis.Bounded(total.Reason, traceCount(total)*growthFactor, 0)
+	}
+	return total
+}
+
+// Values added after the declaration: pushes and assignments contribute what they add times how often.
+func classifyAdditions(declaration *ast.Node, trace *collectionanalysis.Trace) []collectionanalysis.Traced {
+	var scope *ast.Node
+	if ast.IsParameterDeclaration(declaration) {
+		scope = tsx.Parent(declaration)
+	} else {
+		scope = tsx.FindAncestor(declaration, func(node *ast.Node) bool { return ast.IsFunctionLike(node) || ast.IsSourceFile(node) })
+	}
+	if scope == nil {
+		return nil
+	}
+	var additions []collectionanalysis.Traced
+	for _, reference := range collectionanalysis.ReferencesIn(scope, declaration, trace) {
+		if collectionanalysis.Escapes(reference, trace) {
+			additions = append(additions, unknownTrace("passed to other code that may fill it"))
+			continue
+		}
+		mutation := collectionanalysis.IsMutationOf(reference)
+		if mutation == nil {
+			continue
+		}
+		repeats := classifyRepeats(mutation, scope, trace)
+		additions = append(additions, repeatedAddition(repeats, classifyAddedEntries(mutation, reference, trace)))
+	}
+	return additions
+}
+
+func classifyVariable(declaration *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	statement := tsx.Parent(tsx.Parent(declaration))
+	if ast.IsForOfStatement(statement) || ast.IsForInStatement(statement) {
+		return unknownTrace("loop element")
+	}
+	// declare const rows: Row[] is filled outside the source, not declared empty.
+	initializer := tsx.Unreparse(declaration.Initializer())
+	if initializer == nil && collectionanalysis.IsAmbient(declaration) {
+		return unknownTrace("ambient declaration")
+	}
+	var initial collectionanalysis.Traced
+	if initializer != nil {
+		initial = classify(initializer, trace)
+	} else {
+		initial = collectionanalysis.Bounded("declared empty", 0, 0)
+	}
+	return withAdditions(initial, classifyAdditions(declaration, trace))
+}
+
+// Element index of Promise.all([...]) is the matching element of the literal.
+func promiseAllElement(initializer *ast.Node, index int) *ast.Node {
+	call := collectionanalysis.StripExpression(initializer)
+	if !ast.IsCallExpression(call) {
+		return nil
+	}
+	access := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(access) {
+		return nil
+	}
+	receiver := tsx.Unreparse(access.Expression())
+	if tsx.Text(ast.GetSourceFileOfNode(receiver), receiver) != "Promise" || access.Name().Text() != "all" {
+		return nil
+	}
+	first := collectionArgument(call, 0)
+	if first == nil {
+		return nil
+	}
+	list := ast.SkipOuterExpressions(first, ast.OEKAll)
+	if ast.IsArrayLiteralExpression(list) && index >= 0 && index < len(list.Elements()) {
+		return tsx.Unreparse(list.Elements()[index])
+	}
+	return nil
+}
+
+func collectionPropertyName(node *ast.Node) *string {
+	name, ok := collectionanalysis.PropertyNameText(node)
+	if !ok {
+		return nil
+	}
+	return &name
+}
+
+func classifyBinding(element *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	pattern := tsx.Parent(element)
+	holder := tsx.Parent(pattern)
+	var property *string
+	var index int
+	if ast.IsObjectBindingPattern(pattern) {
+		key := element.AsBindingElement().PropertyName
+		if key == nil {
+			key = element.Name()
+		}
+		property = collectionPropertyName(key)
+	} else {
+		index = slices.Index(pattern.Elements(), element)
+		text := jskit.NumberToString(float64(index))
+		property = &text
+	}
+	var source collectionanalysis.Traced
+	switch {
+	case ast.IsBindingElement(holder):
+		source = classifyBinding(holder, trace)
+	case ast.IsVariableDeclaration(holder) && holder.Initializer() != nil:
+		initializer := tsx.Unreparse(holder.Initializer())
+		if ast.IsArrayBindingPattern(pattern) {
+			if item := promiseAllElement(initializer, index); item != nil {
+				return classify(item, trace)
+			}
+		}
+		source = classify(initializer, trace)
+	case ast.IsParameterDeclaration(holder):
+		// The callers' arguments are already read at property.
+		return classifyParameter(holder, trace, property)
+	default:
+		return collectionanalysis.UNKNOWN
+	}
+	return classifyProperty(source, property)
+}
+
+func hasRequestDecorator(parameter *ast.Node) bool {
+	if !ast.CanHaveDecorators(parameter) {
+		return false
+	}
+	for _, decorator := range parameter.Decorators() {
+		expression := tsx.Unreparse(decorator.Expression())
+		if !ast.IsCallExpression(expression) {
+			continue
+		}
+		callee := tsx.Unreparse(expression.Expression())
+		if !ast.IsIdentifier(callee) {
+			continue
+		}
+		switch callee.Text() {
+		case "Body", "Query", "Param", "Params", "UploadedFiles":
+			return true
+		}
+	}
+	return false
+}
+
+func argumentProperty(argument *ast.Node, property string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	value := ast.SkipOuterExpressions(argument, ast.OEKAll)
+	if ast.IsObjectLiteralExpression(value) {
+		for _, member := range value.Properties() {
+			if ast.IsPropertyAssignment(member) {
+				if name, ok := collectionanalysis.PropertyNameText(member.Name()); ok && name == property {
+					return classify(tsx.Unreparse(member.Initializer()), trace)
+				}
+			}
+			if ast.IsShorthandPropertyAssignment(member) && member.Name().Text() == property {
+				return classify(member.Name(), trace)
+			}
+		}
+		return collectionanalysis.UNKNOWN
+	}
+	return classifyProperty(classify(argument, trace), &property)
+}
+
+var commonJSExports = jsre.MustCompile(`\b(?:module\.)?exports\b`, "")
+
+// Exported functions, CommonJS modules and methods (reachable through an interface or an injected
+// instance) can have callers the program does not show, so their callers prove only a large size.
+func callableOnlyInProgram(fn *ast.Node) bool {
+	declaration := fn
+	if !ast.IsFunctionDeclaration(fn) {
+		declaration = tsx.Parent(fn)
+	}
+	if !ast.IsFunctionDeclaration(declaration) && !(ast.IsVariableDeclaration(declaration) && ast.IsIdentifier(declaration.Name())) {
+		return false
+	}
+	if ast.GetCombinedModifierFlags(declaration)&(ast.ModifierFlagsExport|ast.ModifierFlagsDefault) != 0 {
+		return false
+	}
+	identifier := declaration.Name()
+	source := ast.GetSourceFileOfNode(fn)
+	if identifier == nil || !ast.IsIdentifier(identifier) || identifier.Text() == "" || commonJSExports.Test(source.Text()) {
+		return false
+	}
+	name := identifier.Text()
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if ast.IsExportAssignment(statement) {
+			expression := tsx.Unreparse(statement.Expression())
+			if ast.IsIdentifier(expression) && expression.Text() == name {
+				return false
+			}
+		}
+		if !ast.IsExportDeclaration(statement) {
+			continue
+		}
+		clause := statement.AsExportDeclaration().ExportClause
+		if clause == nil || !ast.IsNamedExports(clause) {
+			continue
+		}
+		for _, element := range clause.Elements() {
+			exported := element.AsExportSpecifier().PropertyName
+			if exported == nil {
+				exported = element.Name()
+			}
+			if exported.Text() == name {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func classifyParameter(parameter *ast.Node, trace *collectionanalysis.Trace, property *string) collectionanalysis.Traced {
+	if hasRequestDecorator(parameter) {
+		return collectionanalysis.Large("request payload parameter", "request")
+	}
+	fn := tsx.Parent(parameter)
+	if !collectionanalysis.IsFunctionWithBody(fn) || trace.ParameterHops >= maxParameterHops {
+		return unknownTrace("parameter")
+	}
+	callback := tsx.Parent(fn)
+	if ast.IsCallExpression(callback) && slices.ContainsFunc(tsx.Arguments(callback), func(argument *ast.Node) bool { return tsx.Unreparse(argument) == fn }) {
+		return unknownTrace("callback parameter")
+	}
+	index := slices.Index(tsx.Parameters(fn), parameter)
+	var callers []*ast.Node
+	if parameter.AsParameterDeclaration().DotDotDotToken == nil {
+		callers, _ = collectionanalysis.CallersOf(fn, trace.Context.Program.TS, func(node *ast.Node) *ast.Symbol { return collectionanalysis.SymbolOf(node, trace) })
+	}
+	if len(callers) == 0 {
+		return unknownTrace("parameter without traceable callers")
+	}
+	trace.ParameterHops++
+	passed := make([]collectionanalysis.Traced, len(callers))
+	for i, call := range callers {
+		argument := collectionArgument(call, index)
+		switch {
+		case argument == nil:
+			passed[i] = collectionanalysis.UNKNOWN
+		case property == nil:
+			passed[i] = classify(argument, trace)
+		default:
+			passed[i] = argumentProperty(argument, *property, trace)
+		}
+	}
+	trace.ParameterHops--
+
+	// One caller passing a large collection is enough to make the work grow; bounded needs every caller.
+	largest := collectionanalysis.Combine(passed)
+	if largest.Size == "large" {
+		return collectionanalysis.Large("a caller passes "+largest.Reason, largest.Source)
+	}
+	if largest.Size != "bounded" {
+		return unknownTrace("callers disagree")
+	}
+	if !callableOnlyInProgram(fn) {
+		return unknownTrace("callers outside the program")
+	}
+	passedBound := collectionanalysis.Bounded("every caller passes a bounded collection", traceCount(largest), 0)
+	// The function can fill or replace the parameter before using it: ids.push(...payload) or ids = payload.
+	var additions []collectionanalysis.Traced
+	if property == nil {
+		additions = classifyAdditions(parameter, trace)
+	}
+	filled := withAdditions(passedBound, additions)
+	if filled.Size == "large" {
+		return collectionanalysis.Large("the function fills it with "+filled.Reason, filled.Source)
+	}
+	return filled
+}
+
+func classifyIdentifier(identifier *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	symbol := collectionanalysis.SymbolOf(identifier, trace)
+	if symbol == nil {
+		return collectionanalysis.UNKNOWN
+	}
+	declaration := symbol.ValueDeclaration
+	if declaration == nil && len(symbol.Declarations) > 0 {
+		declaration = symbol.Declarations[0]
+	}
+	if declaration == nil {
+		return collectionanalysis.UNKNOWN
+	}
+	// A collection built from itself, such as all = [...all, item], grows through its other parts.
+	if trace.Visiting[declaration] {
+		return collectionanalysis.Bounded("self reference", 0, 1)
+	}
+	if ast.IsEnumDeclaration(declaration) {
+		return collectionanalysis.Bounded("enum", float64(len(declaration.Members())), 0)
+	}
+	trace.Visiting[declaration] = true
+	result := collectionanalysis.UNKNOWN
+	switch declaration.Kind {
+	case ast.KindVariableDeclaration:
+		if ast.IsIdentifier(declaration.Name()) {
+			result = classifyVariable(declaration, trace)
+		}
+	case ast.KindBindingElement:
+		result = classifyBinding(declaration, trace)
+	case ast.KindParameter:
+		result = classifyParameter(declaration, trace, nil)
+	}
+	delete(trace.Visiting, declaration)
+	return result
+}
+
+// Element index of an array literal, written inline or held by an unchanged local const.
+func literalElement(container *ast.Node, index float64, trace *collectionanalysis.Trace) *ast.Node {
+	list := collectionanalysis.StripExpression(container)
+	if ast.IsIdentifier(list) {
+		symbol := collectionanalysis.SymbolOf(list, trace)
+		if symbol == nil {
+			return nil
+		}
+		declaration := symbol.ValueDeclaration
+		if declaration == nil || !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
+			return nil
+		}
+		if tsx.Parent(declaration).Flags&ast.NodeFlagsConst == 0 || len(classifyAdditions(declaration, trace)) > 0 {
+			return nil
+		}
+		list = collectionanalysis.StripExpression(tsx.Unreparse(declaration.Initializer()))
+	}
+	if !ast.IsArrayLiteralExpression(list) || index < 0 || index >= float64(len(list.Elements())) || index != math.Trunc(index) {
+		return nil
+	}
+	for _, element := range list.Elements()[:int(index)+1] {
+		if ast.IsSpreadElement(tsx.Unreparse(element)) {
+			return nil
+		}
+	}
+	return tsx.Unreparse(list.Elements()[int(index)])
+}
+
+func classifyElementAccess(node *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	key := ast.SkipOuterExpressions(tsx.Unreparse(node.AsElementAccessExpression().ArgumentExpression), ast.OEKAll)
+	receiver := tsx.Unreparse(node.Expression())
+	// A literal bounds how many elements it has, not how large each element is.
+	if ast.IsNumericLiteral(key) {
+		index, _ := jskit.ToNumber(key.Text())
+		if element := literalElement(receiver, index, trace); element != nil {
+			return classify(element, trace)
+		}
+		return collectionanalysis.UNKNOWN
+	}
+	return classifyProperty(classify(receiver, trace), collectionPropertyName(key))
+}
+
+func classifyBinary(node *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	binary := node.AsBinaryExpression()
+	switch binary.OperatorToken.Kind {
+	case ast.KindQuestionQuestionToken, ast.KindBarBarToken:
+		return collectionanalysis.Combine([]collectionanalysis.Traced{classify(tsx.Unreparse(binary.Left), trace), classify(tsx.Unreparse(binary.Right), trace)})
+	case ast.KindAmpersandAmpersandToken:
+		return classify(tsx.Unreparse(binary.Right), trace)
+	}
+	return collectionanalysis.UNKNOWN
+}
+
+func classifySpreadEntries(entries []*ast.Node, kind ast.Kind, reason string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	var spreads []collectionanalysis.Traced
+	for _, entry := range entries {
+		entry = tsx.Unreparse(entry)
+		if entry.Kind == kind {
+			spreads = append(spreads, classify(tsx.Unreparse(entry.Expression()), trace))
+		}
+	}
+	fixed := collectionanalysis.Bounded(reason, float64(len(entries)-len(spreads)), 0)
+	return collectionanalysis.Sum(append([]collectionanalysis.Traced{fixed}, spreads...))
+}
+
+func classifyLiteralContainer(node *ast.Node, trace *collectionanalysis.Trace) *collectionanalysis.Traced {
+	if ast.IsArrayLiteralExpression(node) {
+		if len(node.Elements()) > collectionanalysis.SMALL_COLLECTION_LIMIT {
+			return &collectionanalysis.UNKNOWN
+		}
+		result := classifySpreadEntries(node.Elements(), ast.KindSpreadElement, "array literal", trace)
+		return &result
+	}
+	if ast.IsObjectLiteralExpression(node) {
+		result := classifySpreadEntries(node.Properties(), ast.KindSpreadAssignment, "object literal", trace)
+		return &result
+	}
+	return nil
+}
+
+func classify(expression *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	trace.Steps++
+	if trace.Steps > maxTraceSteps {
+		return collectionanalysis.UNKNOWN
+	}
+	node := collectionanalysis.StripExpression(expression)
+	if container := classifyLiteralContainer(node, trace); container != nil {
+		return *container
+	}
+	if ast.IsStringLiteralLike(node) {
+		return collectionanalysis.Bounded("literal", float64(jskit.Length(node.Text())), 0)
+	}
+	switch node.Kind {
+	case ast.KindNumericLiteral:
+		return collectionanalysis.Bounded("literal", 1, 0)
+	case ast.KindIdentifier:
+		return classifyIdentifier(node, trace)
+	case ast.KindPropertyAccessExpression:
+		// Upload middleware such as multer's array(field, maxCount), fields([{ maxCount }]) or limits.files caps
+		// req.files where Loadwise does not follow it, so uploaded files are not proven unbounded.
+		name := node.Name().Text()
+
+		if requestsources.IsRequestPayload(node, trace.Context.Checker) {
+			if name == "files" {
+				return collectionanalysis.UNKNOWN
+			}
+			return collectionanalysis.Large("request "+name, "request")
+		}
+		return classifyProperty(classify(tsx.Unreparse(node.Expression()), trace), &name)
+	case ast.KindElementAccessExpression:
+		return classifyElementAccess(node, trace)
+	case ast.KindCallExpression:
+		return classifyCall(node, trace)
+	case ast.KindConditionalExpression:
+		conditional := node.AsConditionalExpression()
+		return collectionanalysis.Combine([]collectionanalysis.Traced{classify(tsx.Unreparse(conditional.WhenTrue), trace), classify(tsx.Unreparse(conditional.WhenFalse), trace)})
+	case ast.KindBinaryExpression:
+		return classifyBinary(node, trace)
+	}
+	return collectionanalysis.UNKNOWN
+}
+
+func newTrace(context *rule.Context) *collectionanalysis.Trace {
+	return &collectionanalysis.Trace{Context: &model.PerformanceRuleContext{Context: context}, Visiting: make(map[*ast.Node]bool)}
+}
+
+func finish(result collectionanalysis.Traced) collectionanalysis.CollectionProvenance {
+	// Response data only counts once a list property such as .data or .items is read.
+	if result.Response && result.Size != "large" {
+		return collectionanalysis.CollectionProvenance{Size: "unknown", Reason: "HTTP response without a list property"}
+	}
+	return result.CollectionProvenance
+}
+
+// CollectionProvenance identifies where the collection an expression evaluates to comes from: large, bounded or unknown.
+func CollectionProvenance(expression *ast.Node, context *rule.Context) collectionanalysis.CollectionProvenance {
+	return finish(classify(expression, newTrace(context)))
+}
+
+// RepeatProvenance is the size of what repeats node inside its function: the loops and iteration
+// callbacks around it. Bounded when nothing repeats it; unknown under a while loop.
+func RepeatProvenance(node *ast.Node, context *rule.Context) collectionanalysis.CollectionProvenance {
+	owner := tsx.FindAncestor(node, func(ancestor *ast.Node) bool { return ast.IsFunctionLike(ancestor) || ast.IsSourceFile(ancestor) })
+	return finish(classifyRepeats(node, owner, newTrace(context)))
+}
+
+// LoopDomainProvenance finds the collections the loops and iteration callbacks around node walk, up to the
+// function that is not itself an iteration callback. Unknown when no walked collection is found, so a repeat
+// the trace cannot see never reads as bounded.
+func LoopDomainProvenance(node *ast.Node, context *rule.Context) collectionanalysis.CollectionProvenance {
+	boundary := tsx.FindAncestor(tsx.Parent(node), func(ancestor *ast.Node) bool {
+		return ast.IsSourceFile(ancestor) || (ast.IsFunctionLike(ancestor) && !collectionanalysis.IsIterationCallback(ancestor))
+	})
+	iterables, ok := collectionanalysis.EnclosingIterables(node, boundary)
+	if !ok || len(iterables) == 0 {
+		return collectionanalysis.CollectionProvenance{Size: "unknown", Reason: "loop domain not traced"}
+	}
+	return finish(classifyIterables(iterables, newTrace(context)))
+}

@@ -14,11 +14,14 @@ import (
 	"github.com/microsoft/typescript-go/internal/bundled"
 	"github.com/microsoft/typescript-go/internal/core"
 	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/cachedvfs"
-	"github.com/microsoft/typescript-go/internal/vfs/osvfs"
+	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
 	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
 	"github.com/microsoft/typescript-go/loadwise/internal/rule"
 )
+
+// unparsedFilesVersion is the protocol version from which Node classifies the files that do not parse.
+const unparsedFilesVersion = 2
 
 // TypeScriptVersion is the compiler version of the pinned typescript-go commit, for the hello reply.
 var TypeScriptVersion = core.Version()
@@ -47,7 +50,7 @@ func Hello() *protocol.Reply {
 
 // Run answers one request: a hello line, one outcome or error line per job as each finishes, then a done line.
 func Run(request *protocol.Request, output io.Writer) error {
-	if request.Version != protocol.Version {
+	if request.Version < protocol.OldestVersion || request.Version > protocol.Version {
 		return fmt.Errorf("the CLI speaks engine protocol %d and this binary speaks %d; rebuild the engine", request.Version, protocol.Version)
 	}
 	if err := rule.Verify(); err != nil {
@@ -56,17 +59,21 @@ func Run(request *protocol.Request, output io.Writer) error {
 	start := time.Now()
 	run := &scanRun{
 		request: request,
-		fs:      newScanFS(bundled.WrapFS(cachedvfs.From(osvfs.FS()))),
+		fs:      newDiskScanFS(),
 		libPath: bundled.LibPath(),
 		parses:  &sharedParses{},
 		output:  bufio.NewWriterSize(output, 1<<16),
 	}
+	currentDirectory := tspath.NormalizeSlashes(request.CurrentDirectory)
 	run.scan = &rule.Scan{
-		CurrentDirectory: tspath.NormalizeSlashes(request.CurrentDirectory),
+		CurrentDirectory: currentDirectory,
 		FS:               run.fs,
-		Policy:           policyOf(request.Policy),
+		Policy:           policyOf(request.Policy, run.fs, currentDirectory),
 		ReviewFixes:      request.ReviewFixes,
+		Snapshot:         request.Snapshot,
+		SQLParser:        request.SQLParser,
 	}
+	run.fs.scan = run.scan
 	if request.Only != nil {
 		run.scan.OnlyUnits = setOf(request.Only.Units)
 		run.scan.OnlyRules = setOf(request.Only.Rules)
@@ -91,6 +98,9 @@ func Run(request *protocol.Request, output io.Writer) error {
 		}()
 	}
 	wait.Wait()
+	if len(request.Standalone) > 0 {
+		run.send(run.standaloneReply())
+	}
 	run.send(&protocol.Reply{Kind: "done", Timings: &protocol.Timings{
 		WallMs:    milliseconds(time.Since(start)),
 		Parses:    run.parses.parsed.Load(),
@@ -110,11 +120,15 @@ func setOf(names []string) map[string]bool {
 	return set
 }
 
-func policyOf(portable *protocol.Policy) *rule.Policy {
+func policyOf(portable *protocol.Policy, fileSystem vfs.FS, currentDirectory string) *rule.Policy {
 	if portable == nil {
 		return nil
 	}
-	return &rule.Policy{Data: portable.Data, Functions: setOf(portable.Functions)}
+	return &rule.Policy{
+		Data:      portable.Data,
+		Functions: setOf(portable.Functions),
+		Settings:  newRuleSettings(portable, fileSystem, currentDirectory),
+	}
 }
 
 func largestFirst(jobs []protocol.Job) []int {
@@ -204,26 +218,13 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 	}
 	var plans []protocol.Plan
 	findingCount := 0
-	// TODO(H-scan-program): option diagnostics (missing type libraries note, fatal option errors).
-	seen := map[*ast.SourceFile]bool{}
-	for _, input := range job.Inputs {
-		if !isSourceInput(input) {
-			continue
-		}
-		file := program.TS.GetSourceFile(input)
-		if file == nil {
-			return nil, nil, fmt.Errorf("Unable to load source: %s", input)
-		}
-		if seen[file] {
-			continue
-		}
-		// TODO(H-component-scripts): addComponentScriptFindings for Vue and Svelte script blocks.
-		if len(file.Diagnostics()) > 0 {
-			// TODO(H-scan-program): remainingSyntaxFailures, the exact reason text and the Flow classification.
-			outcome.SkippedFiles = append(outcome.SkippedFiles, protocol.SkippedFile{File: file.FileName(), Reason: file.Diagnostics()[0].String()})
-			continue
-		}
-		// TODO(H-scan-program): collectUnresolvedPackages.
+	if err := checkOptions(program); err != nil {
+		return nil, nil, err
+	}
+	unresolvedPackages := jskit.NewSet[string]()
+	// runAnalyzers is runAnalyzers: every analyzer of the request on the file. A failure is recorded against
+	// reportedFile, which is the component for one of its script blocks.
+	runAnalyzers := func(file *ast.SourceFile, reportedFile string) {
 		for _, pillar := range r.request.Pillars {
 			analyzer := rule.AnalyzerFor(pillar)
 			if analyzer == nil {
@@ -231,13 +232,13 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 			}
 			findings, failure := analyzeFile(analyzer, r.scan, program, file)
 			if failure != "" {
-				skipped := protocol.SkippedFile{File: file.FileName(), Reason: failure}
+				skipped := protocol.SkippedFile{File: reportedFile, Reason: failure}
+				note := fmt.Sprintf("The %s analysis of %s failed (%s). Skipped that file for that analyzer.", pillar, r.scan.RelativeToWorkingDirectory(reportedFile), failure)
 				if r.request.SeparatesAnalyzerSkips {
-					outcome.AnalyzerSkips[pillar] = append(outcome.AnalyzerSkips[pillar], skipped)
+					outcome.AnalyzerSkips[pillar] = recordSkippedFile(outcome.AnalyzerSkips[pillar], skipped, program, note)
 				} else {
-					outcome.SkippedFiles = append(outcome.SkippedFiles, skipped)
+					outcome.SkippedFiles = recordSkippedFile(outcome.SkippedFiles, skipped, program, note)
 				}
-				program.Note(fmt.Sprintf("The %s analysis of %s failed (%s). Skipped that file for that analyzer.", pillar, r.scan.RelativeToWorkingDirectory(file.FileName()), failure))
 				continue
 			}
 			findings = r.scan.Allowed(findings)
@@ -252,10 +253,64 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 			}
 			outcome.Groups = append(outcome.Groups, protocol.FindingGroup{File: file.FileName(), Analyzer: pillar, Findings: findings})
 		}
+	}
+	seen := map[*ast.SourceFile]bool{}
+	for _, input := range job.Inputs {
+		if !isSourceInput(input) {
+			continue
+		}
+		file := program.TS.GetSourceFile(input)
+		if file == nil {
+			return nil, nil, fmt.Errorf("Unable to load source: %s", input)
+		}
+		if seen[file] {
+			continue
+		}
+		if component, isScript := componentOfScript(file.FileName()); isScript {
+			// addComponentScriptFindings: the markup pass counts the component, so its script is not a scanned file.
+			if !skippedComponentScript(outcome, program, file, component) {
+				collectUnresolvedPackages(program, file, unresolvedPackages)
+				runAnalyzers(file, component)
+			}
+			continue
+		}
+		if unparsed := unparsedFile(program, file); unparsed != nil {
+			r.recordUnparsedFile(outcome, program, file, unparsed)
+			continue
+		}
+		collectUnresolvedPackages(program, file, unresolvedPackages)
+		runAnalyzers(file, file.FileName())
 		outcome.Scanned = append(outcome.Scanned, file.FileName())
 		seen[file] = true
 	}
+	outcome.UnresolvedPackages = unresolvedPackages.Values()
 	return outcome, plans, nil
+}
+
+// recordSkippedFile is recordSkippedFile of lib/shared/reporting/coverage-notes.ts: a skipped file is listed and
+// noted once.
+func recordSkippedFile(skippedFiles []protocol.SkippedFile, skipped protocol.SkippedFile, program *rule.Program, note string) []protocol.SkippedFile {
+	for _, recorded := range skippedFiles {
+		if recorded.File == skipped.File && recorded.Reason == skipped.Reason {
+			return skippedFiles
+		}
+	}
+	program.Note("Note: " + note)
+	return append(skippedFiles, skipped)
+}
+
+// recordUnparsedFile lists a file that does not parse. Node classifies it (lib/shared/reporting/flow-skips.ts) and
+// prints its note where the reply's stderr lines stood when the file was reached. A CLI of protocol 1 has no such
+// step, so for it the file is listed and noted as one that is neither Flow-typed nor a test file.
+func (r *scanRun) recordUnparsedFile(outcome *protocol.Outcome, program *rule.Program, file *ast.SourceFile, unparsed *protocol.Unparsed) {
+	skipped := protocol.SkippedFile{File: file.FileName(), Reason: unparsed.Reasons[0]}
+	if r.request.Version < unparsedFilesVersion {
+		outcome.SkippedFiles = recordSkippedFile(outcome.SkippedFiles, skipped, program, skipped.Reason+" Skipped that file, which does not parse.")
+		return
+	}
+	unparsed.NoteAt = program.NoteCount()
+	skipped.Unparsed = unparsed
+	outcome.SkippedFiles = append(outcome.SkippedFiles, skipped)
 }
 
 // analyzeFile runs one analyzer on one file. A panic is the counterpart of an analyzer that throws: the file is

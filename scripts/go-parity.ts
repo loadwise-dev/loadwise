@@ -27,10 +27,12 @@ import {
   type TraceSet,
 } from './go-parity-compare.js';
 
-const CLI_PATH = path.join(packageRoot, 'dist/bin/loadwise.js');
+// The CLI and build stamp of the build this script belongs to, so a build in another folder compares its own CLI.
+const BUILD_DIR = path.resolve(import.meta.dirname, '..');
+const CLI_PATH = path.join(BUILD_DIR, 'bin', 'loadwise.js');
 const CORPUS_DIR = path.resolve(packageRoot, '..', 'loadwise-corpus');
 const DEFAULT_OUT_DIR = path.join(packageRoot, '.scratch', 'go-parity');
-const BUILD_INFO_PATH = path.join(packageRoot, 'dist', '.tsbuildinfo');
+const BUILD_INFO_PATH = path.join(BUILD_DIR, '.tsbuildinfo');
 const RUN_TIMEOUT_MS = 40 * 60 * 1000;
 const HELLO_TIMEOUT_MS = 30 * 1000;
 const DEFAULT_REPOS = ['rallly', 'dittofeed'];

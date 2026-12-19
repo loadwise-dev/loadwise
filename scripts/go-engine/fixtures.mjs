@@ -7,8 +7,8 @@
 // --unit (porting unit) and --rule, at most --limit per rule. They go to one `loadwise-engine fixture` process, which
 // answers one line each. A golden passes when the Go findings of the ported rules equal the golden's findings of those
 // rules as JSON text, finding by finding in order, key order included. The table has one row per rule; --show (default
-// 5) lists that many differences per rule. A golden the Go runner cannot reproduce is "unsupported" with a reason and
-// never counts as a pass. Exit code 1 when any golden fails or the engine errors, else 0.
+// 5) lists that many differences per rule, with the engine's note when its replay departs from the recorded test. A
+// golden the Go runner cannot reproduce is "unsupported" with a reason and never counts as a pass. Exit code 1 when any golden fails or the engine errors, else 0.
 //
 // LOADWISE_ENGINE_BINARY selects the binary, else engine/bin/loadwise-engine[.exe].
 import { spawn, spawnSync } from 'node:child_process';
@@ -64,8 +64,11 @@ function hello(binary) {
 function selectedRules(ported, options) {
   const wanted = new Set(options.rules);
   for (const unit of options.units) {
-    if (!ported.units[unit])
-      throw new Error(`The engine has no ported unit ${unit}. Ported: ${Object.keys(ported.units)}`);
+    // hello leaves `units` out when no entry is registered, and lists only units that register one.
+    if (!ported.units?.[unit])
+      throw new Error(
+        `The engine has no entry of unit ${unit} (a helper unit registers none and has no goldens of its own). Units with entries: ${Object.keys(ported.units ?? {})}`,
+      );
     for (const ruleId of ported.units[unit]) wanted.add(ruleId);
   }
   const rules = options.rules.length || options.units.length ? [...wanted] : ported.rules;
@@ -89,11 +92,15 @@ function selectGoldens(root, rules, limit) {
   return files;
 }
 
-/** What the Go runner needs of a golden: no library lists, and of each expected finding only what decides support. */
+/**
+ * What the Go runner needs of a golden: no library lists, and of each expected finding only what decides support and
+ * the pillar Node's rule registry files its rule under.
+ */
 function runnerInput(golden) {
   const { config } = golden;
   return {
-    checker: golden.checker,
+    // The analyzer that ran: the performance analyzer also reports rules filed under reliability.
+    checker: golden.analyzerChecker ?? golden.checker,
     entry: golden.entry,
     compiler: golden.compiler,
     policy: golden.policy,
@@ -113,7 +120,12 @@ function runnerInput(golden) {
     files: golden.files,
     virtualFiles: golden.virtualFiles,
     scriptKind: golden.scriptKind,
-    expected: golden.expected.map((finding) => ({ ruleId: finding.ruleId, ...('fix' in finding && { fix: true }) })),
+    expected: golden.expected.map(({ ruleId, file, pillar, ...rest }) => ({
+      ruleId,
+      file,
+      pillar,
+      ...('fix' in rest && { fix: true }),
+    })),
   };
 }
 
@@ -191,7 +203,10 @@ function judge(golden, reply, portedRules) {
   if (reply.status === 'error') return { status: 'fail', kind: 'engine error', detail: reply.reason.split('\n')[0] };
   const expected = golden.expected.filter((finding) => portedRules.has(finding.ruleId));
   const difference = compare(expected, reply.findings);
-  return difference ? { status: 'fail', ...difference } : { status: 'pass' };
+  if (!difference) return { status: 'pass' };
+  // The engine's note says where its replay departs from the recorded test, which can be the whole difference.
+  const detail = reply.note ? `${difference.detail}\n    note: ${reply.note}` : difference.detail;
+  return { status: 'fail', ...difference, detail };
 }
 
 function tally(results, rules) {

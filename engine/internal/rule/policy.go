@@ -53,6 +53,13 @@ func (p *Policy) Has(key string) bool {
 	return ok && string(raw) != "null"
 }
 
+// Decode reads a value of the policy data into target, as encoding/json does, and reports whether the policy carries
+// the key with a value other than null that fits. A rule reads a structured policy value (prismaScopes,
+// parallelReads) into a type of its own this way.
+func (p *Policy) Decode(key string, target any) bool {
+	return p.Has(key) && json.Unmarshal(p.Data[key], target) == nil
+}
+
 // ProjectDirectory is policy.projectDirectory.
 func (p *Policy) ProjectDirectory() string {
 	return p.String("projectDirectory")

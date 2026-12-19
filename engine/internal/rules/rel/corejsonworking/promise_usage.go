@@ -1,0 +1,748 @@
+// Port of lib/reliability/promise-usage.ts.
+
+package corejsonworking
+
+import (
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/relcore"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+// nativeArrayPredicateMember returns the receiver and method name, or nil where the TS returns undefined.
+type arrayPredicateMember struct {
+	receiver *ast.Node
+	name     string
+}
+
+func nativeArrayPredicateMember(call *ast.Node, typeChecker *checker.Checker) *arrayPredicateMember {
+	member := expressionOf(call)
+	if !ast.IsPropertyAccessExpression(member) && !ast.IsElementAccessExpression(member) {
+		return nil
+	}
+	name, hasName := coresyntaxast.StaticMemberName(member)
+	if !hasName || name == "" || !predicates[name] || !collections.IsStandardArrayCall(call, typeChecker) {
+		return nil
+	}
+	// A custom type can borrow a library call signature through an indexed access type.
+	receiver := typeChecker.GetTypeAtLocation(expressionOf(member))
+	types := []*checker.Type{receiver}
+	if receiver.IsUnion() {
+		types = receiver.Types()
+	}
+	if len(types) == 0 {
+		return nil
+	}
+	for _, candidate := range types {
+		if !typeChecker.IsArrayType(candidate) && !checker.IsTupleType(candidate) {
+			return nil
+		}
+	}
+	return &arrayPredicateMember{receiver: expressionOf(member), name: name}
+}
+
+func declaredAsync(predicate *ast.Node, typeChecker *checker.Checker) bool {
+	if isAsyncFunction(predicate) {
+		return true
+	}
+	if !ast.IsIdentifier(predicate) {
+		return false
+	}
+	initializer := sharedmisc.ConstInitializer(predicate, typeChecker)
+	if initializer != nil {
+		return isAsyncFunction(initializer)
+	}
+	var declaration *ast.Node
+	if symbol := typeChecker.GetSymbolAtLocation(predicate); symbol != nil {
+		declaration = symbol.ValueDeclaration
+	}
+	return declaration != nil && ast.IsFunctionDeclaration(declaration) && isAsyncFunction(declaration)
+}
+
+// asyncArrayPredicate returns nil where the TS returns undefined.
+func asyncArrayPredicate(call *ast.Node, typeChecker *checker.Checker, getWrites getSourceWrites, strictNullChecks bool) *ast.Node {
+	predicate := unwrapped(argumentAt(call, 0))
+	if predicate == nil || ast.IsSpreadElement(predicate) {
+		return nil
+	}
+	// Without strictNullChecks an optional `Promise<T> | undefined` field reads as `Promise<T>`, so
+	// only an async function proves that every call returns a promise.
+	if !strictNullChecks && !declaredAsync(predicate, typeChecker) {
+		return nil
+	}
+	member := nativeArrayPredicateMember(call, typeChecker)
+	if member == nil {
+		return nil
+	}
+	signatures := typeChecker.GetCallSignatures(typeChecker.GetTypeAtLocation(predicate))
+	if len(signatures) == 0 {
+		return nil
+	}
+	for _, signature := range signatures {
+		if !coresyntaxast.IsThenableType(typeChecker.GetReturnTypeOfSignature(signature), typeChecker) {
+			return nil
+		}
+	}
+	writes := getWrites(ast.GetSourceFileOfNode(call)).arrayMembers
+	var key *arrayMemberKey
+	if len(writes) > 0 {
+		key = arrayMemberIdentity(member.receiver, member.name, typeChecker)
+	}
+	if key == nil || !writes[key.receiver][key.path] {
+		return predicate
+	}
+	return nil
+}
+
+func isAsyncFunction(node *ast.Node) bool {
+	if !ast.IsArrowFunction(node) && !ast.IsFunctionDeclaration(node) && !ast.IsFunctionExpression(node) {
+		return false
+	}
+	// Calling an async generator returns an iterator rather than the promise this rule diagnoses.
+	hasAsterisk := (ast.IsFunctionDeclaration(node) && node.AsFunctionDeclaration().AsteriskToken != nil) ||
+		(ast.IsFunctionExpression(node) && node.AsFunctionExpression().AsteriskToken != nil)
+	return !hasAsterisk && ast.GetCombinedModifierFlags(node)&ast.ModifierFlagsAsync != 0
+}
+
+// An executor is an ArrowFunction, FunctionDeclaration or FunctionExpression node.
+func asyncExecutor(executor *ast.Node, typeChecker *checker.Checker, getWrites getSourceWrites) *ast.Node {
+	definition := executor
+	if ast.IsIdentifier(executor) {
+		initializer := sharedmisc.ConstInitializer(executor, typeChecker)
+		if initializer != nil {
+			definition = initializer
+		} else {
+			binding := typeChecker.GetSymbolAtLocation(executor)
+			var declaration *ast.Node
+			if binding != nil {
+				declaration = binding.ValueDeclaration
+			}
+			if binding == nil ||
+				declaration == nil ||
+				!ast.IsFunctionDeclaration(declaration) ||
+				declaration.Body() == nil ||
+				!isAsyncFunction(declaration) {
+				return nil
+			}
+			if getWrites(ast.GetSourceFileOfNode(declaration)).bindings[binding] {
+				return nil
+			}
+			return declaration
+		}
+	}
+	if (ast.IsArrowFunction(definition) || ast.IsFunctionExpression(definition)) && isAsyncFunction(definition) {
+		return definition
+	}
+	return nil
+}
+
+func containsAwait(node *ast.Node) bool {
+	pending := []*ast.Node{node}
+	for len(pending) > 0 {
+		child := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if ast.IsAwaitExpression(child) || (ast.IsForOfStatement(child) && child.AsForInOrOfStatement().AwaitModifier != nil) {
+			return true
+		}
+		if !ast.IsFunctionLike(child) {
+			tsx.ForEachChild(child, func(nested *ast.Node) {
+				pending = append(pending, nested)
+			})
+		}
+	}
+	return false
+}
+
+func isCallTo(expression *ast.Node, binding *ast.Symbol, typeChecker *checker.Checker) bool {
+	call := unwrapped(expression)
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	callee := unwrapped(call.Expression())
+	return ast.IsIdentifier(callee) && typeChecker.GetSymbolAtLocation(callee) == binding
+}
+
+func bindingCall(statement *ast.Node, binding *ast.Symbol, typeChecker *checker.Checker) *ast.Node {
+	var expression *ast.Node
+	if ast.IsExpressionStatement(statement) || ast.IsReturnStatement(statement) {
+		expression = statement.Expression()
+	}
+	call := unwrapped(expression)
+	if call != nil && ast.IsCallExpression(call) && isCallTo(call, binding, typeChecker) {
+		return call
+	}
+	return nil
+}
+
+// Every path must reach the reject call before any other statement that could throw first. Returns the expressions
+// evaluated on the way there (branch conditions and reject arguments), which can still fail before reject runs; the
+// second result is false where the TS returns undefined.
+func rejectsFirst(statements []*ast.Node, binding *ast.Symbol, typeChecker *checker.Checker) ([]*ast.Node, bool) {
+	pending := [][]*ast.Node{statements}
+	evaluated := []*ast.Node{}
+	for len(pending) > 0 {
+		branch := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		settles := false
+		for _, statement := range branch {
+			call := bindingCall(statement, binding, typeChecker)
+			if call != nil {
+				evaluated = append(evaluated, tsx.Arguments(call)...)
+				settles = true
+				break
+			}
+			if ast.IsBlock(statement) {
+				pending = append(pending, tsx.Statements(statement))
+				settles = true
+				break
+			}
+			if !ast.IsIfStatement(statement) {
+				return nil, false
+			}
+			evaluated = append(evaluated, statement.Expression())
+			pending = append(pending, []*ast.Node{statement.AsIfStatement().ThenStatement})
+			if statement.AsIfStatement().ElseStatement != nil {
+				pending = append(pending, []*ast.Node{statement.AsIfStatement().ElseStatement})
+				settles = true
+				break
+			}
+		}
+		if !settles {
+			return nil, false
+		}
+	}
+	return evaluated, true
+}
+
+func executorParameter(executor *ast.Node, index int, typeChecker *checker.Checker) *ast.Symbol {
+	parameters := tsx.Parameters(executor)
+	if index >= len(parameters) {
+		return nil
+	}
+	parameter := parameters[index]
+	if parameter.AsParameterDeclaration().DotDotDotToken != nil || !ast.IsIdentifier(parameter.Name()) {
+		return nil
+	}
+	return typeChecker.GetSymbolAtLocation(parameter.Name())
+}
+
+type failureScan struct {
+	checker      *checker.Checker
+	writes       *sourceWrites
+	resolve      *ast.Symbol
+	reject       *ast.Symbol
+	raceFallback bool
+}
+
+func returnsThenable(expression *ast.Node, typeChecker *checker.Checker) bool {
+	value := unwrapped(expression)
+	if ast.IsAwaitExpression(value) {
+		return false
+	}
+	valueType := typeChecker.GetTypeAtLocation(value)
+	members := []*checker.Type{valueType}
+	if valueType.IsUnion() {
+		members = valueType.Types()
+	}
+	for _, member := range members {
+		if coresyntaxast.IsThenableType(member, typeChecker) {
+			return true
+		}
+	}
+	return false
+}
+
+func failureLocation(node *ast.Node, executor *ast.Node) string {
+	for current := node; current != executor && tsx.Parent(current) != nil; current = tsx.Parent(current) {
+		parent := tsx.Parent(current)
+		if ast.IsTryStatement(parent) && parent.AsTryStatement().FinallyBlock == current {
+			return "finally"
+		}
+	}
+	return "pending"
+}
+
+type failureEntry struct {
+	node           *ast.Node
+	catchesFailure bool
+	settled        bool
+}
+
+// The async executor adopts a returned thenable after leaving local try/catch. It can also reject after its catch
+// settles the outer promise. Those rejections remain unhandled, even though they cannot strand callers. The result is
+// "pending", "settled", "finally" or "" for undefined.
+func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
+	body := executor.Body()
+	if body == nil {
+		return ""
+	}
+	if !ast.IsBlock(body) && returnsThenable(body, scan.checker) {
+		return "pending"
+	}
+	pending := []failureEntry{{node: body}}
+	afterSettlement := false
+	for len(pending) > 0 {
+		entry := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		node, catchesFailure, settled := entry.node, entry.catchesFailure, entry.settled
+		if ast.IsFunctionLike(node) {
+			continue
+		}
+		adopts := ast.IsReturnStatement(node) && node.Expression() != nil && returnsThenable(node.Expression(), scan.checker)
+		raises := !catchesFailure &&
+			(ast.IsThrowStatement(node) ||
+				(ast.IsForOfStatement(node) && node.AsForInOrOfStatement().AwaitModifier != nil) ||
+				(ast.IsAwaitExpression(node) && !relcore.AwaitsPlainDelay(node, scan.checker)))
+		if adopts || raises {
+			if !settled {
+				return failureLocation(node, executor)
+			}
+			afterSettlement = true
+		}
+		var evaluated []*ast.Node
+		evaluatedKnown := false
+		isTry := ast.IsTryStatement(node)
+		var catchClause *ast.Node
+		if isTry {
+			catchClause = node.AsTryStatement().CatchClause
+			evaluated, evaluatedKnown = forwardsToReject(node, scan)
+		}
+		if !isTry || catchClause == nil || !evaluatedKnown {
+			tsx.ForEachChild(node, func(child *ast.Node) {
+				pending = append(pending, failureEntry{node: child, catchesFailure: catchesFailure, settled: settled})
+			})
+			continue
+		}
+		pending = append(pending, failureEntry{node: node.AsTryStatement().TryBlock, catchesFailure: true, settled: settled})
+		settles := true
+		for _, expression := range evaluated {
+			if !relcore.EvaluatesSafely(expression, scan.checker) {
+				settles = false
+				break
+			}
+		}
+		pending = append(pending, failureEntry{node: catchClause.AsCatchClause().Block, catchesFailure: catchesFailure, settled: settled || settles})
+		// On a successful try path a finally can still fail before a subsequent resolve.
+		if node.AsTryStatement().FinallyBlock != nil {
+			pending = append(pending, failureEntry{node: node.AsTryStatement().FinallyBlock, catchesFailure: catchesFailure, settled: settled})
+		}
+	}
+	if afterSettlement {
+		return "settled"
+	}
+	return ""
+}
+
+// A catch that calls reject first settles the outer promise on every failure in its try block, including from
+// inside a loop, and anything the catch does afterwards runs once callers are already settled. An await before
+// that call can fail first, so it does not forward; the returned expressions still run synchronously before it.
+func forwardsToReject(tryStatement *ast.Node, scan *failureScan) ([]*ast.Node, bool) {
+	catchClause := tryStatement.AsTryStatement().CatchClause
+	if catchClause == nil || scan.reject == nil {
+		return nil, false
+	}
+	if declaration := catchClause.AsCatchClause().VariableDeclaration; declaration != nil && !ast.IsIdentifier(declaration.Name()) {
+		return nil, false
+	}
+	evaluated, known := rejectsFirst(tsx.Statements(catchClause.AsCatchClause().Block), scan.reject, scan.checker)
+	if !known {
+		return nil, false
+	}
+	for _, expression := range evaluated {
+		if containsAwait(expression) {
+			return nil, false
+		}
+	}
+	return evaluated, true
+}
+
+func newFailureScan(executor *ast.Node, typeChecker *checker.Checker, writes *sourceWrites) *failureScan {
+	originalParameter := func(index int) *ast.Symbol {
+		binding := executorParameter(executor, index, typeChecker)
+		if binding != nil && !writes.bindings[binding] {
+			return binding
+		}
+		return nil
+	}
+	return &failureScan{
+		checker: typeChecker,
+		writes:  writes,
+		resolve: originalParameter(0),
+		reject:  originalParameter(1),
+	}
+}
+
+func settlesSafely(expression *ast.Node, scan *failureScan) bool {
+	call := unwrapped(expression)
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	for _, argument := range tsx.Arguments(call) {
+		if !relcore.EvaluatesSafely(argument, scan.checker) {
+			return false
+		}
+	}
+	for _, binding := range []*ast.Symbol{scan.resolve, scan.reject} {
+		if binding != nil && isCallTo(call, binding, scan.checker) {
+			return true
+		}
+	}
+	return false
+}
+
+// Proves a statement cannot raise anything the outer promise would miss: it only settles with values that cannot
+// throw, sits in a try whose catch rejects first, or nests such statements under safe conditions.
+func forwardsEveryFailure(body *ast.Node, scan *failureScan) bool {
+	pending := []*ast.Node{body}
+	safe := func(expression *ast.Node) bool { return relcore.EvaluatesSafely(expression, scan.checker) }
+	for len(pending) > 0 {
+		node := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if ast.IsEmptyStatement(node) {
+			continue
+		}
+		if ast.IsBlock(node) {
+			pending = append(pending, tsx.Statements(node)...)
+		} else if ast.IsExpressionStatement(node) || ast.IsReturnStatement(node) {
+			if node.Expression() != nil && !settlesSafely(node.Expression(), scan) {
+				return false
+			}
+		} else if ast.IsIfStatement(node) {
+			if !safe(node.Expression()) {
+				return false
+			}
+			pending = append(pending, node.AsIfStatement().ThenStatement)
+			if node.AsIfStatement().ElseStatement != nil {
+				pending = append(pending, node.AsIfStatement().ElseStatement)
+			}
+		} else if ast.IsTryStatement(node) {
+			evaluated, known := forwardsToReject(node, scan)
+			if !known {
+				return false
+			}
+			for _, expression := range evaluated {
+				if !safe(expression) {
+					return false
+				}
+			}
+			if node.AsTryStatement().FinallyBlock != nil {
+				pending = append(pending, node.AsTryStatement().FinallyBlock)
+			}
+		} else {
+			return false
+		}
+	}
+	return true
+}
+
+func executorParametersAreSafe(executor *ast.Node, typeChecker *checker.Checker) bool {
+	const constructorArgumentCount = 2
+	// Promise supplies resolve and reject. Destructuring can fail before the body begins, and later defaults do run.
+	for index, parameter := range tsx.Parameters(executor) {
+		if !ast.IsIdentifier(parameter.Name()) {
+			return false
+		}
+		if index >= constructorArgumentCount && parameter.Initializer() != nil && !relcore.PrimitiveValue(parameter.Initializer(), typeChecker) {
+			return false
+		}
+	}
+	return true
+}
+
+func executorForwardsEveryFailure(executor *ast.Node, scan *failureScan) bool {
+	body := executor.Body()
+	if body == nil {
+		return true
+	}
+	if !executorParametersAreSafe(executor, scan.checker) {
+		return false
+	}
+	if ast.IsBlock(body) {
+		return forwardsEveryFailure(body, scan)
+	}
+	return settlesSafely(body, scan)
+}
+
+func definitelySettles(expression *ast.Node, scan *failureScan) bool {
+	call := unwrapped(expression)
+	if call == nil || !ast.IsCallExpression(call) || !settlesSafely(call, scan) {
+		return false
+	}
+	if scan.reject != nil && isCallTo(call, scan.reject, scan.checker) {
+		return true
+	}
+	value := unwrapped(argumentAt(call, 0))
+	if value == nil || relcore.PrimitiveValue(value, scan.checker) {
+		return true
+	}
+	if !scan.raceFallback || !typedRacePayload(value, scan.checker) {
+		return false
+	}
+	binding := scan.checker.GetSymbolAtLocation(value)
+	return binding != nil && !scan.writes.thenTargets[binding] && !scan.writes.bindings[binding]
+}
+
+func timerSettles(expression *ast.Node, scan *failureScan) bool {
+	if scan.writes.timerWritten {
+		return false
+	}
+	call := unwrapped(expression)
+	if call == nil ||
+		!ast.IsCallExpression(call) ||
+		len(tsx.Arguments(call)) > 2 ||
+		!coresyntaxast.IsUnshadowedGlobal(unwrapped(call.Expression()), "setTimeout", scan.checker) ||
+		!relcore.SafeTimerDelay(argumentAt(call, 1), scan.checker) {
+		return false
+	}
+	callback := unwrapped(argumentAt(call, 0))
+	// Invoking a generator only creates its iterator. The timer never advances it to resolve or reject.
+	if callback == nil ||
+		!(ast.IsArrowFunction(callback) || (ast.IsFunctionExpression(callback) && callback.AsFunctionExpression().AsteriskToken == nil)) ||
+		len(tsx.Parameters(callback)) > 0 {
+		return false
+	}
+	body := callback.Body()
+	if !ast.IsBlock(body) {
+		return definitelySettles(body, scan)
+	}
+	var first *ast.Node
+	for _, statement := range tsx.Statements(body) {
+		if !ast.IsEmptyStatement(statement) {
+			first = statement
+			break
+		}
+	}
+	return definitelySettles(immediateExpression(first), scan)
+}
+
+func immediateExpression(statement *ast.Node) *ast.Node {
+	if statement != nil && (ast.IsExpressionStatement(statement) || ast.IsReturnStatement(statement)) {
+		return statement.Expression()
+	}
+	return nil
+}
+
+func timerSurvivesFailure(name *ast.Node, statements []*ast.Node, scan *failureScan) bool {
+	binding := scan.checker.GetSymbolAtLocation(name)
+	if binding == nil {
+		return false
+	}
+	safeClears := map[*ast.Node]bool{}
+	for index, statement := range statements {
+		if !ast.IsExpressionStatement(statement) {
+			continue
+		}
+		call := unwrapped(statement.Expression())
+		if !ast.IsCallExpression(call) ||
+			len(tsx.Arguments(call)) != 1 ||
+			!coresyntaxast.IsUnshadowedGlobal(unwrapped(call.Expression()), "clearTimeout", scan.checker) {
+			continue
+		}
+		handle := unwrapped(tsx.Arguments(call)[0])
+		// A cancellation reached through normal control flow can safely precede its settlement.
+		var following *ast.Node
+		if index+1 < len(statements) {
+			following = statements[index+1]
+		}
+		if ast.IsIdentifier(handle) && definitelySettles(immediateExpression(following), scan) {
+			safeClears[handle] = true
+		}
+	}
+	for _, statement := range statements {
+		handleEscapes := false
+		relmisc.WalkNodes(statement, func(node *ast.Node) bool {
+			if !ast.IsIdentifier(node) || safeClears[node] || scan.checker.GetSymbolAtLocation(node) != binding {
+				return false
+			}
+			handleEscapes = true
+			return true
+		}, nil)
+		if handleEscapes {
+			return false
+		}
+	}
+	return true
+}
+
+// A declaration whose values cannot throw, so it cannot stop the timer from being armed.
+func isInertSetup(statement *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsVariableStatement(statement) || statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsUsing != 0 {
+		return false
+	}
+	for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+		if !ast.IsIdentifier(declaration.Name()) {
+			return false
+		}
+		if initializer := declaration.Initializer(); initializer != nil && !relcore.EvaluatesSafely(initializer, typeChecker) {
+			return false
+		}
+	}
+	return true
+}
+
+// Require the first executable statement after any inert setup to register the fallback. No callback or earlier code can
+// fail before it is armed, and a statement on a rejection path cannot cancel it without settling.
+func armsSettlingTimer(executor *ast.Node, scan *failureScan) bool {
+	body := executor.Body()
+	if body == nil || !ast.IsBlock(body) || !executorParametersAreSafe(executor, scan.checker) {
+		return false
+	}
+	statements := []*ast.Node{}
+	for _, statement := range tsx.Statements(body) {
+		if !ast.IsEmptyStatement(statement) {
+			statements = append(statements, statement)
+		}
+	}
+	firstTimerIndex := -1
+	for index, statement := range statements {
+		if !isInertSetup(statement, scan.checker) {
+			firstTimerIndex = index
+			break
+		}
+	}
+	if firstTimerIndex < 0 {
+		return false
+	}
+	first, remaining := statements[firstTimerIndex], statements[firstTimerIndex+1:]
+	if ast.IsExpressionStatement(first) {
+		return timerSettles(first.Expression(), scan)
+	}
+	if !ast.IsVariableStatement(first) {
+		return false
+	}
+	declarations := first.AsVariableStatement().DeclarationList
+	if len(declarations.AsVariableDeclarationList().Declarations.Nodes) != 1 || declarations.Flags&ast.NodeFlagsUsing != 0 {
+		return false
+	}
+	declaration := declarations.AsVariableDeclarationList().Declarations.Nodes[0]
+	return ast.IsIdentifier(declaration.Name()) &&
+		timerSettles(declaration.Initializer(), scan) &&
+		timerSurvivesFailure(declaration.Name(), remaining, scan)
+}
+
+type ignoredExecutor struct {
+	executor         *ast.Node
+	failureInFinally bool
+	contextualReason string
+}
+
+func racesTimeout(node *ast.Node, typeChecker *checker.Checker, writes *sourceWrites) bool {
+	if writes.raceWritten {
+		return false
+	}
+	fallback := raceTimeoutExecutor(node, typeChecker)
+	if fallback == nil || !executorParametersAreSafe(fallback, typeChecker) {
+		return false
+	}
+	scan := newFailureScan(fallback, typeChecker, writes)
+	scan.raceFallback = true
+	if ast.IsBlock(fallback.Body()) {
+		return armsSettlingTimer(fallback, scan)
+	}
+	return timerSettles(fallback.Body(), scan)
+}
+
+func ignoredAsyncExecutor(node *ast.Node, typeChecker *checker.Checker, getWrites getSourceWrites) *ignoredExecutor {
+	executor := unwrapped(firstArgument(node))
+	constructor := unwrapped(node.Expression())
+	if executor == nil || !coresyntaxast.IsUnshadowedGlobal(constructor, "Promise", typeChecker) {
+		return nil
+	}
+	resolved := typeChecker.GetResolvedSignature(node)
+	if resolved == nil || resolved.Declaration() == nil {
+		return nil
+	}
+	declaration := resolved.Declaration()
+	if !(ast.IsInterfaceDeclaration(declaration.Parent) &&
+		declaration.Parent.Name().Text() == "PromiseConstructor" &&
+		rule.IsDefaultLibrary(typeChecker, ast.GetSourceFileOfNode(declaration))) {
+		return nil
+	}
+	definition := asyncExecutor(executor, typeChecker, getWrites)
+	if definition == nil {
+		return nil
+	}
+	writes := getWrites(ast.GetSourceFileOfNode(node))
+	binding := typeChecker.GetSymbolAtLocation(constructor)
+	if writes.globalPromiseProperty || (binding != nil && writes.bindings[binding]) {
+		return nil
+	}
+	scan := newFailureScan(definition, typeChecker, getWrites(ast.GetSourceFileOfNode(definition)))
+	failure := classifyEscapingFailure(definition, scan)
+	if failure == "settled" {
+		return &ignoredExecutor{
+			executor:         executor,
+			contextualReason: "A failure after callers are settled can still reject the ignored executor promise.",
+		}
+	}
+	if failure == "" {
+		if executorForwardsEveryFailure(definition, scan) {
+			return nil
+		}
+		return &ignoredExecutor{
+			executor:         executor,
+			contextualReason: "The executor has no unforwarded await or throw, so only an unexpected synchronous error would be lost.",
+		}
+	}
+	if racesTimeout(node, typeChecker, writes) {
+		return &ignoredExecutor{
+			executor:         executor,
+			contextualReason: "Only Promise.race consumes this promise. A separate timer provides a fallback unless it adopts a pending thenable. An executor rejection is still unhandled.",
+		}
+	}
+	if !armsSettlingTimer(definition, scan) {
+		return &ignoredExecutor{executor: executor, failureInFinally: failure == "finally"}
+	}
+	return &ignoredExecutor{
+		executor:         executor,
+		contextualReason: "A timer armed before the first await settles the outer promise, so callers cannot stay pending. A failure in the awaited work is still an unhandled rejection.",
+	}
+}
+
+// strictNullChecks is read from context.StrictNullChecks() by the caller in TS; the parameter is kept for the final
+// signature of the TS function.
+func CheckPromiseUsage(context *rule.Context, file string, strictNullChecks bool) []*rule.Finding {
+	sourceFile := context.File
+	typeChecker := context.Checker
+	if coreresource.IsVendoredOrGenerated(sourceFile, file) {
+		return []*rule.Finding{}
+	}
+	findings := []*rule.Finding{}
+	getWrites := sourceWriteLookup(typeChecker)
+	relmisc.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) bool {
+		if ast.IsCallExpression(node) {
+			predicate := asyncArrayPredicate(node, typeChecker, getWrites, strictNullChecks)
+			if predicate != nil {
+				findings = append(findings, coreresource.FindingAt(
+					sourceFile,
+					file,
+					predicate,
+					"async-array-predicate",
+					"This array method tests each result immediately. A promise object is truthy even when it fulfills with false.",
+				))
+			}
+		} else if ast.IsNewExpression(node) {
+			ignored := ignoredAsyncExecutor(node, typeChecker, getWrites)
+			if ignored == nil {
+				return false
+			}
+			message := "The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending."
+			if ignored.failureInFinally {
+				message = "A failure in finally can reject the ignored executor promise. That rejection can go unhandled even if a separate callback settles the outer promise. Handle cleanup failures explicitly."
+			}
+			finding := coreresource.FindingAt(sourceFile, file, ignored.executor, "async-promise-executor", message)
+			if ignored.contextualReason != "" {
+				finding.Set("contextualReason", ignored.contextualReason)
+			}
+			findings = append(findings, finding)
+		}
+		return false
+	}, nil)
+	return findings
+}

@@ -1,0 +1,244 @@
+// Port of lib/maintainability/quality/modern-node-callbacks.ts.
+package architecturequalitydata
+
+import (
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+// Callback APIs with a promise form, keyed by module. `fs.exists` is left to deprecated-node-api.
+// child_process `exec`/`execFile` are left out: callers often use the callback to read output of a
+// failed command, which the promisified form only gives through the rejection.
+var callbackMembers = map[string]map[string]bool{
+	"fs": {
+		"access": true, "appendFile": true, "chmod": true, "chown": true, "copyFile": true, "cp": true, "lstat": true,
+		"mkdir": true, "mkdtemp": true, "readFile": true, "readdir": true, "readlink": true, "realpath": true,
+		"rename": true, "rm": true, "rmdir": true, "stat": true, "symlink": true, "truncate": true, "unlink": true,
+		"utimes": true, "writeFile": true,
+	},
+	"dns": {
+		"lookup": true, "resolve": true, "resolve4": true, "resolve6": true, "resolveCname": true, "resolveMx": true,
+		"resolveNs": true, "resolveSrv": true, "resolveTxt": true, "reverse": true,
+	},
+	"crypto": {"generateKeyPair": true, "pbkdf2": true, "randomBytes": true, "scrypt": true},
+	"zlib": {
+		"brotliCompress": true, "brotliDecompress": true, "deflate": true, "deflateRaw": true, "gunzip": true,
+		"gzip": true, "inflate": true, "unzip": true,
+	},
+}
+
+var promiseModuleFor = map[string]string{"fs": "node:fs/promises", "dns": "node:dns/promises"}
+
+// A file that names none of the modules as a string cannot import them.
+var (
+	watchedModuleLiteral = jsre.MustCompile("['\"`](?:node:)?(?:fs|dns|crypto|zlib)['\"`]", "")
+	watchedModule        = jsre.MustCompile(`^(?:node:)?(?:fs|dns|crypto|zlib)$`, "")
+)
+
+// watchedMemberNames is the union of the member sets of callbackMembers (a pure membership test).
+func watchedMemberNames(name string) bool {
+	for _, members := range callbackMembers {
+		if members[name] {
+			return true
+		}
+	}
+	return false
+}
+
+func isWatchedSpecifier(node *ast.Node) bool {
+	return node != nil && ast.IsStringLiteralLike(node) && watchedModule.Test(node.Text())
+}
+
+func requiresWatchedModule(node *ast.Node) bool {
+	if ast.IsCallExpression(node) && ast.IsIdentifier(node.Expression()) && node.Expression().Text() == "require" {
+		return isWatchedSpecifier(firstArgumentAt(tsx.Arguments(node), 0))
+	}
+	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return requiresWatchedModule(child) })
+}
+
+// Local names an import or require of a watched module binds in this file.
+func watchedBindingNames(sourceFile *ast.SourceFile) *jskit.Set[string] {
+	names := jskit.NewSet[string]()
+	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+		if ast.IsImportDeclaration(node) && isWatchedSpecifier(node.AsImportDeclaration().ModuleSpecifier) {
+			clause := node.AsImportDeclaration().ImportClause
+			if clause != nil && clause.Name() != nil {
+				names.Add(clause.Name().Text())
+			}
+			var named *ast.Node
+			if clause != nil {
+				named = clause.AsImportClause().NamedBindings
+			}
+			if named != nil && ast.IsNamespaceImport(named) {
+				names.Add(named.Name().Text())
+			}
+			if named != nil && ast.IsNamedImports(named) {
+				for _, element := range named.Elements() {
+					names.Add(element.Name().Text())
+				}
+			}
+		} else if ast.IsImportEqualsDeclaration(node) &&
+			ast.IsExternalModuleReference(node.AsImportEqualsDeclaration().ModuleReference) &&
+			isWatchedSpecifier(node.AsImportEqualsDeclaration().ModuleReference.Expression()) {
+			names.Add(node.Name().Text())
+		} else if ast.IsVariableDeclaration(node) && node.Initializer() != nil && requiresWatchedModule(node.Initializer()) {
+			for _, binding := range architecture.BindingNames(node.Name()) {
+				names.Add(binding.Text())
+			}
+		}
+	})
+	return names
+}
+
+// A cheap syntactic gate before building a type checker: `it('x', () => {})` names no watched API.
+func mayNameWatchedApi(callee *ast.Node, boundNames func() *jskit.Set[string]) bool {
+	target := sharedmisc.UnwrapExpression(callee)
+	if ast.IsPropertyAccessExpression(target) || ast.IsElementAccessExpression(target) {
+		member, found := coresyntaxast.StaticMemberName(target)
+		return found && watchedMemberNames(member)
+	}
+	return ast.IsIdentifier(target) && boundNames().Has(target.Text())
+}
+
+func messageFor(binding *model.ModuleBinding) string {
+	module := binding.Module
+	exported := *binding.Exported
+	var promiseForm string
+	if promiseModule, found := promiseModuleFor[module]; found {
+		promiseForm = "Import `" + exported + "` from `" + promiseModule + "` and `await` it"
+	} else {
+		promiseForm = "Wrap it once with `util.promisify(" + module + "." + exported + ")` and `await` the result"
+	}
+	return "`" + module + "." + exported + "()` is called with a callback, the older Node.js style. " + promiseForm +
+		" inside try/catch, so its errors follow the same path as the rest of the async code instead of a separate `err` argument."
+}
+
+func isFunctionLiteral(node *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(node)
+	return value != nil && (ast.IsArrowFunction(value) || ast.IsFunctionExpression(value))
+}
+
+func isPromiseExecutor(node *ast.Node) bool {
+	parent := tsx.Parent(node)
+	return ast.IsNewExpression(parent) && ast.IsIdentifier(parent.Expression()) && parent.Expression().Text() == "Promise"
+}
+
+func callsWithFirstArgument(node *ast.Node, callees *jskit.Set[string], firstArgument string) bool {
+	if ast.IsCallExpression(node) && ast.IsIdentifier(node.Expression()) && callees.Has(node.Expression().Text()) {
+		first := firstArgumentAt(tsx.Arguments(node), 0)
+		if first != nil && ast.IsIdentifier(first) && first.Text() == firstArgument {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool {
+		return callsWithFirstArgument(child, callees, firstArgument)
+	})
+}
+
+// The parameters of a function and the variables its body declares at the top, such as
+// `const callback = typeof options === 'function' ? options : maybeCallback`.
+func outerNames(outer *ast.Node) *jskit.Set[string] {
+	names := jskit.NewSet[string]()
+	for _, parameter := range tsx.Parameters(outer) {
+		for _, binding := range architecture.BindingNames(parameter.Name()) {
+			names.Add(binding.Text())
+		}
+	}
+	body := outer.Body()
+	if body != nil && ast.IsBlock(body) {
+		for _, statement := range tsx.Statements(body) {
+			if !ast.IsVariableStatement(statement) {
+				continue
+			}
+			for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+				for _, binding := range architecture.BindingNames(declaration.Name()) {
+					names.Add(binding.Text())
+				}
+			}
+		}
+	}
+	return names
+}
+
+// `function lookup(host, options, callback) { dns.lookup(host, options, (err, address) => callback(err, address)); }`
+// implements a callback API itself, such as an http agent's `lookup` hook, so the inner call cannot just be awaited.
+// Forwarding to a `new Promise` executor's `reject` is a hand-written promisify and stays reported.
+func forwardsErrorToOuterCallback(callback *ast.Node) bool {
+	literal := sharedmisc.UnwrapExpression(callback)
+	if literal == nil || (!ast.IsArrowFunction(literal) && !ast.IsFunctionExpression(literal)) {
+		return false
+	}
+	parameters := tsx.Parameters(literal)
+	if len(parameters) == 0 {
+		return false
+	}
+	errorName := parameters[0].Name()
+	outer := tsx.FindAncestor(tsx.Parent(literal), ast.IsFunctionLike)
+	if errorName == nil || !ast.IsIdentifier(errorName) || outer == nil || isPromiseExecutor(outer) {
+		return false
+	}
+	return callsWithFirstArgument(literal.Body(), outerNames(outer), errorName.Text())
+}
+
+// Only a call whose result is discarded, so nothing depends on what the callback form returns.
+func isCallbackCandidate(node *ast.Node) bool {
+	if !ast.IsCallExpression(node) || !ast.IsExpressionStatement(tsx.Parent(node)) {
+		return false
+	}
+	arguments := tsx.Arguments(node)
+	return len(arguments) >= 2 && isFunctionLiteral(arguments[len(arguments)-1])
+}
+
+// checkNodeCallbackApis takes isolatedChecker for `originalProgram(sourceFile).getTypeChecker()` (isolated-program.ts
+// stays in Node): it is called at most once, on the first candidate, as the TS builds its checker lazily. A nil
+// isolatedChecker, or one that returns nil, skips the rule: ImportedMember needs a checker.
+// TODO(F-scan-program): the isolated single-file program's checker must come from the scan.
+func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
+	if !watchedModuleLiteral.Test(sourceFile.Text()) {
+		return []*rule.Finding{}
+	}
+	findings := []*rule.Finding{}
+	var typeChecker *checker.Checker
+	checkerResolved := false
+	var boundNames *jskit.Set[string]
+	watchedNames := func() *jskit.Set[string] {
+		if boundNames == nil {
+			boundNames = watchedBindingNames(sourceFile)
+		}
+		return boundNames
+	}
+	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+		if !isCallbackCandidate(node) || !mayNameWatchedApi(node.Expression(), watchedNames) {
+			return
+		}
+		if !checkerResolved {
+			checkerResolved = true
+			if isolatedChecker != nil {
+				typeChecker = isolatedChecker()
+			}
+		}
+		if typeChecker == nil {
+			return
+		}
+		binding := coresyntaxast.ImportedMember(node.Expression(), typeChecker)
+		if binding == nil || binding.Exported == nil || *binding.Exported == "" || !callbackMembers[binding.Module][*binding.Exported] {
+			return
+		}
+		arguments := tsx.Arguments(node)
+		if forwardsErrorToOuterCallback(arguments[len(arguments)-1]) {
+			return
+		}
+		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
+		findings = append(findings, rule.NewFinding(file, line+1, character+1, "node-callback-api", messageFor(binding)))
+	})
+	return findings
+}

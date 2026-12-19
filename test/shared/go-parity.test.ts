@@ -124,3 +124,11 @@ test('a whole-run comparison reports stderr lines found in one engine only', () 
   assert.equal(comparison.exitEqual, true);
   assert.equal(comparison.stdoutEqual, true);
 });
+
+test('a whole-run comparison ignores the engine label and nothing else in stdout', () => {
+  const side = (stdout: string) => ({ stdout, stderr: '', exitCode: 0, report: { findings: [] } });
+  const report = (engine: string, scannedFiles: number) => JSON.stringify({ scannedFiles, findings: [], engine });
+  assert.equal(compareRuns(side(report('js', 3)), side(report('go', 3))).stdoutEqual, true);
+  assert.equal(compareRuns(side(report('js', 3)), side(report('go', 4))).stdoutEqual, false);
+  assert.equal(compareRuns(side('not json js'), side('not json go')).stdoutEqual, false);
+});

@@ -75,6 +75,8 @@ func standaloneOptions(job *protocol.Job) *core.CompilerOptions {
 		CheckJs:      core.TSFalse,
 		SkipLibCheck: core.TSTrue,
 		Jsx:          core.JsxEmitPreserve,
+		// analysisOptions, which the planner adds to every program's settings.
+		NoEmit: core.TSTrue,
 	}
 	if plannedFlag(job, "strictNullChecks") {
 		options.StrictNullChecks = core.TSTrue
@@ -83,12 +85,14 @@ func standaloneOptions(job *protocol.Job) *core.CompilerOptions {
 }
 
 // applyPlannedSettings carries over what the planner changes after it parsed the config: the JSX fallback of a config
-// whose base is not installed (optionsWithFallbackJsx) and analysisOptions. The emit-only options the planner deletes
-// (withoutEmitOptions) have no effect here, since nothing is emitted and no option diagnostic stops the scan.
+// whose base is not installed (optionsWithFallbackJsx), the emit-only options it deletes so that their checks cannot
+// stop the scan (withoutEmitOptions) and analysisOptions. A `baseUrl` becomes the `paths` TypeScript 6 resolves it as.
 func applyPlannedSettings(job *protocol.Job, options *core.CompilerOptions) {
 	if jsx, ok := plannedNumber(job, "jsx"); ok && options.Jsx == core.JsxEmitNone {
 		options.Jsx = core.JsxEmit(jsx)
 	}
+	withoutEmitOptions(options)
+	withoutBaseUrl(options)
 	options.NoEmit = core.TSTrue
 }
 
@@ -147,7 +151,6 @@ func (s *scanRun) load(job *protocol.Job) (*loadedProgram, error) {
 	loaded.bindMs = milliseconds(time.Since(bindStart))
 
 	typeChecker, release := program.GetTypeChecker(context.Background())
-	loaded.release = release
 	loaded.program = &rule.Program{
 		Scan:    s.scan,
 		TS:      program,
@@ -155,6 +158,12 @@ func (s *scanRun) load(job *protocol.Job) (*loadedProgram, error) {
 		Options: program.Options(),
 		FS:      fileSystem,
 		Index:   job.Index,
+	}
+	fileSystem.program = loaded.program
+	untrack := loaded.program.Track()
+	loaded.release = func() {
+		untrack()
+		release()
 	}
 	return loaded, nil
 }

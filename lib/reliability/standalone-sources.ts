@@ -11,7 +11,8 @@ import { fileKey } from '../shared/system/file-key.js';
 import { isGeneratedPath, isVendoredMinified } from '../shared/analysis/execution-context.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { checkSwallowedErrors, swallowedErrorApplies } from './swallowed-errors.js';
-import { recordUnparsedFile } from '../shared/reporting/flow-skips.js';
+import { recordUnparsedFile, unparsedFileNote } from '../shared/reporting/flow-skips.js';
+import { checkStandaloneInGoEngine, plannedScanEngine, type StandaloneCheck } from '../performance/engine/go-engine.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import { errorCode } from '../shared/system/error-code.js';
 import { readBoundedSourceBytes } from '../shared/system/component-source.js';
@@ -124,6 +125,22 @@ function checkStandaloneFile(absolute: string, skippedFiles: SkippedFile[]): Fin
   });
 }
 
+/** What checkStandaloneFile returns and records for a file the Go engine checked. */
+function engineFindings(absolute: string, check: StandaloneCheck, skippedFiles: SkippedFile[]): Finding[] {
+  // The engine leaves a source it cannot read as this module reads it (unreadable, over the size limit) to this module.
+  if (check.deferred) return checkStandaloneFile(absolute, skippedFiles);
+  const { unparsed } = check;
+  if (unparsed) {
+    const file = relativePosix(process.cwd(), absolute);
+    recordUnparsedFile(skippedFiles, absolute, unparsed.failures, (index) =>
+      unparsedFileNote(file, unparsed.reasons[index]),
+    );
+    return [];
+  }
+  for (const finding of check.findings) finding.file = absolute;
+  return check.findings;
+}
+
 type StandaloneCoverage = NonNullable<ScanResult['standaloneCoverage']>;
 
 export interface StandaloneOptions {
@@ -158,6 +175,14 @@ function standaloneFindings({
   const checked = new Set(excludedFiles.map((file) => standaloneKey(file)));
   for (const { file } of skippedFiles) checked.add(standaloneKey(file));
   const findings: Finding[] = [];
+  const count = (found: (skippedFiles: SkippedFile[]) => Finding[]): void => {
+    const previousSkips = skippedFiles.length;
+    findings.push(...found(skippedFiles));
+    if (skippedFiles.length === previousSkips) coverage.checked++;
+    else coverage.skipped++;
+  };
+  // The Go engine checks the files in one call, once all of them are listed.
+  const forEngine: string[] | undefined = plannedScanEngine() === 'go' ? [] : undefined;
   for (const root of roots) {
     for (const relative of filesIn(root)) {
       if (!implementationFile.test(relative)) continue;
@@ -169,11 +194,13 @@ function standaloneFindings({
         coverage.excluded++;
         continue;
       }
-      const previousSkips = skippedFiles.length;
-      findings.push(...checkStandaloneFile(absolute, skippedFiles));
-      if (skippedFiles.length === previousSkips) coverage.checked++;
-      else coverage.skipped++;
+      if (forEngine) forEngine.push(absolute);
+      else count((skipped) => checkStandaloneFile(absolute, skipped));
     }
+  }
+  if (forEngine?.length) {
+    const results = checkStandaloneInGoEngine(forEngine);
+    forEngine.forEach((absolute, index) => count((skipped) => engineFindings(absolute, results[index], skipped)));
   }
   return findings;
 }

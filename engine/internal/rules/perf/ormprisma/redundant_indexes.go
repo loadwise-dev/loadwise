@@ -1,0 +1,679 @@
+// Port of lib/performance/index-rules/redundant-indexes.ts.
+package ormprisma
+
+import (
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/schemadrizzle"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+const redundantIndexRuleID = "index-redundant-prefix"
+
+// Watch mode reuses an unchanged file's nodes, and the tables the schema readers
+// cache on them, across refreshes, so a process-wide set would hide the finding on the next one.
+type evaluatedIndexes struct {
+	tables      map[*model.SchemaTable]bool
+	baseClasses map[*ast.Node]bool
+}
+
+var evaluatedByContext = rule.NewKey[*evaluatedIndexes]("R-perf-orm-prisma.evaluatedByContext")
+
+// Per program: the redundant indexes entities inherit, grouped by the declaration they copy.
+var inheritedByProgram = rule.NewKey[[]*inheritedGroup]("R-perf-orm-prisma.inheritedByProgram")
+
+// How many inheriting entities a message names before it counts the rest.
+const namedEntityLimit = 3
+
+// One index key as the comparison reads it, whether it comes from a schema or from a migration.
+type comparableKey struct {
+	model.ParsedKey
+	direction string
+}
+
+// An index as the comparison reads it, whether it comes from a schema, a decorator or a migration.
+type comparableIndex struct {
+	name              string
+	keys              []comparableKey
+	unique, primary   bool
+	method, predicate string
+	// Indexes from helpers whose key order is not read are never compared.
+	unreadable bool
+	file       string
+	line       *int
+	source     string
+	constraint bool
+	table      string
+	at         int
+}
+
+type redundantIndex struct {
+	index, covering comparableIndex
+}
+
+type tableLabel struct {
+	name, dbName string
+	orm          model.SchemaOrm
+}
+
+type inheritedGroup struct {
+	file       string
+	line       int
+	inheritors []string
+	found      []inheritedRedundancy
+}
+
+type inheritedRedundancy struct {
+	redundantIndex
+	table *model.SchemaTable
+}
+
+type schemaIndexOptions struct {
+	isChangedFile func(string) bool
+	dialect       string
+}
+
+func schemaIndexes(indexes []model.SchemaIndex) []comparableIndex {
+	result := make([]comparableIndex, 0, len(indexes))
+	for _, index := range indexes {
+		keys := make([]comparableKey, 0, len(index.Keys))
+		for _, key := range index.Keys {
+			keys = append(keys, comparableKey{model.ParsedKey{Column: key.Column, Expression: key.Expression, Opclass: key.Opclass}, key.Direction})
+		}
+		result = append(result, comparableIndex{
+			name: index.Name, keys: keys, unique: index.Unique, primary: index.Primary, method: index.Method,
+			predicate: index.Predicate, file: index.File, line: index.Line, source: index.Source, constraint: index.Constraint, table: index.Table,
+		})
+	}
+	return result
+}
+
+// Spelling only changes how a key is shown, never which index can stand in for another.
+func keySignature(key comparableKey) string {
+	// Object.entries(rest) in localeCompare order.
+	extras := []any{}
+	if key.Columns != nil {
+		extras = append(extras, []any{"columns", key.Columns})
+	}
+	if key.Expression != "" {
+		extras = append(extras, []any{"expression", key.Expression})
+	}
+	if key.Opclass != "" {
+		extras = append(extras, []any{"opclass", key.Opclass})
+	}
+	if key.Ordering != "" {
+		extras = append(extras, []any{"ordering", key.Ordering})
+	}
+	var column, direction any
+	if key.Column != "" {
+		column = key.Column
+	}
+	if key.direction != "" && key.direction != "asc" {
+		direction = key.direction
+	}
+	return jskit.JSONStringify([]any{column, direction, extras})
+}
+
+// Only plain btree indexes over plain columns can be compared by their key lists: a partial index
+// serves only queries implying its predicate, an expression key serves only that expression, and
+// other methods answer different operators.
+func isComparable(index comparableIndex) bool {
+	if index.unreadable || index.predicate != "" || (index.method != "" && jskit.ToLowerCase(index.method) != "btree") {
+		return false
+	}
+	for _, key := range index.keys {
+		if key.Column == "" || key.Expression != "" {
+			return false
+		}
+	}
+	return len(index.keys) != 0
+}
+
+// A primary key is never dropped, and a unique index outranks a plain one that enforces nothing extra.
+func keepRank(index comparableIndex) int {
+	if index.primary {
+		return 2
+	}
+	if index.unique {
+		return 1
+	}
+	return 0
+}
+
+func startsWithKeys(longer, shorter comparableIndex) bool {
+	for position, key := range shorter.keys {
+		if position >= len(longer.keys) || keySignature(key) != keySignature(longer.keys[position]) {
+			return false
+		}
+	}
+	return true
+}
+
+// A unique prefix enforces a constraint the longer index does not, so only an identical key list
+// on an index that is unique too replaces it; of two identical ones the later goes.
+func isCoveredBy(index comparableIndex, indexPosition int, covering comparableIndex, coveringPosition int) bool {
+	if !isComparable(covering) || len(covering.keys) < len(index.keys) || !startsWithKeys(covering, index) {
+		return false
+	}
+	if len(covering.keys) > len(index.keys) {
+		return !index.unique
+	}
+	rankDifference := keepRank(covering) - keepRank(index)
+	return rankDifference > 0 || (rankDifference == 0 && coveringPosition < indexPosition)
+}
+
+// The highest-ranked replacement is named, so a primary key wins over a unique index with the same keys.
+func redundantIndexes(indexes []comparableIndex) []redundantIndex {
+	var found []redundantIndex
+	for position, index := range indexes {
+		if index.primary || !isComparable(index) {
+			continue
+		}
+		var covering *comparableIndex
+		for candidatePosition, candidate := range indexes {
+			if candidatePosition != position && isCoveredBy(index, position, candidate, candidatePosition) &&
+				(covering == nil || keepRank(candidate) > keepRank(*covering)) {
+				covering = &indexes[candidatePosition]
+			}
+		}
+		if covering != nil {
+			found = append(found, redundantIndex{index, *covering})
+		}
+	}
+	return found
+}
+
+func keyLabel(key comparableKey) string {
+	column := key.Spelling
+	if column == "" {
+		column = key.Column
+	}
+	if key.direction != "" && key.direction != "asc" {
+		return column + " " + key.direction
+	}
+	return column
+}
+
+func keyList(index comparableIndex) string {
+	labels := make([]string, 0, len(index.keys))
+	for _, key := range index.keys {
+		labels = append(labels, keyLabel(key))
+	}
+	return "(" + strings.Join(labels, ", ") + ")"
+}
+
+// A unique constraint and a unique index on the same keys are separate objects, removed differently.
+func kindLabel(index comparableIndex) string {
+	if index.primary {
+		return "the primary key"
+	}
+	if index.constraint {
+		return "unique constraint"
+	}
+	if index.unique {
+		return "unique index"
+	}
+	return "index"
+}
+
+// Include the decorator or option that declares it, since one column can carry several.
+func indexLabel(index comparableIndex) string {
+	name, source := "", ""
+	if index.name != "" {
+		name = " `" + index.name + "`"
+	}
+	if index.source != "" && index.source != "indexes" {
+		source = " (`" + index.source + "`)"
+	}
+	return kindLabel(index) + name + " " + keyList(index) + source
+}
+
+func capitalized(text string) string {
+	return jskit.ToUpperCase(jskit.CharAt(text, 0)) + jskit.SliceFrom(text, 1)
+}
+
+// PostgreSQL drops a plain index CONCURRENTLY so writes to the table keep going; a constraint's
+// index goes with its constraint. MySQL drops either kind through ALTER TABLE.
+func dropSuggestion(index comparableIndex, tableName, dialect string) string {
+	if index.name == "" || dialect == "mongo" || dialect == "sqlserver" {
+		return ""
+	}
+	quote := "\""
+	if dialect == "mysql" {
+		quote = "`"
+	}
+	name := system.QuoteIdentifier(index.name, quote)
+	if dialect == "mysql" {
+		return "ALTER TABLE " + system.QuoteTable(tableName, quote) + " DROP INDEX " + name + ";"
+	}
+	if index.constraint {
+		return "ALTER TABLE " + system.QuoteTable(tableName, quote) + " DROP CONSTRAINT " + name + ";"
+	}
+	if dialect == "sqlite" {
+		return "DROP INDEX " + name + ";"
+	}
+	return "DROP INDEX CONCURRENTLY " + name + ";"
+}
+
+// sequelize.sync({ alter: true }) adds every index the model declares, so dropping only the
+// database index would not last.
+func sequelizeAdvice(index comparableIndex) string {
+	var removal string
+	switch index.source {
+	case "indexes":
+		removal = "Remove its entry from the model's `indexes`"
+	case "unique: true":
+		removal = "Remove `unique: true` from the column"
+	case "unique":
+		removal = "Remove the named `unique` option from the participating columns"
+	case "":
+		removal = "Remove it from the model"
+	default:
+		removal = "Remove the `" + index.source + "` decorator"
+	}
+	return removal + " and drop it in a migration; `sequelize.sync({ alter: true })` recreates every index the model declares."
+}
+
+func findingParts(found redundantIndex, table tableLabel, dialect string) (string, *rule.Object) {
+	index, covering := found.index, found.covering
+	relation := "is a leading prefix of"
+	cost := "so it serves no lookup the longer index cannot and only adds write cost and memory."
+	advice := "Drop the shorter index."
+	if len(index.keys) == len(covering.keys) {
+		relation = "duplicates"
+		cost = "so this one only adds write cost and memory."
+		advice = "Drop the duplicate."
+	}
+	if table.orm == model.SchemaOrmSequelize {
+		advice = sequelizeAdvice(index)
+	}
+	subject := capitalized(indexLabel(index))
+	message := subject + " on `" + table.name + "` " + relation + " " + indexLabel(covering) + ", " + cost + " " + advice
+	tableName := table.dbName
+	if tableName == "" {
+		tableName = table.name
+	}
+	suggestion := dropSuggestion(index, tableName, dialect)
+	// The fix's comment names the removed index and the one that replaces it.
+	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion).
+		Set("redundantIndex", indexLabel(index)).Set("coveringIndex", indexLabel(covering))
+	return message, details
+}
+
+// The first node that starts on line inside container: the outermost one, so a decorator or a
+// builder call rather than one of its arguments.
+func nodeOnLine(container *ast.Node, line int) *ast.Node {
+	sourceFile := ast.GetSourceFileOfNode(container)
+	lineOf := func(position int) int {
+		lineIndex, _ := tsx.ECMALineAndCharacter(sourceFile, position)
+		return lineIndex + 1
+	}
+	var found *ast.Node
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		startLine := lineOf(tsx.Start(sourceFile, node))
+		if startLine == line {
+			found = node
+			return true
+		}
+		if startLine > line || lineOf(node.End()) < line {
+			return false
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	tsx.ForEachChildUntil(container, visit)
+	return found
+}
+
+// The table and the node that spans its declaration, for a call or class decorator that declares one.
+func declaredTable(node *ast.Node, typeChecker *checker.Checker) (*model.SchemaTable, *ast.Node) {
+	name, _ := perfanalysis.CalleeName(node)
+	parent := tsx.Parent(node)
+	if ast.IsDecorator(parent) {
+		declaration := tsx.Parent(parent)
+		if !ast.IsClassDeclaration(declaration) || (name != "Entity" && name != "ChildEntity" && name != "Table") {
+			return nil, nil
+		}
+		table := schemadrizzle.TypeormTable(declaration, typeChecker)
+		if table == nil && declaration.Name() != nil {
+			table = schemadrizzle.SequelizeTableOf(declaration.Name(), typeChecker)
+		}
+		return table, declaration
+	}
+	switch name {
+	case "pgTable", "mysqlTable", "sqliteTable", "singlestoreTable", "table":
+		return schemadrizzle.DrizzleTableFromCall(node, typeChecker), node
+	case "init":
+		if expression := tsx.Unreparse(node.Expression()); ast.IsPropertyAccessExpression(expression) {
+			return schemadrizzle.SequelizeTableOf(tsx.Unreparse(expression.Expression()), typeChecker), node
+		}
+	case "define":
+		if ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
+			return schemadrizzle.SequelizeTableOf(parent.Name(), typeChecker), node
+		}
+	}
+	return nil, nil
+}
+
+func sameFile(currentDirectory, left, right string) bool {
+	return tspath.GetNormalizedAbsolutePath(left, currentDirectory) == tspath.GetNormalizedAbsolutePath(right, currentDirectory)
+}
+
+// The class a decorator call sits on, directly or through one of its members.
+func decoratedClass(node *ast.Node) *ast.Node {
+	parent := tsx.Parent(node)
+	if !ast.IsDecorator(parent) {
+		return nil
+	}
+	target := tsx.Parent(parent)
+	if ast.IsClassDeclaration(target) {
+		return target
+	}
+	if declaration := tsx.Parent(target); declaration != nil && ast.IsClassDeclaration(declaration) {
+		return declaration
+	}
+	return nil
+}
+
+var entityDecorator = jsre.MustCompile(`@Entity\b`, "")
+
+func entityClasses(sourceFile *ast.SourceFile) []*ast.Node {
+	normalized := system.NormalizeSlashes(sourceFile.FileName())
+	if sourceFile.IsDeclarationFile || strings.Contains(normalized, "/node_modules/") || !entityDecorator.Test(sourceFile.Text()) {
+		return nil
+	}
+	var declarations []*ast.Node
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if ast.IsClassDeclaration(statement) {
+			declarations = append(declarations, statement)
+		}
+	}
+	return declarations
+}
+
+func isInherited(index comparableIndex, entityFile, currentDirectory string) bool {
+	return index.file != "" && index.line != nil && !sameFile(currentDirectory, index.file, entityFile)
+}
+
+// Files the table's inherited indexes, and those another index makes redundant, under their declaring group.
+func collectInheritedIndexes(table *model.SchemaTable, entityFile, currentDirectory string, groupOf func(comparableIndex) *inheritedGroup) {
+	indexes := schemaIndexes(table.Indexes)
+	for _, index := range indexes {
+		if isInherited(index, entityFile, currentDirectory) {
+			group := groupOf(index)
+			group.inheritors = append(group.inheritors, table.Name)
+		}
+	}
+	for _, found := range redundantIndexes(indexes) {
+		if isInherited(found.index, entityFile, currentDirectory) {
+			group := groupOf(found.index)
+			group.found = append(group.found, inheritedRedundancy{found, table})
+		}
+	}
+}
+
+// A base class's index is copied into every entity that extends it. Groups the copies by the
+// declaration they come from, with the entities that inherit it and those where another index
+// replaces it; only replaced ones are kept.
+func inheritedIndexes(program *rule.Program, typeChecker *checker.Checker) []*inheritedGroup {
+	return inheritedByProgram.InProgram(program, func() []*inheritedGroup {
+		groups := jskit.NewMap[string, *inheritedGroup]()
+		currentDirectory := program.Scan.CurrentDirectory
+		groupOf := func(index comparableIndex) *inheritedGroup {
+			keys := make([]any, 0, len(index.keys))
+			for _, key := range index.keys {
+				keys = append(keys, rule.NewObject().SetIf(key.Column != "", "column", key.Column).
+					SetIf(key.Expression != "", "expression", key.Expression).SetIf(key.Opclass != "", "opclass", key.Opclass).
+					SetIf(key.direction != "", "direction", key.direction))
+			}
+			key := strings.Join([]string{tspath.GetNormalizedAbsolutePath(index.file, currentDirectory), jskit.NumberToString(float64(*index.line)), index.name, jskit.JSONStringify(keys)}, "\n")
+			group, ok := groups.Get(key)
+			if !ok {
+				group = &inheritedGroup{file: index.file, line: *index.line}
+				groups.Set(key, group)
+			}
+			return group
+		}
+		if program.TS != nil {
+			for _, sourceFile := range program.TS.SourceFiles() {
+				for _, declaration := range entityClasses(sourceFile) {
+					table := schemadrizzle.TypeormTable(declaration, typeChecker)
+					if table == nil {
+						continue
+					}
+					collectInheritedIndexes(table, sourceFile.FileName(), currentDirectory, groupOf)
+				}
+			}
+		}
+		var redundant []*inheritedGroup
+		for _, group := range groups.Values() {
+			if len(group.found) != 0 {
+				redundant = append(redundant, group)
+			}
+		}
+		return redundant
+	})
+}
+
+func entityList(names []string) string {
+	quoted := make([]string, 0, namedEntityLimit)
+	for _, name := range names[:min(len(names), namedEntityLimit)] {
+		quoted = append(quoted, "`"+name+"`")
+	}
+	list := strings.Join(quoted, ", ")
+	if rest := len(names) - len(quoted); rest > 0 {
+		return list + " and " + jskit.NumberToString(float64(rest)) + " more"
+	}
+	return list
+}
+
+func inheritedMessage(group *inheritedGroup) string {
+	label := capitalized(indexLabel(group.found[0].index))
+	scope := "every entity that inherits it"
+	advice := "Drop it from the base class."
+	if len(group.found) != len(group.inheritors) {
+		scope = jskit.NumberToString(float64(len(group.found))) + " of the " + jskit.NumberToString(float64(len(group.inheritors))) + " entities that inherit it"
+		advice = "Declare it only on the entities that still need it."
+	}
+	names := make([]string, 0, len(group.found))
+	for _, found := range group.found {
+		names = append(names, found.table.Name)
+	}
+	return label + " declared in this base class is redundant on " + scope + " (" + entityList(names) + "): each has another index that starts " +
+		"with the same columns, so there it only adds write cost and memory. " + advice
+}
+
+func evaluatedIn(context *rule.Context) *evaluatedIndexes {
+	return evaluatedByContext.InFile(context, func() *evaluatedIndexes {
+		return &evaluatedIndexes{tables: make(map[*model.SchemaTable]bool), baseClasses: make(map[*ast.Node]bool)}
+	})
+}
+
+// Inherited indexes are reported once, at the base class that declares them, rather than in every entity.
+func reportInheritedIndexes(declaration *ast.Node, context *rule.Context) {
+	baseClasses := evaluatedIn(context).baseClasses
+	if baseClasses[declaration] {
+		return
+	}
+	baseClasses[declaration] = true
+	if context.Program == nil {
+		return
+	}
+	fileName := ast.GetSourceFileOfNode(declaration).FileName()
+	for _, group := range inheritedIndexes(context.Program, context.Checker) {
+		if !sameFile(context.Scan.CurrentDirectory, group.file, fileName) {
+			continue
+		}
+		if target := nodeOnLine(declaration, group.line); target != nil {
+			context.Report(target, redundantIndexRuleID, inheritedMessage(group), "", nil)
+		}
+	}
+}
+
+// Only Drizzle and Prisma tables carry a dialect; otherwise the project's SQL driver decides.
+func tableDialect(fileSystem vfs.FS, table *model.SchemaTable, fileName string) string {
+	if table.Dialect != "" {
+		return table.Dialect
+	}
+	root := schema.ProjectRootOf(fileSystem, fileName)
+	if root == "" {
+		return ""
+	}
+	return schema.ProjectDialect(fileSystem, root)
+}
+
+// Drizzle pgTable, TypeORM @Entity, Sequelize Model.init / define / @Table: reports each
+// replaced index at its declaration in the file being scanned.
+func checkRedundantIndexes(node *ast.Node, context *rule.Context) {
+	if decorated := decoratedClass(node); decorated != nil {
+		reportInheritedIndexes(decorated, context)
+	}
+	table, container := declaredTable(node, context.Checker)
+	tables := evaluatedIn(context).tables
+	if table == nil || tables[table] {
+		return
+	}
+	tables[table] = true
+	fileName := ast.GetSourceFileOfNode(node).FileName()
+	for _, found := range redundantIndexes(schemaIndexes(table.Indexes)) {
+		index := found.index
+		if index.line == nil || (index.file != "" && !sameFile(context.Scan.CurrentDirectory, index.file, fileName)) {
+			continue
+		}
+		target := nodeOnLine(container, *index.line)
+		if target == nil {
+			continue
+		}
+		message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm}, tableDialect(prismaFileSystem(context), table, fileName))
+		context.Report(target, redundantIndexRuleID, message, "", details)
+	}
+}
+
+func prismaFindings(scan *rule.Scan, schema *model.PrismaSchema) []*rule.Finding {
+	var findings []*rule.Finding
+	if schema == nil {
+		return findings
+	}
+	for _, table := range schema.Models.Values() {
+		for _, found := range redundantIndexes(schemaIndexes(table.Indexes)) {
+			if found.index.file == "" || found.index.line == nil {
+				continue
+			}
+			message, details := findingParts(found, tableLabel{table.Name, table.DbName, table.Orm}, table.Dialect)
+			finding := rule.NewFinding(scan.RelativeToWorkingDirectory(found.index.file), *found.index.line, 1, redundantIndexRuleID, message)
+			finding.Assign(details)
+			findings = append(findings, finding)
+		}
+	}
+	return findings
+}
+
+// A migration index as the comparison reads it, named as the database stores it. Indexes from
+// helpers whose key order is not read are left out.
+func migrationIndex(declaration model.LiveIndex) comparableIndex {
+	keys := make([]comparableKey, 0, len(declaration.Keys))
+	for _, key := range declaration.Keys {
+		keys = append(keys, comparableKey{ParsedKey: key})
+	}
+	method := declaration.Method
+	if method == "" {
+		method = "btree"
+	}
+	predicate := ""
+	if declaration.Partial {
+		predicate = "partial"
+	}
+	return comparableIndex{
+		name: declaration.Spelling, keys: keys, unique: declaration.Unique, primary: declaration.Primary,
+		method: method, predicate: predicate, unreadable: !declaration.PlainKeys, file: declaration.File,
+		constraint: declaration.Constraint, table: declaration.Table, at: declaration.At,
+	}
+}
+
+func lineAndColumn(text string, offset int) (int, int) {
+	before := jskit.Slice(text, 0, offset)
+	line := strings.Count(before, "\n") + 1
+	return line, offset - tsx.UTF16Len(before[:strings.LastIndex(before, "\n")+1]) + 1
+}
+
+func groupByTable(declarations []model.LiveIndex, skippedTables *jskit.Set[string]) [][]comparableIndex {
+	groups := jskit.NewMap[string, []comparableIndex]()
+	for _, declaration := range declarations {
+		table := schema.TableKey(declaration.Table)
+		if skippedTables.Has(table) {
+			continue
+		}
+		directory := "undefined"
+		if declaration.Directory != nil {
+			directory = *declaration.Directory
+		}
+		key := directory + "\n" + table
+		group, _ := groups.Get(key)
+		groups.Set(key, append(group, migrationIndex(declaration)))
+	}
+	return groups.Values()
+}
+
+// schemaTables are reported at their schema.prisma declaration, so the migrations generated from it are skipped.
+func migrationFindings(context *rule.Context, root, dialect string, schemaTables []string) []*rule.Finding {
+	declarations := schema.MigrationDeclarations(context, root)
+	skippedTables := jskit.NewSet(declarations.OpaqueTables.Values()...)
+	for _, table := range schemaTables {
+		skippedTables.Add(table)
+	}
+	texts := make(map[string]string)
+	var findings []*rule.Finding
+	for _, group := range groupByTable(declarations.Indexes, skippedTables) {
+		for _, found := range redundantIndexes(group) {
+			index := found.index
+			text, exists := texts[index.file]
+			if !exists {
+				text, exists = context.FS().ReadFile(index.file)
+				if !exists {
+					panic("unable to read migration file " + index.file)
+				}
+				texts[index.file] = text
+			}
+			message, details := findingParts(found, tableLabel{name: schema.TableSpelling(index.table)}, dialect)
+			line, column := lineAndColumn(text, index.at)
+			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)
+			finding.Assign(details)
+			findings = append(findings, finding)
+		}
+	}
+	return findings
+}
+
+// Schema-file findings that the source scan never visits: schema.prisma and SQL or code migrations.
+// isChangedFile narrows them to changed files; dialect ('postgres' or 'mysql') shapes the DROP INDEX text.
+func checkRedundantSchemaIndexes(context *rule.Context, root string, options schemaIndexOptions) []*rule.Finding {
+	prismaSchema := LoadPrismaSchema(prismaFileSystem(context), root)
+	var schemaTables []string
+	if prismaSchema != nil {
+		for _, table := range prismaSchema.Models.Values() {
+			schemaTables = append(schemaTables, schema.TableKey(table.DbName))
+		}
+	}
+	findings := append(prismaFindings(context.Scan, prismaSchema), migrationFindings(context, root, options.dialect, schemaTables)...)
+	if options.isChangedFile == nil {
+		return findings
+	}
+	changed := findings[:0]
+	for _, finding := range findings {
+		if options.isChangedFile(tspath.GetNormalizedAbsolutePath(finding.File(), context.Scan.CurrentDirectory)) {
+			changed = append(changed, finding)
+		}
+	}
+	return changed
+}

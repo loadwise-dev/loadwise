@@ -5,6 +5,7 @@
 //   node scripts/go-engine/build.mjs --all           every release platform, into engine/bin/<platform>-<arch>/
 //   node scripts/go-engine/build.mjs --target linux-arm64
 //   node scripts/go-engine/build.mjs --unit <name>   link one porting unit only (go build -tags "lwonly lwonly_<name>")
+//   node scripts/go-engine/build.mjs --unit <name> --with <name>,<name>   link those units next to it
 //   node scripts/go-engine/build.mjs --out <file>    write this platform's binary elsewhere (an agent's own copy)
 //
 // The build is reproducible: no cgo, no VCS stamp, no build id and trimmed paths, so the same commit and Go version
@@ -38,16 +39,30 @@ function outputOf(target) {
   return target.goos ? releaseBinaryPath(target.platform, target.arch) : binaryPath();
 }
 
-function build(go, target, unit) {
+/** The build tags that link only the named units: `lwonly` leaves every unit out, `lwonly_<unit>` puts one back. */
+function unitTags(units) {
+  return ['-tags', ['lwonly', ...units.map((unit) => `lwonly_${unit.replaceAll('-', '_')}`)].join(' ')];
+}
+
+const unitBuildParallelism = 2;
+// A soft heap target per compiler process for --unit builds: cold builds of typescript-go packages otherwise reach
+// several GB each, and many agents compiling at once exhausted the machine.
+const unitBuildMemoryLimit = '1536MiB';
+
+function build(go, target, units) {
   const output = option('--out') ? path.resolve(option('--out')) : outputOf(target);
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  const tags = unit ? ['-tags', `lwonly lwonly_${unit.replaceAll('-', '_')}`] : [];
-  run(go, ['build', ...reproducibleFlags, ...tags, '-o', output, './cmd/loadwise-engine'], {
+  const tags = units.length > 0 ? unitTags(units) : [];
+  // A --unit build is a porting agent's development binary, and dozens of those agents build at once: two parallel
+  // compiles each keeps the machine within memory. Release builds keep Go's default parallelism.
+  const parallelism = units.length > 0 ? ['-p', String(unitBuildParallelism)] : [];
+  run(go, ['build', ...parallelism, ...reproducibleFlags, ...tags, '-o', output, './cmd/loadwise-engine'], {
     cwd: engineRoot,
     env: {
       ...process.env,
       CGO_ENABLED: '0',
       GOFLAGS: '-mod=readonly',
+      ...(units.length > 0 && { GOMEMLIMIT: unitBuildMemoryLimit }),
       ...(target.goos && { GOOS: target.goos, GOARCH: target.goarch }),
     },
   });
@@ -64,8 +79,9 @@ function main() {
   }
   run(process.execPath, [pinScript]);
   const unit = option('--unit');
+  const units = unit ? [unit, ...(option('--with')?.split(',') ?? [])] : [];
   for (const target of selectedTargets())
-    console.error('built ' + path.relative(process.cwd(), build(go, target, unit)));
+    console.error('built ' + path.relative(process.cwd(), build(go, target, units)));
 }
 
 main();

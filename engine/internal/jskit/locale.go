@@ -26,3 +26,14 @@ func LocaleCompare(left, right string) int {
 	defer collators.Put(collator)
 	return collator.CompareString(left, right)
 }
+
+// numericCollators pools collators that order digit runs by value.
+var numericCollators = sync.Pool{New: func() any { return collate.New(language.English, collate.Numeric) }}
+
+// LocaleCompareNumeric is left.localeCompare(right, 'en', { numeric: true }): -1, 0 or 1.
+func LocaleCompareNumeric(left, right string) int {
+	left, right = strings.ReplaceAll(left, replacementCharacter, highStandIn), strings.ReplaceAll(right, replacementCharacter, highStandIn)
+	collator := numericCollators.Get().(*collate.Collator)
+	defer numericCollators.Put(collator)
+	return collator.CompareString(left, right)
+}

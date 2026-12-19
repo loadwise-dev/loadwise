@@ -23,8 +23,10 @@ func init() {
 		Unit:  "T-rel-swallowed",
 		Rules: []string{ruleID},
 		File:  checkSwallowedErrors,
-		// standalone-sources.ts runs the same function, without a checker, on files no program holds.
+		// standalone-sources.ts runs the same function, without a checker, on files no program holds. It asks the guard
+		// alone about a file that does not parse, to list the file only when the rule would have read it.
 		Standalone: true,
+		Guard:      func(context *rule.Context) bool { return swallowedErrorApplies(context, rel.RelativeFile(context)) },
 	})
 }
 

@@ -1,6 +1,10 @@
 package rule
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/microsoft/typescript-go/internal/checker"
+)
 
 // Key names one piece of cached state, the counterpart of a module-level WeakMap or memo table in the TypeScript
 // engine. Declare one per cache as a package variable:
@@ -67,4 +71,10 @@ func (m *Memo[K, V]) Get(key K, compute func() V) V {
 	}
 	stored, _ := m.values.LoadOrStore(key, compute())
 	return stored.(V)
+}
+
+// InChecker is InProgram for a cache the TypeScript engine keys by type checker (`WeakMap<TypeChecker, ...>`), read
+// where only the checker is at hand.
+func (k *Key[T]) InChecker(typeChecker *checker.Checker, create func() T) T {
+	return k.InProgram(ProgramOfChecker(typeChecker), create)
 }

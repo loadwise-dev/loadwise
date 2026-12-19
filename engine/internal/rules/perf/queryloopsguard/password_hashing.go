@@ -1,0 +1,429 @@
+// Port of lib/performance/request/password-hashing.ts.
+package queryloopsguard
+
+import (
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	perfrequest "github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestnode"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+const (
+	nodeRsBcrypt     = "@node-rs/bcrypt"
+	nodeRsArgon2     = "@node-rs/argon2"
+	passwordHashRule = "password-hash-sync-in-async"
+	passwordHashKind = "password-hash"
+	// A hash reached through this many project functions below the callee is reported by default;
+	// deeper is contextual.
+	maxDefaultHelperHops = 1
+	bcryptCost           = "about 50–100 ms at cost 10"
+)
+
+func asyncReplacements(name string) string {
+	switch name {
+	case "hashSync":
+		return "await bcrypt.hash(password, rounds)"
+	case "compareSync":
+		return "await bcrypt.compare(password, hash)"
+	case "genSaltSync":
+		return "await bcrypt.genSalt(rounds)"
+	case "verifySync":
+		return "await bcrypt.verify(password, hash)"
+	}
+	return ""
+}
+
+// The argon2 package is async only; @node-rs/argon2 adds sync twins that take the same arguments.
+func argon2SyncFunctions(name string) bool {
+	return name == "hashSync" || name == "hashRawSync" || name == "verifySync"
+}
+
+// node-fs.cjs reports these when they sit directly in async code; this module adds the one-hop
+// helper case.
+func cryptoReplacements(name string) string {
+	switch name {
+	case "scryptSync":
+		return "await promisify(crypto.scrypt)(password, salt, keyLength)"
+	case "pbkdf2Sync":
+		return "await promisify(crypto.pbkdf2)(password, salt, iterations, keyLength, digest)"
+	}
+	return ""
+}
+
+var (
+	syncHashPattern        = jsre.MustCompile(`\b(?:hashSync|compareSync|genSaltSync|verifySync)\b`, "")
+	passwordHashModulePath = jsre.MustCompile(`[\\/]node_modules[\\/]`, "")
+	syncHashPresence       = rule.NewKey[bool]("R-perf-query-loops-guard.syncHashPresence")
+)
+
+func programHasSyncHash(program *rule.Program) bool {
+	return syncHashPresence.InProgram(program, func() bool {
+		if program.TS != nil {
+			for _, source := range program.TS.SourceFiles() {
+				// The native adapter has no getSourceFiles, so the TypeScript reads getToolingSourceFiles: the source inputs outside node_modules.
+				if coresyntaxast.IsSourceInput(source.FileName()) && !source.IsDeclarationFile && !passwordHashModulePath.Test(source.FileName()) && syncHashPattern.Test(source.Text()) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
+
+// The wording of a sync call's async replacement and the time the sync call blocks for.
+type syncHashAdvice struct {
+	cost        string
+	replacement string
+}
+
+// node-fs.cjs keeps its async-owner walk private; this is the same idea widened to request
+// handlers.
+func isRequestHandler(node *ast.Node) bool {
+	parameters := tsx.Parameters(node)
+	if len(parameters) == 0 || !ast.IsIdentifier(parameters[0].Name()) {
+		return false
+	}
+	name := parameters[0].Name().Text()
+	return name == "req" || name == "request"
+}
+
+func requestPathOwner(call *ast.Node) *ast.Node {
+	for parent := tsx.Parent(call); parent != nil; parent = tsx.Parent(parent) {
+		if ast.IsFunctionLike(parent) && (coresyntaxast.IsAsyncFunction(parent) || isRequestHandler(parent)) {
+			return parent
+		}
+	}
+	return nil
+}
+
+func runsOnRequestPath(call *ast.Node) bool {
+	return requestPathOwner(call) != nil
+}
+
+// The module an import or require binds the call's root identifier to, for projects whose package
+// types are not installed.
+func importedModule(callee *ast.Node, typeChecker *checker.Checker) (string, bool) {
+	root := callee
+	if ast.IsPropertyAccessExpression(callee) {
+		root = ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)
+	}
+	if !ast.IsIdentifier(root) {
+		return "", false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(root)
+	if symbol == nil || len(symbol.Declarations) == 0 {
+		return "", false
+	}
+	declaration := symbol.Declarations[0]
+	statement := tsx.FindAncestor(declaration, ast.IsImportDeclaration)
+	if statement == nil {
+		return requestnode.RequiredModuleOf(declaration, typeChecker)
+	}
+	imported := statement.AsImportDeclaration()
+	if (imported.ImportClause != nil && imported.ImportClause.IsTypeOnly()) || !ast.IsStringLiteral(imported.ModuleSpecifier) {
+		return "", false
+	}
+	return imported.ModuleSpecifier.Text(), true
+}
+
+// A call into one of packages: by the declaration's installed package, or by the import when the
+// package types are missing.
+func isPackageCall(call *ast.Node, typeChecker *checker.Checker, packages, modules []string) bool {
+	signature := typeChecker.GetResolvedSignature(call)
+	if signature == nil || signature.Declaration() == nil {
+		importedFrom, found := importedModule(tsx.Unreparse(call.Expression()), typeChecker)
+		return found && slices.Contains(modules, importedFrom)
+	}
+	filename := system.NormalizeSlashes(ast.GetSourceFileOfNode(signature.Declaration()).FileName())
+	const marker = "/node_modules/"
+	start := strings.LastIndex(filename, marker)
+	if start < 0 {
+		return false
+	}
+	withinModules := filename[start+len(marker):]
+	for _, name := range packages {
+		if strings.HasPrefix(withinModules, name+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isBcryptCall(call *ast.Node, typeChecker *checker.Checker) bool {
+	return isPackageCall(call, typeChecker, []string{"bcrypt", "bcryptjs", nodeRsBcrypt, "@types/bcrypt", "@types/bcryptjs"}, []string{"bcrypt", "bcryptjs", nodeRsBcrypt})
+}
+
+// calledName of password-hashing.ts
+func passwordHashingCalledName(callee *ast.Node) *ast.Node {
+	if ast.IsPropertyAccessExpression(callee) {
+		return callee.Name()
+	}
+	if ast.IsIdentifier(callee) {
+		return callee
+	}
+	return nil
+}
+
+// receiverLabel of password-hashing.ts
+func passwordHashingReceiverLabel(callee *ast.Node, fallback string) string {
+	if ast.IsPropertyAccessExpression(callee) {
+		receiver := ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)
+		if ast.IsIdentifier(receiver) {
+			return receiver.Text()
+		}
+	}
+	return fallback
+}
+
+func declarationName(node *ast.Node) string {
+	if (ast.IsFunctionDeclaration(node) || ast.IsMethodDeclaration(node)) && node.Name() != nil && ast.IsIdentifier(node.Name()) {
+		return node.Name().Text()
+	}
+	if ast.IsArrowFunction(node) || ast.IsFunctionExpression(node) {
+		parent := tsx.Parent(node)
+		if ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
+			return parent.Name().Text()
+		}
+	}
+	return ""
+}
+
+// The named sync function or method whose own body makes the call, so its callers decide where it runs.
+func syncHelper(call *ast.Node) *ast.Node {
+	helper := tsx.FindAncestor(tsx.Parent(call), ast.IsFunctionLike)
+	if helper == nil || coresyntaxast.IsAsyncFunction(helper) ||
+		(ast.IsFunctionDeclaration(helper) && helper.AsFunctionDeclaration().AsteriskToken != nil) ||
+		(ast.IsMethodDeclaration(helper) && helper.AsMethodDeclaration().AsteriskToken != nil) ||
+		(ast.IsFunctionExpression(helper) && helper.AsFunctionExpression().AsteriskToken != nil) ||
+		isRequestHandler(helper) || declarationName(helper) == "" {
+		return nil
+	}
+	return helper
+}
+
+func projectSources(context *model.PerformanceRuleContext) []*ast.SourceFile {
+	var sources []*ast.SourceFile
+	if context.Program == nil || context.Program.TS == nil {
+		return sources
+	}
+	for _, source := range context.Program.TS.SourceFiles() {
+		if coresyntaxast.IsSourceInput(source.FileName()) && !source.IsDeclarationFile && !passwordHashModulePath.Test(source.FileName()) &&
+			!perfrequest.IsTestSource(context.FS(), system.NormalizeSlashes(source.FileName())) {
+			sources = append(sources, source)
+		}
+	}
+	return sources
+}
+
+func isSameDeclaration(candidate, helper *ast.Node) bool {
+	return candidate != nil && candidate.Pos() == helper.Pos() &&
+		ast.GetSourceFileOfNode(candidate).FileName() == ast.GetSourceFileOfNode(helper).FileName()
+}
+
+// The first project call to helper that itself runs on a request path: one hop up the call graph.
+func findRequestPathCaller(helper *ast.Node, context *model.PerformanceRuleContext) *ast.Node {
+	name := declarationName(helper)
+	if name == "" {
+		return nil
+	}
+	for _, source := range projectSources(context) {
+		if !strings.Contains(source.Text(), name) {
+			continue
+		}
+		var caller *ast.Node
+		var visit func(*ast.Node)
+		visit = func(node *ast.Node) {
+			if caller != nil {
+				return
+			}
+			if ast.IsCallExpression(node) {
+				called := passwordHashingCalledName(tsx.Unreparse(node.Expression()))
+				if called != nil && called.Text() == name && runsOnRequestPath(node) {
+					signature := context.Checker.GetResolvedSignature(node)
+					if signature != nil && isSameDeclaration(signature.Declaration(), helper) {
+						caller = node
+						return
+					}
+				}
+			}
+			tsx.ForEachChild(node, visit)
+		}
+		visit(source.AsNode())
+		if caller != nil {
+			return caller
+		}
+	}
+	return nil
+}
+
+// The caller comes from every project file, so the answer belongs to one program: a watch refresh
+// reuses the helper's node when only another file changed.
+var requestPathCallers = rule.NewKey[map[*ast.Node]*ast.Node]("R-perf-query-loops-guard.requestPathCallers")
+
+func requestPathCaller(helper *ast.Node, context *model.PerformanceRuleContext) *ast.Node {
+	if context.Program == nil {
+		return nil
+	}
+	callers := requestPathCallers.InProgram(context.Program, func() map[*ast.Node]*ast.Node {
+		return make(map[*ast.Node]*ast.Node)
+	})
+	if _, found := callers[helper]; !found {
+		callers[helper] = findRequestPathCaller(helper, context)
+	}
+	return callers[helper]
+}
+
+func callerDescription(caller *ast.Node) string {
+	owner := requestPathOwner(caller)
+	source := ast.GetSourceFileOfNode(caller)
+	line, _ := tsx.ECMALineAndCharacter(source, tsx.Start(source, caller))
+	location := path.Base(system.NormalizeSlashes(source.FileName())) + ":" + jskit.NumberToString(float64(line+1))
+	if owner != nil {
+		if ownerName := declarationName(owner); ownerName != "" {
+			return "`" + ownerName + "` (" + location + ")"
+		}
+	}
+	return location
+}
+
+func reportThroughHelper(node, name *ast.Node, ruleID string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
+	helper := syncHelper(node)
+	if helper == nil {
+		return
+	}
+	caller := requestPathCaller(helper, context)
+	if caller == nil {
+		return
+	}
+	helperName := declarationName(helper)
+	context.Report(name, ruleID,
+		"`"+name.Text()+"` runs inside the sync helper `"+helperName+"`, which "+callerDescription(caller)+" calls on a request path, so it blocks the event loop for the whole hash ("+hash.cost+"), stalling every other request. Make `"+helperName+"` async with `"+hash.replacement+"` and await it at each caller.",
+		"", nil)
+}
+
+func reportSyncHash(node, name *ast.Node, label string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
+	if !runsOnRequestPath(node) {
+		reportThroughHelper(node, name, passwordHashRule, hash, context)
+		return
+	}
+	context.Report(name, passwordHashRule,
+		"`"+label+"."+name.Text()+"` blocks the event loop for the whole hash ("+hash.cost+"), stalling every other request. Use `"+hash.replacement+"`.",
+		"", nil)
+}
+
+// The async twin of the same binding with the same arguments, for both property and named imports.
+func sameArgumentsReplacement(node, name *ast.Node) string {
+	source := ast.GetSourceFileOfNode(node)
+	callee := strings.TrimSuffix(name.Text(), "Sync")
+	expression := tsx.Unreparse(node.Expression())
+	if ast.IsPropertyAccessExpression(expression) {
+		callee = tsx.Text(source, tsx.Unreparse(expression.Expression())) + "." + callee
+	}
+	arguments := tsx.Arguments(node)
+	parts := make([]string, len(arguments))
+	for index, argument := range arguments {
+		parts[index] = tsx.Text(source, tsx.Unreparse(argument))
+	}
+	return "await " + callee + "(" + strings.Join(parts, ", ") + ")"
+}
+
+func checkBcryptCall(node, name *ast.Node, context *model.PerformanceRuleContext) {
+	if !isBcryptCall(node, context.Checker) {
+		return
+	}
+	label := passwordHashingReceiverLabel(tsx.Unreparse(node.Expression()), "bcrypt")
+	template := asyncReplacements(name.Text())
+	if template == "" {
+		return
+	}
+	// @node-rs/bcrypt 1 takes a numeric cost and 2 takes { cost }, so its advice keeps the call's own arguments.
+	var replacement string
+	if isPackageCall(node, context.Checker, []string{nodeRsBcrypt}, []string{nodeRsBcrypt}) {
+		replacement = sameArgumentsReplacement(node, name)
+	} else {
+		// An identifier can contain $$, which JavaScript treats as a single dollar in replacement text.
+		replacement = strings.Replace(template, "bcrypt.", strings.ReplaceAll(label, "$$", "$")+".", 1)
+	}
+	reportSyncHash(node, name, label, syncHashAdvice{cost: bcryptCost, replacement: replacement}, context)
+}
+
+func checkArgon2Call(node, name *ast.Node, context *model.PerformanceRuleContext) {
+	label := passwordHashingReceiverLabel(tsx.Unreparse(node.Expression()), "argon2")
+	replacement := sameArgumentsReplacement(node, name)
+	reportSyncHash(node, name, label, syncHashAdvice{cost: "tens of milliseconds at the default memory cost", replacement: replacement}, context)
+}
+
+func checkCryptoHashCall(node, name *ast.Node, context *model.PerformanceRuleContext) {
+	expression := tsx.Unreparse(node.Expression())
+	importedFrom, found := importedModule(expression, context.Checker)
+	if runsOnRequestPath(node) || !found || (importedFrom != "crypto" && importedFrom != "node:crypto") {
+		return
+	}
+	label := passwordHashingReceiverLabel(expression, "crypto")
+	template := cryptoReplacements(name.Text())
+	if template == "" {
+		return
+	}
+	replacement := strings.Replace(template, "crypto.", strings.ReplaceAll(label, "$$", "$")+".", 1)
+	hash := syncHashAdvice{cost: "often tens of milliseconds", replacement: replacement}
+	reportThroughHelper(node, name, "node-sync-crypto-in-async", hash, context)
+}
+
+// A request-path call to a project function that reaches a sync bcrypt call through further
+// helpers. A direct call inside the callee is reported at the bcrypt call itself, by reportThroughHelper.
+func checkHashReachedThroughCallee(node, name *ast.Node, context *model.PerformanceRuleContext) {
+	if context.Program == nil || !programHasSyncHash(context.Program) || !runsOnRequestPath(node) {
+		return
+	}
+	summary := FunctionSummaries(context.Program.TS).SummaryOfCall(node)
+	if summary == nil {
+		return
+	}
+	for _, hash := range summary.Blocking {
+		if hash.Fact.Kind != passwordHashKind || len(hash.Via) == 0 {
+			continue
+		}
+		route := "`" + name.Text() + "` -> `" + strings.Join(hash.Via, "` -> `") + "`"
+		reason := ""
+		if len(hash.Via) > maxDefaultHelperHops || !summary.Complete {
+			reason = "The sync hash sits several helpers below this request-path call, or the call chain was cut short, so confirm every helper runs on the request path before making them async."
+		}
+		replacement := asyncReplacements(hash.Fact.Label)
+		if replacement == "" {
+			replacement = "undefined"
+		}
+		context.Report(name, passwordHashRule,
+			"`"+name.Text()+"()` runs on a request path and reaches `"+hash.Fact.Label+"` through "+route+", which blocks the event loop for the whole hash ("+bcryptCost+"), stalling every other request. Make the helpers async with `"+replacement+"` and await each of them.",
+			reason, nil)
+		return
+	}
+}
+
+// CheckPasswordHashing is checkPasswordHashing.
+func CheckPasswordHashing(node *ast.Node, context *model.PerformanceRuleContext) {
+	name := passwordHashingCalledName(tsx.Unreparse(node.Expression()))
+	if name == nil {
+		return
+	}
+	switch {
+	case argon2SyncFunctions(name.Text()) && isPackageCall(node, context.Checker, []string{nodeRsArgon2}, []string{nodeRsArgon2}):
+		checkArgon2Call(node, name, context)
+	case asyncReplacements(name.Text()) != "":
+		checkBcryptCall(node, name, context)
+	case cryptoReplacements(name.Text()) != "":
+		checkCryptoHashCall(node, name, context)
+	default:
+		checkHashReachedThroughCallee(node, name, context)
+	}
+}

@@ -1,0 +1,51 @@
+package jskit
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestJSONParseKeepsJavaScriptKeyOrder(t *testing.T) {
+	// Object.keys(JSON.parse(text)) in Node 26.
+	cases := map[string][]string{
+		`{"b":1,"a":2,"b":3}`:                    {"b", "a"},
+		`{"z":0,"10":1,"2":2,"01":3,"-1":4}`:     {"2", "10", "z", "01", "-1"},
+		`{"4294967294":1,"4294967295":2,"0":3}`:  {"0", "4294967294", "4294967295"},
+		`{"projects":{"web":{},"api":{}},"1":0}`: {"1", "projects"},
+	}
+	for text, want := range cases {
+		parsed, err := JSONParse(text)
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		if got := parsed.(*Map[string, any]).Keys(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: keys %v, JavaScript lists %v", text, got, want)
+		}
+	}
+	parsed, _ := JSONParse(`{"b":1,"a":2,"b":3}`)
+	if value, _ := parsed.(*Map[string, any]).Get("b"); value != 3.0 {
+		t.Errorf("a repeated key keeps %v, JavaScript keeps the last value", value)
+	}
+}
+
+func TestJSONParseValuesAndErrors(t *testing.T) {
+	parsed, err := JSONParse(` [null, true, 1.5, "x", [], {}] `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := parsed.([]any)
+	if len(items) != 6 || items[0] != nil || items[1] != true || items[2] != 1.5 || items[3] != "x" {
+		t.Errorf("got %v", items)
+	}
+	if nested, ok := items[4].([]any); !ok || nested == nil || len(nested) != 0 {
+		t.Errorf("an empty array is %#v", items[4])
+	}
+	if object, ok := items[5].(*Map[string, any]); !ok || object.Len() != 0 {
+		t.Errorf("an empty object is %#v", items[5])
+	}
+	for _, text := range []string{``, `{`, `[1,]`, `{"a":1,}`, `1 2`, `{"a" 1}`, `'a'`, `[1} `} {
+		if _, err := JSONParse(text); err == nil {
+			t.Errorf("%q parses, JSON.parse throws", text)
+		}
+	}
+}

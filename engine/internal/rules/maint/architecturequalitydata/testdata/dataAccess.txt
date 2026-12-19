@@ -1,0 +1,19 @@
+import pg from 'pg';
+import { Pool } from 'pg/lib/client';
+import type { Client } from 'pg';
+import { type X } from 'mysql2';
+import {} from 'mysql2';
+import local from './db/local';
+import ok from 'lodash';
+import { createRequire } from 'node:module';
+const load = createRequire(import.meta.url);
+const lib = require('mongodb');
+const viaCreate = load('mongodb');
+const dyn = import('pg');
+export * from 'pg';
+export { a } from 'mysql2';
+export type { T } from 'mysql2';
+import eq = require('pg');
+declare module 'pg' {}
+function shadow(require) { return require('pg'); }
+const rel = require('../db/other');

@@ -62,6 +62,17 @@ export interface LoadedConfig {
 }
 
 /**
+ * The rule settings of one config of the chain, as data: what `ruleOptions` and `isRuleEnabled` answer from. The Go
+ * scan engine receives the layers and answers the same questions itself.
+ */
+export interface RuleSettingsLayer {
+  /** The config's folder, which its override globs match files against. */
+  directory: string;
+  rules?: Record<string, RuleSetting>;
+  overrides: ConfigOverride[];
+}
+
+/**
  * What a checker needs from the config: its policy section, plus the filters that apply to its
  * findings.
  */
@@ -79,6 +90,8 @@ export interface LoadwiseSettings {
   accessibility?: AccessibilityPolicy;
   checkers: string[] | undefined;
   declarativeRules?: readonly DeclarativeImportRule[];
+  /** The loaded config and the configs it extends, outermost first; a later layer wins. */
+  ruleLayers: readonly RuleSettingsLayer[];
   /** Returns the effective per-rule options for a rule and optional relative file path, if any. */
   ruleOptions(ruleId: string, relativeFile?: string): RuleOptions | undefined;
   /** True when the global rule or any file override could enable this rule. */

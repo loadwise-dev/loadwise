@@ -1,0 +1,710 @@
+// Port of lib/performance/collections/collection-lookups.ts.
+package collectionscollection
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/callsyntax"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/collectionanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+const membershipRuleID = "array-repeated-membership"
+
+var databaseReadMethods = map[string]bool{
+	"aggregate": true, "execute": true, "find": true, "findAll": true, "findAndCount": true, "findBy": true,
+	"findMany": true, "getMany": true, "getRawMany": true, "query": true, "raw": true,
+}
+var requestPayloadNames = map[string]bool{"body": true, "query": true}
+var parsingMethods = map[string]bool{"parse": true, "split": true}
+var arrayDerivingMethods = map[string]bool{
+	"concat": true, "filter": true, "flat": true, "flatMap": true, "map": true, "slice": true, "sort": true, "toSorted": true,
+}
+
+const unknownSizeReason = "array size unknown; review if it can hold more than a few dozen items"
+const smallConfigListReason = "The receiver's name suggests a small configuration list; dismiss if it stays a handful of items."
+
+var smallConfigListNames = map[string]bool{
+	"filters": true, "options": true, "props": true, "columns": true, "fields": true, "roles": true,
+	"permissions": true, "tabs": true, "steps": true,
+}
+
+const smallConstantReason = "The searched collection is a constant literal of at most 32 entries, so each lookup scans a bounded list; assess only if that bound is expected to grow."
+const childListReason = "Looks up within one record's own child list (such as one product's options or one run's steps), which usually holds a handful of entries; assess only if that list grows with stored data."
+const selectionReason = "The iterated values are a condition-selected subset of this same list, so the cost depends on how many entries match; assess only if most of the list can match."
+const printableKeyFlags = checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike | checker.TypeFlagsBigIntLike | checker.TypeFlagsBooleanLike
+const nullishFlags = checker.TypeFlagsNull | checker.TypeFlagsUndefined | checker.TypeFlagsVoid
+
+// neverNaNFlags: values of these types are never NaN, so a Map index needs no NaN filter for them.
+const neverNaNFlags = checker.TypeFlagsStringLike |
+	checker.TypeFlagsBooleanLike |
+	checker.TypeFlagsBigIntLike |
+	checker.TypeFlagsNumberLiteral |
+	checker.TypeFlagsESSymbolLike |
+	checker.TypeFlagsNonPrimitive |
+	checker.TypeFlagsObject |
+	nullishFlags
+
+func receiverName(receiver *ast.Node) (string, bool) {
+	target := callsyntax.SkipOuterExpressions(receiver)
+	if target.Kind == ast.KindIdentifier {
+		return target.Text(), true
+	}
+	if target.Kind == ast.KindPropertyAccessExpression {
+		return target.Name().Text(), true
+	}
+	return "", false
+}
+
+var smallConfigSuffixPattern = jsre.MustCompile(
+	`^(?:providers|origins|candidates|hosts)$|(?:Filters|Options|Props|Columns|Fields|Roles|Permissions|Tabs|Steps|Providers|Origins|Candidates|Hosts)$`, "")
+
+// Only a weak hint, it applies when the array's size is
+// unknown, never over a database read or request payload. The iteration argument is nil where the caller omits it.
+func nameSuggestsSmallConfigList(context *rule.Context, receiver *ast.Node, iteration *ast.Node) bool {
+	name, named := receiverName(receiver)
+	return named &&
+		(smallConfigListNames[name] || smallConfigSuffixPattern.Test(name)) &&
+		!independentLookupInputs(context, receiver, iteration) &&
+		!isKnownDataSource(context, receiver, 0)
+}
+
+func isLocalStrategyRegistry(context *rule.Context, registry *ast.Node) bool {
+	if !ast.IsIdentifier(registry) || registry.Text() != "strategies" {
+		return false
+	}
+	binding := valueDeclarationAt(registry, context.Checker)
+	if binding == nil || !ast.IsVariableDeclaration(binding) || tsx.Parent(binding).Flags&ast.NodeFlagsConst == 0 {
+		return false
+	}
+	if ast.GetSourceFileOfNode(binding) != ast.GetSourceFileOfNode(registry) || binding.Initializer() == nil {
+		return false
+	}
+	initializer := callsyntax.SkipOuterExpressions(binding.Initializer())
+	return ast.IsObjectLiteralExpression(initializer) && len(initializer.AsObjectLiteralExpression().Properties.Nodes) == 0
+}
+
+var routeStrategiesPattern = jsre.MustCompile("^(?:routeStrategies|strategiesForRoute)$", "")
+
+// A route can select one configured list from a registry. Report the lookup as contextual
+// because this does not bound the number of registrations in applications that extend it.
+func isRouteStrategyList(context *rule.Context, receiver *ast.Node) bool {
+	list := callsyntax.SkipOuterExpressions(receiver)
+	if !ast.IsIdentifier(list) || !routeStrategiesPattern.Test(list.Text()) {
+		return false
+	}
+	constant := collections.UnchangedConstant(list, context.Checker)
+	if constant == nil {
+		return false
+	}
+	selection := callsyntax.SkipOuterExpressions(constant.Binding.Initializer())
+	if !ast.IsConditionalExpression(selection) {
+		return false
+	}
+	configured := callsyntax.SkipOuterExpressions(selection.AsConditionalExpression().WhenTrue)
+	fallback := callsyntax.SkipOuterExpressions(selection.AsConditionalExpression().WhenFalse)
+	return ast.IsElementAccessExpression(configured) && isLocalStrategyRegistry(context, tsx.Unreparse(configured.Expression())) && ast.IsArrayLiteralExpression(fallback) && len(fallback.Elements()) == 0
+}
+
+// `const [rows, other] = await Promise.all([repo.find(), ...])`, the
+// member's own promise is the source.
+func isAwaitedAllMember(element *ast.Node, isKnown func(expression *ast.Node) bool) bool {
+	pattern := tsx.Parent(element)
+	declaration := tsx.Parent(pattern)
+	if pattern.Kind != ast.KindArrayBindingPattern || declaration.Kind != ast.KindVariableDeclaration || declaration.Initializer() == nil {
+		return false
+	}
+	initializer := tsx.Unreparse(declaration.Initializer())
+	if initializer.Kind == ast.KindAwaitExpression {
+		initializer = initializer.Expression()
+	}
+	all := callsyntax.SkipOuterExpressions(initializer)
+	if all.Kind != ast.KindCallExpression || len(tsx.Arguments(all)) == 0 {
+		return false
+	}
+	promises := callsyntax.SkipOuterExpressions(tsx.Arguments(all)[0])
+	if promises.Kind != ast.KindArrayLiteralExpression {
+		return false
+	}
+	index := slices.Index(pattern.AsBindingPattern().Elements.Nodes, element)
+	sources := promises.AsArrayLiteralExpression().Elements.Nodes
+	return index >= 0 && index < len(sources) && isKnown(sources[index])
+}
+
+// A database read, request payload array or parsed file is a source whose
+// size follows the data, not the code.
+func isKnownDataSource(context *rule.Context, expression *ast.Node, depth int) bool {
+	if depth >= collections.MaxBoundDepth {
+		return false
+	}
+	value := callsyntax.SkipOuterExpressions(expression)
+	next := func(child *ast.Node) bool { return isKnownDataSource(context, child, depth+1) }
+	switch value.Kind {
+	case ast.KindAwaitExpression:
+		return next(value.Expression())
+	case ast.KindIdentifier:
+		declaration := valueDeclarationAt(value, context.Checker)
+		if declaration != nil && declaration.Kind == ast.KindBindingElement {
+			return isAwaitedAllMember(declaration, next)
+		}
+		return declaration != nil &&
+			declaration.Kind == ast.KindVariableDeclaration &&
+			declaration.Initializer() != nil &&
+			next(declaration.Initializer())
+	case ast.KindNewExpression:
+		arguments := tsx.Arguments(value)
+		return len(arguments) > 0 && next(tsx.Unreparse(arguments[0]))
+	case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression:
+		return readsRequestPayload(value)
+	case ast.KindArrayLiteralExpression:
+		for _, element := range value.AsArrayLiteralExpression().Elements.Nodes {
+			if element.Kind == ast.KindSpreadElement && next(element.Expression()) {
+				return true
+			}
+		}
+		return false
+	}
+	if value.Kind != ast.KindCallExpression || tsx.Unreparse(value.Expression()).Kind != ast.KindPropertyAccessExpression {
+		return false
+	}
+	method := tsx.Unreparse(value.Expression()).Name().Text()
+	if databaseReadMethods[method] || parsingMethods[method] {
+		return true
+	}
+	if arrayDerivingMethods[method] {
+		return next(tsx.Unreparse(value.Expression()).Expression())
+	}
+	arguments := tsx.Arguments(value)
+	return method == "from" && len(arguments) > 0 && next(tsx.Unreparse(arguments[0]))
+}
+
+// readsRequestPayload is the access-chain loop of isKnownDataSource: some link of the chain reads `.body` or
+// `.query`.
+func readsRequestPayload(value *ast.Node) bool {
+	for node := value; collections.IsAccessExpression(node); node = callsyntax.SkipOuterExpressions(node.Expression()) {
+		if node.Kind == ast.KindPropertyAccessExpression && requestPayloadNames[node.Name().Text()] {
+			return true
+		}
+	}
+	return false
+}
+
+func copiedFromSet(context *rule.Context, receiver *ast.Node) bool {
+	initializer := collections.DeclaredInitializer(valueDeclarationAt(callsyntax.SkipOuterExpressions(receiver), context.Checker))
+	if initializer == nil {
+		return false
+	}
+	copied := callsyntax.SkipOuterExpressions(initializer)
+	var source *ast.Node
+	if copied.Kind == ast.KindArrayLiteralExpression &&
+		len(copied.AsArrayLiteralExpression().Elements.Nodes) == 1 &&
+		copied.AsArrayLiteralExpression().Elements.Nodes[0].Kind == ast.KindSpreadElement {
+		source = copied.AsArrayLiteralExpression().Elements.Nodes[0].Expression()
+	} else if copied.Kind == ast.KindCallExpression &&
+		len(tsx.Arguments(copied)) == 1 &&
+		tsx.Unreparse(copied.Expression()).Kind == ast.KindPropertyAccessExpression &&
+		tsx.Unreparse(copied.Expression()).Name().Text() == "from" {
+		if name, _ := collections.StandardInterface(copied, context.Checker); name != "ArrayConstructor" {
+			return false
+		}
+		source = tsx.Arguments(copied)[0]
+	}
+	return source != nil && collections.NativeCollection(tsx.Unreparse(source), collections.SetTypes, context.Checker)
+}
+
+// `values.indexOf(value) === -1` and `< 0` ask whether the value is absent, so the Set
+// lookup that replaces them is negated.
+func testsAbsence(call *ast.Node) bool {
+	comparison := tsx.Parent(call)
+	if comparison.Kind != ast.KindBinaryExpression || tsx.Unreparse(comparison.AsBinaryExpression().Left) != call {
+		return false
+	}
+	kind := comparison.AsBinaryExpression().OperatorToken.Kind
+	return kind == ast.KindEqualsEqualsEqualsToken || kind == ast.KindEqualsEqualsToken || kind == ast.KindLessThanToken
+}
+
+// isPublicMethodTakingBothCollections is the condition of the first `if` of checkMembership that sets the public
+// method note: a `values.every((item) => keys.includes(item))` return of a public method whose parameters are
+// both collections.
+func isPublicMethodTakingBothCollections(context *rule.Context, call *ast.Node, owner *ast.Node, input *ast.Node) bool {
+	statement := tsx.Parent(sharedmisc.OutermostExpression(tsx.Parent(owner)))
+	var enclosingMethod *ast.Node
+	if tsx.Parent(statement) != nil {
+		enclosingMethod = tsx.Parent(tsx.Parent(statement))
+	}
+	if statement.Kind != ast.KindReturnStatement ||
+		tsx.Parent(statement).Kind != ast.KindBlock ||
+		enclosingMethod == nil ||
+		enclosingMethod.Kind != ast.KindMethodDeclaration ||
+		ast.IsPrivateIdentifier(enclosingMethod.Name()) ||
+		ast.GetCombinedModifierFlags(enclosingMethod)&(ast.ModifierFlagsPrivate|ast.ModifierFlagsProtected) != 0 {
+		return false
+	}
+	for _, collection := range []*ast.Node{input, tsx.Unreparse(call.Expression().Expression())} {
+		collectionDeclaration := valueDeclarationAt(collection, context.Checker)
+		if slices.Index(tsx.Parameters(enclosingMethod), collectionDeclaration) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// isEveryOrSomeMembership is the first condition of checkMembership: the lookup is the body of an arrow function
+// passed to every() or some().
+func isEveryOrSomeMembership(call *ast.Node, owner *ast.Node, input *ast.Node) bool {
+	if input == nil ||
+		owner.Kind != ast.KindArrowFunction ||
+		tsx.Unreparse(owner.Body()) != call ||
+		input.Kind != ast.KindIdentifier ||
+		tsx.Unreparse(call.Expression().Expression()).Kind != ast.KindIdentifier ||
+		tsx.Parent(owner).Kind != ast.KindCallExpression ||
+		tsx.Unreparse(tsx.Parent(owner).Expression()).Kind != ast.KindPropertyAccessExpression {
+		return false
+	}
+	method := tsx.Unreparse(tsx.Parent(owner).Expression()).Name().Text()
+	return method == "every" || method == "some"
+}
+
+// An empty reason stands for undefined.
+func CheckMembership(call model.MethodCall, context *rule.Context) {
+	arguments := tsx.Arguments(call)
+	if len(arguments) != 1 || tsx.Unreparse(arguments[0]).Kind == ast.KindSpreadElement {
+		return
+	}
+	owner := collections.ReusableArrayOwner(call, context.Checker)
+	if owner == nil {
+		return
+	}
+	method := call.Expression().Name().Text()
+	input := collections.IterationInput(owner)
+	reason := ""
+	if isEveryOrSomeMembership(call, owner, input) && isPublicMethodTakingBothCollections(context, call, owner, input) {
+		reason = fmt.Sprintf("This public method receives both collections from its callers. Check how many keys they request; building a Set for a single lookup can cost more than %s().", method)
+	}
+	if input != nil &&
+		collections.FindRepeatOwner(owner, context.Checker) == nil &&
+		collections.ArraySizeBound(input, context.Checker, 0, true) <= collections.SmallLiteralLimit {
+		reason = "The iteration starts from a small bounded source; check whether it grows through an alias before building a Set."
+	}
+	// Unknown size is the weakest reason, so test, seed or polling context found for the same site takes precedence.
+	if reason == "" {
+		reason = requestnode.RepeatedReviewContext(context, call.Expression().Name(), membershipRuleID, ast.GetSourceFileOfNode(call))
+	}
+	if reason == "" && nameSuggestsSmallConfigList(context, tsx.Unreparse(call.Expression().Expression()), nil) {
+		reason = smallConfigListReason
+	}
+	if reason == "" && isEnvironmentList(context, tsx.Unreparse(call.Expression().Expression())) {
+		reason = "This lookup scans a list parsed from environment configuration or a configuration service. Check its deployed length and lookup frequency before building a Set."
+	}
+	if reason == "" && !isKnownDataSource(context, tsx.Unreparse(call.Expression().Expression()), 0) {
+		reason = unknownSizeReason
+	}
+	// indexOf() uses strict equality, which never matches NaN; Set.has() does, so the advice says so when the
+	// searched value may be NaN.
+	searched := context.Checker.GetTypeAtLocation(tsx.Unreparse(arguments[0]))
+	canMatchNaN := mayBeNaN(searched)
+	nanNote := ""
+	if method == "indexOf" && canMatchNaN {
+		nanNote = " Unlike indexOf(), a Set also finds NaN."
+	}
+	negation := ""
+	if method == "indexOf" && testsAbsence(call) {
+		negation = "!"
+	}
+	message := fmt.Sprintf("Each %s() can rescan this array, so many lookups cost quadratic time. Build `const lookup = new Set(values)` once outside the iteration and call `%slookup.has(value)` if membership is stable.%s", method, negation, nanNote)
+	if copiedFromSet(context, tsx.Unreparse(call.Expression().Expression())) {
+		message = fmt.Sprintf("This array was copied from a Set and is then searched with %s() repeatedly, scanning it each time. Keep the original Set and call `%sset.has(value)`; keep the array only where order matters.%s", method, negation, nanNote)
+	}
+	context.Report(call.Expression().Name(), membershipRuleID, message, reason, nil)
+}
+
+// mayBeNaN is `collections.TypeParts(searched).some((part) => !(part.flags & neverNaNFlags))`.
+func mayBeNaN(searched *checker.Type) bool {
+	for _, part := range collections.TypeParts(searched) {
+		if part.Flags()&neverNaNFlags == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func CheckRebuiltLookup(call model.MethodCall, context *rule.Context) {
+	constructed := callsyntax.SkipOuterExpressions(call.Expression().Expression())
+	if !ast.IsNewExpression(constructed) || !ast.IsIdentifier(tsx.Unreparse(constructed.Expression())) || len(tsx.Arguments(constructed)) != 1 || len(tsx.Arguments(call)) != 1 {
+		return
+	}
+	constructor := tsx.Unreparse(constructed.Expression())
+	if constructor.Text() != "Map" && (constructor.Text() != "Set" || call.Expression().Name().Text() != "has") {
+		return
+	}
+	source := callsyntax.SkipOuterExpressions(tsx.Arguments(constructed)[0])
+	if !ast.IsIdentifier(source) {
+		return
+	}
+	owner := collections.FindRepeatOwner(call, context.Checker)
+	if owner == nil {
+		return
+	}
+	symbol := collections.ExternalBinding(source, owner, context.Checker)
+	if symbol == nil || !collections.NativeCollection(source, collections.RepeatableCollections, context.Checker) {
+		return
+	}
+	declaration := valueDeclarationAt(constructor, context.Checker)
+	if declaration == nil || !reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) || collections.MayChange(symbol, owner, context.Checker) {
+		return
+	}
+	context.Report(constructed, "rebuild-lookup-in-loop", fmt.Sprintf("Each iteration rebuilds this %s from the same source, repeating the full copy. Construct it once before the loop and reuse it if the source does not change meanwhile.", constructor.Text()), "", nil)
+}
+
+func keyBinding(context *rule.Context, expression *ast.Node) *ast.Node {
+	root := callsyntax.SkipOuterExpressions(expression)
+	for ast.IsPropertyAccessExpression(root) {
+		root = callsyntax.SkipOuterExpressions(root.Expression())
+	}
+	if !ast.IsIdentifier(root) {
+		return nil
+	}
+	binding := valueDeclarationAt(root, context.Checker)
+	// A destructured name belongs to the parameter or variable that holds the whole item.
+	if binding != nil && ast.IsBindingElement(binding) {
+		return tsx.FindAncestor(binding, func(node *ast.Node) bool { return ast.IsParameterDeclaration(node) || ast.IsVariableDeclaration(node) })
+	}
+	return binding
+}
+
+type packageTypeTest func(*ast.Node, []string, []string) bool
+
+var packageTypeTestKey = rule.NewKey[packageTypeTest]("R-perf-collections-collection.packageTypeTest")
+
+// Only the driver's own conversion is recognised. Other toString implementations can perform
+// arbitrary work.
+func objectIdProjection(expression *ast.Node, context *rule.Context) *ast.Node {
+	call := callsyntax.SkipOuterExpressions(expression)
+	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 0 || ast.IsOptionalChain(call) {
+		return nil
+	}
+	callee := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "toString" {
+		return nil
+	}
+	isPackageType := packageTypeTestKey.InFile(context, func() packageTypeTest { return perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker) })
+	objectIdPackages := []string{"bson", "mongodb", "mongoose"}
+	objectIdTypes := []string{"ObjectId"}
+	receiver := tsx.Unreparse(callee.Expression())
+	if !isPackageType(receiver, objectIdPackages, objectIdTypes) {
+		return nil
+	}
+	signature := context.Checker.GetResolvedSignature(call)
+	if signature == nil || signature.Declaration() == nil {
+		return nil
+	}
+	owner := tsx.Parent(signature.Declaration())
+	if owner != nil && ast.IsClassDeclaration(owner) && owner.Name() != nil && isPackageType(owner.Name(), objectIdPackages, objectIdTypes) {
+		return receiver
+	}
+	return nil
+}
+
+// The `===` comparison a find() predicate returns, with the predicate's single item parameter.
+func findComparison(call *ast.Node) *model.FindComparison {
+	arguments := tsx.Arguments(call)
+	var firstArgument *ast.Node
+	if len(arguments) > 0 {
+		firstArgument = tsx.Unreparse(arguments[0])
+	}
+	predicate := collections.SyncCallback(firstArgument)
+	if len(arguments) != 1 || predicate == nil {
+		return nil
+	}
+	parameters := tsx.Parameters(predicate)
+	if len(parameters) == 0 || !collections.HasIdentifierName(parameters[0]) {
+		return nil
+	}
+	result := tsx.Unreparse(predicate.Body())
+	if ast.IsBlock(result) {
+		statements := tsx.Statements(result)
+		if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
+			return nil
+		}
+		result = statements[0].Expression()
+	}
+	comparison := callsyntax.SkipOuterExpressions(result)
+	if !ast.IsBinaryExpression(comparison) || comparison.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken {
+		return nil
+	}
+	return &model.FindComparison{InnerBinding: parameters[0], Comparison: comparison}
+}
+
+// The predicate overload can return a narrower element type. A regular Map loses that public return type.
+func narrowsFindResult(call *ast.Node, typeChecker *checker.Checker) bool {
+	signature := typeChecker.GetResolvedSignature(call)
+	if signature == nil || signature.Declaration() == nil || !ast.IsFunctionLike(signature.Declaration()) {
+		return false
+	}
+	parameters := tsx.Parameters(signature.Declaration())
+	if len(parameters) == 0 {
+		return false
+	}
+	predicateType := tsx.DeclaredType(parameters[0])
+	return predicateType != nil && ast.IsFunctionTypeNode(predicateType) && ast.IsTypePredicateNode(predicateType.Type())
+}
+
+// `item.key === probe` in a find() predicate: the item side, its key path after the parameter, and the probe.
+func findKeySides(call *ast.Node) *model.FindKeySides {
+	found := findComparison(call)
+	if found == nil {
+		return nil
+	}
+	parameterName := found.InnerBinding.Name().Text()
+	comparison := found.Comparison.AsBinaryExpression()
+	sides := [2]*ast.Node{callsyntax.SkipOuterExpressions(comparison.Left), callsyntax.SkipOuterExpressions(comparison.Right)}
+	for index, side := range sides {
+		root := side
+		for ast.IsPropertyAccessExpression(root) {
+			root = tsx.Unreparse(root.Expression())
+		}
+		if side != root && ast.IsIdentifier(root) && root.Text() == parameterName {
+			return &model.FindKeySides{
+				Parameter: found.InnerBinding,
+				Item:      side,
+				Path:      jskit.SliceFrom(tsx.Text(ast.GetSourceFileOfNode(side), side), jskit.Length(parameterName)),
+				Probe:     sides[1-index],
+			}
+		}
+	}
+	return nil
+}
+
+// A key type whose text names no declaration, so it can be written anywhere in the file.
+func printableKeyType(keyType *checker.Type) bool {
+	for _, part := range collections.TypeParts(keyType) {
+		if part.Flags()&(printableKeyFlags|nullishFlags) == 0 || part.Flags()&checker.TypeFlagsEnumLike != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// What the site fix needs to index `receiver.find((item) => item.key === probe)` with a typed Map:
+// - keyType: the Map key type covering every probe used with this array and key path in the file, or `unknown`;
+// - inferKey: the stored key type already accepts every probe, so `new Map(entries)` can infer it;
+// - numericKey: a key can be NaN, so NaN keys must be filtered to match strict equality;
+// - eager: every element is non-nullish and the key is a plain property, so building the index
+// early cannot throw or run a getter.
+type probePaths map[*ast.Symbol]map[string][]*checker.Type
+
+var probeCache = rule.NewKey[probePaths]("R-perf-collections-collection.probeCache")
+
+// Only share evidence from the file walk. Each use may narrow its receiver differently.
+func findProbes(call model.MethodCall, sides *model.FindKeySides, context *rule.Context, symbol *ast.Symbol) []*checker.Type {
+	receivers := probeCache.InFile(context, func() probePaths { return make(probePaths) })
+	paths := receivers[symbol]
+	if paths == nil {
+		paths = make(map[string][]*checker.Type)
+		receivers[symbol] = paths
+	}
+	if known, ok := paths[sides.Path]; ok {
+		return known
+	}
+	probeTypes := []*checker.Type{}
+	narrows := false
+	tsx.ForEachDescendant(ast.GetSourceFileOfNode(call).AsNode(), func(node *ast.Node) {
+		if !ast.IsCallExpression(node) {
+			return
+		}
+		callee := tsx.Unreparse(node.Expression())
+		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "find" {
+			return
+		}
+		receiver := tsx.Unreparse(callee.Expression())
+		if !ast.IsIdentifier(receiver) || context.Checker.GetSymbolAtLocation(receiver) != symbol {
+			return
+		}
+		if other := findKeySides(node); other != nil && other.Path == sides.Path {
+			probeTypes = append(probeTypes, context.Checker.GetTypeAtLocation(other.Probe))
+			narrows = narrows || narrowsFindResult(node, context.Checker)
+		}
+	})
+	if narrows {
+		probeTypes = nil
+	}
+	paths[sides.Path] = probeTypes
+	return probeTypes
+}
+
+// Every find on the same array and key path gets the same facts, so their shared fix is identical.
+func findLookupFacts(call model.MethodCall, sides *model.FindKeySides, context *rule.Context) *model.FindLookupFacts {
+	receiver := tsx.Unreparse(call.Expression().Expression())
+	if !ast.IsIdentifier(receiver) {
+		return nil
+	}
+	symbol := context.Checker.GetSymbolAtLocation(receiver)
+	if symbol == nil {
+		return nil
+	}
+	keyType := context.Checker.GetTypeAtLocation(sides.Item)
+	probeTypes := findProbes(call, sides, context, symbol)
+	if probeTypes == nil {
+		return nil
+	}
+	allAssignable := func(types []*checker.Type, target *checker.Type) bool {
+		for _, source := range types {
+			if !context.Checker.IsTypeAssignableTo(source, target) {
+				return false
+			}
+		}
+		return true
+	}
+	inferKey := allAssignable(probeTypes, keyType)
+	candidates := append([]*checker.Type{keyType}, probeTypes...)
+	var covering *checker.Type
+	for _, candidate := range candidates {
+		if printableKeyType(candidate) && allAssignable(candidates, candidate) {
+			covering = candidate
+			break
+		}
+	}
+	elementType := context.Checker.GetTypeAtLocation(sides.Parameter)
+	var declarations []*ast.Node
+	if property := context.Checker.GetSymbolAtLocation(sides.Item.Name()); property != nil {
+		declarations = property.Declarations
+	}
+	// The native checker has no format flags, so a long union may come back truncated with "...".
+	keyText := "unknown"
+	if covering != nil {
+		if text := context.Checker.TypeToString(covering); text != "" && !strings.Contains(text, "...") {
+			keyText = text
+		}
+	}
+	return &model.FindLookupFacts{
+		KeyType: keyText, InferKey: inferKey, NumericKey: mayBeNaN(keyType),
+		Eager: ast.IsIdentifier(tsx.Unreparse(sides.Item.Expression())) &&
+			!slices.ContainsFunc(collections.TypeParts(elementType), func(part *checker.Type) bool {
+				return part.Flags()&(nullishFlags|checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0
+			}) &&
+			!slices.ContainsFunc(declarations, ast.IsGetAccessorDeclaration),
+	}
+}
+
+func findDetails(call model.MethodCall, projections [2]*ast.Node, context *rule.Context) *rule.Object {
+	if narrowsFindResult(call, context.Checker) {
+		return rule.NewObject().Set("narrowsFindResult", true)
+	}
+	if projections[0] != nil || projections[1] != nil {
+		return nil
+	}
+	sides := findKeySides(call)
+	if sides == nil {
+		return nil
+	}
+	facts := findLookupFacts(call, sides, context)
+	if facts == nil {
+		return nil
+	}
+	return rule.NewObject().Set("findLookup", findLookupObject(facts))
+}
+
+func findLookupObject(facts *model.FindLookupFacts) *rule.Object {
+	return rule.NewObject().Set("keyType", facts.KeyType).Set("inferKey", facts.InferKey).Set("numericKey", facts.NumericKey).Set("eager", facts.Eager)
+}
+
+func findReviewReason(call model.MethodCall, owner model.RepeatOwner, projections [2]*ast.Node, context *rule.Context) string {
+	receiver := tsx.Unreparse(call.Expression().Expression())
+	if projections[0] != nil || projections[1] != nil {
+		return "ObjectId string keys require review. Keep the same conversion and first-match behavior when indexing."
+	}
+	if isChildListOfOneRecord(context, receiver) {
+		return childListReason
+	}
+	if comparesUiFilters(context, receiver, collections.IterationInput(owner)) {
+		return "This compares two snapshots of browser filter settings. Review if a single view can have many active filters."
+	}
+	if nameSuggestsSmallConfigList(context, receiver, collections.IterationInput(owner)) || isRouteStrategyList(context, receiver) {
+		return smallConfigListReason
+	}
+	if isSmallConstantCollection(context, receiver, 0) {
+		return smallConstantReason
+	}
+	if isSelectionFromLookupList(context, receiver, collections.IterationInput(owner)) {
+		return selectionReason
+	}
+	if ormprisma.CollectionProvenance(receiver, context).Size == collectionanalysis.CollectionSizeBounded {
+		return collectionanalysis.BOUNDED_COLLECTION_REASON
+	}
+	// A handful of searches over any list is linear work, however large the list is.
+	reason, _ := ormprisma.BoundedDomainReason(ormprisma.LoopDomainLoopDomain(call, context))
+	return reason
+}
+
+// Items times rows only grows when both sides do: the loop walks database rows or request input
+// and the searched list is itself large.
+func confirmedFindDetails(call model.MethodCall, context *rule.Context) *rule.Object {
+	details := ormprisma.ConfirmedSourceDetails(ormprisma.LoopDomainLoopDomain(call, context))
+	if details == nil {
+		return nil
+	}
+	if ormprisma.CollectionProvenance(tsx.Unreparse(call.Expression().Expression()), context).Size == collectionanalysis.CollectionSizeLarge {
+		return details.Extra
+	}
+	return nil
+}
+
+func CheckFind(call model.MethodCall, context *rule.Context) {
+	found := findComparison(call)
+	if found == nil {
+		return
+	}
+	owner := collections.ReusableArrayOwner(call, context.Checker)
+	if owner == nil {
+		return
+	}
+	comparison := found.Comparison.AsBinaryExpression()
+	operands := [2]*ast.Node{tsx.Unreparse(comparison.Left), tsx.Unreparse(comparison.Right)}
+	projections := [2]*ast.Node{objectIdProjection(operands[0], context), objectIdProjection(operands[1], context)}
+	var bindings [2]*ast.Node
+	for index, operand := range operands {
+		if projections[index] != nil {
+			operand = projections[index]
+		}
+		bindings[index] = keyBinding(context, operand)
+	}
+	if !slices.Contains(bindings[:], found.InnerBinding) {
+		return
+	}
+	var outerBindings []*ast.Node
+	if ast.IsFunctionLike(owner) {
+		parameters := tsx.Parameters(owner)
+		outerBindings = parameters[:min(2, len(parameters))]
+	} else if ast.IsForOfStatement(owner) && ast.IsVariableDeclarationList(owner.Initializer()) {
+		outerBindings = owner.Initializer().AsVariableDeclarationList().Declarations.Nodes
+	}
+	if !slices.ContainsFunc(outerBindings, func(binding *ast.Node) bool { return slices.Contains(bindings[:], binding) }) {
+		return
+	}
+	method := call.Expression().Name().Text()
+	// The find details describe a row lookup; a findIndex lookup needs a Map to the index, so it is left manual.
+	var details *rule.Object
+	if method == "find" {
+		details = findDetails(call, projections, context)
+	}
+	reviewReason := findReviewReason(call, owner, projections, context)
+	// Evidence alone decides confirmation; settings withdraw it when a contextual reason survives.
+	if confirmed := confirmedFindDetails(call, context); confirmed != nil {
+		details = rule.NewObject().Assign(details).Assign(confirmed)
+	}
+	context.Report(call.Expression().Name(), "array-repeated-find", fmt.Sprintf("Each item can rescan the lookup array with %s(), so cost grows with items times rows. Build `const byKey = new Map()` once (first match wins) and call `byKey.get(key)`; keep the original key-equality semantics.", method), reviewReason, details)
+}

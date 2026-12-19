@@ -1,0 +1,46 @@
+// Port of lib/security/files/rule-ids.ts.
+package secmisc
+
+// RuleIdsDefault lists the entries in insertion order. These rules read project files, not TypeScript syntax, so they need
+// nothing from the compiler.
+// Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
+var RuleIdsDefault = []RuleNeeds{
+	{"azure-pipelines-script-injection", "syntax"},
+	{"bitbucket-pipelines-script-injection", "syntax"},
+	{"bitbucket-pipelines-unpinned-image", "syntax"},
+	{"circleci-script-injection", "syntax"},
+	{"circleci-unpinned-image", "syntax"},
+	{"circleci-unpinned-orb", "syntax"},
+	{"committed-secret", "syntax"},
+	{"compose-hardcoded-secret", "syntax"},
+	{"config-cors-credentials-any-origin", "syntax"},
+	{"config-unsafe-security-header", "syntax"},
+	{"dockerfile-add-remote-url", "syntax"},
+	{"dockerfile-npm-install", "syntax"},
+	{"dockerfile-runs-as-root", "syntax"},
+	{"dockerfile-secret-in-build", "syntax"},
+	{"dockerfile-unpinned-base-image", "syntax"},
+	{"github-actions-pull-request-target-checkout", "syntax"},
+	{"github-actions-script-injection", "syntax"},
+	{"github-actions-unpinned-action", "syntax"},
+	{"gitlab-ci-script-injection", "syntax"},
+	{"gitlab-ci-unpinned-image", "syntax"},
+	{"gitlab-ci-unpinned-include", "syntax"},
+	{"hosting-redirect-external-wildcard", "syntax"},
+	{"jenkinsfile-credential-interpolation", "syntax"},
+	{"jenkinsfile-script-injection", "syntax"},
+	{"kubernetes-privileged-container", "syntax"},
+	{"nginx-proxy-pass-request-host", "syntax"},
+	{"package-script-remote-code", "syntax"},
+	{"package-script-tls-verification-disabled", "syntax"},
+	{"template-javascript-url", "syntax"},
+	{"template-raw-html-binding", "syntax"},
+	{"terraform-admin-port-open-to-world", "syntax"},
+	{"terraform-database-publicly-accessible", "syntax"},
+	{"terraform-hardcoded-credential", "syntax"},
+	{"terraform-storage-bucket-public", "syntax"},
+	{"terraform-storage-encryption-disabled", "syntax"},
+	{"web-server-directory-listing", "syntax"},
+	{"web-server-legacy-tls", "syntax"},
+	{"web-server-version-exposed", "syntax"},
+}

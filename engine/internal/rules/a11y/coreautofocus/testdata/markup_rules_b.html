@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Probe</title>
+    <link rel="stylesheet" href="a.css" />
+  </head>
+  <body>
+    <!-- eslint-disable-next-line jsx-a11y/click-events-have-key-events -->
+    <div onclick="a()">x</div>
+    <div onclick="a()" onkeydown="b()">y</div>
+    <div onclick="a()" role="button" tabindex="0">z</div>
+    <div onclick="a()" role="button" tabindex="-1">z2</div>
+    <div onclick="a()" role="button" tabindex="0" onkeydown="b()">z3</div>
+    <a href="javascript:void(0)" onclick="a()">j</a>
+    <a href="#" role="button" onclick="a()">k</a>
+    <a onclick="a()">l</a>
+    <a href="/a" onclick="a()">m</a>
+    <a href="/b"><a href="/c">n</a></a>
+    <button><button>b</button></button>
+    <video controls autoplay src="a.mp4"></video>
+    <video controls src="a.mp4"></video>
+    <svg role="image" style="display:none"></svg>
+    <svg role="img"><title>ok</title></svg>
+    <svg role="img" title="x"></svg>
+    <fieldset disabled>
+      <legend>l</legend>
+      <button><i class="fa fa-x"></i></button>
+    </fieldset>
+    <details>
+      <summary><button></button></summary>
+    </details>
+    <details><button></button></details>
+  </body>
+</html>

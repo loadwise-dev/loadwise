@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"encoding/json"
 	"strings"
 	"sync"
 
@@ -23,6 +24,11 @@ type Scan struct {
 	Policy *Policy
 	// ReviewFixes is reviewFixesRequested() of lib/shared/fix/review-fix-mode.ts.
 	ReviewFixes bool
+	// Snapshot is the database schema snapshot of the request, as Node sent it; nil without one. The schema unit
+	// parses it once per scan (Key.InScan).
+	Snapshot json.RawMessage
+	// SQLParser says whether the PostgreSQL parser is loaded on the Node side.
+	SQLParser bool
 	// ReliabilityRules holds the rule ids the registry files under reliability, for sourcePillarOf.
 	ReliabilityRules map[string]bool
 
@@ -53,6 +59,11 @@ type Program struct {
 // once and in job order.
 func (p *Program) Note(line string) {
 	p.notes = append(p.notes, line)
+}
+
+// NoteCount is how many notes the program holds, which places a later note among them.
+func (p *Program) NoteCount() int {
+	return len(p.notes)
 }
 
 // TakeNotes returns and clears the notes, for the engine's reply.

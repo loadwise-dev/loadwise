@@ -1,0 +1,219 @@
+// Port of lib/accessibility/media-rules.ts.
+package coreautofocus
+
+import (
+	"strings"
+
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+)
+
+// mediaRulesStylesheetToken is stylesheetToken of media-rules.ts (autofocus.go declares the same pattern).
+var mediaRulesStylesheetToken = jsre.MustCompile(`(?:^|[\t\n\f\r ])stylesheet(?=$|[\t\n\f\r ])`, "i")
+var inlineEventHandlerText = jsre.MustCompile(`\bon[a-z][a-z0-9]*\s*=`, "i")
+var inlineEventHandlerName = jsre.MustCompile(`^on[a-z][a-z0-9]*$`, "")
+var styleOrLinkTag = jsre.MustCompile(`<(?:style|link)(?=[\s/>])`, "i")
+var scriptStyleLinkOrHandlerText = jsre.MustCompile(`<(?:script|style|link)(?=[\s/>])|\bon[a-z][\w-]*\s*=`, "i")
+
+func HasInlineEventHandlers(document *template.MarkupDocument) bool {
+	if !inlineEventHandlerText.Test(document.Text) {
+		return false
+	}
+	for _, element := range template.WalkElements(document.Roots) {
+		for _, attribute := range element.Attributes {
+			if inlineEventHandlerName.Test(attribute.Name) && (attribute.Value.Kind == template.MarkupValueDynamic || jskit.Trim(attribute.Value.Text) != "") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isStylesheetSource(element *template.MarkupElement) bool {
+	if element.TagName == "style" {
+		return true
+	}
+	if element.TagName != "link" {
+		return false
+	}
+	attribute := template.AttributeNamed(element, "rel")
+	if attribute == nil {
+		return false
+	}
+	relation := attribute.Value
+	// Attribute values retain character references, which could encode the stylesheet token.
+	return relation.Kind == template.MarkupValueDynamic || mediaRulesStylesheetToken.Test(template.DecodeCharacterReferences(relation.Text, nil))
+}
+
+// HasDocumentStylesheet: the document holds a `<style>` element or a stylesheet link, whose `!important` rules can
+// beat an inline style.
+func HasDocumentStylesheet(document *template.MarkupDocument) bool {
+	if document.ComponentStyles {
+		return true
+	}
+	if !styleOrLinkTag.Test(document.Text) {
+		return false
+	}
+	for _, element := range template.WalkElements(document.Roots) {
+		if isStylesheetSource(element) {
+			return true
+		}
+	}
+	return false
+}
+
+func HasPageScriptingOrStyles(document *template.MarkupDocument) bool {
+	if !scriptStyleLinkOrHandlerText.Test(document.Text) {
+		return false
+	}
+	for _, element := range template.WalkElements(document.Roots) {
+		if element.TagName == "script" || isStylesheetSource(element) {
+			return true
+		}
+		for _, attribute := range element.Attributes {
+			if strings.HasPrefix(attribute.Name, "on") && (attribute.Value.Kind == template.MarkupValueDynamic || jskit.Trim(attribute.Value.Text) != "") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HTML boolean attributes are on by being present. The JSX translator omits falsy literal autoplay props and keeps
+// computed values dynamic, so only statically enabled autoplay is reported.
+func isSwitchedOn(element *template.MarkupElement, name string) bool {
+	_, found := template.StaticAttributeText(element, name)
+	return found
+}
+
+const controlledAutoplayReview = "Playback controls are present. Review whether the media should start by itself."
+
+func isControlledAutoplayReview(finding *rule.Finding) bool {
+	return finding.RuleID() == "a11y-media-autoplay" && finding.String("contextualReason") == controlledAutoplayReview
+}
+
+func uncertainMediaMarkup(element *template.MarkupElement) bool {
+	if element.TagName == "noscript" || template.IsPossiblyHidden(element) || template.MayPreventTabFocus(element, nil) || element.IsConditional {
+		return true
+	}
+	for _, attribute := range element.Attributes {
+		if strings.HasPrefix(attribute.Name, "on") || attribute.Value.Kind == template.MarkupValueDynamic {
+			return true
+		}
+	}
+	return false
+}
+
+func hasStaticMediaSource(element *template.MarkupElement) bool {
+	// A src attribute takes precedence over child sources, even when its URL is empty.
+	if template.HasAttribute(element, "src") {
+		source, _ := template.StaticAttributeText(element, "src")
+		return jskit.Trim(source) != ""
+	}
+	for _, child := range element.Children {
+		if child.TagName != "source" || uncertainMediaMarkup(child) {
+			continue
+		}
+		if source, _ := template.StaticAttributeText(child, "src"); jskit.Trim(source) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func canReviewNativeMedia(element *template.MarkupElement, context *RuleContext) bool {
+	if !context.StaticMediaDocument || uncertainMediaMarkup(element) {
+		return false
+	}
+	for _, ancestor := range context.Ancestors {
+		if uncertainMediaMarkup(ancestor) {
+			return false
+		}
+	}
+	return isSwitchedOn(element, "controls") && hasStaticMediaSource(element)
+}
+
+// MediaAutoplay is an ElementRule.
+func MediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
+	document, ancestors := context.Document, context.Ancestors
+	if !element.IsIntrinsic || (element.TagName != "video" && element.TagName != "audio") {
+		return []*rule.Finding{}
+	}
+	if element.HasSpreadAttributes || !isSwitchedOn(element, "autoplay") || template.HasAttribute(element, "muted") {
+		return []*rule.Finding{}
+	}
+	// Visible controls let the user pause it, and a player opened on request starts on purpose. Controls on a media
+	// element that is hidden are not there to use.
+	hasUsableControls := template.HasAttribute(element, "controls") && !template.IsCertainlyHidden(element)
+	if hasUsableControls {
+		for _, ancestor := range ancestors {
+			if template.IsCertainlyHidden(ancestor) {
+				hasUsableControls = false
+				break
+			}
+		}
+	}
+	if hasUsableControls {
+		if !canReviewNativeMedia(element, context) {
+			return []*rule.Finding{}
+		}
+		autoplayCount := 0
+		for _, attribute := range element.Attributes {
+			if attribute.Name == "autoplay" {
+				autoplayCount++
+			}
+		}
+		if autoplayCount != 1 {
+			return []*rule.Finding{}
+		}
+		return []*rule.Finding{
+			template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
+				"a11y-media-autoplay",
+				"This <"+element.TagName+"> starts playback automatically. Review whether the user should start playback with the supplied controls.",
+			).Set("contextualReason", controlledAutoplayReview),
+		}
+	}
+	return []*rule.Finding{
+		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
+			"a11y-media-autoplay",
+			"This <"+element.TagName+"> starts playing on its own with sound, which talks over screen readers and cannot be stopped easily. Remove autoplay, or add muted or visible controls.",
+		),
+	}
+}
+
+func maySupplyCaptions(child *template.MarkupElement) bool {
+	if !child.IsIntrinsic || child.HasSpreadAttributes {
+		return true
+	}
+	if child.TagName != "track" {
+		return false
+	}
+	// Missing kind defaults to subtitles. Invalid values default to metadata.
+	kind, found := template.StaticAttributeText(child, "kind")
+	if !found {
+		return true
+	}
+	decoded := jskit.ToLowerCase(template.DecodeCharacterReferences(kind, nil))
+	return decoded == "captions" || decoded == "subtitles"
+}
+
+// VideoCaptionsReview is an ElementRule.
+func VideoCaptionsReview(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
+	if element.TagName != "video" || !canReviewNativeMedia(element, context) || template.HasAttribute(element, "muted") {
+		return []*rule.Finding{}
+	}
+	for _, child := range element.Children {
+		if maySupplyCaptions(child) {
+			return []*rule.Finding{}
+		}
+	}
+	document := context.Document
+	return []*rule.Finding{
+		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
+			"a11y-video-captions-review",
+			"This video has no visible captions track. Review whether the media needs captions or already provides them.",
+		).Set("contextualReason", "Static markup cannot establish whether the video has speech, is silent, or embeds captions."),
+	}
+}

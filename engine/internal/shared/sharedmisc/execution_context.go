@@ -1,0 +1,814 @@
+// Port of lib/shared/analysis/execution-context.ts.
+package sharedmisc
+
+import (
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/compiler"
+	"github.com/microsoft/typescript-go/internal/core"
+	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+// ExecutionRuntime is the primary runtime a source file runs in.
+type ExecutionRuntime string
+
+const (
+	RuntimeNodeServer  ExecutionRuntime = "node-server"
+	RuntimeBrowser     ExecutionRuntime = "browser"
+	RuntimeCLITooling  ExecutionRuntime = "cli-tooling"
+	RuntimeTestFixture ExecutionRuntime = "test-fixture"
+	RuntimeUnknown     ExecutionRuntime = "unknown"
+)
+
+// ExecutionContext is the classification of one file with the reasons behind it.
+type ExecutionContext struct {
+	Runtime ExecutionRuntime
+	Reasons []string
+}
+
+// TestPathKind is the kind of test a path names. The empty value is the TS `undefined`.
+type TestPathKind string
+
+const (
+	TestPathNone          TestPathKind = ""
+	TestPathTestFile      TestPathKind = "test-file"
+	TestPathTestDirectory TestPathKind = "test-directory"
+	TestPathFixture       TestPathKind = "fixture"
+	TestPathHelper        TestPathKind = "helper"
+	TestPathE2E           TestPathKind = "e2e"
+)
+
+// NodeEntry is the TS PrivateNodeEntry interface.
+type NodeEntry struct {
+	File string
+	// Dependencies is peer, regular and optional dependencies merged in that order, first insertion position kept.
+	Dependencies *jskit.Map[string, string]
+}
+
+var (
+	testFilePattern            = jsre.MustCompile(`[.-](?:i?(?:spec|test)|int-spec|test-d)\.[cm]?[jt]sx?$`, "i")
+	testDirectoryPattern       = jsre.MustCompile(`(?:^|\/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint)\/`, "i")
+	testFixturePattern         = jsre.MustCompile(`(?:^|\/)(?:fixtures?|__fixtures__|__mocks__|__stories__|stories)\/`, "i")
+	testHelperDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:(?:[\w-]+-)?(?:test-utils|evals?)|sandbox|evaluations?)\/`, "i")
+	nestedFixtureDirectory     = jsre.MustCompile(`(?:^|\/)(?:fixtures?|__fixtures__|__tests__|__mocks__)\/`, "i")
+	qualityWorkspaceRole       = jsre.MustCompile(`(?:^|\/)(quality\/(?:testing|environments)(?:\/.*)?)$`, "i")
+	testHelperFilePattern      = jsre.MustCompile(
+		`(?:^(?:vitest\.[^/]+\.setup|jest\.setup|playwright(?:-ct)?\.(?:config|setup))|(?:^|[._-])test[-_.]?(?:helpers?|utils?|setup|fixtures?))\.[cm]?[jt]sx?$`,
+		"i",
+	)
+	e2eFilePattern      = jsre.MustCompile(`[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)\.[cm]?[jt]sx?$`, "i")
+	e2eDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:e2e|cypress|playwright)\/`, "i")
+)
+
+// HasTestCaseFileName reports whether the file name is a test or e2e case file.
+func HasTestCaseFileName(file string) bool {
+	return testFilePattern.Test(file) || e2eFilePattern.Test(file)
+}
+
+// TestPathKindOf is `testPathKind`: it classifies a path relative to its project, so ancestor directories do not
+// influence the result.
+func TestPathKindOf(file string) TestPathKind {
+	normalized := normalizeSlashes(file)
+	name := posixBaseName(normalized)
+	if testFixturePattern.Test(normalized) {
+		return TestPathFixture
+	}
+	if testHelperDirectoryPattern.Test(normalized) || testHelperFilePattern.Test(name) {
+		return TestPathHelper
+	}
+	if e2eFilePattern.Test(name) || e2eDirectoryPattern.Test(normalized) {
+		return TestPathE2E
+	}
+	if testFilePattern.Test(name) {
+		return TestPathTestFile
+	}
+	if testDirectoryPattern.Test(normalized) {
+		return TestPathTestDirectory
+	}
+	return TestPathNone
+}
+
+// TestPathKindInProject is `testPathKindInProject`; `relativeToScan` is optional (nil).
+func TestPathKindInProject(fileSystem vfs.FS, file string, relativeToScan func(file string) string) TestPathKind {
+	return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem)).testPathKindInProject(file, relativeToScan)
+}
+
+// TestPathKindInProjectOf is TestPathKindInProject for a rule with a context: the probes of every file of the program
+// share one cache, as the module-level maps of the TypeScript do within a batch.
+func TestPathKindInProjectOf(context *rule.Context, file string, relativeToScan func(file string) string) TestPathKind {
+	return executionFilesOf(context).testPathKindInProject(file, relativeToScan)
+}
+
+func (files *executionFiles) testPathKindInProject(file string, relativeToScan func(file string) string) TestPathKind {
+	if !isAbsolutePath(file) {
+		return TestPathKindOf(file)
+	}
+	if relativeToScan != nil {
+		if _, found := files.findPackageRoot(parentDirectory(normalizeSlashes(file))); !found {
+			return TestPathKindOf(relativeToScan(file))
+		}
+	}
+	return files.workspaceScopeForFile(file).testKind
+}
+
+var (
+	cliToolingPathPattern = jsre.MustCompile(
+		`(?:^|\/)(?:tools?|scripts?|codemods?|release-notes[^/]*|bundler|startup)\/|(?:^|\/)(?:src|cli)\/commands?\/`, "i")
+	createPackagePattern     = jsre.MustCompile(`^(?:packages\/(?:@[^/]+\/)?)?create-[\w-]+\/`, "i")
+	browserPathPattern       = jsre.MustCompile(`(?:^|\/)(?:client-only|frontend|components|hooks|composables|views|apps\/(?:admin|dashboard)[^/]*)\/`, "i")
+	serverRoutePattern       = jsre.MustCompile(`(?:^|\/)(?:app\/.*\/route|pages\/api\/.*)\.[cm]?[jt]s$`, "i")
+	vendoredMinifiedPattern  = jsre.MustCompile(`(?:(?:^|\/)vendor\/)|(?:[.-]min\.[cm]?js$)`, "i")
+	serverPackageDependency  = jsre.MustCompile(`^(?:express|fastify|koa|hono|@nestjs\/|next|pg|prisma|@prisma\/|typeorm|drizzle-orm|mongoose|sequelize|@mikro-orm\/|@trpc\/server)$`, "")
+	uiPackageDependency      = jsre.MustCompile(`^(?:react|react-dom|vue|svelte|preact|solid-js|@angular\/core)$`, "")
+	jsxExtensionPattern      = jsre.MustCompile(`\.[jt]sx$`, "i")
+	nodeShebangPattern       = jsre.MustCompile(`\bnode\b`, "")
+	operatorScriptPattern    = jsre.MustCompile(`^(?:(?:pre|post)?(?:build|pack|package)|backup|copy|generate|seed)(?:[-_:]|$)`, "i")
+	nodeScriptCommandPattern = jsre.MustCompile(
+		`^\s*(?:node|tsx|ts-node)(?:\s+(?:-r|--require)\s+(?:"[^"]+"|'[^']+'|[\w@./-]+))*\s+("[^"]+"|'[^']+'|[\w@./-]+)\s*$`, "")
+	scriptTokenPattern      = jsre.MustCompile(`(?:^|[\s"'=])([^\s"';&|]+)`, "g")
+	assignmentPrefixPattern = jsre.MustCompile(`^[\w-]+=`, "")
+	scriptFilePattern       = jsre.MustCompile(`^.+\.[cm]?[jt]sx?$`, "i")
+	scriptExtensionPattern  = jsre.MustCompile(`\.[cm]?[jt]sx?$`, "i")
+	outerQuotesPattern      = jsre.MustCompile(`^['"]|['"]$`, "g")
+	privateMainPattern      = jsre.MustCompile(`\.[cm]?js$`, "i")
+	generatedNamePattern    = jsre.MustCompile(`(?:^|\/)(?:__generated__|generated)\/|(?:^|\.)(?:generated|gen)\.[cm]?[jt]sx?$|\.min\.js$`, "i")
+	typeScriptTailPattern   = jsre.MustCompile(`\.ts$`, "i")
+)
+
+var uiFrameworkImports = jskit.NewSet(
+	"react",
+	"react-dom",
+	"preact",
+	"vue",
+	"svelte",
+	"solid-js",
+	"@angular/core",
+	"next/navigation",
+	"next/router",
+	"client-only",
+)
+
+var serverImports = jskit.NewSet(
+	"express",
+	"fastify",
+	"koa",
+	"hono",
+	"pg",
+	"prisma",
+	"@prisma/client",
+	"typeorm",
+	"drizzle-orm",
+	"mongoose",
+	"ioredis",
+	"redis",
+	"bullmq",
+)
+
+var (
+	projectMarkers           = []string{"package.json", "tsconfig.json", "jsconfig.json", ".git"}
+	workspaceBoundaryMarkers = []string{"package.json", "pnpm-workspace.yaml", "lerna.json", ".git"}
+	manifestMarkers          = []string{"package.json"}
+)
+
+type packageProfile struct {
+	privateEntry   *NodeEntry
+	toolingEntries *jskit.Set[string]
+	bins           *jskit.Set[string]
+	hasBin         bool
+	hasNext        bool
+	hasServerDeps  bool
+	hasUIDeps      bool
+}
+
+type workspaceFileScope struct {
+	scopedPath string
+	testKind   TestPathKind
+}
+
+type packageRootAnswer struct {
+	root  string
+	found bool
+}
+
+// executionFiles holds the module-level caches of execution-context.ts. The TypeScript clears them at the end of each
+// synchronous batch; a Go program is one such batch, so one instance serves one program (or one call, for the callers
+// that only have a file system) and every probe goes through that file system.
+type executionFiles struct {
+	fileSystem       vfs.FS
+	currentDirectory string
+
+	exists              map[string]bool
+	tempRoots           map[string]bool
+	packageRoots        map[string]packageRootAnswer
+	workspaceRoots      map[string]string
+	prefixes            map[string]string
+	declaredDirectories map[string]map[string]bool
+	scopes              map[string]workspaceFileScope
+	profiles            map[string]*packageProfile
+	relatives           map[string]string
+	// contexts caches the classification per source file, apart for a call with and without a program.
+	contexts [2]map[*ast.SourceFile]*ExecutionContext
+}
+
+var executionFilesKey = rule.NewKey[*executionFiles]("sharedmisc.execution-files")
+
+func newExecutionFiles(fileSystem vfs.FS, currentDirectory string) *executionFiles {
+	return &executionFiles{
+		fileSystem:          fileSystem,
+		currentDirectory:    currentDirectory,
+		exists:              map[string]bool{},
+		tempRoots:           map[string]bool{},
+		packageRoots:        map[string]packageRootAnswer{},
+		workspaceRoots:      map[string]string{},
+		prefixes:            map[string]string{},
+		declaredDirectories: map[string]map[string]bool{},
+		scopes:              map[string]workspaceFileScope{},
+		profiles:            map[string]*packageProfile{},
+		relatives:           map[string]string{},
+		contexts:            [2]map[*ast.SourceFile]*ExecutionContext{{}, {}},
+	}
+}
+
+// executionFilesOf is the probe cache of the context's program; a standalone file gets one that lives for the file.
+func executionFilesOf(context *rule.Context) *executionFiles {
+	create := func() *executionFiles { return newExecutionFiles(context.FS(), context.Scan.CurrentDirectory) }
+	if context.Program == nil {
+		return executionFilesKey.InFile(context, create)
+	}
+	return executionFilesKey.InProgram(context.Program, create)
+}
+
+func (files *executionFiles) resolve(file string) string {
+	return resolvePath(files.currentDirectory, file)
+}
+
+func (files *executionFiles) safeExists(target string) bool {
+	if known, ok := files.exists[target]; ok {
+		return known
+	}
+	found := sharedcore.SafeExists(files.fileSystem, target)
+	files.exists[target] = found
+	return found
+}
+
+func (files *executionFiles) hasMarker(directory string, markers []string) bool {
+	for _, marker := range markers {
+		if files.safeExists(joinPath(directory, marker)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (files *executionFiles) isTempRoot(directory string) bool {
+	if known, ok := files.tempRoots[directory]; ok {
+		return known
+	}
+	known := sharedcore.IsTempRoot(files.fileSystem, directory)
+	files.tempRoots[directory] = known
+	return known
+}
+
+// ancestorWithMarker's loop test compares with the folder the walk started from, as the TypeScript does.
+func (files *executionFiles) ancestorWithMarker(directory string, markers []string) (string, bool) {
+	current := parentDirectory(directory)
+	for current != directory && !files.isTempRoot(current) {
+		if files.hasMarker(current, markers) {
+			return current, true
+		}
+		parent := parentDirectory(current)
+		if parent == current {
+			break
+		}
+		current = parent
+	}
+	return "", false
+}
+
+func (files *executionFiles) relativePathInProject(fileName string) string {
+	if known, ok := files.relatives[fileName]; ok {
+		return known
+	}
+	resolved := files.resolve(fileName)
+	relative := baseName(resolved)
+	if root, found := files.findPackageRoot(parentDirectory(resolved)); found {
+		relative = normalizeSlashes(rule.RelativePosix(root, resolved))
+	}
+	files.relatives[fileName] = relative
+	return relative
+}
+
+// workspaceProjectRoot: a config without a manifest is its own project unless its location supplies test ownership.
+func (files *executionFiles) workspaceProjectRoot(projectRoot string) string {
+	if known, ok := files.workspaceRoots[projectRoot]; ok {
+		return known
+	}
+	root := projectRoot
+	for !files.safeExists(joinPath(root, "package.json")) && !files.safeExists(joinPath(root, ".git")) {
+		parent := parentDirectory(root)
+		outer, found := "", false
+		if parent != root {
+			outer, found = files.findPackageRoot(parent)
+		}
+		if !found {
+			root = projectRoot
+			break
+		}
+		root = outer
+	}
+	if root != projectRoot {
+		configPath := normalizeSlashes(rule.RelativePosix(root, projectRoot)) + "/"
+		suppliesTestOwnership := nestedFixtureDirectory.Test(configPath) || testDirectoryPattern.Test(configPath) ||
+			e2eDirectoryPattern.Test(configPath)
+		if !suppliesTestOwnership && files.declaredHelperWorkspaceRole(root) == "" {
+			root = projectRoot
+		}
+	}
+	files.workspaceRoots[projectRoot] = root
+	return root
+}
+
+func (files *executionFiles) isDeclaredWorkspace(boundary string, directory string) bool {
+	directories, ok := files.declaredDirectories[boundary]
+	if !ok {
+		directories = map[string]bool{}
+		// Contextual classification requires a readable declaration.
+		if declared, thrown := declaredWorkspaceDirectories(files.fileSystem, boundary); !thrown {
+			for _, entry := range declared {
+				directories[entry] = true
+			}
+		}
+		files.declaredDirectories[boundary] = directories
+	}
+	return directories[directory]
+}
+
+// declaredHelperWorkspaceRole is the role of a declared helper workspace; "" is undefined.
+func (files *executionFiles) declaredHelperWorkspaceRole(directory string) string {
+	packageName := baseName(directory)
+	helperName := ""
+	if testHelperDirectoryPattern.Test(packageName + "/") {
+		helperName = packageName
+	}
+	if (helperName == "" && !qualityWorkspaceRole.Test(normalizeSlashes(directory))) ||
+		files.safeExists(joinPath(directory, ".git")) {
+		return ""
+	}
+	boundary, found := files.ancestorWithMarker(directory, workspaceBoundaryMarkers)
+	for found {
+		role := helperName
+		if match := qualityWorkspaceRole.Exec(normalizeSlashes(rule.RelativePosix(boundary, directory))); match != nil {
+			if qualityRole, matched := match.Group(1); matched {
+				role = qualityRole
+			}
+		}
+		if role != "" && files.isDeclaredWorkspace(boundary, directory) {
+			return role
+		}
+		if files.safeExists(joinPath(boundary, ".git")) {
+			return ""
+		}
+		boundary, found = files.ancestorWithMarker(boundary, workspaceBoundaryMarkers)
+	}
+	return ""
+}
+
+// workspacePackagePrefix: a package basename keeps roles such as test-utils and release-notes-generator visible. Quality
+// helpers can sit deeper in the workspace, so keep their declared role without using an ambient path.
+func (files *executionFiles) workspacePackagePrefix(root string) string {
+	if known, ok := files.prefixes[root]; ok {
+		return known
+	}
+	role := files.declaredHelperWorkspaceRole(root)
+	if role == "" {
+		if _, found := files.ancestorWithMarker(root, manifestMarkers); found {
+			role = baseName(root)
+		}
+	}
+	prefix := ""
+	if role != "" {
+		prefix = role + "/"
+	}
+	files.prefixes[root] = prefix
+	return prefix
+}
+
+func (files *executionFiles) workspaceScopeForFile(fileName string) workspaceFileScope {
+	if known, ok := files.scopes[fileName]; ok {
+		return known
+	}
+	resolved := files.resolve(fileName)
+	projectRoot, hasProject := files.findPackageRoot(parentDirectory(resolved))
+	root, prefix := "", ""
+	if hasProject {
+		root = files.workspaceProjectRoot(projectRoot)
+		prefix = files.workspacePackagePrefix(root)
+	}
+	scoped := baseName(resolved)
+	if root != "" {
+		scoped = rule.RelativePosix(root, resolved)
+	}
+	scopedPath := prefix + normalizeSlashes(scoped)
+	pathKind := TestPathKindOf(scopedPath)
+	testKind := pathKind
+	if pathKind != TestPathFixture && qualityWorkspaceRole.Test(prefix) {
+		testKind = TestPathHelper
+	}
+	scope := workspaceFileScope{scopedPath: scopedPath, testKind: testKind}
+	files.scopes[fileName] = scope
+	return scope
+}
+
+// WorkspaceScopedPath is the path of a file relative to its workspace package; `relativeToScan` is optional (nil).
+func WorkspaceScopedPath(fileSystem vfs.FS, fileName string, relativeToScan func(file string) string) string {
+	return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem)).workspaceScopedPath(fileName, relativeToScan)
+}
+
+// WorkspaceScopedPathOf is WorkspaceScopedPath for a rule with a context; see TestPathKindInProjectOf.
+func WorkspaceScopedPathOf(context *rule.Context, fileName string, relativeToScan func(file string) string) string {
+	return executionFilesOf(context).workspaceScopedPath(fileName, relativeToScan)
+}
+
+func (files *executionFiles) workspaceScopedPath(fileName string, relativeToScan func(file string) string) string {
+	if relativeToScan != nil {
+		if _, found := files.findPackageRoot(parentDirectory(files.resolve(fileName))); !found {
+			return relativeToScan(fileName)
+		}
+	}
+	return files.workspaceScopeForFile(fileName).scopedPath
+}
+
+// findPackageRoot is the nearest folder with a project marker, never crossing the temporary folder.
+func (files *executionFiles) findPackageRoot(directory string) (string, bool) {
+	if known, ok := files.packageRoots[directory]; ok {
+		return known.root, known.found
+	}
+	answer := packageRootAnswer{}
+	if files.hasMarker(directory, projectMarkers) {
+		answer = packageRootAnswer{root: directory, found: true}
+	} else if !files.isTempRoot(directory) {
+		if parent := parentDirectory(directory); parent != directory {
+			answer.root, answer.found = files.findPackageRoot(parent)
+		}
+	}
+	files.packageRoots[directory] = answer
+	return answer.root, answer.found
+}
+
+func (files *executionFiles) collectOtherScriptFiles(command string, root string, found *jskit.Set[string]) {
+	// Other commands can add flags, environment assignments or shell wrappers around the same entry.
+	for _, token := range scriptTokenPattern.All(command) {
+		captured, _ := token.Group(1)
+		entry := assignmentPrefixPattern.Replace(captured, func(*jsre.Match) string { return "" })
+		if scriptFilePattern.Test(entry) {
+			found.Add(resolvePath(root, entry))
+		}
+	}
+}
+
+func (files *executionFiles) packageToolingEntries(root string, scripts *jskit.Map[string, string]) *jskit.Set[string] {
+	entries := jskit.NewSet[string]()
+	otherScriptFiles := jskit.NewSet[string]()
+	scripts.Each(func(name string, command string) {
+		if !operatorScriptPattern.Test(name) {
+			files.collectOtherScriptFiles(command, root, otherScriptFiles)
+			return
+		}
+		commandMatch := nodeScriptCommandPattern.Exec(command)
+		if commandMatch == nil {
+			return
+		}
+		captured, _ := commandMatch.Group(1)
+		script := outerQuotesPattern.Replace(captured, func(*jsre.Match) string { return "" })
+		if script == "" || !scriptExtensionPattern.Test(script) {
+			return
+		}
+		absolute := resolvePath(root, script)
+		relative := normalizeSlashes(rule.RelativePosix(root, absolute))
+		if isOutsideRelative(relative) {
+			return
+		}
+		entries.Add(absolute)
+	})
+	for _, file := range entries.Values() {
+		if otherScriptFiles.Has(file) {
+			entries.Delete(file)
+		}
+	}
+	return entries
+}
+
+// IsPackageToolingEntry reports whether the file is an operator script entry of its package.
+func IsPackageToolingEntry(fileSystem vfs.FS, file string) bool {
+	files := newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	absolute := files.resolve(file)
+	root, found := files.findPackageRoot(parentDirectory(absolute))
+	return found && files.packageProfileForRoot(root).toolingEntries.Has(absolute)
+}
+
+// packageProfileForRoot reads the manifest of a package; a missing or malformed one leaves the defaults, as the
+// TypeScript's catch does.
+func (files *executionFiles) packageProfileForRoot(root string) *packageProfile {
+	if known, ok := files.profiles[root]; ok {
+		return known
+	}
+	profile := &packageProfile{bins: jskit.NewSet[string](), toolingEntries: jskit.NewSet[string]()}
+	files.profiles[root] = profile
+	text, ok := files.fileSystem.ReadFile(joinPath(root, "package.json"))
+	if !ok {
+		return profile
+	}
+	if manifest, isObject := manifestObject(strings.TrimPrefix(text, "\ufeff")); isObject {
+		files.readManifest(root, manifest, profile)
+	}
+	return profile
+}
+
+func (files *executionFiles) readManifest(root string, manifest map[string]jsonRaw, profile *packageProfile) {
+	main, hasMain := jsonString(manifest["main"])
+	if string(manifest["private"]) == "true" && hasMain && privateMainPattern.Test(main) {
+		entry := resolvePath(root, main)
+		if !isOutsideRelative(normalizeSlashes(rule.RelativePosix(root, entry))) {
+			dependencies := jskit.NewMap[string, string]()
+			for _, field := range []string{"peerDependencies", "dependencies", "optionalDependencies"} {
+				jsonObjectEntries(manifest[field]).Each(func(name string, version jsonRaw) {
+					if versionText, isText := jsonString(version); isText {
+						dependencies.Set(name, versionText)
+					} else {
+						dependencies.Set(name, string(version))
+					}
+				})
+			}
+			profile.privateEntry = &NodeEntry{File: entry, Dependencies: dependencies}
+		}
+	}
+	for _, entry := range binEntries(manifest["bin"]) {
+		profile.bins.Add(resolvePath(root, entry))
+	}
+	profile.hasBin = profile.bins.Len() > 0
+	scripts := jskit.NewMap[string, string]()
+	jsonObjectEntries(manifest["scripts"]).Each(func(name string, command jsonRaw) {
+		if commandText, isText := jsonString(command); isText {
+			scripts.Set(name, commandText)
+		}
+	})
+	profile.toolingEntries = files.packageToolingEntries(root, scripts)
+	dependencyNames := append(jsonObjectEntries(manifest["dependencies"]).Keys(), jsonObjectEntries(manifest["peerDependencies"]).Keys()...)
+	profile.hasNext = jsonObjectEntries(manifest["devDependencies"]).Has("next")
+	for _, name := range dependencyNames {
+		profile.hasNext = profile.hasNext || name == "next"
+		profile.hasServerDeps = profile.hasServerDeps || serverPackageDependency.Test(name)
+		profile.hasUIDeps = profile.hasUIDeps || uiPackageDependency.Test(name)
+	}
+}
+
+// PrivateNodeEntry is the private package's `main` entry of the file's package, or nil.
+func PrivateNodeEntry(fileSystem vfs.FS, file string) *NodeEntry {
+	files := newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	root, found := files.findPackageRoot(parentDirectory(files.resolve(file)))
+	if !found {
+		return nil
+	}
+	return files.packageProfileForRoot(root).privateEntry
+}
+
+// PackageUsesNext reports whether the file's package depends on `next`.
+func PackageUsesNext(fileSystem vfs.FS, file string) bool {
+	files := newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	root, found := files.findPackageRoot(parentDirectory(files.resolve(file)))
+	return found && files.packageProfileForRoot(root).hasNext
+}
+
+func (files *executionFiles) isPackageBinEntry(fileName string, profile *packageProfile) bool {
+	if profile == nil || !profile.hasBin {
+		return false
+	}
+	resolved := files.resolve(fileName)
+	if profile.bins.Has(resolved) {
+		return true
+	}
+	// Compiled .js bin entries correspond to .ts sources in the same location.
+	asJs := typeScriptTailPattern.Replace(resolved, func(*jsre.Match) string { return ".js" })
+	return asJs != resolved && profile.bins.Has(asJs)
+}
+
+func importSpecifiers(sourceFile *ast.SourceFile) []string {
+	var specifiers []string
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if statement.Kind != ast.KindImportDeclaration {
+			continue
+		}
+		declaration := statement.AsImportDeclaration()
+		if declaration.ImportClause != nil && declaration.ImportClause.IsTypeOnly() {
+			continue
+		}
+		if specifier := tsx.Unreparse(declaration.ModuleSpecifier); specifier != nil && specifier.Kind == ast.KindStringLiteral {
+			specifiers = append(specifiers, specifier.Text())
+		}
+	}
+	return specifiers
+}
+
+// HasUseClientDirective reports whether the file starts with a 'use client' directive.
+func HasUseClientDirective(sourceFile *ast.SourceFile) bool {
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if statement.Kind != ast.KindExpressionStatement {
+			return false
+		}
+		expression := tsx.Unreparse(statement.Expression())
+		if expression.Kind != ast.KindStringLiteral {
+			return false
+		}
+		if expression.Text() == "use client" {
+			return true
+		}
+	}
+	return false
+}
+
+// Both engines receive the compiler options parsed by bundled TypeScript.
+func isNodeModuleKind(kind core.ModuleKind) bool {
+	switch kind {
+	case core.ModuleKindCommonJS, core.ModuleKindNode16, core.ModuleKindNode18, core.ModuleKindNode20, core.ModuleKindNodeNext:
+		return true
+	}
+	return false
+}
+
+func isNodeResolution(kind core.ModuleResolutionKind) bool {
+	switch kind {
+	case core.ModuleResolutionKindNode10, core.ModuleResolutionKindNode16, core.ModuleResolutionKindNodeNext:
+		return true
+	}
+	return false
+}
+
+// hasDomOnlyTsconfig takes the program's compiler options; nil stands for the TS `program` being undefined.
+func hasDomOnlyTsconfig(options *core.CompilerOptions, profile *packageProfile) bool {
+	if options == nil || (profile != nil && profile.hasServerDeps) {
+		return false
+	}
+	hasDomLib := false
+	for _, entry := range options.Lib {
+		lowered := jskit.ToLowerCase(entry)
+		if lowered == "dom" || strings.HasPrefix(lowered, "dom.") || strings.Contains(lowered, "lib.dom") {
+			hasDomLib = true
+			break
+		}
+	}
+	if !hasDomLib {
+		return false
+	}
+	// Node module/resolution targets run on Node even when `dom` is included for global fetch/URL.
+	if isNodeModuleKind(options.Module) || isNodeResolution(options.ModuleResolution) {
+		return false
+	}
+	// Omitted `types` lets TypeScript auto-include @types/node; only an explicit types list excluding
+	// `node` (and not merely a test-runner global like vitest/globals) indicates a DOM-only project.
+	if len(options.Types) == 0 {
+		return false
+	}
+	for _, entry := range options.Types {
+		lowered := jskit.ToLowerCase(entry)
+		if lowered == "node" || strings.Contains(lowered, "vitest") || strings.Contains(lowered, "jest") {
+			return false
+		}
+	}
+	return true
+}
+
+// IsGeneratedPath reports whether the path names a generated file.
+func IsGeneratedPath(fileName string) bool {
+	return generatedNamePattern.Test(normalizeSlashes(fileName))
+}
+
+// IsVendoredMinified reports whether the path names a vendored or minified file.
+func IsVendoredMinified(fileName string) bool {
+	return vendoredMinifiedPattern.Test(normalizeSlashes(fileName))
+}
+
+// firstLine is `text.split(/\r?\n/, 1)[0]`.
+func firstLine(text string) string {
+	end := strings.IndexByte(text, '\n')
+	if end < 0 {
+		return text
+	}
+	return strings.TrimSuffix(text[:end], "\r")
+}
+
+func (files *executionFiles) classifyTestOrCli(
+	sourceFile *ast.SourceFile,
+	relative string,
+	scope workspaceFileScope,
+	profile *packageProfile,
+) *ExecutionContext {
+	if scope.testKind != TestPathNone {
+		return &ExecutionContext{Runtime: RuntimeTestFixture, Reasons: []string{"test-fixture path or filename"}}
+	}
+	reasons := []string{}
+	text := sourceFile.Text()
+	if strings.HasPrefix(text, "#!") && nodeShebangPattern.Test(firstLine(text)) {
+		reasons = append(reasons, "node shebang")
+	}
+	if files.isPackageBinEntry(sourceFile.FileName(), profile) {
+		reasons = append(reasons, "package.json bin entry")
+	}
+	if profile != nil && profile.hasBin && !profile.hasServerDeps {
+		reasons = append(reasons, "CLI-only package manifest")
+	}
+	if cliToolingPathPattern.Test(relative) || cliToolingPathPattern.Test(scope.scopedPath) ||
+		createPackagePattern.Test(scope.scopedPath) {
+		reasons = append(reasons, "cli/tooling path")
+	}
+	if len(reasons) > 0 {
+		return &ExecutionContext{Runtime: RuntimeCLITooling, Reasons: reasons}
+	}
+	return nil
+}
+
+func classifyBrowserOrServer(
+	sourceFile *ast.SourceFile,
+	relative string,
+	scoped string,
+	profile *packageProfile,
+	options *core.CompilerOptions,
+) *ExecutionContext {
+	normalized := normalizeSlashes(sourceFile.FileName())
+	imports := importSpecifiers(sourceFile)
+	if serverRoutePattern.Test(relative) || serverRoutePattern.Test(scoped) {
+		return &ExecutionContext{Runtime: RuntimeNodeServer, Reasons: []string{"server route handler file"}}
+	}
+	reasons := []string{}
+	if jsxExtensionPattern.Test(normalized) {
+		reasons = append(reasons, ".tsx/.jsx extension")
+	}
+	if HasUseClientDirective(sourceFile) {
+		reasons = append(reasons, "'use client' directive")
+	}
+	for _, specifier := range imports {
+		if uiFrameworkImports.Has(specifier) {
+			reasons = append(reasons, "UI framework import")
+			break
+		}
+	}
+	if browserPathPattern.Test(relative) || browserPathPattern.Test(scoped) {
+		reasons = append(reasons, "browser path")
+	}
+	if profile != nil && profile.hasUIDeps && !profile.hasServerDeps && !profile.hasBin {
+		reasons = append(reasons, "browser-only package manifest")
+	}
+	if len(reasons) > 0 {
+		return &ExecutionContext{Runtime: RuntimeBrowser, Reasons: reasons}
+	}
+	for _, specifier := range imports {
+		if strings.HasPrefix(specifier, "node:") || serverImports.Has(specifier) || strings.HasPrefix(specifier, "@nestjs/") {
+			return &ExecutionContext{Runtime: RuntimeNodeServer, Reasons: []string{"node/server import"}}
+		}
+	}
+	if hasDomOnlyTsconfig(options, profile) {
+		return &ExecutionContext{Runtime: RuntimeBrowser, Reasons: []string{"DOM-only tsconfig lib"}}
+	}
+	return &ExecutionContext{Runtime: RuntimeUnknown, Reasons: []string{}}
+}
+
+// ClassifyExecutionContext classifies a TypeScript/JavaScript source file into its primary execution runtime so rules
+// across all pillars can demote or skip findings that do not apply to that environment. `program` is optional (nil).
+func ClassifyExecutionContext(fileSystem vfs.FS, sourceFile *ast.SourceFile, program *compiler.Program) *ExecutionContext {
+	return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem)).classifyExecutionContext(sourceFile, program)
+}
+
+// ClassifyExecutionContextOf is ClassifyExecutionContext for a rule with a context: the result is cached per file and
+// the probes are shared by the files of the program, like the WeakMaps of the TypeScript.
+func ClassifyExecutionContextOf(context *rule.Context, sourceFile *ast.SourceFile, program *compiler.Program) *ExecutionContext {
+	return executionFilesOf(context).classifyExecutionContext(sourceFile, program)
+}
+
+func (files *executionFiles) classifyExecutionContext(sourceFile *ast.SourceFile, program *compiler.Program) *ExecutionContext {
+	cacheIndex := 0
+	var options *core.CompilerOptions
+	if program != nil {
+		cacheIndex = 1
+		options = program.Options()
+	}
+	if existing, ok := files.contexts[cacheIndex][sourceFile]; ok {
+		return existing
+	}
+	var profile *packageProfile
+	if packageRoot, found := files.findPackageRoot(parentDirectory(files.resolve(sourceFile.FileName()))); found {
+		profile = files.packageProfileForRoot(packageRoot)
+	}
+	scope := files.workspaceScopeForFile(sourceFile.FileName())
+	relative := files.relativePathInProject(sourceFile.FileName())
+	result := files.classifyTestOrCli(sourceFile, relative, scope, profile)
+	if result == nil {
+		result = classifyBrowserOrServer(sourceFile, relative, scope.scopedPath, profile, options)
+	}
+	files.contexts[cacheIndex][sourceFile] = result
+	return result
+}

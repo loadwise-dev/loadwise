@@ -3,6 +3,7 @@ import path from 'node:path';
 import { rulesByPillar } from '../../shared/rule-registry.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import { sourceCheckOptions, validateSourceOptions } from '../analysis/source-options.js';
+import { plannedScanEngine } from '../engine/go-engine.js';
 import { annotateImpact, filterMinImpact } from '../../shared/reporting/impact-levels.js';
 import { loadSourceSettings } from '../../shared/config.js';
 import { baselineForScan } from '../../shared/reporting/baseline.js';
@@ -373,7 +374,7 @@ async function scanSource({
   skipProgram,
   allowNoSourceFiles,
 }: ScanSourceInput): Promise<PerformanceScanResult> {
-  if (skipProgram) return { scannedFiles: 0, findings: [], engine: 'js' };
+  if (skipProgram) return { scannedFiles: 0, findings: [], engine: plannedScanEngine() };
   // The editor watcher checks repeatedly in one process, which keeps it on the JS compiler. It
   // shows the reliability and security findings too, from the same Program.
   const editor = report !== printResult;
@@ -527,8 +528,9 @@ async function checkWithPillars({
         }),
       );
   const taintCoverage = withSecurity ? noteTaintLimits() : undefined;
-  // The shared pass always uses the JS compiler. Preserve this evidence when splitting reports.
-  result.engine = 'js';
+  // The shared pass always uses the JS compiler, or the Go engine in its place. Preserve this evidence when splitting
+  // reports.
+  result.engine = plannedScanEngine();
   const namedFiles = [...positionals, ...markupFiles];
   if (!namedFiles.length && commands.some((command) => command !== 'a11y'))
     appendPrismaSchemaFindings(result, workspace?.configs ?? [project ?? '.'], scope);
@@ -616,7 +618,7 @@ function loadSchemaSnapshot(filename: string | undefined): void {
 async function analyzeSourceCode(options: SourceCodeOptions, engine: string): Promise<PerformanceScanResult> {
   if (engine !== 'native') {
     const preRead = await preReadSources(options);
-    return { ...analyzeSources({ ...options, preRead }), engine: 'js' };
+    return { ...analyzeSources({ ...options, preRead }), engine: plannedScanEngine() };
   }
   const { analyzeNative } = await import('../engine/native.js');
   const result = analyzeNative(options);

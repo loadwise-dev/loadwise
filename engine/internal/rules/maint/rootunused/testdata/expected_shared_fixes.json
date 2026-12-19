@@ -1,0 +1,31 @@
+[
+  {
+    "changes": [{ "file": "src/lib.ts", "line": 2, "before": "export const dead = 1;", "after": "const dead = 1;" }],
+    "requiresReview": true,
+    "safety": "unsafe",
+    "note": "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+  },
+  {
+    "changes": [{ "file": "src/lib.ts", "line": 3, "before": "export { a, b, c };", "after": "export { b };" }],
+    "requiresReview": true,
+    "safety": "unsafe",
+    "requiresExplicitSelection": true,
+    "note": "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+  },
+  {
+    "changes": [{ "file": "src/lib.ts", "line": 3, "before": "export { a, b, c };", "after": "export { b };" }],
+    "requiresReview": true,
+    "safety": "unsafe",
+    "requiresExplicitSelection": true,
+    "note": "This declaration has local callers. Check external TypeScript consumers, runtime module lookups and test mocks before removing its export."
+  },
+  {
+    "changes": [{ "file": "src/lib.ts", "line": 5, "before": "x", "after": "y" }],
+    "requiresReview": true,
+    "safety": "unsafe",
+    "note": "Removes the re-export and the type-only import that only it used. Check external TypeScript consumers before removing it."
+  },
+  null,
+  null,
+  null
+]

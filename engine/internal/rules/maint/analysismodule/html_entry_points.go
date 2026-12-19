@@ -1,0 +1,173 @@
+// Port of lib/maintainability/entry-points/html-entry-points.ts.
+package analysismodule
+
+import (
+	"strings"
+
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+)
+
+const maxHtmlEntryBytes = 1024 * 1024
+
+var (
+	rawTextTags            = map[string]bool{"iframe": true, "noembed": true, "noframes": true, "noscript": true, "script": true, "style": true, "textarea": true, "title": true, "xmp": true}
+	inertTags              = map[string]bool{"math": true, "svg": true, "template": true}
+	foreignSelfClosingTags = map[string]bool{"math": true, "svg": true}
+	scriptTypes            = map[string]bool{"": true, "module": true, "text/javascript": true, "application/javascript": true, "text/ecmascript": true, "application/ecmascript": true}
+)
+
+// A trailing slash closes the tag only after whitespace, a closing quote or the tag name; in `a=b/` it belongs to the unquoted value.
+var selfClosingDelimiter = jsre.MustCompile(`(?:^|[\s"'])\/$`, "")
+var localSource = jsre.MustCompile(`^(?!\/\/)[\w./-]+\.[cm]?[jt]sx?$`, "i")
+var attributePattern = jsre.MustCompile(`([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?`, "g")
+
+// elementPattern is the sticky `element` regular expression: callers accept a match only at the offset they asked for.
+var elementPattern = jsre.MustCompile(`<(\/)?([a-z][a-z0-9:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>|<!--(?:[\s\S]*?--!?>|[\s\S]*$)|<!doctype(?:\s[^<>]*)?>`, "i")
+
+// rawTextEndTags are `new RegExp('</' + name + '\\s*>', 'gi')` for each raw text tag.
+var rawTextEndTags = map[string]*jsre.Regexp{
+	"iframe":   jsre.MustCompile(`</iframe\s*>`, "gi"),
+	"noembed":  jsre.MustCompile(`</noembed\s*>`, "gi"),
+	"noframes": jsre.MustCompile(`</noframes\s*>`, "gi"),
+	"noscript": jsre.MustCompile(`</noscript\s*>`, "gi"),
+	"script":   jsre.MustCompile(`</script\s*>`, "gi"),
+	"style":    jsre.MustCompile(`</style\s*>`, "gi"),
+	"textarea": jsre.MustCompile(`</textarea\s*>`, "gi"),
+	"title":    jsre.MustCompile(`</title\s*>`, "gi"),
+	"xmp":      jsre.MustCompile(`</xmp\s*>`, "gi"),
+}
+
+// parseAttributes: offsets and strings here are bytes of UTF-8 text, which never leave this file.
+func parseAttributes(text string) map[string]string {
+	attributes := map[string]string{}
+	for _, match := range attributePattern.All(text) {
+		name, _ := match.Group(1)
+		key := jskit.ToLowerCase(name)
+		if _, known := attributes[key]; known {
+			continue
+		}
+		value := ""
+		for _, group := range []int{2, 3, 4} {
+			if captured, matched := match.Group(group); matched {
+				value = captured
+				break
+			}
+		}
+		attributes[key] = value
+	}
+	return attributes
+}
+
+func xmlSectionEnd(text string, start int) (int, bool) {
+	var delimiter string
+	if strings.HasPrefix(text[start:], "<?") {
+		delimiter = "?>"
+	} else if strings.HasPrefix(text[start:], "<![CDATA[") {
+		delimiter = "]]>"
+	} else {
+		return 0, false
+	}
+	end := strings.Index(text[start+2:], delimiter)
+	if end == -1 {
+		return len(text), true
+	}
+	return start + 2 + end + len(delimiter), true
+}
+
+// Markup inside raw text such as inline JavaScript or a textarea is not parsed as HTML.
+func skipRawText(text string, name string, offset int) int {
+	endTag, isRawText := rawTextEndTags[name]
+	if !isRawText || !rawTextTags[name] {
+		return offset
+	}
+	if offset > len(text) {
+		return len(text)
+	}
+	if match := endTag.ExecFrom(text, offset); match != nil {
+		return match.End()
+	}
+	return len(text)
+}
+
+func isASCIILetter(character byte) bool {
+	return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+}
+
+// nextMarkup is `/<(?:\/?[a-z]|[!?])/gi` run from a byte offset: the offset of the next tag-like `<`, or -1.
+func nextMarkup(text string, from int) int {
+	for index := from; index < len(text); index++ {
+		if text[index] != '<' || index+1 >= len(text) {
+			continue
+		}
+		next := text[index+1]
+		if isASCIILetter(next) || next == '!' || next == '?' {
+			return index
+		}
+		if next == '/' && index+2 < len(text) && isASCIILetter(text[index+2]) {
+			return index
+		}
+	}
+	return -1
+}
+
+// stickyElement is `element.exec(text)` with lastIndex at start and the sticky flag.
+func stickyElement(text string, start int) *jsre.Match {
+	match := elementPattern.ExecFrom(text, start)
+	if match == nil || match.Index != start {
+		return nil
+	}
+	return match
+}
+
+// htmlScriptEntries takes the TS default `text = ”`.
+func htmlScriptEntries(text string) []string {
+	entries := []string{}
+	inert := []string{}
+	for start := nextMarkup(text, 0); start != -1; start = nextMarkup(text, start+1) {
+		next := start + 1
+		if sectionEnd, isSection := xmlSectionEnd(text, start); isSection {
+			next = sectionEnd
+		} else {
+			tag := stickyElement(text, start)
+			if tag == nil {
+				return []string{}
+			}
+			next = tag.End()
+			closing, _ := tag.Group(1)
+			tagName, hasTagName := tag.Group(2)
+			attributes, _ := tag.Group(3)
+			if hasTagName && tagName != "" {
+				name := jskit.ToLowerCase(tagName)
+				if closing != "" {
+					if len(inert) > 0 && inert[len(inert)-1] == name {
+						inert = inert[:len(inert)-1]
+					}
+				} else {
+					isSelfClosingForeign := foreignSelfClosingTags[name] && selfClosingDelimiter.Test(jskit.TrimEnd(attributes))
+					if inertTags[name] && !isSelfClosingForeign {
+						inert = append(inert, name)
+					}
+					if name == "plaintext" {
+						break
+					}
+					if len(inert) == 0 && (name == "base" || name == "script") {
+						values := parseAttributes(attributes)
+						if _, hasHref := values["href"]; name == "base" && hasHref {
+							return []string{}
+						}
+						src := jskit.Trim(values["src"])
+						scriptType := jskit.ToLowerCase(jskit.Trim(values["type"]))
+						if name == "script" && src != "" && scriptTypes[scriptType] && localSource.Test(src) {
+							entries = append(entries, src)
+						}
+					}
+					next = skipRawText(text, name, next)
+				}
+			}
+		}
+		// The markup regular expression resumes at lastIndex, so the next search starts there.
+		start = next - 1
+	}
+	return entries
+}

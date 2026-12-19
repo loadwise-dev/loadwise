@@ -34,6 +34,11 @@ interface UnparsedNote {
   note: string;
 }
 
+/** How a file that does not parse is listed and noted, for either engine. `file` is the path the report names. */
+function unparsedFileNote(file: string, reason: string): UnparsedNote {
+  return { skipped: { file, reason }, note: `${reason} Skipped that file, which does not parse.` };
+}
+
 interface FlowSkips {
   count: number;
   flowconfigByFolder: Map<string, boolean>;
@@ -136,4 +141,4 @@ function addFlowSkips(skippedFiles: SkippedFile[], count: number): void {
   flowSkips.set(skippedFiles, state);
 }
 
-export { addFlowSkips, flowSkipCount, noteFlowSkips, recordUnparsedFile };
+export { addFlowSkips, flowSkipCount, noteFlowSkips, recordUnparsedFile, unparsedFileNote };

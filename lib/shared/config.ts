@@ -493,6 +493,11 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     accessibility: config.accessibility,
     checkers: config.checkers,
     ...(loaded?.declarativeRules && { declarativeRules: loaded.declarativeRules }),
+    ruleLayers: layers.map(({ directory, config }) => ({
+      directory,
+      ...(config.rules && { rules: config.rules }),
+      overrides: config.overrides ?? [],
+    })),
     ruleOptions,
     mayEnableRule: (ruleId: string): boolean => !isRuleOffEverywhere(ruleId),
     isRuleEnabled(ruleId: string, fileBaseOrFilename: string, file?: string): boolean {

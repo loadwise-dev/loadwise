@@ -1,0 +1,260 @@
+// Port of lib/accessibility/astro-template.ts.
+package template
+
+import (
+	"strings"
+
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+)
+
+const astroMaximumMarkupDepth = 500
+const astroErrorSeverity = 1
+
+var astroContentDirectives = jskit.NewSet("set:html", "set:text")
+
+// astroPoint is Point of @astrojs/compiler/types.
+type astroPoint struct {
+	Line   int
+	Column int
+}
+
+// astroPosition is Position of @astrojs/compiler/types; only the start is read.
+type astroPosition struct {
+	Start *astroPoint
+}
+
+// astroAttribute is AttributeNode of @astrojs/compiler/types; Kind is one of "quoted", "empty", "expression",
+// "shorthand", "spread" and "template-literal".
+type astroAttribute struct {
+	Kind     string
+	Name     string
+	Value    string
+	Position *astroPosition
+}
+
+// astroNode is Node of @astrojs/compiler/types; Type is one of "element", "component", "custom-element", "fragment",
+// "expression", "text" and the node types the document ignores.
+type astroNode struct {
+	Type       string
+	Name       string
+	Value      string
+	Attributes []astroAttribute
+	Children   []*astroNode
+	Position   *astroPosition
+}
+
+// astroDiagnostic is DiagnosticMessage of @astrojs/compiler/types; only the severity is read.
+type astroDiagnostic struct {
+	Severity int
+}
+
+// astroParseResult is ParseResult of @astrojs/compiler/types.
+type astroParseResult struct {
+	Root        *astroNode
+	Diagnostics []astroDiagnostic
+}
+
+func astroContentDirective(attributes []astroAttribute) string {
+	for _, attribute := range attributes {
+		if name := jskit.ToLowerCase(attribute.Name); astroContentDirectives.Has(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// opaqueMarkup: flow across an expression or a component is unknown. Keep its position in the outline without exposing
+// any attributes or descendants to static rules.
+func opaqueMarkup(point *astroPoint) []*MarkupElement {
+	if point == nil || point.Line < 1 || point.Column < 1 {
+		return nil
+	}
+	return []*MarkupElement{
+		{
+			TagName:             "astro-opaque",
+			IsIntrinsic:         false,
+			Attributes:          []*MarkupAttribute{},
+			HasSpreadAttributes: false,
+			MayContainLabels:    true,
+			Children:            []*MarkupElement{},
+			Line:                point.Line,
+			Column:              point.Column,
+		},
+	}
+}
+
+// parseTemplate runs `parse(text, { position: true })` of `@astrojs/compiler/sync`, a WebAssembly build of the Astro
+// compiler that only Node can load.
+func parseTemplate(text string) *astroParseResult {
+	// TODO(F-scan-program): Node must hand the Astro compiler's parse result (ast and diagnostics) for the file text,
+	// or the parse failure that makes astroDocument return undefined.
+	panic(rule.NotPorted("H-a11y-template", "AstroDocument"))
+}
+
+// AstroDocument is astroDocument; nil where the TS returns undefined.
+func AstroDocument(file string, text string) *MarkupDocument {
+	parsed := parseTemplate(text)
+	if parsed == nil {
+		return nil
+	}
+	for _, diagnostic := range parsed.Diagnostics {
+		if diagnostic.Severity == astroErrorSeverity {
+			return nil
+		}
+	}
+	lineStarts := LineStartOffsets(text)
+
+	// The parser can add implicit HTML nodes. Use only locations that correspond to an actual token in the file.
+	location := func(point *astroPoint, token string) (LineColumn, bool) {
+		if point == nil || point.Line < 1 || point.Column < 1 {
+			return LineColumn{}, false
+		}
+		if point.Line-1 >= len(lineStarts) {
+			return LineColumn{}, false
+		}
+		start := lineStarts[point.Line-1]
+		if !hasPrefixAt(text, token, start+point.Column-1) {
+			return LineColumn{}, false
+		}
+		return LineColumn{Line: point.Line, Column: point.Column}, true
+	}
+
+	var staticElements func(nodes []*astroNode, depth int) []*MarkupElement
+	var staticNode func(node *astroNode, depth int) []*MarkupElement
+	var staticChildren func(node *astroNode, depth int, directive string) []*MarkupElement
+	var staticElement func(node *astroNode, elementLocation LineColumn, depth int) *MarkupElement
+
+	startOf := func(node *astroNode) *astroPoint {
+		if node.Position == nil {
+			return nil
+		}
+		return node.Position.Start
+	}
+
+	staticElements = func(nodes []*astroNode, depth int) []*MarkupElement {
+		if depth > astroMaximumMarkupDepth {
+			return nil
+		}
+		elements := []*MarkupElement{}
+		for _, node := range nodes {
+			elements = append(elements, staticNode(node, depth)...)
+		}
+		return elements
+	}
+
+	staticNode = func(node *astroNode, depth int) []*MarkupElement {
+		switch node.Type {
+		case "expression", "component", "custom-element":
+			return opaqueMarkup(startOf(node))
+		case "fragment":
+			return staticChildren(node, depth, astroContentDirective(node.Attributes))
+		case "element":
+			if !isIntrinsicTagName(jskit.ToLowerCase(node.Name)) {
+				return opaqueMarkup(startOf(node))
+			}
+			elementLocation, found := location(startOf(node), "<"+node.Name)
+			if !found {
+				return nil
+			}
+			return []*MarkupElement{staticElement(node, elementLocation, depth)}
+		default:
+			return nil
+		}
+	}
+
+	staticChildren = func(node *astroNode, depth int, directive string) []*MarkupElement {
+		if directive == "set:html" {
+			return opaqueMarkup(startOf(node))
+		}
+		if directive == "set:text" {
+			return []*MarkupElement{}
+		}
+		return staticElements(node.Children, depth+1)
+	}
+
+	staticElement = func(node *astroNode, elementLocation LineColumn, depth int) *MarkupElement {
+		attributes := []*MarkupAttribute{}
+		tagName := jskit.ToLowerCase(node.Name)
+		hasSpreadAttributes := false
+		for _, attribute := range node.Attributes {
+			var attributePoint *astroPoint
+			if attribute.Position != nil {
+				attributePoint = attribute.Position.Start
+			}
+			at, found := location(attributePoint, attribute.Name)
+			if attribute.Kind == "spread" || !found {
+				hasSpreadAttributes = true
+				continue
+			}
+			// The compiler includes inner whitespace in the name and starts the column just after the opening brace.
+			name := attribute.Name
+			if attribute.Kind == "shorthand" {
+				name = jskit.Trim(attribute.Name)
+			}
+			if jskit.ToLowerCase(name) == "onclick" && (attribute.Kind == "quoted" || attribute.Kind == "empty") {
+				click := normalizeAttribute(DialectHTML, name, attribute.Value, false)
+				if click.kind == normalizedAttributeKind {
+					attributes = append(attributes, &MarkupAttribute{
+						Name:            click.name,
+						Value:           click.value,
+						NonActivating:   click.nonActivating,
+						PreventsDefault: click.preventsDefault,
+						TwoWayBinding:   click.twoWayBinding,
+						Line:            at.Line,
+						Column:          at.Column,
+					})
+				}
+				continue
+			}
+			value := MarkupAttributeValue{Kind: MarkupValueDynamic}
+			if attribute.Kind == "quoted" || attribute.Kind == "empty" {
+				value = MarkupAttributeValue{Kind: MarkupValueStatic, Text: attribute.Value}
+			}
+			attributes = append(attributes, &MarkupAttribute{Name: jskit.ToLowerCase(name), Value: value, Line: at.Line, Column: at.Column})
+		}
+		directive := astroContentDirective(node.Attributes)
+		var staticText *string
+		everyChildIsText := true
+		hasElementChild := false
+		hasNonBlankText := false
+		for _, child := range node.Children {
+			if child.Type != "text" {
+				everyChildIsText = false
+			}
+			if child.Type == "element" {
+				hasElementChild = true
+			}
+			if child.Type == "text" && jskit.Trim(child.Value) != "" {
+				hasNonBlankText = true
+			}
+		}
+		if directive == "" && (tagName == "a" || tagName == "title" || tagName == "caption") && everyChildIsText {
+			var joined strings.Builder
+			for _, child := range node.Children {
+				joined.WriteString(child.Value)
+			}
+			text := joined.String()
+			staticText = &text
+		}
+		// Only element children are evidence of an icon-only button; an expression child stays an opaque element, which
+		// keeps a button it may name unreported, and an Astro button with no children at all stays open.
+		hasOnlyElementChildren := directive == "" &&
+			textTrackedTags.Has(tagName) &&
+			(tagName != "button" || hasElementChild) &&
+			!hasNonBlankText
+		return &MarkupElement{
+			TagName:                tagName,
+			IsIntrinsic:            true,
+			Attributes:             attributes,
+			HasSpreadAttributes:    hasSpreadAttributes,
+			StaticText:             staticText,
+			HasOnlyElementChildren: hasOnlyElementChildren,
+			Children:               staticChildren(node, depth, directive),
+			Line:                   elementLocation.Line,
+			Column:                 elementLocation.Column,
+		}
+	}
+
+	return &MarkupDocument{File: file, Text: text, Roots: staticElements(parsed.Root.Children, 0)}
+}

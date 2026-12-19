@@ -13,6 +13,9 @@ import (
 	"github.com/microsoft/typescript-go/internal/bundled"
 	"github.com/microsoft/typescript-go/internal/tspath"
 	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/microsoft/typescript-go/internal/vfs/cachedvfs"
+	"github.com/microsoft/typescript-go/internal/vfs/osvfs"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
 )
 
 // The scan assumes the tree does not change while it runs, as the TypeScript engine's per-run probe caches do.
@@ -25,6 +28,15 @@ type scanFS struct {
 	contents  sync.Map // path -> *fileContent
 	listings  sync.Map // directory -> *directoryListing
 	realpaths sync.Map // path -> string
+	// scan is set once the scan that reads through the file system exists.
+	scan *rule.Scan
+	// onDisk says the files are the operating system's, so their bytes can be read as they are stored.
+	onDisk bool
+}
+
+// LoadwiseScan lets rule.ScanOf find the scan from the file system a rule reads through.
+func (fileSystem *scanFS) LoadwiseScan() *rule.Scan {
+	return fileSystem.scan
 }
 
 type fileContent struct {
@@ -46,6 +58,24 @@ type directoryListing struct {
 
 func newScanFS(inner vfs.FS) *scanFS {
 	return &scanFS{FS: inner}
+}
+
+// newDiskScanFS is the file system of a real scan.
+func newDiskScanFS() *scanFS {
+	fileSystem := newScanFS(bundled.WrapFS(cachedvfs.From(osvfs.FS())))
+	fileSystem.onDisk = true
+	return fileSystem
+}
+
+// ReadFileBytes lets rule.ReadFileBytes read a file's bytes as they are stored: ReadFile drops a byte order mark and
+// decodes UTF-16.
+func (fileSystem *scanFS) ReadFileBytes(path string) ([]byte, bool) {
+	if fileSystem.onDisk && !bundled.IsBundled(path) {
+		bytes, err := os.ReadFile(path)
+		return bytes, err == nil
+	}
+	text, ok := fileSystem.ReadFile(path)
+	return []byte(text), ok
 }
 
 func (fileSystem *scanFS) content(path string) *fileContent {
@@ -182,6 +212,8 @@ func (fileSystem *scanFS) Realpath(path string) string {
 type jobFS struct {
 	*scanFS
 	virtual map[string]string // canonical path -> text of a Vue or Svelte script block
+	// program is set once the job's program is built.
+	program *rule.Program
 	mutex   sync.Mutex
 	read    map[string]struct{}
 	probed  map[string]struct{}
@@ -229,7 +261,24 @@ func (fileSystem *jobFS) ReadFile(path string) (string, bool) {
 	return fileSystem.scanFS.ReadFile(path)
 }
 
+func (fileSystem *jobFS) ReadFileBytes(path string) ([]byte, bool) {
+	if text, ok := fileSystem.virtual[virtualKey(path)]; ok {
+		return []byte(text), true
+	}
+	fileSystem.record(fileSystem.read, path)
+	return fileSystem.scanFS.ReadFileBytes(path)
+}
+
+// LoadwiseProgram lets rule.ProgramOfFS find the program that reads through the job's file system.
+func (fileSystem *jobFS) LoadwiseProgram() *rule.Program {
+	return fileSystem.program
+}
+
 func (fileSystem *jobFS) FileExists(path string) bool {
+	// The native program loader asks whether a root exists before it reads it, which ts.createProgram does not.
+	if _, ok := fileSystem.virtual[virtualKey(path)]; ok {
+		return true
+	}
 	fileSystem.record(fileSystem.probed, path)
 	return fileSystem.scanFS.FileExists(path)
 }

@@ -48,7 +48,7 @@ import { templateRawHtmlRule } from './files/component-markup.js';
 import { templateJavaScriptUrlRule } from './files/template-url-bindings.js';
 import { analyzeSources, preReadSources } from '../performance/projects.js';
 import { describePolicy } from '../performance/parallel/worker-policy.js';
-import { selectGoEngine } from '../performance/engine/go-engine.js';
+import { plannedScanEngine, selectGoEngine } from '../performance/engine/go-engine.js';
 import * as report from '../shared/reporting/source-report.js';
 import { sourceHistoryProject } from '../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from '../performance/cli/fix-cli.js';
@@ -294,7 +294,7 @@ async function scanProjectSources(
   const sourcesWatched = isEditorWatchSecurity() && !filesOnly && !values.fix;
   const result: SourceScan['result'] =
     (filesOnly && !inferredFiles) || sourcesWatched
-      ? { scannedFiles: 0, findings: [], engine: values.sourceEngine === 'native' ? 'native' : 'js' }
+      ? { scannedFiles: 0, findings: [], engine: values.sourceEngine === 'native' ? 'native' : plannedScanEngine() }
       : await analyzeWithEngine(
           {
             project: inferredFiles ? [] : (workspace?.configs ?? values.project),
@@ -337,7 +337,7 @@ async function analyzeWithEngine(
 ): Promise<ScanResult & { engine: string }> {
   if (engine !== 'native') {
     const preRead = await preReadSources(options);
-    return { ...analyzeSources({ ...options, preRead }), engine: 'js' };
+    return { ...analyzeSources({ ...options, preRead }), engine: plannedScanEngine() };
   }
   console.error(nativeCoverageNote);
   const { analyzeNative } = await import('../performance/engine/native.js');
@@ -365,7 +365,7 @@ function assertBaselineAndScopeCompatible(
 function printEmptyChangedScope(values: SecurityFlags, scope: ChangedScope | undefined, format: string) {
   if (!scope || scope.changedLines.size || values.online || !['text', 'json'].includes(format)) return false;
   if (values.ignore.length) loadSourceSettings(values, sourceSettingsDirectory(values.project));
-  const engine = values.sourceEngine === 'native' ? 'native' : 'js';
+  const engine = values.sourceEngine === 'native' ? 'native' : plannedScanEngine();
   console.log(
     format === 'json'
       ? JSON.stringify({ scannedFiles: 0, findings: [], engine })

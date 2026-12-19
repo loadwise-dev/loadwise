@@ -32,6 +32,10 @@ const (
 // lib/performance, `#`, and the function analyze.ts imports from it. An entry that analyze.ts calls only under a
 // per-file condition (`if (checkDrizzle)`) ports that condition as its Guard.
 //
+// A name with a `:part` suffix is one part of the function before the colon, for a function whose body belongs to
+// more than one porting unit: the parts stand next to each other in the order the function runs them, and the unit
+// that owns the rest of the function registers the plain name.
+//
 // This table is the port of the dispatch in analyze.ts. Change it only together with analyze.ts.
 var order = map[rule.Hook][]string{
 	HookCall: {
@@ -50,7 +54,10 @@ var order = map[rule.Hook][]string{
 		"orm/orm-queries#checkOrmQuery",
 		"orm/typeorm-transaction-loops#createTransactionLoopCheck", // guard: the factory returned a check
 		"request/node-fs#checkNodeBlockingCall",
+		// checkCollectionCall switches on the method name, so at most one of its parts acts on a call.
 		"collections/collections#checkCollectionCall",
+		"collections/collections#checkCollectionCall:filter", // checkFilterExistence
+		"collections/collections#checkCollectionCall:shift",  // checkArrayDrain
 		"datastores/pooling#checkPoolCreation",
 		"index-rules/index-rules#checkIndexUsage",
 		// callRules, in array order.
@@ -94,6 +101,7 @@ var order = map[rule.Hook][]string{
 		"orm/instance-load-then-save#check",
 		"request/request-heavy-work#check",
 		"request/backend-mastery#check",
+		"orm/row-materialization#checkRowReads:count-for-existence", // checkCountForExistence, which runs first
 		"orm/row-materialization#checkRowReads",
 		"query-loops/library-transaction-escape#checkLibraryTransactionEscape",
 		"orm/unfiltered-writes#check",

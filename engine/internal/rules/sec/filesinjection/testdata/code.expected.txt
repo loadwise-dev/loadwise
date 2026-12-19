@@ -1,0 +1,33 @@
+17:8:code-injection: `req.body.code` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+18:16:code-injection: `req.body.code` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+19:21:code-injection: `req.body.body` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+20:19:code-injection: `req.body.parts` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+21:14:code-injection: `req.body.code` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+23:15:code-injection: `req.body.code` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+24:22:code-injection: `req.query.c` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+25:13:code-injection: `req.query.c` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+27:6:code-injection: `req.query.c` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+28:11:code-injection: `req.query.m` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+29:10:code-injection: `req.query.m` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+30:22:code-injection: `req.body.s` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+31:23:code-injection: `req.body.s` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+32:17:code-injection: `req.body.s` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+33:22:code-injection: `req.body.f` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+39:14:template-injection: `req.body.tpl` is compiled as a template, which lets a caller run template code on the server. Keep templates fixed and pass input only as data.
+41:15:template-injection: `req.body.tpl` is compiled as a template, which lets a caller run template code on the server. Keep templates fixed and pass input only as data.
+42:22:template-injection: `req.body.t` is compiled as a template, which lets a caller run template code on the server. Keep templates fixed and pass input only as data.
+43:14:template-injection: `req.body.t` is compiled as a template, which lets a caller run template code on the server. Keep templates fixed and pass input only as data.
+44:25:template-injection: `req.body.t` is compiled as a template, which lets a caller run template code on the server. Keep templates fixed and pass input only as data.
+45:25:insecure-deserialization: `req.body.p` is deserialized by a library that can rebuild and run functions from it. Parse it with `JSON.parse` or a schema instead.
+46:15:insecure-deserialization: `req.query.p` is deserialized by a library that can rebuild and run functions from it. Parse it with `JSON.parse` or a schema instead.
+51:8:code-injection: `code` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions. [Contextual: the evaluated text comes from a function parameter; confirm callers never pass untrusted input.]
+52:16:code-injection: `code` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions. [Contextual: the evaluated text comes from a function parameter; confirm callers never pass untrusted input.]
+53:21:code-injection: ``return ${code}`` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions. [Contextual: the evaluated text comes from a function parameter; confirm callers never pass untrusted input.]
+56:58:code-injection: `v` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions. [Contextual: the evaluated text comes from a function parameter; confirm callers never pass untrusted input.]
+61:35:ldap-filter-injection: LDAP search filter includes request data (`req.query.u`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+62:31:ldap-filter-injection: LDAP search filter includes request data (`req.query.f`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+63:21:ldap-filter-injection: LDAP search filter includes request data (`req.query.f`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+64:29:ldap-filter-injection: LDAP search filter includes request data (`req.body.cn`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+66:53:ldap-filter-injection: LDAP search filter includes request data (`req.query.zz`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+67:35:ldap-filter-injection: LDAP search filter includes request data (`req.query.q`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+69:31:ldap-filter-injection: LDAP search filter includes request data (`req.query.u`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.

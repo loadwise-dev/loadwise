@@ -1,0 +1,12 @@
+8:19:command-injection: `req.query.script` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+10:13:request-selected-executable: Request data selects the executable for a process launch. Resolve external choices to an explicit mapping of approved executables. [Review the executable selection boundary and any approved mapping not visible at this call.]
+11:27:command-injection: `req.query.x` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+13:24:command-injection: `req.query.d` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+13:39:command-injection: `req.body.e` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+14:22:command-injection: `req.body.s` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+15:24:command-injection: `req.body.s2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+17:20:command-injection: `req.body.s3` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+19:35:command-injection: `req.query.b` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+19:53:command-injection: `req.body.c` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+20:23:command-injection: `req.query.q` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+21:14:request-selected-executable: Request data selects the executable for a process launch. Resolve external choices to an explicit mapping of approved executables. [Review the executable selection boundary and any approved mapping not visible at this call.]

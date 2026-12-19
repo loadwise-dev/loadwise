@@ -1,0 +1,44 @@
+function flip(rows: string[][]) {
+  const note = "😀"; for (const row of rows) { if (row.length === 0) { continue; } }
+  for (const row of rows) {
+    for (const cell of row) {
+      if ("é" === cell) {
+        if (cell.length > 5) {
+          big(cell);
+        }
+        other(cell);
+      } else {
+        small(cell);
+      }
+      continue;
+    }
+  }
+}
+function flip2(rows: string[][]) {
+  for (const row of rows) {
+    for (const cell of row) {
+      if (cell !== "日本") {
+        if (cell.length > 5) {
+          big(cell);
+        }
+      } else {
+        small(cell);
+      }
+      continue;
+    }
+  }
+}
+function flip3(rows: string[][]) {
+  for (const row of rows) {
+    for (const cell of row) {
+      if (check(cell)) {
+        if (cell.length > 5) {
+          big(cell);
+        }
+      } else {
+        small(`x`);
+      }
+      continue;
+    }
+  }
+}

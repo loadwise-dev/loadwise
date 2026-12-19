@@ -12,7 +12,7 @@ import (
 const pillar = "performance"
 
 func init() {
-	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order})
+	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order, Accepts: accepts})
 }
 
 var reviewComments = rule.NewKey[bool]("perf.has-review-comments")
@@ -50,6 +50,42 @@ func RelativeFile(context *rule.Context) string {
 	return context.FileName()
 }
 
+// nodeHook is the hook scanFile runs for the node's own kind, or "" when it has none.
+func nodeHook(node *ast.Node) rule.Hook {
+	switch node.Kind {
+	case ast.KindCallExpression:
+		return HookCall
+	case ast.KindPrefixUnaryExpression:
+		return HookPrefixUnary
+	case ast.KindTaggedTemplateExpression:
+		return HookTaggedTemplate
+	case ast.KindReturnStatement:
+		return HookReturn
+	case ast.KindNewExpression:
+		return HookNew
+	case ast.KindBinaryExpression:
+		if node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+			return HookAssignment
+		}
+	}
+	return ""
+}
+
+func isBlockHookNode(node *ast.Node) bool {
+	return node.Kind == ast.KindBlock || node.Kind == ast.KindSourceFile
+}
+
+// accepts reports whether scanFile calls the hook's entries on the node, whatever the file and the policy are.
+func accepts(hook rule.Hook, node *ast.Node) bool {
+	switch hook {
+	case HookNode:
+		return true
+	case HookBlock:
+		return isBlockHookNode(node)
+	}
+	return nodeHook(node) == hook
+}
+
 // analyzeFile is scanFile, on the branch a ts.Program takes (no forEachSourceCandidate).
 func analyzeFile(context *rule.Context) {
 	// A `vendor/` folder counts inside the project only: a checkout below one is still first-party code.
@@ -61,24 +97,11 @@ func analyzeFile(context *rule.Context) {
 	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if checksBlocks && (node.Kind == ast.KindBlock || node.Kind == ast.KindSourceFile) {
+		if checksBlocks && isBlockHookNode(node) {
 			context.RunNode(HookBlock, node)
 		}
-		switch node.Kind {
-		case ast.KindCallExpression:
-			context.RunNode(HookCall, node)
-		case ast.KindPrefixUnaryExpression:
-			context.RunNode(HookPrefixUnary, node)
-		case ast.KindTaggedTemplateExpression:
-			context.RunNode(HookTaggedTemplate, node)
-		case ast.KindReturnStatement:
-			context.RunNode(HookReturn, node)
-		case ast.KindNewExpression:
-			context.RunNode(HookNew, node)
-		case ast.KindBinaryExpression:
-			if node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
-				context.RunNode(HookAssignment, node)
-			}
+		if hook := nodeHook(node); hook != "" {
+			context.RunNode(hook, node)
 		}
 		if runFullFileRules {
 			context.RunNode(HookNode, node)

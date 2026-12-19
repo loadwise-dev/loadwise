@@ -1,0 +1,11 @@
+{
+  "name": "p",
+  "scripts": {
+    "build": "tsx scripts/tool.ts",
+    "seed": "node scripts/tool3.js",
+    "generate": "tsx scripts/tool2.ts"
+  },
+  "dependencies": {
+    "vite": "1"
+  }
+}

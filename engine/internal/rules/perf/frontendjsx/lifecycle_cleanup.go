@@ -1,0 +1,522 @@
+// Port of lib/performance/frontend/lifecycle-cleanup.ts.
+package frontendjsx
+
+// Component cleanup rules for Angular, Lit, Solid and Svelte: a setup hook starts a timer, socket,
+// observer, subscription or global listener, and nothing in the program can release it.
+// - angular-missing-cleanup
+// - lit-missing-cleanup
+// - solid-missing-cleanup
+// - svelte-missing-cleanup
+// A handle kept in a variable or field counts as released as soon as anything other than one of its own
+// non-releasing methods reads it, so a cleanup in another hook, a helper or a returned function keeps the
+// finding away.
+
+import (
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode2"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coreresource"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/callsyntax"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/frontendlifecycle"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+// cleanupFramework is the TS type CleanupFramework = MountFramework | 'angular' | 'lit'.
+type cleanupFramework string
+
+const (
+	cleanupFrameworkAngular cleanupFramework = "angular"
+	cleanupFrameworkLit     cleanupFramework = "lit"
+	cleanupFrameworkSolid   cleanupFramework = cleanupFramework(frontendlifecycle.MountFrameworkSolid)
+	cleanupFrameworkSvelte  cleanupFramework = cleanupFramework(frontendlifecycle.MountFrameworkSvelte)
+)
+
+// cleanupRule is one value of the TS record CLEANUP_RULES.
+type cleanupRule struct {
+	ruleID string
+	owner  string
+	advice string
+}
+
+// cleanupRuleOf is CLEANUP_RULES[framework].
+func cleanupRuleOf(framework cleanupFramework) cleanupRule {
+	switch framework {
+	case cleanupFrameworkAngular:
+		return cleanupRule{
+			ruleID: "angular-missing-cleanup",
+			owner:  "component is destroyed",
+			advice: "Release it in `ngOnDestroy` or in an `inject(DestroyRef).onDestroy()` callback.",
+		}
+	case cleanupFrameworkLit:
+		return cleanupRule{
+			ruleID: "lit-missing-cleanup",
+			owner:  "element leaves the page",
+			advice: "Release it in `disconnectedCallback`.",
+		}
+	case cleanupFrameworkSolid:
+		return cleanupRule{
+			ruleID: "solid-missing-cleanup",
+			owner:  "component or effect is disposed",
+			advice: "Release it in an `onCleanup` callback.",
+		}
+	default:
+		return cleanupRule{
+			ruleID: "svelte-missing-cleanup",
+			owner:  "component is destroyed",
+			advice: "Return a cleanup function that releases it, or release it in `onDestroy`.",
+		}
+	}
+}
+
+// Angular runs these once per component or directive instance, and ngOnChanges on every input change.
+var angularSetupMethods = jskit.NewSet("ngOnInit", "ngOnChanges", "ngAfterViewInit", "ngAfterContentInit")
+
+// `renderer.listen('window', ...)` outlives the component; a listener on its own element goes with it.
+var globalListenTargets = jskit.NewSet("window", "document", "body")
+
+const angularTeardown = "ngOnDestroy"
+const maxBaseDepth = 5
+
+type handleKind string
+
+const (
+	handleDiscarded handleKind = "discarded"
+	handleBinding   handleKind = "binding"
+	handleField     handleKind = "field"
+)
+
+// handle is the TS union Handle: Symbol is set for a binding, Name for a field.
+type handle struct {
+	kind   handleKind
+	symbol *ast.Symbol
+	name   string
+}
+
+// nodeText is `node.getText()`.
+func nodeText(node *ast.Node) string {
+	return tsx.Text(ast.GetSourceFileOfNode(node), node)
+}
+
+// Where the acquisition keeps its handle; nil when it flows somewhere the rule cannot follow.
+func handleOf(acquisition *ast.Node, typeChecker *checker.Checker) *handle {
+	node := coreresource.OutermostWrapper(acquisition)
+	parent := tsx.Parent(node)
+	if ast.IsExpressionStatement(parent) {
+		return &handle{kind: handleDiscarded}
+	}
+	if ast.IsVoidExpression(parent) && ast.IsExpressionStatement(tsx.Parent(parent)) {
+		return &handle{kind: handleDiscarded}
+	}
+	var target *ast.Node
+	if ast.IsVariableDeclaration(parent) && tsx.Unreparse(parent.Initializer()) == node {
+		target = parent.Name()
+	} else if ast.IsBinaryExpression(parent) &&
+		tsx.Unreparse(parent.AsBinaryExpression().Right) == node &&
+		parent.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+		target = callsyntax.SkipOuterExpressions(parent.AsBinaryExpression().Left)
+	}
+	if target == nil {
+		return nil
+	}
+	if ast.IsIdentifier(target) {
+		symbol := typeChecker.GetSymbolAtLocation(target)
+		if symbol == nil {
+			return nil
+		}
+		return &handle{kind: handleBinding, symbol: symbol}
+	}
+	if !ast.IsPropertyAccessExpression(target) {
+		return nil
+	}
+	field, ok := frontendlifecycle.ThisField(target)
+	if !ok || field == "" {
+		return nil
+	}
+	return &handle{kind: handleField, name: field}
+}
+
+func isAssignmentTarget(reference *ast.Node) bool {
+	parent := tsx.Parent(coreresource.OutermostWrapper(reference))
+	return ast.IsBinaryExpression(parent) &&
+		tsx.Unreparse(parent.AsBinaryExpression().Left) == coreresource.OutermostWrapper(reference) &&
+		parent.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken
+}
+
+// `socket.send()` or `observer.observe(el)` uses the handle without releasing it; any other read may.
+func mayReleaseThrough(reference *ast.Node, release string) bool {
+	if isAssignmentTarget(reference) {
+		return false
+	}
+	parent := tsx.Parent(reference)
+	return !(ast.IsPropertyAccessExpression(parent) && tsx.Unreparse(parent.Expression()) == reference && parent.Name().Text() != release)
+}
+
+// `this.timer` or `this['timer']`; ok is false for the TS undefined.
+func thisMember(node *ast.Node) (string, bool) {
+	if ast.IsPropertyAccessExpression(node) {
+		return frontendlifecycle.ThisField(node)
+	}
+	if ast.IsElementAccessExpression(node) &&
+		node.Expression().Kind == ast.KindThisKeyword &&
+		ast.IsStringLiteralLike(node.AsElementAccessExpression().ArgumentExpression) {
+		return node.AsElementAccessExpression().ArgumentExpression.Text(), true
+	}
+	return "", false
+}
+
+func handleMayBeReleased(binding *handle, leak *frontendlifecycle.Leak, scopes []*ast.Node, typeChecker *checker.Checker) bool {
+	if binding.kind == handleDiscarded {
+		return false
+	}
+	released := false
+	for _, scope := range scopes {
+		collections.WalkAll(scope, func(node *ast.Node) {
+			if released {
+				return
+			}
+			var isReference bool
+			if binding.kind == handleBinding {
+				parent := tsx.Parent(node)
+				isReference = ast.IsIdentifier(node) &&
+					!(ast.IsVariableDeclaration(parent) && parent.Name() == node) &&
+					requestsql.ValueSymbol(node, typeChecker) == binding.symbol
+			} else {
+				member, ok := thisMember(node)
+				isReference = ok && member == binding.name
+			}
+			if isReference && mayReleaseThrough(node, leak.Release) {
+				released = true
+			}
+		})
+	}
+	return released
+}
+
+// `const unsubscribe = store.subscribe(...)`: Svelte stores hand back the unsubscriber as a function.
+func frameworkLeakOf(node *ast.Node, framework cleanupFramework, context *rule.Context) *frontendlifecycle.Leak {
+	if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(node.Expression()) {
+		return nil
+	}
+	method := node.Expression().Name().Text()
+	if framework == cleanupFrameworkSvelte && method == "subscribe" &&
+		perfanalysis.DeclaredInPackage(context.FS(), node.Expression(), context.Checker, []string{"svelte"}) {
+		return &frontendlifecycle.Leak{Label: "store.subscribe()", Release: ""}
+	}
+	if framework != cleanupFrameworkAngular || method != "listen" {
+		return nil
+	}
+	arguments := tsx.Arguments(node)
+	if len(arguments) == 0 {
+		return nil
+	}
+	target := callsyntax.SkipOuterExpressions(arguments[0])
+	if !ast.IsStringLiteralLike(target) || !globalListenTargets.Has(target.Text()) {
+		return nil
+	}
+	if perfanalysis.DeclaredInPackage(context.FS(), node.Expression(), context.Checker, []string{"@angular/core"}) {
+		return &frontendlifecycle.Leak{Label: "Renderer2.listen('" + target.Text() + "')", Release: ""}
+	}
+	return nil
+}
+
+// Inline handlers are dom-listener-without-cleanup's; a named handler leaks only when the class never
+// removes a listener for that event from that target.
+func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checker.Checker) bool {
+	arguments := tsx.Arguments(call)
+	var handler, event *ast.Node
+	if len(arguments) > 1 {
+		handler = callsyntax.SkipOuterExpressions(arguments[1])
+	}
+	if len(arguments) > 0 {
+		event = callsyntax.SkipOuterExpressions(arguments[0])
+	}
+	if handler == nil || ast.IsArrowFunction(handler) || ast.IsFunctionExpression(handler) {
+		return false
+	}
+	if event == nil || !ast.IsStringLiteralLike(event) || !ast.IsPropertyAccessExpression(call.Expression()) {
+		return false
+	}
+	var optionsArgument *ast.Node
+	if len(arguments) > 2 {
+		optionsArgument = arguments[2]
+	}
+	options := frontendlifecycle.ListenerOptions(optionsArgument, typeChecker)
+	capture, captureKnown := frontendlifecycle.ListenerCapture(options)
+	if !captureKnown {
+		hasCaptureShorthand := false
+		if options != nil && ast.IsObjectLiteralExpression(options) {
+			for _, property := range options.Properties() {
+				if ast.IsShorthandPropertyAssignment(property) && property.Name().Text() == "capture" {
+					hasCaptureShorthand = true
+					break
+				}
+			}
+		}
+		if !hasCaptureShorthand {
+			return false
+		}
+	}
+	// A signal or once-only registration can release itself.
+	if options != nil && ast.IsObjectLiteralExpression(options) {
+		for _, property := range options.Properties() {
+			if ast.IsShorthandPropertyAssignment(property) {
+				if property.Name().Text() == "once" || property.Name().Text() == "signal" {
+					return false
+				}
+				continue
+			}
+			if !ast.IsPropertyAssignment(property) || ast.IsComputedPropertyName(property.Name()) {
+				return false
+			}
+			if property.Name().Text() == "signal" ||
+				(property.Name().Text() == "once" && callsyntax.SkipOuterExpressions(property.Initializer()).Kind != ast.KindFalseKeyword) {
+				return false
+			}
+		}
+	}
+	// `const target = window; target.removeEventListener(...)` removes from the same target.
+	target := nodeText(requestnode2.ResolveConstAlias(call.Expression().Expression(), typeChecker))
+	removed := false
+	for _, scope := range scopes {
+		collections.WalkAll(scope, func(node *ast.Node) {
+			if ast.IsCallExpression(node) &&
+				ast.IsPropertyAccessExpression(node.Expression()) &&
+				node.Expression().Name().Text() == "removeEventListener" &&
+				nodeText(requestnode2.ResolveConstAlias(node.Expression().Expression(), typeChecker)) == target &&
+				mayRemoveListener(node, event.Text(), handler, capture, captureKnown, typeChecker) {
+				removed = true
+			}
+		})
+	}
+	return !removed
+}
+
+// A computed event name or handler expression could still name this listener. captureKnown is false where the TS
+// capture is undefined.
+func mayRemoveListener(removal *ast.Node, event string, handler *ast.Node, capture bool, captureKnown bool, typeChecker *checker.Checker) bool {
+	arguments := tsx.Arguments(removal)
+	var removedEvent, removedHandler *ast.Node
+	if len(arguments) > 0 {
+		removedEvent = callsyntax.SkipOuterExpressions(arguments[0])
+	}
+	if len(arguments) > 1 {
+		removedHandler = callsyntax.SkipOuterExpressions(arguments[1])
+	}
+	if removedEvent != nil && ast.IsStringLiteralLike(removedEvent) && removedEvent.Text() != event {
+		return false
+	}
+	if removedHandler == nil {
+		return removedEvent != nil && ast.IsSpreadElement(removedEvent)
+	}
+	var removedOptionsArgument *ast.Node
+	if len(arguments) > 2 {
+		removedOptionsArgument = arguments[2]
+	}
+	removedCapture, removedCaptureKnown := frontendlifecycle.ListenerCapture(frontendlifecycle.ListenerOptions(removedOptionsArgument, typeChecker))
+	if captureKnown && removedCaptureKnown && removedCapture != capture {
+		return false
+	}
+	if !isNamedReference(handler) || !isNamedReference(removedHandler) {
+		return true
+	}
+	return frontendlifecycle.SameValue(handler, removedHandler, typeChecker)
+}
+
+// `onScroll`, `this.onScroll` or `this.handlers.scroll`: a reference whose identity can be compared.
+func isNamedReference(expression *ast.Node) bool {
+	if ast.IsIdentifier(expression) {
+		return true
+	}
+	member, ok := coresyntaxast.MemberAccess(expression)
+	return ok &&
+		(member.Receiver.Kind == ast.KindThisKeyword || isNamedReference(callsyntax.SkipOuterExpressions(member.Receiver)))
+}
+
+// The code that can release what a hook starts. `unknownBase` marks a class whose inherited teardown the rule
+// cannot read, so a handle kept on `this` or a listener may be released there.
+type releaseScope struct {
+	scopes      []*ast.Node
+	unknownBase bool
+}
+
+func leakOfSite(node *ast.Node, framework cleanupFramework, release releaseScope, context *rule.Context) *frontendlifecycle.Leak {
+	leak := frameworkLeakOf(node, framework, context)
+	if leak == nil {
+		leak = frontendlifecycle.LeakOfNode(node, context.Checker)
+	}
+	if leak == nil {
+		return nil
+	}
+	// The Angular subscription rule owns RxJS subscriptions, and interval-not-cleared already reads Lit timers.
+	if framework == cleanupFrameworkAngular && leak.Release == "unsubscribe" {
+		return nil
+	}
+	if framework == cleanupFrameworkLit && leak.Release == "clearInterval" {
+		return nil
+	}
+	if leak.Release == "removeEventListener" {
+		ownsListeners := framework == cleanupFrameworkAngular || framework == cleanupFrameworkLit
+		if !ownsListeners || release.unknownBase || !ast.IsCallExpression(node) {
+			return nil
+		}
+		if globalListenerLeaks(node, release.scopes, context.Checker) {
+			return leak
+		}
+		return nil
+	}
+	binding := handleOf(node, context.Checker)
+	if binding == nil || (binding.kind == handleField && release.unknownBase) {
+		return nil
+	}
+	if handleMayBeReleased(binding, leak, release.scopes, context.Checker) {
+		return nil
+	}
+	return leak
+}
+
+func reportSetupLeaks(setup *ast.Node, hook string, framework cleanupFramework, release releaseScope, context *rule.Context) {
+	cleanup := cleanupRuleOf(framework)
+	collections.WalkSkippingFunctions(setup, func(node *ast.Node) {
+		leak := leakOfSite(node, framework, release, context)
+		if leak == nil {
+			return
+		}
+		context.Report(
+			node,
+			cleanup.ruleID,
+			"`"+hook+"` starts `"+leak.Label+"` and nothing releases it, so it keeps running after the "+cleanup.owner+" and every new instance adds another. "+cleanup.advice,
+			leak.Reason,
+			nil,
+		)
+	})
+}
+
+// `onMount(() => ...)` from svelte or solid-js, Solid's effects and Svelte's `$effect` rune.
+func CheckMountHookCleanup(call *ast.Node, context *rule.Context) {
+	arguments := tsx.Arguments(call)
+	if len(arguments) == 0 {
+		return
+	}
+	callback := callsyntax.SkipOuterExpressions(arguments[0])
+	if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
+		return
+	}
+	var framework cleanupFramework
+	var hook string
+	if mount := frontendlifecycle.FrameworkMountHook(call, context.Checker); mount != nil {
+		framework = cleanupFramework(mount.Framework)
+		hook = mount.Hook
+	} else if rune, ok := frontendlifecycle.SvelteEffectRune(call, context.Checker); ok && rune != "" {
+		framework = cleanupFrameworkSvelte
+		hook = rune
+	}
+	if framework == "" || hook == "" {
+		return
+	}
+	reportSetupLeaks(callback, hook, framework, releaseScope{scopes: []*ast.Node{ast.GetSourceFileOfNode(call).AsNode()}, unknownBase: false}, context)
+}
+
+func callsSuperMethod(method *ast.Node, name string) bool {
+	calls := false
+	collections.WalkAll(method, func(node *ast.Node) {
+		calls = calls ||
+			(ast.IsCallExpression(node) &&
+				ast.IsPropertyAccessExpression(node.Expression()) &&
+				node.Expression().Expression().Kind == ast.KindSuperKeyword &&
+				node.Expression().Name().Text() == name)
+	})
+	return calls
+}
+
+// extendsBase is `current.heritageClauses?.find(clause => clause.token === ExtendsKeyword)?.types[0]`.
+func extendsBase(current *ast.Node) *ast.Node {
+	clauses := current.ClassLikeData().HeritageClauses
+	if clauses == nil {
+		return nil
+	}
+	for _, clause := range clauses.Nodes {
+		if clause.AsHeritageClause().Token != ast.KindExtendsKeyword {
+			continue
+		}
+		types := clause.AsHeritageClause().Types
+		if types == nil || len(types.Nodes) == 0 {
+			return nil
+		}
+		return types.Nodes[0]
+	}
+	return nil
+}
+
+// Angular runs an inherited ngOnDestroy unless the class overrides it without calling super.ngOnDestroy(),
+// so the base classes whose teardown runs can release what the class starts.
+func angularReleaseScope(classNode *ast.Node, typeChecker *checker.Checker) releaseScope {
+	scopes := []*ast.Node{classNode}
+	current := classNode
+	for depth := 0; depth < maxBaseDepth; depth++ {
+		base := extendsBase(current)
+		if base == nil {
+			return releaseScope{scopes: scopes, unknownBase: false}
+		}
+		var teardown *ast.Node
+		for _, member := range current.Members() {
+			if name, ok := perfanalysis.PropertyName(member); ast.IsMethodDeclaration(member) && ok && name == angularTeardown {
+				teardown = member
+				break
+			}
+		}
+		if teardown != nil && !callsSuperMethod(teardown, angularTeardown) {
+			return releaseScope{scopes: scopes, unknownBase: false}
+		}
+		var declaration *ast.Node
+		if symbol := typeChecker.GetTypeAtLocation(base.Expression()).Symbol(); symbol != nil {
+			for _, candidate := range symbol.Declarations {
+				if ast.IsClassLike(candidate) {
+					declaration = candidate
+					break
+				}
+			}
+		}
+		if declaration == nil || ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
+			break
+		}
+		scopes = append(scopes, declaration)
+		current = declaration
+	}
+	return releaseScope{scopes: scopes, unknownBase: true}
+}
+
+func checkClassSetupMethods(classNode *ast.Node, framework cleanupFramework, setupMethods *jskit.Set[string], release releaseScope, context *rule.Context) {
+	for _, member := range classNode.Members() {
+		isConstructor := ast.IsConstructorDeclaration(member) && framework == cleanupFrameworkAngular
+		var hook string
+		var hasHook bool
+		if isConstructor {
+			hook, hasHook = "constructor", true
+		} else {
+			hook, hasHook = perfanalysis.PropertyName(member)
+		}
+		isSetup := isConstructor || (ast.IsMethodDeclaration(member) && hasHook && hook != "" && setupMethods.Has(hook))
+		if !isSetup || !hasHook || hook == "" || member.Body() == nil {
+			continue
+		}
+		reportSetupLeaks(member.Body(), hook, framework, release, context)
+	}
+}
+
+// Called for an Angular @Component or @Directive class: each instance runs its constructor and init hooks.
+func CheckAngularLifecycleCleanup(classNode *ast.Node, context *rule.Context) {
+	release := angularReleaseScope(classNode, context.Checker)
+	checkClassSetupMethods(classNode, cleanupFrameworkAngular, angularSetupMethods, release, context)
+}
+
+func CheckLitLifecycleCleanup(classNode *ast.Node, context *rule.Context) {
+	if frontendlifecycle.IsLitElementClass(classNode, context.Checker) {
+		checkClassSetupMethods(classNode, cleanupFrameworkLit, frontendlifecycle.LIT_SETUP_METHODS, releaseScope{scopes: []*ast.Node{classNode}, unknownBase: false}, context)
+	}
+}

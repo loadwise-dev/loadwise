@@ -1,0 +1,9 @@
+const é = "😀"; const x = new Buffer(5);
+const fs = require('fs');
+fs.promises.rmdir('x', { recursive: true });
+fs.exists("p", () => {});
+const { rmdirSync } = require('node:fs');
+rmdirSync('x', { recursive: true });
+fs.rmdir = noop;
+import('punycode');
+export * from 'domain';

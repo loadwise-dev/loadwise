@@ -1,0 +1,2 @@
+var scriptGlobal = 1;
+function g() { return arguments.length; }

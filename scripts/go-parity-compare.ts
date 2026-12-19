@@ -218,7 +218,24 @@ function describeCell(comparison: RuleComparison): string {
   return comparison.evidence === 0 ? '- 0' : `PASS ${comparison.report.jsCount}`;
 }
 
-/** The layer 3 comparison of two whole runs; `stderr` is compared line by line as sets with their counts. */
+/**
+ * A report's text without the engine it names, which is the one field that differs by design. Text that is not a JSON
+ * object is compared as it is.
+ */
+function withoutEngineLabel(stdout: string): string {
+  try {
+    const report: unknown = JSON.parse(stdout);
+    if (typeof report !== 'object' || report === null || Array.isArray(report)) return stdout;
+    return JSON.stringify({ ...report, engine: undefined });
+  } catch {
+    return stdout;
+  }
+}
+
+/**
+ * The layer 3 comparison of two whole runs; `stderr` is compared line by line as sets with their counts, and
+ * `stdout` without the engine label.
+ */
 function compareRuns(
   js: { stdout: string; stderr: string; exitCode: number | null; report: ParityReport },
   go: { stdout: string; stderr: string; exitCode: number | null; report: ParityReport },
@@ -228,7 +245,7 @@ function compareRuns(
   const goLines = lines(go.stderr).map((line) => itemOf({ file: line }));
   const same = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
   return {
-    stdoutEqual: js.stdout === go.stdout,
+    stdoutEqual: withoutEngineLabel(js.stdout) === withoutEngineLabel(go.stdout),
     stderrOnlyJs: surplus(jsLines, goLines).map((item) => String(item.value.file)),
     stderrOnlyGo: surplus(goLines, jsLines).map((item) => String(item.value.file)),
     exitEqual: js.exitCode === go.exitCode,

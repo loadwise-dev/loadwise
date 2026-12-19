@@ -8,6 +8,7 @@ import (
 	"github.com/microsoft/typescript-go/internal/ast"
 	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
 	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
 	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontext"
 	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
 )
@@ -15,7 +16,7 @@ import (
 const pillar = "security"
 
 func init() {
-	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order})
+	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order, Accepts: accepts})
 }
 
 // movedRuleIDs is `new Set(movedRules)` of lib/security/rule-ids.ts: the moved rules keep the review reasons they had
@@ -58,10 +59,17 @@ func declaresProjectModels(policy *rule.Policy) bool {
 }
 
 // fileTestSourceReason is `fileContext.testSourceReason` of createFileContext: "Test or example source." when the
-// file is a test, fixture, sample, story or seed source, "" otherwise.
-func fileTestSourceReason(context *rule.Context) string {
-	// TODO(H-sec-core): CreateFileContext; the engine reports the file as blocked by that unit until it lands.
+// file is a test, fixture, sample, story or seed source, "" otherwise. Until LinkFileTestSourceReason is called the
+// engine reports the file as blocked by H-sec-core.
+var fileTestSourceReason = func(context *rule.Context) string {
 	panic(rule.NotPorted("H-sec-core", "CreateFileContext"))
+}
+
+// LinkFileTestSourceReason gives the analyzer createFileContext of H-sec-core. The analyzer cannot import that
+// package itself: it sits on top of the performance rules, so a build of one unit would link all of them.
+// registry/link_H_sec_core.go makes the call in every build that holds H-sec-core.
+func LinkFileTestSourceReason(reason func(context *rule.Context) string) {
+	fileTestSourceReason = reason
 }
 
 // declaredProtectionReason is declaredProtectionReason of project-models.ts: the reason for a finding that a function
@@ -71,12 +79,24 @@ func declaredProtectionReason(context *rule.Context, node *ast.Node, ruleID stri
 	panic(rule.NotPorted("H-sec-core-project", "DeclaredProtectionReason"))
 }
 
-// traceSteps is `traced.steps` of a trace result.
-func traceSteps(traced any) any {
-	// TODO(H-taint-call): the Go type of a trace result; until it lands only an object with a steps key is understood.
-	if object, ok := traced.(*rule.Object); ok {
-		steps, _ := object.Get("steps")
-		return steps
+// traceSteps is `traced.steps` of a trace result: a *model.Trace, or an object with a steps key. reported is false
+// for the TS `undefined` (a nil trace), which leaves the finding without a trace.
+func traceSteps(traced any) (steps any, reported bool) {
+	switch trace := traced.(type) {
+	case nil:
+		return nil, false
+	case *model.Trace:
+		if trace == nil {
+			return nil, false
+		}
+		listed := make([]any, len(trace.Steps))
+		for index, step := range trace.Steps {
+			listed[index] = rule.NewObject().Set("file", step.File).Set("line", step.Line).Set("text", step.Text)
+		}
+		return listed, true
+	case *rule.Object:
+		steps, _ := trace.Get("steps")
+		return steps, true
 	}
 	panic(rule.NotPorted("H-taint-call", "Trace"))
 }
@@ -124,8 +144,8 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	}
 	finding.Assign(rest)
 	// `if (traced)`: the trace is an object, so any present value is truthy.
-	if traced != nil {
-		finding.Set("trace", traceSteps(traced))
+	if steps, reported := traceSteps(traced); reported {
+		finding.Set("trace", steps)
 	}
 	finding.Set("hotPath", reportcontext.HotPathOf(context, node))
 	context.Emit(finding)
@@ -174,6 +194,12 @@ func hookOf(kind ast.Kind) (rule.Hook, bool) {
 		return HookMethodDeclaration, true
 	}
 	return "", false
+}
+
+// accepts reports whether the walk of analyzeFile calls the hook's entries on the node.
+func accepts(hook rule.Hook, node *ast.Node) bool {
+	dispatched, ok := hookOf(node.Kind)
+	return ok && dispatched == hook
 }
 
 // analyzeFile is analyzeFile of lib/security/analyze.ts. It has no declaration-file, vendored or test-source guard:

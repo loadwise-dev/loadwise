@@ -1,0 +1,862 @@
+// Port of lib/reliability/error-values.ts.
+package coreboundary
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	resourceRules "github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coreresource"
+	boundary "github.com/microsoft/typescript-go/loadwise/internal/shared/coreboundary"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource2"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/loggerconfig"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+// Rules about what a catch block or a throw does with an error: a replacement error that drops the original, a thrown
+// value that is not an Error, and a log line that keeps the message but loses the stack.
+type caughtErrorBinding struct {
+	name string
+	// Undefined without a checker, when references are matched by name.
+	symbol *ast.Symbol
+}
+
+// Only the built-in error classes: a domain or HTTP error (AppError, NotFoundException) usually translates a failure on
+// purpose, while a plain Error thrown from a catch block is just a worse copy of the original.
+var builtInError = jsre.MustCompile(`^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$`, "")
+
+// A failure level: a warning that drops the stack is usually a deliberate downgrade of an expected failure.
+func failureLogMethods(name string) bool {
+	return name == "error" || name == "fatal"
+}
+
+// Fixtures, end-to-end helpers, test utilities and one-off migrations throw and log loosely on purpose.
+var looseFolder = jsre.MustCompile(`(?:^|\/)(?:__fixtures__|__mocks__|fixtures?|e2e|migrations?|tests?|__tests__|testing|test[-_][\w-]*|[\w-]*[-_]tests?)\/`, "i")
+var globalObjectName = jsre.MustCompile(`^(?:globalThis|global|window|self)$`, "")
+var loggerName = jsre.MustCompile(`^(?:console|_?logger|_?log)$`, "i")
+
+// Statements of the catch block itself, not of callbacks declared inside it.
+func ownNodes(block *ast.Node, visit func(*ast.Node)) {
+	relmisc.WalkNodes(block, func(node *ast.Node) bool {
+		if node != block && !coreresource.InsideNestedFunction(node, block) {
+			visit(node)
+		}
+		return false
+	}, nil)
+}
+
+func caughtError(clause *ast.Node, typeChecker *checker.Checker) *caughtErrorBinding {
+	declaration := clause.AsCatchClause().VariableDeclaration
+	if declaration == nil || !ast.IsIdentifier(declaration.Name()) {
+		return nil
+	}
+	binding := declaration.Name()
+	caught := &caughtErrorBinding{name: binding.Text()}
+	if typeChecker != nil {
+		caught.symbol = typeChecker.GetSymbolAtLocation(binding)
+	}
+	return caught
+}
+
+func isGlobalErrorConstructor(identifier *ast.Node, typeChecker *checker.Checker) bool {
+	if coresyntaxast.IsGlobalNamed(identifier, identifier.Text(), typeChecker) {
+		return true
+	}
+	// A merged global interface adds types without introducing a different constructor.
+	if typeChecker == nil {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	if symbol == nil {
+		return false
+	}
+	fromDeclarationFile := func(declaration *ast.Node) bool {
+		return ast.GetSourceFileOfNode(declaration).IsDeclarationFile
+	}
+	found := false
+	for _, declaration := range symbol.Declarations {
+		if fromDeclarationFile(declaration) {
+			found = true
+		} else if !ast.IsInterfaceDeclaration(declaration) {
+			return false
+		}
+	}
+	return found
+}
+
+// With a checker the binding decides, so a parameter, variable or nested catch that reuses the name is another value.
+func readsCaughtError(node *ast.Node, caught *caughtErrorBinding, clause *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(node) || node.Text() != caught.name {
+		return false
+	}
+	if typeChecker != nil && caught.symbol != nil {
+		return sharedmisc.SymbolOf(node, typeChecker) == caught.symbol
+	}
+	parent := tsx.Parent(node)
+	isPropertyName := ast.IsPropertyAccessExpression(parent) && parent.Name() == node
+	return !isPropertyName && !isShadowedByNestedCatch(node, caught.name, clause)
+}
+
+func mentions(clause *ast.Node, caught *caughtErrorBinding, typeChecker *checker.Checker) bool {
+	found := false
+	relmisc.WalkNodes(clause.AsCatchClause().Block, func(node *ast.Node) bool {
+		if readsCaughtError(node, caught, clause, typeChecker) {
+			found = true
+		}
+		return false
+	}, nil)
+	return found
+}
+
+// The built-in error class thrown constructs. Throwing Error('x') constructs the same error as throwing new Error('x').
+func builtInErrorConstructed(thrown *ast.Node, typeChecker *checker.Checker) string {
+	expression := sharedmisc.UnwrapExpression(thrown)
+	if !ast.IsNewExpression(expression) && !ast.IsCallExpression(expression) {
+		return ""
+	}
+	callee := sharedmisc.UnwrapExpression(expression.Expression())
+	if ast.IsIdentifier(callee) {
+		if builtInError.Test(callee.Text()) && isGlobalErrorConstructor(callee, typeChecker) {
+			return callee.Text()
+		}
+		return ""
+	}
+	// Only globalThis.Error is certainly the built-in; domain.Error is a domain constructor.
+	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+		return ""
+	}
+	name, known := coresyntaxast.StaticMemberName(callee)
+	owner := sharedmisc.UnwrapExpression(callee.Expression())
+	isGlobalObject := ast.IsIdentifier(owner) && globalObjectName.Test(owner.Text()) && coresyntaxast.IsGlobalNamed(owner, owner.Text(), typeChecker)
+	if known && builtInError.Test(name) && isGlobalObject {
+		return name
+	}
+	return ""
+}
+
+// new Error('x', { cause: previous }) already keeps a cause, just not the caught one.
+func mayCarryCause(thrown *ast.Node, constructorName string) bool {
+	expression := sharedmisc.UnwrapExpression(thrown)
+	if !ast.IsNewExpression(expression) && !ast.IsCallExpression(expression) {
+		return false
+	}
+	optionsIndex := 1
+	if constructorName == "AggregateError" {
+		optionsIndex = 2
+	}
+	// A spread can supply the options or shift a later argument into that position.
+	arguments := tsx.Arguments(expression)
+	for _, argument := range arguments[:min(len(arguments), optionsIndex+1)] {
+		if ast.IsSpreadElement(tsx.Unreparse(argument)) {
+			return true
+		}
+	}
+	if len(arguments) <= optionsIndex {
+		return false
+	}
+	options := sharedmisc.UnwrapExpression(arguments[optionsIndex])
+	if !ast.IsObjectLiteralExpression(options) {
+		return false
+	}
+	for _, property := range options.Properties() {
+		if name, _ := coresyntaxast.StaticPropertyName(property.Name(), nil); name == "cause" {
+			return true
+		}
+	}
+	return false
+}
+
+func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file string, supportsErrorOptions bool) *rule.Finding {
+	caught := caughtError(clause, context.Checker)
+	// An underscore name says the value is unused on purpose; any other use in the block means the code looked at it.
+	if caught == nil || strings.HasPrefix(caught.name, "_") || mentions(clause, caught, context.Checker) {
+		return nil
+	}
+	// A block that does anything besides throw (reports to the user, cleans up) is translating the failure on purpose.
+	statements := tsx.Statements(clause.AsCatchClause().Block)
+	if len(statements) != 1 || !ast.IsThrowStatement(statements[0]) {
+		return nil
+	}
+	statement := statements[0]
+	thrown := tsx.Unreparse(statement.Expression())
+	if thrown == nil {
+		return nil
+	}
+	created := builtInErrorConstructed(thrown, context.Checker)
+	if created == "" || mayCarryCause(thrown, created) {
+		return nil
+	}
+	finding := coreresource.FindingAt(context.File, file, statement, "error-rethrown-without-cause",
+		"This throws a new "+created+" from a catch block without the caught error, so the original message and stack are lost. Pass it as `{ cause: "+caught.name+" }`.")
+	if created == "Error" && supportsErrorOptions && context.Checker != nil {
+		if edit := coreresource2.PlanErrorCause(thrown, caught.name, context.Checker); edit != nil {
+			// Keep the catch binding in the same hunk so application rejects a rename after the scan.
+			start := tsx.UTF16Offset(context.Text, context.Start(clause))
+			finding.SetPlan(coreresource2.ErrorCausePlan, rule.NewObject().
+				Set("source", context.Text).
+				Set("edit", rule.NewObject().
+					Set("start", start).
+					Set("end", edit.End).
+					Set("text", jskit.Slice(context.Text, start, edit.Start)+edit.Text)))
+		}
+	}
+	return finding
+}
+
+func nonErrorValueKind(expression *ast.Node, typeChecker *checker.Checker) string {
+	value := sharedmisc.UnwrapExpression(expression)
+	switch {
+	case ast.IsStringLiteralLike(value) || ast.IsTemplateExpression(value):
+		return "a string"
+	case ast.IsNumericLiteral(value) || ast.IsBigIntLiteral(value):
+		return "a number"
+	case ast.IsPrefixUnaryExpression(value) && nonErrorValueKind(value.AsPrefixUnaryExpression().Operand, typeChecker) == "a number":
+		return "a number"
+	case ast.IsIdentifier(value) && coresyntaxast.IsGlobalNamed(value, "undefined", typeChecker):
+		return "undefined"
+	case ast.IsObjectLiteralExpression(value):
+		if !boundary.PreservesStackOnClonedObject(value, typeChecker) {
+			return "an object literal"
+		}
+	case ast.IsArrayLiteralExpression(value):
+		return "an array"
+	case value.Kind == ast.KindTrueKeyword || value.Kind == ast.KindFalseKeyword:
+		return "a boolean"
+	case value.Kind == ast.KindNullKeyword:
+		return "null"
+	case ast.IsBinaryExpression(value) && value.AsBinaryExpression().OperatorToken.Kind == ast.KindPlusToken:
+		binary := value.AsBinaryExpression()
+		if nonErrorValueKind(binary.Left, typeChecker) == "a string" || nonErrorValueKind(binary.Right, typeChecker) == "a string" {
+			return "a string"
+		}
+	}
+	return ""
+}
+
+func handlesLocalFallback(clause *ast.Node, typeChecker *checker.Checker) bool {
+	statements := tsx.Statements(clause.AsCatchClause().Block)
+	if len(statements) == 0 || !ast.IsReturnStatement(statements[len(statements)-1]) {
+		return false
+	}
+	if clause.AsCatchClause().VariableDeclaration == nil {
+		return true
+	}
+	binding := caughtError(clause, typeChecker)
+	return binding != nil && !mentions(clause, binding, typeChecker)
+}
+
+func returnsLocalFallback(node *ast.Node, typeChecker *checker.Checker, fallbackByCatch map[*ast.Node]bool) bool {
+	child := node
+	for parent := tsx.Parent(node); parent != nil; parent = tsx.Parent(parent) {
+		if ast.IsFunctionLike(parent) || ast.IsClassLike(parent) {
+			return false
+		}
+		if ast.IsTryStatement(parent) && parent.AsTryStatement().TryBlock == child && parent.AsTryStatement().CatchClause != nil {
+			clause := parent.AsTryStatement().CatchClause
+			if cached, ok := fallbackByCatch[clause]; ok {
+				return cached
+			}
+			accepted := handlesLocalFallback(clause, typeChecker)
+			fallbackByCatch[clause] = accepted
+			return accepted
+		}
+		child = parent
+	}
+	return false
+}
+
+func checkThrowNonError(node *ast.Node, context *rule.Context, file string, withProgram bool, fallbackByCatch map[*ast.Node]bool, findings *[]*rule.Finding) {
+	expression := sharedmisc.UnwrapExpression(node.Expression())
+	if expression == nil {
+		return
+	}
+	kind := nonErrorValueKind(expression, context.Checker)
+	if kind == "" || returnsLocalFallback(node, context.Checker, fallbackByCatch) {
+		return
+	}
+	uncertain := context.Checker != nil && ast.IsObjectLiteralExpression(expression) && boundary.CopiesUnresolvedError(expression, context.Checker)
+	message := "This throws " + kind + ", which has no stack trace and fails `instanceof Error` checks. Throw an Error (or a subclass) instead."
+	if uncertain {
+		message = "This object copies the original stack property but fails `instanceof Error` checks. Throw an Error if callers rely on its prototype."
+	}
+	finding := coreresource.FindingAt(context.File, file, node, "throw-non-error", message)
+	if uncertain {
+		finding.Set("contextualReason", "The guarded error is typed as any. Check whether the source provides a stack and whether callers need an Error instance.")
+	}
+	if context.Checker != nil && context.Program != nil && withProgram && ast.IsStringLiteralLike(expression) {
+		if plan := coreresource2.PlanThrownString(context.FS(), expression, context.Checker, context.Program.TS); plan != nil {
+			finding.SetPlan(coreresource2.ThrowStringPlan, throwStringPlanObject(plan))
+		}
+	}
+	*findings = append(*findings, finding)
+}
+
+func isFailureLog(node *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsCallExpression(node) {
+		return false
+	}
+	callee := tsx.Unreparse(node.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || !failureLogMethods(callee.Name().Text()) {
+		return false
+	}
+	if typeChecker != nil {
+		if _, known := loggerconfig.LoggerLibraryOf(callee, typeChecker); known {
+			return true
+		}
+	}
+	receiver := sharedmisc.UnwrapExpression(callee.Expression())
+	for ast.IsPropertyAccessExpression(receiver) {
+		if loggerName.Test(receiver.Name().Text()) {
+			return true
+		}
+		receiver = sharedmisc.UnwrapExpression(receiver.Expression())
+	}
+	return ast.IsIdentifier(receiver) && loggerName.Test(receiver.Text())
+}
+
+// err instanceof Error only inspects the value, so it neither logs nor hands the error on.
+func isTypeGuard(reference *ast.Node) bool {
+	value := resourceRules.OutermostWrapper(reference)
+	guard := tsx.Parent(value)
+	return ast.IsBinaryExpression(guard) && guard.AsBinaryExpression().OperatorToken.Kind == ast.KindInstanceOfKeyword && tsx.Unreparse(guard.AsBinaryExpression().Left) == value
+}
+
+func isMessageRead(reference *ast.Node) bool {
+	value := resourceRules.OutermostWrapper(reference)
+	access := tsx.Parent(value)
+	if !(ast.IsPropertyAccessExpression(access) || ast.IsElementAccessExpression(access)) || tsx.Unreparse(access.Expression()) != value {
+		return false
+	}
+	name, _ := coresyntaxast.StaticMemberName(access)
+	return name == "message"
+}
+
+func enclosingFailureLog(reference, block *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	for current := reference; current != nil && current != block; current = tsx.Parent(current) {
+		if isFailureLog(current, typeChecker) {
+			return current
+		}
+	}
+	return nil
+}
+
+func isProcessExit(node *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsCallExpression(node) {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(node.Expression())
+	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+		return false
+	}
+	name, _ := coresyntaxast.StaticMemberName(callee)
+	return name == "exit" && boundary.IsProcess(sharedmisc.UnwrapExpression(callee.Expression()), typeChecker, "exit")
+}
+
+func isNonZeroLiteral(expression *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(expression)
+	if ast.IsPrefixUnaryExpression(value) {
+		unary := value.AsPrefixUnaryExpression()
+		if unary.Operator == ast.KindMinusToken || unary.Operator == ast.KindPlusToken {
+			value = sharedmisc.UnwrapExpression(unary.Operand)
+		}
+	}
+	if !ast.IsNumericLiteral(value) {
+		return false
+	}
+	number, valid := jskit.ToNumber(strings.ReplaceAll(value.Text(), "_", ""))
+	return !valid || number != 0
+}
+
+// Follow assignments in source order. A conditional write can clear a failure status but cannot establish one.
+func nextExitCodeFailure(node, block *ast.Node, failure bool, typeChecker *checker.Checker) (bool, bool) {
+	if !ast.IsPropertyAccessExpression(node) && !ast.IsElementAccessExpression(node) {
+		return false, false
+	}
+	name, _ := coresyntaxast.StaticMemberName(node)
+	if name != "exitCode" || !boundary.IsProcess(sharedmisc.UnwrapExpression(node.Expression()), typeChecker, "exitCode") {
+		return false, false
+	}
+	target := sharedmisc.OutermostExpression(node)
+	if !ast.IsAssignmentTarget(target) {
+		return false, false
+	}
+	// ++, --, destructuring and other writes leave an unknown code.
+	assignment := tsx.Parent(target)
+	if !ast.IsBinaryExpression(assignment) {
+		return false, true
+	}
+	statement := tsx.Parent(sharedmisc.OutermostExpression(assignment))
+	unconditional := ast.IsExpressionStatement(statement) && tsx.Parent(statement) == block
+	sets := unconditional && isNonZeroLiteral(assignment.AsBinaryExpression().Right)
+	switch assignment.AsBinaryExpression().OperatorToken.Kind {
+	case ast.KindEqualsToken:
+		return sets, true
+	// ||= and ??= never replace a non-zero code; &&= replaces only a non-zero one.
+	case ast.KindBarBarEqualsToken:
+		return failure || sets, true
+	case ast.KindQuestionQuestionEqualsToken:
+		return failure, true
+	case ast.KindAmpersandAmpersandEqualsToken:
+		return failure && sets, true
+	default:
+		return false, true
+	}
+}
+
+func alwaysExits(statement *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsThrowStatement(statement) {
+		return true
+	}
+	if ast.IsBlock(statement) {
+		return slices.ContainsFunc(tsx.Statements(statement), func(child *ast.Node) bool {
+			return alwaysExits(child, typeChecker)
+		})
+	}
+	if ast.IsIfStatement(statement) {
+		branch := statement.AsIfStatement()
+		return branch.ElseStatement != nil && alwaysExits(branch.ThenStatement, typeChecker) && alwaysExits(branch.ElseStatement, typeChecker)
+	}
+	if !ast.IsExpressionStatement(statement) && !ast.IsReturnStatement(statement) {
+		return false
+	}
+	return statement.Expression() != nil && isProcessExit(sharedmisc.UnwrapExpression(statement.Expression()), typeChecker)
+}
+
+func leavesFailureStatus(block *ast.Node, typeChecker *checker.Checker) bool {
+	exitCodeFailure := false
+	ownNodes(block, func(node *ast.Node) {
+		if next, found := nextExitCodeFailure(node, block, exitCodeFailure, typeChecker); found {
+			exitCodeFailure = next
+		}
+	})
+	return exitCodeFailure
+}
+
+// CLI catches may log several known errors and rethrow the rest. Every continuing branch
+// must establish its own failure status, independent of writes in sibling branches.
+func reportsFailure(statement *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsIfStatement(statement) {
+		branch := statement.AsIfStatement()
+		return branch.ElseStatement != nil && reportsFailure(branch.ThenStatement, typeChecker) && reportsFailure(branch.ElseStatement, typeChecker)
+	}
+	if alwaysExits(statement, typeChecker) {
+		return true
+	}
+	if !ast.IsBlock(statement) {
+		return false
+	}
+	for _, child := range tsx.Statements(statement) {
+		if !ast.IsExpressionStatement(child) {
+			return false
+		}
+	}
+	return leavesFailureStatus(statement, typeChecker)
+}
+
+func exitsOrThrows(block *ast.Node, typeChecker *checker.Checker, log *ast.Node) bool {
+	// A conditional exit only protects logs in that branch, not a log reached on a continuing path.
+	for current := tsx.Parent(log); current != nil; current = tsx.Parent(current) {
+		if ast.IsBlock(current) && alwaysExits(current, typeChecker) {
+			return true
+		}
+		if current == block || ast.IsFunctionLike(current) {
+			break
+		}
+	}
+	statements := tsx.Statements(block)
+	if len(statements) > 0 {
+		last := statements[len(statements)-1]
+		if ast.IsIfStatement(last) && reportsFailure(last, typeChecker) {
+			return true
+		}
+	}
+	return leavesFailureStatus(block, typeChecker)
+}
+
+// A nested catch that reuses the name declares its own binding, so its references are not the outer error.
+func isShadowedByNestedCatch(node *ast.Node, name string, outer *ast.Node) bool {
+	for current := node; current != nil && current != outer.AsCatchClause().Block; current = tsx.Parent(current) {
+		if ast.IsCatchClause(current) {
+			if caught := caughtError(current, nil); caught != nil && caught.name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func checkLoggedWithoutStack(clause *ast.Node, context *rule.Context, file string, findings *[]*rule.Finding) {
+	caught := caughtError(clause, context.Checker)
+	if caught == nil {
+		return
+	}
+	block := clause.AsCatchClause().Block
+	var references []*ast.Node
+	relmisc.WalkNodes(block, func(node *ast.Node) bool {
+		if readsCaughtError(node, caught, clause, context.Checker) {
+			references = append(references, node)
+		}
+		return false
+	}, nil)
+	var logReads []*ast.Node
+	for _, reference := range references {
+		if !isTypeGuard(reference) && !ast.IsThrowStatement(tsx.Parent(resourceRules.OutermostWrapper(reference))) {
+			if !isMessageRead(reference) {
+				return
+			}
+			logReads = append(logReads, reference)
+		}
+	}
+	var logged *ast.Node
+	for _, reference := range logReads {
+		current := enclosingFailureLog(reference, block, context.Checker)
+		if logged == nil {
+			logged = current
+		}
+	}
+	if logged == nil || exitsOrThrows(block, context.Checker, logged) {
+		return
+	}
+	*findings = append(*findings, coreresource.FindingAt(context.File, file, logged, "error-logged-without-stack",
+		"This catch block logs only "+caught.name+".message and carries on, so the stack trace and any cause are lost. Log the error itself (for example `logger.error({ err: "+caught.name+" }, ...)`) or rethrow it."))
+}
+
+// The logged argument that carries reference: the reference itself, or an object or array
+// literal that holds it as a value ({ err }, { ...{ err } }, [err], [...[err]]).
+func loggedArgumentOf(reference *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	value := resourceRules.OutermostWrapper(reference)
+	var activeProperty *ast.Node
+	var activeKey string
+	options := &coresyntaxast.EffectivePropertyOptions{Checker: typeChecker}
+	for {
+		parent := tsx.Parent(value)
+		switch {
+		case (ast.IsPropertyAssignment(parent) && tsx.Unreparse(parent.Initializer()) == value) || ast.IsShorthandPropertyAssignment(parent):
+			object := tsx.Parent(parent)
+			key, known := coresyntaxast.StaticPropertyName(parent.Name(), typeChecker)
+			if !known {
+				return value
+			}
+			property, unknown := coresyntaxast.EffectiveProperty(object, key, options, 0)
+			if property != parent && !unknown {
+				return value
+			}
+			activeProperty = parent
+			activeKey = key
+			value = resourceRules.OutermostWrapper(object)
+		case ast.IsSpreadAssignment(parent) && ast.IsObjectLiteralExpression(tsx.Parent(parent)):
+			if activeProperty == nil {
+				return value
+			}
+			outer := tsx.Parent(parent)
+			property, unknown := coresyntaxast.EffectiveProperty(outer, activeKey, options, 0)
+			if property != activeProperty && !unknown {
+				return value
+			}
+			value = resourceRules.OutermostWrapper(outer)
+		case ast.IsArrayLiteralExpression(parent) || (ast.IsSpreadElement(parent) && ast.IsArrayLiteralExpression(tsx.Parent(parent))):
+			activeProperty = nil
+			activeKey = ""
+			if ast.IsSpreadElement(parent) {
+				parent = tsx.Parent(parent)
+			}
+			value = resourceRules.OutermostWrapper(parent)
+		default:
+			return value
+		}
+	}
+}
+
+func isStringMessage(message *ast.Node, typeChecker *checker.Checker) bool {
+	if message == nil {
+		return false
+	}
+	value := sharedmisc.UnwrapExpression(message)
+	if ast.IsStringLiteralLike(value) || ast.IsTemplateExpression(value) {
+		return true
+	}
+	messageType := typeChecker.GetTypeAtLocation(value)
+	if !messageType.IsUnion() {
+		return messageType.Flags()&checker.TypeFlagsStringLike != 0
+	}
+	return slices.ContainsFunc(messageType.Types(), func(member *checker.Type) bool {
+		return member.Flags()&checker.TypeFlagsStringLike != 0
+	})
+}
+
+type stackSearchContext struct {
+	caught  *caughtErrorBinding
+	clause  *ast.Node
+	checker *checker.Checker
+}
+
+func isCaughtStackAccess(expression *ast.Node, context stackSearchContext) bool {
+	if ast.IsPropertyAccessExpression(expression) && expression.Name().Text() == "stack" &&
+		readsCaughtError(sharedmisc.UnwrapExpression(expression.Expression()), context.caught, context.clause, context.checker) {
+		return true
+	}
+	if !ast.IsElementAccessExpression(expression) {
+		return false
+	}
+	argument := tsx.Unreparse(expression.AsElementAccessExpression().ArgumentExpression)
+	return ast.IsStringLiteralLike(argument) && argument.Text() == "stack" &&
+		readsCaughtError(sharedmisc.UnwrapExpression(expression.Expression()), context.caught, context.clause, context.checker)
+}
+
+const maxStackSearchDepth = 6
+
+func serializesObjectStack(expression *ast.Node, context stackSearchContext, depth int, visited map[*ast.Node]bool, seenKeys map[string]bool) bool {
+	if depth > maxStackSearchDepth {
+		return false
+	}
+	for _, property := range slices.Backward(expression.Properties()) {
+		if ast.IsSpreadAssignment(property) {
+			operand := tsx.Unreparse(property.Expression())
+			spread := maintanalysis.StableConstValue(operand, context.checker, nil)
+			if spread == nil {
+				spread = sharedmisc.UnwrapExpression(operand)
+			}
+			if ast.IsObjectLiteralExpression(spread) && serializesObjectStack(spread, context, depth+1, visited, seenKeys) {
+				return true
+			}
+			continue
+		}
+		if key, known := coresyntaxast.StaticPropertyName(property.Name(), context.checker); known {
+			if seenKeys[key] {
+				continue
+			}
+			seenKeys[key] = true
+		}
+		var propValue *ast.Node
+		switch {
+		case ast.IsPropertyAssignment(property):
+			propValue = tsx.Unreparse(property.Initializer())
+		case ast.IsShorthandPropertyAssignment(property):
+			propValue = property.Name()
+		default:
+			propValue = coresyntaxast.DirectGetterValue(property)
+		}
+		if propValue != nil && serializesCaughtStack(propValue, context, depth+1, visited) {
+			return true
+		}
+	}
+	return false
+}
+
+func serializesCaughtStack(node *ast.Node, context stackSearchContext, depth int, visited map[*ast.Node]bool) bool {
+	if depth > maxStackSearchDepth || visited[node] || !ast.IsExpression(node) {
+		return false
+	}
+	visited[node] = true
+	defer delete(visited, node)
+	expression := sharedmisc.UnwrapExpression(node)
+	if isCaughtStackAccess(expression, context) {
+		return true
+	}
+	if ast.IsIdentifier(expression) {
+		initializer := sharedmisc.ConstInitializer(expression, context.checker)
+		return initializer != nil && serializesCaughtStack(initializer, context, depth+1, visited)
+	}
+	if ast.IsObjectLiteralExpression(expression) {
+		return serializesObjectStack(expression, context, depth, visited, map[string]bool{})
+	}
+	if !ast.IsArrayLiteralExpression(expression) {
+		return false
+	}
+	return slices.ContainsFunc(expression.Elements(), func(element *ast.Node) bool {
+		target := tsx.Unreparse(element)
+		if ast.IsSpreadElement(target) {
+			operand := tsx.Unreparse(target.Expression())
+			target = maintanalysis.StableConstValue(operand, context.checker, nil)
+			if target == nil {
+				target = sharedmisc.UnwrapExpression(operand)
+			}
+		}
+		return serializesCaughtStack(target, context, depth+1, visited)
+	})
+}
+
+func isCaughtStackString(node *ast.Node, context stackSearchContext, depth int, visited map[*ast.Node]bool) bool {
+	if depth > maxStackSearchDepth || visited[node] || !ast.IsExpression(node) {
+		return false
+	}
+	visited[node] = true
+	defer delete(visited, node)
+	expression := sharedmisc.UnwrapExpression(node)
+	if isCaughtStackAccess(expression, context) {
+		return true
+	}
+	if !ast.IsIdentifier(expression) {
+		return false
+	}
+	initializer := sharedmisc.ConstInitializer(expression, context.checker)
+	return initializer != nil && isCaughtStackString(initializer, context, depth+1, visited)
+}
+
+var stackPlaceholder = jsre.MustCompile(`%([%sdifjoO])`, "g")
+
+// Object-serializing Pino placeholders (%j, %o, %O) write the argument's own properties
+// into msg, so an object literal that serializes the caught error's .stack preserves it there;
+// %s preserves a direct .stack string. A stable message or a template expression evaluates to the
+// same format string, and a ${error.stack} substitution already writes the stack into msg.
+func hasInterpolatedStack(arguments []*ast.Node, context stackSearchContext) bool {
+	if len(arguments) == 0 {
+		return false
+	}
+	node := sharedmisc.UnwrapExpression(arguments[0])
+	for depth := 0; depth < maxStackSearchDepth && ast.IsIdentifier(node); depth++ {
+		resolved := sharedmisc.ConstInitializer(node, context.checker)
+		if resolved == nil {
+			break
+		}
+		node = sharedmisc.UnwrapExpression(resolved)
+	}
+	var text string
+	if ast.IsTemplateExpression(node) {
+		template := node.AsTemplateExpression()
+		var format strings.Builder
+		format.WriteString(template.Head.Text())
+		for _, span := range template.TemplateSpans.Nodes {
+			if isCaughtStackString(tsx.Unreparse(span.AsTemplateSpan().Expression), context, 0, map[*ast.Node]bool{}) {
+				return true
+			}
+			format.WriteString(span.AsTemplateSpan().Literal.Text())
+		}
+		text = format.String()
+	} else if ast.IsStringLiteralLike(node) {
+		text = node.Text()
+	} else {
+		return false
+	}
+	placeholderIndex := 0
+	for _, match := range stackPlaceholder.All(text) {
+		specifier := match.Groups[1]
+		if specifier == "%" {
+			continue
+		}
+		placeholderIndex++
+		if placeholderIndex >= len(arguments) {
+			break
+		}
+		value := tsx.Unreparse(arguments[placeholderIndex])
+		if specifier == "s" && isCaughtStackString(value, context, 0, map[*ast.Node]bool{}) {
+			return true
+		}
+		if (specifier == "j" || specifier == "o" || specifier == "O") && serializesCaughtStack(value, context, 0, map[*ast.Node]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
+// pino reads a string first argument as the message and uses later arguments only as values for its
+// format placeholders, which drop an error or turn it into text (%s, %j, %o), so
+// logger.error('failed', err) and logger.error('failed: %o', { err }) lose the stack. A logger
+// built with hooks, or with options that cannot be read, may rewrite the arguments
+// (hooks.logMethod), so it is left alone.
+func pinoDroppedError(reference *ast.Node, context stackSearchContext) *ast.Node {
+	value := loggedArgumentOf(reference, context.checker)
+	call := tsx.Parent(value)
+	if !ast.IsCallExpression(call) {
+		return nil
+	}
+	arguments := tsx.Arguments(call)
+	argumentIndex := slices.IndexFunc(arguments, func(argument *ast.Node) bool {
+		return tsx.Unreparse(argument) == value
+	})
+	if argumentIndex < 1 {
+		return nil
+	}
+	callee := sharedmisc.UnwrapExpression(call.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || !failureLogMethods(callee.Name().Text()) {
+		return nil
+	}
+	if !isStringMessage(arguments[0], context.checker) {
+		return nil
+	}
+	library, _ := loggerconfig.LoggerLibraryOf(callee, context.checker)
+	if library != "pino" || loggerconfig.CreatedWithOption(tsx.Unreparse(callee.Expression()), "hooks", context.checker) {
+		return nil
+	}
+	if hasInterpolatedStack(arguments, context) {
+		return nil
+	}
+	return call
+}
+
+func checkPinoArgumentOrder(clause *ast.Node, context *rule.Context, file string, findings *[]*rule.Finding) {
+	if context.Checker == nil {
+		return
+	}
+	caught := caughtError(clause, context.Checker)
+	if caught == nil {
+		return
+	}
+	search := stackSearchContext{caught: caught, clause: clause, checker: context.Checker}
+	var dropped *ast.Node
+	block := clause.AsCatchClause().Block
+	relmisc.WalkNodes(block, func(node *ast.Node) bool {
+		if dropped == nil && readsCaughtError(node, caught, clause, context.Checker) {
+			dropped = pinoDroppedError(node, search)
+		}
+		return false
+	}, nil)
+	if dropped == nil || exitsOrThrows(block, context.Checker, dropped) {
+		return
+	}
+	*findings = append(*findings, coreresource.FindingAt(context.File, file, dropped, "error-logged-without-stack",
+		"pino uses arguments after a string message only as values for its format placeholders, which drop "+caught.name+" or turn it into text, so its stack is lost from this log line. Pass the error first: `logger.error({ err: "+caught.name+" }, '...')`."))
+}
+
+// Without a checker, names stand for their globals and catch-variable references are matched by name.
+func CheckErrorValues(context *rule.Context, file string, supportsErrorOptions bool, withProgram bool) []*rule.Finding {
+	if coreresource.IsIgnoredSource(context.FS(), context.File, file) || looseFolder.Test(system.NormalizeSlashes(file)) {
+		return []*rule.Finding{}
+	}
+	findings := []*rule.Finding{}
+	fallbackByCatch := make(map[*ast.Node]bool)
+	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
+		if ast.IsCatchClause(node) {
+			if rethrow := checkRethrowWithoutCause(node, context, file, supportsErrorOptions); rethrow != nil {
+				findings = append(findings, rethrow)
+			}
+			checkLoggedWithoutStack(node, context, file, &findings)
+			checkPinoArgumentOrder(node, context, file, &findings)
+		} else if ast.IsThrowStatement(node) {
+			checkThrowNonError(node, context, file, withProgram, fallbackByCatch, &findings)
+		}
+		return false
+	}, nil)
+	return findings
+}
+
+// throwStringPlanObject is the plan under the keys the TypeScript's throwStringPlan has, which Node reads after the
+// plan crosses the process boundary as JSON.
+func throwStringPlanObject(plan *coreresource2.ThrowStringPlanValue) *rule.Object {
+	snapshot := rule.NewObject()
+	files := plan.Snapshot.Files
+	if files == nil {
+		files = []string{}
+	}
+	snapshot.Set("files", files)
+	snapshot.Set("hash", plan.Snapshot.Hash)
+	if plan.Snapshot.Membership != nil {
+		snapshot.Set("membership", rule.NewObject().
+			Set("root", plan.Snapshot.Membership.Root).
+			Set("hash", plan.Snapshot.Membership.Hash))
+	}
+	return rule.NewObject().
+		Set("source", rule.NewObject().Set("text", plan.Source.Text).Set("fileName", plan.Source.FileName)).
+		Set("snapshot", snapshot).
+		Set("edit", rule.NewObject().Set("start", plan.Edit.Start).Set("end", plan.Edit.End).Set("text", plan.Edit.Text))
+}

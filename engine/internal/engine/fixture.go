@@ -33,10 +33,12 @@ import (
 //
 // What a golden's entry names decides how it is replayed:
 //   - analyzeFile: the analyzer of the golden's checker runs on the target file of an in-memory program.
-//   - scanWithFixes and verifyFix.scanProject: the same for every target of every program the scan planned, with
-//     the findings of all programs sorted like the scan's compareFindings.
+//   - scanWithFixes, verifyFix.scanProject and analyzeSources: the same for every target of every program the scan
+//     planned, with the findings of all programs sorted like the scan's compareFindings.
 //   - a file entry of the reliability analyzer (checkSwallowedErrors): only that entry runs, on a program or, for
 //     hasChecker false, on a bare parsed file, as the test called the TypeScript function directly.
+//   - a node entry (checkRedisCall): only that entry runs, on every node of the target its hook accepts, and the
+//     findings are the raw reports (fixture_direct.go).
 //
 // Everything else is reported as unsupported with the reason.
 
@@ -86,9 +88,11 @@ type fixtureGolden struct {
 }
 
 type fixtureReply struct {
-	Path     string            `json:"path"`
-	Status   string            `json:"status"`
-	Reason   string            `json:"reason,omitempty"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	// Note says in what the replay of a passing or failing golden differs from the recorded test.
+	Note     string            `json:"note,omitempty"`
 	Findings []json.RawMessage `json:"findings"`
 }
 
@@ -151,6 +155,7 @@ func replayFixtureLine(line []byte) (reply *fixtureReply) {
 	default:
 		reply.Status = "ok"
 		reply.Findings = findings
+		reply.Note = inertPredicateNote(&parsed.Golden)
 	}
 	return reply
 }
@@ -171,7 +176,7 @@ func replayGolden(golden *fixtureGolden) ([]json.RawMessage, error) {
 	switch golden.Entry {
 	case "analyzeFile":
 		findings, err = replayAnalyzeFile(golden, layout, pillar)
-	case "scanWithFixes", "verifyFix.scanProject":
+	case "scanWithFixes", "verifyFix.scanProject", "analyzeSources", "analyzeSources.attachSiteFixes":
 		findings, err = replayScan(golden, layout)
 	default:
 		findings, err = replayDirect(golden, layout, pillar)
@@ -235,6 +240,7 @@ func (layout *fixtureLayout) restore(text string) string {
 // fixtureScan is the scan a golden's policy asks for.
 func fixtureScan(layout *fixtureLayout, fileSystem *scanFS, policy map[string]json.RawMessage) (*rule.Scan, error) {
 	scan := &rule.Scan{CurrentDirectory: layout.root, FS: fileSystem}
+	fileSystem.scan = scan
 	for key, value := range policy {
 		if bytes.Contains(value, []byte(`"$function"`)) {
 			return nil, unsupported("the policy carries the function %s, whose observed calls cannot be replayed", key)
@@ -274,7 +280,7 @@ func newFixtureFS(files map[string]string) *scanFS {
 
 // fixtureOptions converts the compiler options the exporter recorded (TypeScript's enum numbers, which typescript-go
 // shares) and names the first one it does not know.
-func fixtureOptions(compiler map[string]json.RawMessage) (*core.CompilerOptions, error) {
+func fixtureOptions(layout *fixtureLayout, compiler map[string]json.RawMessage) (*core.CompilerOptions, error) {
 	options := &core.CompilerOptions{NoEmit: core.TSTrue}
 	keys := make([]string, 0, len(compiler))
 	for key := range compiler {
@@ -322,12 +328,14 @@ func fixtureOptions(compiler map[string]json.RawMessage) (*core.CompilerOptions,
 		case key == "ignoreDeprecations", key == "scriptKind", key == "parentNodes":
 			// Not options of the program: the deprecation switch is a TypeScript 6 migration aid, the others describe
 			// how the test parsed a bare file.
-		case key == "configFilePath":
-			return nil, unsupported("the program is built from a tsconfig (compiler option configFilePath)")
+		case parseRecordedOption(layout, options, key, raw):
 		default:
 			return nil, unsupported("compiler option %s=%s is not modelled", key, string(raw))
 		}
 	}
+	// What the planner does to a config's options before it builds the program (applyPlannedSettings in load.go).
+	withoutEmitOptions(options)
+	withoutBaseUrl(options)
 	return options, nil
 }
 
@@ -351,7 +359,13 @@ func buildFixtureProgram(scan *rule.Scan, fileSystem *scanFS, options *core.Comp
 	}
 	program.BindSourceFiles()
 	typeChecker, release := program.GetTypeChecker(context.Background())
-	return &rule.Program{Scan: scan, TS: program, Checker: typeChecker, Options: program.Options(), FS: jobSystem}, release, nil
+	built := &rule.Program{Scan: scan, TS: program, Checker: typeChecker, Options: program.Options(), FS: jobSystem}
+	jobSystem.program = built
+	untrack := built.Track()
+	return built, func() {
+		untrack()
+		release()
+	}, nil
 }
 
 func fixtureSourceFile(program *rule.Program, name string) (*ast.SourceFile, error) {
@@ -364,7 +378,7 @@ func fixtureSourceFile(program *rule.Program, name string) (*ast.SourceFile, err
 
 // replayAnalyzeFile is analyzeFile(program, sourceFile, policy) of lib/<checker>/analyze.ts.
 func replayAnalyzeFile(golden *fixtureGolden, layout *fixtureLayout, pillar string) ([]*rule.Finding, error) {
-	options, err := fixtureOptions(golden.Compiler)
+	options, err := fixtureOptions(layout, golden.Compiler)
 	if err != nil {
 		return nil, err
 	}
@@ -419,6 +433,15 @@ func compareFindings(left *rule.Finding, right *rule.Finding) int {
 	return compareByPosition(left, right)
 }
 
+// sourcePillarOf is sourcePillarOf of lib/shared/rule-registry.ts: a reliability rule keeps its pillar whichever
+// analyzer reports it.
+func sourcePillarOf(scan *rule.Scan, ruleID string, analyzerPillar string) string {
+	if scan.ReliabilityRules[ruleID] {
+		return standalonePillar
+	}
+	return analyzerPillar
+}
+
 // replayScan runs the planned programs of a project scan: every analyzer of the plan on every target.
 func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, error) {
 	if len(golden.Config.Programs) == 0 {
@@ -431,11 +454,29 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 	for _, ruleID := range rule.PortedRules() {
 		ported[ruleID] = true
 	}
+	planned := map[string]bool{}
+	for _, plan := range golden.Config.Programs {
+		for _, target := range plan.Targets {
+			planned[strings.ToLower(layout.mapOriginal(target))] = true
+		}
+	}
+	reliabilityRules := map[string]bool{}
 	for _, finding := range golden.Expected {
-		var ruleID string
+		var ruleID, file, pillar string
 		_ = json.Unmarshal(finding["ruleId"], &ruleID)
-		if _, hasFix := finding["fix"]; hasFix && ported[ruleID] {
+		_ = json.Unmarshal(finding["file"], &file)
+		_ = json.Unmarshal(finding["pillar"], &pillar)
+		if pillar == standalonePillar {
+			reliabilityRules[ruleID] = true
+		}
+		if !ported[ruleID] {
+			continue
+		}
+		if _, hasFix := finding["fix"]; hasFix {
 			return nil, unsupported("the expected %s finding carries a fix, which the Node fix pass attaches", ruleID)
+		}
+		if file != "" && !planned[strings.ToLower(layout.mapOriginal(file))] {
+			return nil, unsupported("the expected %s finding is in a file no planned program holds (the standalone sweep, whose files Node lists)", ruleID)
 		}
 	}
 	files, err := fixtureFiles(golden, layout, nil)
@@ -444,7 +485,7 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 	}
 	var all []*rule.Finding
 	for _, plan := range golden.Config.Programs {
-		options, err := fixtureOptions(plan.Compiler)
+		options, err := fixtureOptions(layout, plan.Compiler)
 		if err != nil {
 			return nil, err
 		}
@@ -453,6 +494,8 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 		if err != nil {
 			return nil, err
 		}
+		// The registry of rule pillars stays in Node; the golden's own findings say which rules it files under reliability.
+		scan.ReliabilityRules = reliabilityRules
 		found, err := replayPlannedProgram(layout, scan, fileSystem, options, &plan)
 		if err != nil {
 			return nil, err
@@ -491,47 +534,37 @@ func replayPlannedProgram(layout *fixtureLayout, scan *rule.Scan, fileSystem *sc
 			if failure != "" {
 				return nil, fmt.Errorf("the %s analyzer failed on %s: %s", pillar, file.FileName(), failure)
 			}
+			if len(plan.Analyzers) > 1 {
+				// scanProgram stamps every finding of a scan with more than one analyzer (sourcePillarOf).
+				for _, finding := range findings {
+					finding.Set("pillar", sourcePillarOf(scan, finding.RuleID(), pillar))
+				}
+			}
 			found = append(found, findings...)
 		}
 	}
 	return found, nil
 }
 
-// directEntry finds the registered file entry the golden's entry names, as the analyzer's order table spells it.
-func directEntry(golden *fixtureGolden, pillar string) (*rule.Entry, error) {
-	analyzer := rule.AnalyzerFor(pillar)
-	suffix := "#" + golden.Entry
-	for hook, names := range analyzer.Order {
-		for _, name := range names {
-			if !strings.HasSuffix(name, suffix) {
-				continue
-			}
-			for _, entry := range rule.Entries(hook) {
-				if entry.Name != name {
-					continue
-				}
-				if entry.File == nil {
-					return nil, unsupported("%s is a node hook entry; its goldens record raw reports of a visitor walk", golden.Entry)
-				}
-				return entry, nil
-			}
-		}
-	}
-	return nil, unsupported("the entry %s is not ported (or is not modelled as a direct call)", golden.Entry)
-}
-
 // replayDirect calls one file entry, as a test that imports the TypeScript function does.
 func replayDirect(golden *fixtureGolden, layout *fixtureLayout, pillar string) ([]*rule.Finding, error) {
-	entry, err := directEntry(golden, pillar)
+	targets, err := directEntries(golden, pillar)
 	if err != nil {
 		return nil, err
 	}
+	entry := targets[0].entry
+	if entry.Node != nil {
+		return replayDirectNode(golden, layout, pillar, targets)
+	}
 	hasChecker := false
+	arguments := map[string]json.RawMessage{}
 	for key, value := range golden.Policy {
-		switch key {
-		case "hasChecker":
+		switch {
+		case key == "hasChecker":
 			_ = json.Unmarshal(value, &hasChecker)
-		case "isGenerated":
+		case entry.Direct != nil:
+			arguments[key] = value
+		case key == "isGenerated":
 			var generated bool
 			_ = json.Unmarshal(value, &generated)
 			if generated {
@@ -541,7 +574,7 @@ func replayDirect(golden *fixtureGolden, layout *fixtureLayout, pillar string) (
 			return nil, unsupported("the argument %s=%s of %s is not modelled", key, string(value), golden.Entry)
 		}
 	}
-	if !hasChecker && !entry.Standalone {
+	if !hasChecker && !entry.Standalone && entry.Direct == nil {
 		return nil, unsupported("the golden calls %s without a checker, which the Go entry does not support", golden.Entry)
 	}
 	if tspath.IsRootedDiskPath(golden.ReportedAs) {
@@ -558,7 +591,7 @@ func replayDirect(golden *fixtureGolden, layout *fixtureLayout, pillar string) (
 	if err != nil {
 		return nil, err
 	}
-	options, err := fixtureOptions(golden.Compiler)
+	options, err := fixtureOptions(layout, golden.Compiler)
 	if err != nil {
 		return nil, err
 	}
@@ -590,7 +623,11 @@ func replayDirect(golden *fixtureGolden, layout *fixtureLayout, pillar string) (
 		file = parseFixtureFile(golden, layout.absolute(target), files[layout.absolute(target)])
 	}
 	context := rule.NewContext(scan, program, file, pillar)
-	entry.File(context)
+	if entry.Direct != nil {
+		entry.Direct(context, arguments)
+	} else {
+		entry.File(context)
+	}
 	return context.Findings(), nil
 }
 

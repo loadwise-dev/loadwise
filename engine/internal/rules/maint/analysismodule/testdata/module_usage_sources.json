@@ -1,0 +1,31 @@
+[
+  {
+    "file": "src/a.ts",
+    "text": "#!/usr/bin/env node\nimport def, { x as y, z } from './b';\nimport * as ns from './c';\nimport type { T } from './d';\nimport './side';\nimport pkg from 'left-pad';\nimport miss from 'missing-pkg/sub';\nimport q from './b?worker';\nexport * from './b';\nexport * as nsx from './c';\nexport { y as why, z } from './b';\nexport { T };\nexport default function () {}\nexport const k = 1;\nexport class K { m(a: T): I { return 1 as any; } }\nconst v = require('./b');\nconst { p, q2 } = require('./c');\nconst d = await import('./d');\nconst { r } = await import('./e');\nrequire(`./dir/${name}`);\nimport('./x/' + name);\nrequire(name);\nrequire.resolve('./b');\nmodule.exports = {};\nexports.foo = 1;\nexport = 1;\n"
+  },
+  {
+    "file": "src/p.ts",
+    "text": "import type { Used } from './t';\nexport type Private = { a: number };\nexport interface Shape { size: number }\nexport const LIMIT = 10;\nexport function helper(): number { return LIMIT; }\nexport function other() { return helper() + LIMIT; }\nexport function usedType(a: Private): Shape { const s: Private = { a: 1 }; return null as any; }\nconst local = `${LIMIT}`;\nconst obj = { limit: LIMIT };\nexport { Used };\nexport default 3;\n"
+  },
+  {
+    "file": "src/f.ts",
+    "text": "import type { Name } from './n';\n\nexport type { Name };\n\nexport const keep = 1;\nexport function use() {}\n"
+  },
+  {
+    "file": "src/g.ts",
+    "text": "import type { A } from './n';\nimport type { B } from './n';\nexport type { A };\nexport type { B };\nexport const q = 1;\n"
+  },
+  { "file": "src/t.ts", "text": "export function then(onFulfilled: any) { return this.foo; }\nexport const a = 1;\n" },
+  {
+    "file": "src/c.ts",
+    "text": "export const x = 1;\nfoo().catch((error) => { console.error(error); process.exitCode = 1; });\n"
+  },
+  {
+    "file": "src/m.ts",
+    "text": "import { createRequire } from 'node:module';\nconst req = createRequire(import.meta.url);\nreq(someName);\nconst r2 = createRequire(other);\nr2('./b');\nnew Worker(new URL('./w.ts', import.meta.url));\nconst mod = import.meta.glob('./pages/*.ts');\nrequire.context('./ctx', true, /\\.ts$/);\nexport const keep2 = 2;\n"
+  },
+  {
+    "file": "src/s.ts",
+    "text": "export const a = 1, b = 2;\nexport function f() {}\nexport class C extends Base<T> { private z: Hidden; pub: Shown; constructor(x: Param) { super(); } }\nexport { a as alpha };\nconst Base = 1; const Hidden = 2;\ninterface Shown {}\ninterface Param {}\ninterface T {}\n"
+  }
+]

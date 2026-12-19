@@ -1,0 +1,433 @@
+{
+  "src/a.ts": {
+    "dynamicUnresolved": [
+      {
+        "column": 1,
+        "directory": "src/dir",
+        "line": 20
+      },
+      {
+        "column": 1,
+        "directory": "src/x",
+        "line": 21
+      },
+      {
+        "column": 1,
+        "line": 22
+      }
+    ],
+    "executable": true,
+    "exportEquals": true,
+    "exports": [
+      {
+        "column": 10,
+        "line": 12,
+        "name": "T"
+      },
+      {
+        "column": 1,
+        "line": 13,
+        "name": "default"
+      },
+      {
+        "column": 14,
+        "line": 14,
+        "name": "k"
+      },
+      {
+        "column": 14,
+        "line": 15,
+        "name": "K"
+      },
+      {
+        "column": 9,
+        "exposedBy": ["default"],
+        "line": 25,
+        "name": "foo"
+      }
+    ],
+    "imports": [
+      {
+        "names": ["default", "x", "z"],
+        "to": "src/b.ts"
+      },
+      {
+        "names": "all",
+        "to": "src/c.ts"
+      },
+      {
+        "names": ["T"],
+        "to": "src/d.ts"
+      },
+      {
+        "names": [],
+        "to": "src/side.ts"
+      },
+      {
+        "names": ["default"],
+        "to": "src/b.ts"
+      },
+      {
+        "names": "all",
+        "to": "src/b.ts"
+      },
+      {
+        "names": ["p", "q2"],
+        "to": "src/c.ts"
+      },
+      {
+        "names": "all",
+        "to": "src/d.ts"
+      },
+      {
+        "names": ["then", "r"],
+        "to": "src/e.ts"
+      },
+      {
+        "names": "all",
+        "to": "src/b.ts"
+      }
+    ],
+    "reexports": [
+      {
+        "star": true,
+        "to": "src/b.ts"
+      },
+      {
+        "namespace": "nsx",
+        "to": "src/c.ts"
+      },
+      {
+        "pairs": [
+          {
+            "exported": "why",
+            "local": "y"
+          },
+          {
+            "exported": "z",
+            "local": "z"
+          }
+        ],
+        "to": "src/b.ts"
+      }
+    ],
+    "reportsCliFailure": false,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [
+      {
+        "names": ["default"],
+        "specifier": "missing-pkg/sub"
+      }
+    ],
+    "unresolved": [
+      {
+        "names": ["default"],
+        "specifier": "left-pad"
+      },
+      {
+        "names": ["default"],
+        "specifier": "missing-pkg/sub"
+      }
+    ]
+  },
+  "src/p.ts": {
+    "dynamicUnresolved": [],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 13,
+        "exposedBy": ["usedType"],
+        "line": 2,
+        "makePrivate": {
+          "after": "type Private = { a: number };",
+          "before": "export type Private = { a: number };",
+          "file": "src/p.ts",
+          "line": 2
+        },
+        "name": "Private",
+        "needsCompiler": true,
+        "usedInModule": true
+      },
+      {
+        "column": 18,
+        "exposedBy": ["usedType"],
+        "line": 3,
+        "makePrivate": {
+          "after": "interface Shape { size: number }",
+          "before": "export interface Shape { size: number }",
+          "file": "src/p.ts",
+          "line": 3
+        },
+        "name": "Shape",
+        "needsCompiler": true,
+        "usedInModule": true
+      },
+      {
+        "column": 14,
+        "line": 4,
+        "name": "LIMIT",
+        "usedInModule": true
+      },
+      {
+        "column": 17,
+        "line": 5,
+        "makePrivate": {
+          "after": "function helper(): number { return LIMIT; }",
+          "before": "export function helper(): number { return LIMIT; }",
+          "file": "src/p.ts",
+          "line": 5
+        },
+        "name": "helper",
+        "runtime": true,
+        "usedInModule": true
+      },
+      {
+        "column": 17,
+        "line": 6,
+        "name": "other"
+      },
+      {
+        "column": 17,
+        "line": 7,
+        "name": "usedType"
+      },
+      {
+        "column": 10,
+        "line": 10,
+        "name": "Used"
+      },
+      {
+        "column": 1,
+        "line": 11,
+        "name": "default"
+      }
+    ],
+    "imports": [
+      {
+        "names": ["Used"],
+        "to": "src/t.ts"
+      }
+    ],
+    "reexports": [],
+    "reportsCliFailure": false,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": []
+  },
+  "src/f.ts": {
+    "dynamicUnresolved": [],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 15,
+        "forwardsImportedType": true,
+        "line": 3,
+        "makePrivate": {
+          "after": "\nexport const keep = 1;",
+          "before": "import type { Name } from './n';\n\nexport type { Name };\n\nexport const keep = 1;",
+          "file": "src/f.ts",
+          "line": 1
+        },
+        "name": "Name"
+      },
+      {
+        "column": 14,
+        "line": 5,
+        "name": "keep"
+      },
+      {
+        "column": 17,
+        "line": 6,
+        "name": "use"
+      }
+    ],
+    "imports": [
+      {
+        "names": ["Name"],
+        "to": "src/n.ts"
+      }
+    ],
+    "reexports": [],
+    "reportsCliFailure": false,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": []
+  },
+  "src/g.ts": {
+    "dynamicUnresolved": [],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 15,
+        "forwardsImportedType": true,
+        "line": 3,
+        "makePrivate": {
+          "after": "import type { B } from './n';\nexport type { B };",
+          "before": "import type { A } from './n';\nimport type { B } from './n';\nexport type { A };\nexport type { B };",
+          "file": "src/g.ts",
+          "line": 1
+        },
+        "name": "A"
+      },
+      {
+        "column": 15,
+        "line": 4,
+        "name": "B"
+      },
+      {
+        "column": 14,
+        "line": 5,
+        "name": "q"
+      }
+    ],
+    "imports": [
+      {
+        "names": ["A"],
+        "to": "src/n.ts"
+      },
+      {
+        "names": ["B"],
+        "to": "src/n.ts"
+      }
+    ],
+    "reexports": [],
+    "reportsCliFailure": false,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": []
+  },
+  "src/t.ts": {
+    "dynamicUnresolved": [],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 17,
+        "line": 1,
+        "name": "then"
+      },
+      {
+        "column": 14,
+        "line": 2,
+        "name": "a"
+      }
+    ],
+    "imports": [],
+    "reexports": [],
+    "reportsCliFailure": false,
+    "thenReadsModule": true,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": []
+  },
+  "src/c.ts": {
+    "dynamicUnresolved": [],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 14,
+        "line": 1,
+        "name": "x"
+      }
+    ],
+    "imports": [],
+    "reexports": [],
+    "reportsCliFailure": true,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": []
+  },
+  "src/m.ts": {
+    "dynamicUnresolved": [
+      {
+        "column": 1,
+        "line": 3
+      },
+      {
+        "column": 1,
+        "line": 5
+      },
+      {
+        "column": 13,
+        "directory": "src",
+        "fileMatch": true,
+        "line": 7
+      },
+      {
+        "column": 1,
+        "directory": "src",
+        "fileMatch": true,
+        "line": 8
+      }
+    ],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 14,
+        "line": 9,
+        "name": "keep2"
+      }
+    ],
+    "imports": [],
+    "reexports": [],
+    "reportsCliFailure": false,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": [
+      {
+        "names": ["createRequire"],
+        "specifier": "node:module"
+      }
+    ]
+  },
+  "src/s.ts": {
+    "dynamicUnresolved": [],
+    "executable": false,
+    "exportEquals": false,
+    "exports": [
+      {
+        "column": 14,
+        "line": 1,
+        "name": "a"
+      },
+      {
+        "column": 21,
+        "line": 1,
+        "name": "b"
+      },
+      {
+        "column": 17,
+        "line": 2,
+        "name": "f"
+      },
+      {
+        "column": 14,
+        "line": 3,
+        "name": "C"
+      },
+      {
+        "column": 15,
+        "line": 4,
+        "name": "alpha"
+      }
+    ],
+    "imports": [],
+    "reexports": [],
+    "reportsCliFailure": false,
+    "thenReadsModule": false,
+    "uncertainRuntimeImports": [],
+    "uncertainTypeImports": [],
+    "unresolved": []
+  }
+}

@@ -1,0 +1,507 @@
+// Port of lib/performance/schema/project-indexes.ts.
+package schema
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+)
+
+// MigrationScan is the MigrationScan interface of the TypeScript.
+type MigrationScan struct {
+	Tables       *jskit.Map[string, *model.MigrationTableEntry]
+	Live         []model.LiveIndex
+	OpaqueTables *jskit.Set[string]
+}
+
+// Dirent is the part of node's fs.Dirent the migration scan reads. ParentPath and Path are nil when the Node version
+// does not declare them.
+type Dirent struct {
+	Name       string
+	ParentPath *string
+	Path       *string
+	IsFile     bool
+	IsDir      bool
+}
+
+var skippedDirectories = jskit.NewSet("node_modules", "dist", "build", "coverage", "out")
+
+var (
+	migrationDirectory = jsre.MustCompile(`^migrations?$`, "i")
+	migrationFile      = jsre.MustCompile(`\.(?:sql|[cm]?[jt]s)$`, "")
+	baselineSeparators = jsre.MustCompile(`[\\/]`, "")
+)
+
+const (
+	// Migration folders sit near the project root; deeper trees are vendored code or build output.
+	maxSearchDepth = 6
+	// A generated dump this large is not a hand-written migration and would slow every scan.
+	maxMigrationBytes = 2 * 1024 * 1024
+)
+
+// TODO(F-scan-program): MYSQL_PACKAGES and POSTGRES_PACKAGES of lib/performance/migrations/driver-packages.ts stay in
+// Node; their values are copied here so the dialect can be read.
+var postgresPackages = []string{
+	"pg",
+	"postgres",
+	"pg-promise",
+	"pg-native",
+	"@neondatabase/serverless",
+	"@vercel/postgres",
+	"@mikro-orm/postgresql",
+	"@medusajs/framework",
+}
+
+var mysqlPackages = []string{
+	"mysql2",
+	"mysql",
+	"mariadb",
+	"@planetscale/database",
+	"@mikro-orm/mysql",
+	"@mikro-orm/mariadb",
+}
+
+// ProjectRootOf is projectRootOf: the project that owns a file; generated clients inside node_modules belong to the
+// project around them.
+func ProjectRootOf(fileSystem vfs.FS, filename string) string {
+	normalized := system.NormalizeSlashes(filename)
+	marker := strings.Index(normalized, "/node_modules/")
+	var start string
+	if marker < 0 {
+		start = dirname(filename)
+	} else {
+		start = normalized[:marker]
+	}
+	return FindProjectRoot(fileSystem, start)
+}
+
+// readManifest returns the manifest's dependency names (the PackageManifest of the TypeScript), or nil where the
+// TypeScript returns undefined (unreadable or invalid JSON).
+func readManifest(fileSystem vfs.FS, root string) map[string]bool {
+	parsed, err := system.ParseJsonFile(fileSystem, joinPath(root, "package.json"))
+	if err != nil {
+		return nil
+	}
+	manifest, isObject := parsed.(map[string]any)
+	if !isObject {
+		return nil
+	}
+	dependencies := map[string]bool{}
+	for _, field := range []string{"dependencies", "devDependencies"} {
+		declared, _ := manifest[field].(map[string]any)
+		for name := range declared {
+			dependencies[name] = true
+		}
+	}
+	return dependencies
+}
+
+func dependsOnAny(dependencies map[string]bool, names []string) bool {
+	for _, name := range names {
+		if dependencies[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// ProjectDialect is projectDialect: a project with exactly one family of SQL drivers; anything else is ambiguous.
+// The result is "" where TypeScript returns undefined.
+func ProjectDialect(fileSystem vfs.FS, root string) string {
+	dependencies := readManifest(fileSystem, root)
+	postgres := dependsOnAny(dependencies, postgresPackages)
+	mysql := dependsOnAny(dependencies, mysqlPackages)
+	if postgres != mysql {
+		if postgres {
+			return "postgres"
+		}
+		return "mysql"
+	}
+	return ""
+}
+
+func entryFor(tables *jskit.Map[string, *model.MigrationTableEntry], name string) *model.MigrationTableEntry {
+	key := TableKey(name)
+	if existing, found := tables.Get(key); found {
+		return existing
+	}
+	created := &model.MigrationTableEntry{
+		Opaque:            false,
+		Indexes:           []model.SchemaIndex{},
+		Others:            []model.OtherIndex{},
+		Mentioned:         jskit.NewSet[string](),
+		ExpressionColumns: jskit.NewSet[string](),
+		PatternColumns:    jskit.NewSet[string](),
+	}
+	tables.Set(key, created)
+	return created
+}
+
+// A plain btree over columns counts as coverage; partial and other methods only silence rules,
+// through
+// `mentioned` (any plain column they touch) and `others` (their key lists). Columns inside
+// expression keys go to
+// `expressionColumns` instead, because a plain filter on the column cannot use such an index.
+func recordIndex(tables *jskit.Map[string, *model.MigrationTableEntry], created model.IndexCreation) {
+	entry := entryFor(tables, created.Table)
+	method := created.Method
+	if method == "" {
+		method = "btree"
+	}
+	// Leading wildcards need trigram support. The migration summary cannot prove
+	// that a query implies the predicate of a partial index.
+	accessMethod := jskit.ToLowerCase(method)
+	if !created.Partial && (accessMethod == "gin" || accessMethod == "gist") {
+		for _, key := range created.Keys {
+			if key.Column != "" && key.Opclass == accessMethod+"_trgm_ops" {
+				entry.PatternColumns.Add(key.Column)
+			}
+		}
+	}
+	plain := true
+	for _, key := range created.Keys {
+		if key.Column == "" || key.Opclass != "" {
+			plain = false
+			break
+		}
+	}
+	if accessMethod == "btree" && !created.Partial && plain {
+		keys := make([]model.SchemaIndexKey, 0, len(created.Keys))
+		for _, key := range created.Keys {
+			keys = append(keys, model.SchemaIndexKey{Column: key.Column})
+		}
+		entry.Indexes = append(entry.Indexes, model.SchemaIndex{Keys: keys, Unique: created.Unique, Primary: false, Method: "btree"})
+		return
+	}
+	otherKeys := make([]model.OtherIndexKey, 0, len(created.Keys))
+	for _, key := range created.Keys {
+		otherKeys = append(otherKeys, model.OtherIndexKey{Column: key.Column, Columns: key.Columns})
+	}
+	entry.Others = append(entry.Others, model.OtherIndex{Unique: created.Unique, Keys: otherKeys, Method: method, Partial: created.Partial})
+	for _, key := range created.Keys {
+		if key.Column != "" {
+			entry.Mentioned.Add(key.Column)
+		}
+		for _, column := range key.Columns {
+			entry.ExpressionColumns.Add(column)
+		}
+	}
+}
+
+// directEntries lists a folder as the Dirents of node's readdirSync(directory, { withFileTypes: true }): a symbolic
+// link is neither a file nor a directory there. An unreadable folder has no entries.
+func directEntries(fileSystem vfs.FS, directory string) []Dirent {
+	entries := fileSystem.GetAccessibleEntries(directory)
+	isLink := func(name string) bool {
+		_, linked := entries.Symlinks[name]
+		return linked
+	}
+	parent := directory
+	listed := []Dirent{}
+	for _, name := range entries.Directories {
+		listed = append(listed, Dirent{Name: name, ParentPath: &parent, IsDir: !isLink(name)})
+	}
+	for _, name := range entries.Files {
+		listed = append(listed, Dirent{Name: name, ParentPath: &parent, IsFile: !isLink(name)})
+	}
+	jskit.SortStable(listed, func(left, right Dirent) int { return jskit.CompareStrings(left.Name, right.Name) })
+	return listed
+}
+
+func migrationDirectories(fileSystem vfs.FS, root string) []string {
+	found := []string{}
+	var visit func(directory string, depth int)
+	visit = func(directory string, depth int) {
+		for _, entry := range directEntries(fileSystem, directory) {
+			if !entry.IsDir || strings.HasPrefix(entry.Name, ".") || skippedDirectories.Has(entry.Name) {
+				continue
+			}
+			child := joinPath(directory, entry.Name)
+			if migrationDirectory.Test(entry.Name) {
+				found = append(found, child)
+			} else if depth < maxSearchDepth {
+				visit(child, depth+1)
+			}
+		}
+	}
+	visit(root, 0)
+	return found
+}
+
+// entriesOf lists a folder and everything below it (readdirSync with `recursive: true`); a symbolic link is not followed.
+// A folder can disappear between discovery and reading (another process cleaning up); it then has
+// no files.
+func entriesOf(fileSystem vfs.FS, directory string) []Dirent {
+	listed := []Dirent{}
+	for _, entry := range directEntries(fileSystem, directory) {
+		listed = append(listed, entry)
+		if entry.IsDir {
+			listed = append(listed, entriesOf(fileSystem, joinPath(directory, entry.Name))...)
+		}
+	}
+	return listed
+}
+
+// DirentFolder is direntFolder: a `baseline` folder holds the schema the dated migrations start from, so it replays
+// first. Node before 20.12 names a directory entry's folder `path`, which the current typings no longer declare.
+func DirentFolder(entry Dirent) string {
+	if entry.ParentPath != nil {
+		return *entry.ParentPath
+	}
+	if entry.Path != nil {
+		return *entry.Path
+	}
+	return ""
+}
+
+func isBaseline(filename string) bool {
+	for _, segment := range baselineSeparators.Split(filename) {
+		if segment == "baseline" {
+			return true
+		}
+	}
+	return false
+}
+
+func boolNumber(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func compareReplayOrder(left string, right string) int {
+	baselineOrder := boolNumber(isBaseline(right)) - boolNumber(isBaseline(left))
+	if baselineOrder != 0 {
+		return baselineOrder
+	}
+	// Numeric, as migration discovery orders them, so unpadded numbering (`V2__`, `V10__`) replays in order.
+	return jskit.LocaleCompareNumeric(left, right)
+}
+
+func migrationFiles(fileSystem vfs.FS, directories []string) []string {
+	files := []string{}
+	for _, directory := range directories {
+		inDirectory := []string{}
+		for _, entry := range entriesOf(fileSystem, directory) {
+			if entry.IsFile && migrationFile.Test(entry.Name) && !strings.HasSuffix(entry.Name, ".d.ts") {
+				inDirectory = append(inDirectory, joinPath(DirentFolder(entry), entry.Name))
+			}
+		}
+		jskit.SortStable(inDirectory, compareReplayOrder)
+		files = append(files, inDirectory...)
+	}
+	return files
+}
+
+// The innermost migrations folder holding a file; tables with the same name in different folders
+// are unrelated. The result is nil where TypeScript returns undefined.
+func owningDirectory(directories []string, filename string) *string {
+	inside := []string{}
+	for _, directory := range directories {
+		if system.IsPathInside(directory, filename) {
+			inside = append(inside, directory)
+		}
+	}
+	jskit.SortStable(inside, func(left, right string) int { return jskit.Length(right) - jskit.Length(left) })
+	if len(inside) == 0 {
+		return nil
+	}
+	return &inside[0]
+}
+
+func indexIncludesColumn(index model.LiveIndex, columns []string) bool {
+	includes := func(column string) bool {
+		for _, candidate := range columns {
+			if candidate == column {
+				return true
+			}
+		}
+		return false
+	}
+	for _, key := range index.Keys {
+		if key.Column != "" && includes(key.Column) {
+			return true
+		}
+		for _, column := range key.Columns {
+			if includes(column) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The indexes live after one migration step. Returns a new list for a create or drop and mutates
+// `opaqueTables` for steps that hide a table's indexes.
+func applyMigrationEvent(
+	live []model.LiveIndex,
+	event migrationEvent,
+	filename string,
+	directory *string,
+	opaqueTables *jskit.Set[string],
+) []model.LiveIndex {
+	sameDirectory := func(index model.LiveIndex) bool {
+		if index.Directory == nil || directory == nil {
+			return index.Directory == nil && directory == nil
+		}
+		return *index.Directory == *directory
+	}
+	// A dropped or renamed table is the one created in the same migrations folder.
+	onTable := func(index model.LiveIndex, table string) bool {
+		return sameDirectory(index) && TableKey(index.Table) == table
+	}
+	create := event.create
+	if event.opaque != "" {
+		opaqueTables.Add(TableKey(event.opaque))
+		return live
+	}
+	if create != nil {
+		// An index of the same name on the table is replaced, not added next to itself.
+		kept := live
+		if create.Name != "" {
+			kept = []model.LiveIndex{}
+			for _, index := range live {
+				if index.Name != create.Name || !sameDirectory(index) || TableKey(index.Table) != TableKey(create.Table) {
+					kept = append(kept, index)
+				}
+			}
+		}
+		return append(kept, model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory})
+	}
+	if event.dropTables != nil {
+		kept := []model.LiveIndex{}
+		for _, index := range live {
+			dropped := false
+			for _, table := range event.dropTables {
+				if onTable(index, table) {
+					dropped = true
+					break
+				}
+			}
+			if !dropped {
+				kept = append(kept, index)
+			}
+		}
+		return kept
+	}
+	if event.dropColumns != nil {
+		table, columns := event.dropColumns.table, event.dropColumns.columns
+		kept := []model.LiveIndex{}
+		for _, index := range live {
+			if !onTable(index, table) || !indexIncludesColumn(index, columns) {
+				kept = append(kept, index)
+			}
+		}
+		return kept
+	}
+	if event.rename != nil {
+		for position := range live {
+			if onTable(live[position], event.rename.from) {
+				live[position].Table = event.rename.to
+			}
+		}
+		return live
+	}
+	kept := []model.LiveIndex{}
+	for _, index := range live {
+		if index.Name == "" {
+			kept = append(kept, index)
+			continue
+		}
+		dropped := false
+		for _, name := range event.drop {
+			if name == index.Name {
+				dropped = true
+				break
+			}
+		}
+		if !dropped {
+			kept = append(kept, index)
+		}
+	}
+	return kept
+}
+
+// decodeUTF8 is buffer.toString('utf8'): each byte that is not valid UTF-8 becomes U+FFFD.
+func decodeUTF8(raw []byte) string {
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+	return string([]rune(string(raw)))
+}
+
+func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
+	directories := migrationDirectories(fileSystem, root)
+	files := migrationFiles(fileSystem, directories)
+	// Indexes in creation order; a later drop removes those with its name.
+	live := []model.LiveIndex{}
+	opaqueTables := jskit.NewSet[string]()
+	for _, filename := range files {
+		size := int64(0)
+		if info := fileSystem.Stat(filename); info != nil {
+			size = info.Size()
+		}
+		if size > maxMigrationBytes {
+			continue
+		}
+		directory := owningDirectory(directories, filename)
+		// readFileSync(filename, 'utf8') keeps a byte order mark as U+FEFF, which the file system's ReadFile drops, and
+		// every offset of an event counts it.
+		raw, readable := rule.ReadFileBytes(fileSystem, filename)
+		if !readable {
+			// readFileSync throws; the file's analysis stops there.
+			panic(fmt.Errorf("cannot read migration file %s", filename))
+		}
+		for _, event := range migrationEvents(decodeUTF8(raw), filename) {
+			live = applyMigrationEvent(live, event, filename, directory, opaqueTables)
+		}
+	}
+	tables := jskit.NewMap[string, *model.MigrationTableEntry]()
+	for _, index := range live {
+		recordIndex(tables, index.IndexCreation)
+	}
+	for _, table := range opaqueTables.Values() {
+		entryFor(tables, table).Opaque = true
+	}
+	return &MigrationScan{Tables: tables, Live: live, OpaqueTables: opaqueTables}
+}
+
+func migrationScan(context *rule.Context, root string) *MigrationScan {
+	var cache *jskit.Map[string, *MigrationScan]
+	if inventory := SchemaInventory(context.Program); inventory != nil {
+		cache = inventory.Migrations
+	}
+	if cache != nil {
+		if cached, found := cache.Get(root); found && cached != nil {
+			return cached
+		}
+	}
+	result := scanMigrations(context.FS(), root)
+	if cache != nil {
+		cache.Set(root, result)
+	}
+	return result
+}
+
+// MigrationIndexes is migrationIndexes: indexes that migrations create, keyed by lower-case table name. Entities in
+// TypeORM-style projects often omit indexes that a hand-written migration adds, so these silence the rules rather than
+// being trusted blindly. It takes the context for the scan's inventory and the file system.
+func MigrationIndexes(context *rule.Context, root string) *jskit.Map[string, *model.MigrationTableEntry] {
+	return migrationScan(context, root).Tables
+}
+
+// MigrationDeclarations is migrationDeclarations: the indexes still live after every migration, each with its file and
+// character offset, for rules that report at the declaration. `opaqueTables` lists tables whose index set is not fully
+// read.
+func MigrationDeclarations(context *rule.Context, root string) model.MigrationDeclarations {
+	scan := migrationScan(context, root)
+	return model.MigrationDeclarations{Indexes: scan.Live, OpaqueTables: scan.OpaqueTables}
+}

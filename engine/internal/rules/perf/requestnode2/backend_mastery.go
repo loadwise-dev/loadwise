@@ -1,0 +1,461 @@
+// Port of lib/performance/request/backend-mastery.ts.
+// Backend mastery rules, each decided from the receiver's package rather than from names:
+// - sql-select-star-in-query
+// - sequential-http-in-loop
+// - check-then-update-race
+// - payment-missing-idempotency-key
+// - webhook-missing-idempotency-check
+package requestnode2
+
+import (
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/checker"
+
+	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestsequelize"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/queryloopsrequest"
+	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/request"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestframework"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestwebhook"
+	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+)
+
+var singleRowRE = jsre.MustCompile("\\bwhere\\b[\\s\\S]*\\bid\\s*=|\\blimit\\s+1\\b", "i")
+
+// ---- sql-select-star-in-query ----
+
+func checkSelectStar(call *ast.Node, context *rule.Context) {
+	callee := requestframework.PropertyAccessCallee(call)
+	if callee == nil || !requestframework.SQL_QUERY_METHODS[callee.Name().Text()] {
+		return
+	}
+	arguments := tsx.Arguments(call)
+	if len(arguments) == 0 {
+		return
+	}
+	argument := tsx.Unreparse(arguments[0])
+	sql, _ := requestframework.StaticSqlText(argument)
+	if sql == "" {
+		return
+	}
+	parsed := requestsql.TopLevelSelectStar(sql)
+	if parsed == nil || !parsed.IsSelectStar {
+		return
+	}
+	if !perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, requestframework.SQL_QUERY_PACKAGES) {
+		return
+	}
+	reason := ""
+	if singleRowRE.Test(parsed.FromClause) {
+		reason = "A single-row lookup transfers little data; an explicit column list still keeps newly added sensitive columns out of the result."
+	}
+	context.Report(argument, "sql-select-star-in-query", "Raw SQL uses `SELECT *`, which transfers columns the code may not need, defeats covering-index scans, and exposes any column added later. List the columns you need.", reason, nil)
+}
+
+// ---- check-then-update-race ----
+
+type recordDeclaration struct {
+	declaration *ast.Node
+	// const [row] = await query: the variable is the first row of the result.
+	destructuredFirst bool
+}
+
+func declarationOfIdentifier(identifier *ast.Node, typeChecker *checker.Checker) *recordDeclaration {
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return nil
+	}
+	declaration := symbol.ValueDeclaration
+	if ast.IsVariableDeclaration(declaration) {
+		return &recordDeclaration{declaration: declaration}
+	}
+	if !ast.IsBindingElement(declaration) || declaration.AsBindingElement().DotDotDotToken != nil || declaration.PropertyName() != nil {
+		return nil
+	}
+	pattern := tsx.Parent(declaration)
+	if !ast.IsArrayBindingPattern(pattern) || len(pattern.Elements()) == 0 || pattern.Elements()[0] != declaration {
+		return nil
+	}
+	if parent := tsx.Parent(pattern); ast.IsVariableDeclaration(parent) {
+		return &recordDeclaration{declaration: parent, destructuredFirst: true}
+	}
+	return nil
+}
+
+// The call a query chain starts at, past the proxy methods (session, lean, ...) it went through.
+func chainBase(expression *ast.Node) *ast.Node {
+	current := ast.SkipOuterExpressions(expression, ast.OEKAll)
+	if ast.IsAwaitExpression(current) {
+		current = ast.SkipOuterExpressions(tsx.Unreparse(current.Expression()), ast.OEKAll)
+	}
+	for ast.IsCallExpression(current) {
+		callee := ast.SkipOuterExpressions(tsx.Unreparse(current.Expression()), ast.OEKAll)
+		if !ast.IsPropertyAccessExpression(callee) {
+			return nil
+		}
+		inner := ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)
+		if !ast.IsCallExpression(inner) {
+			return current
+		}
+		switch callee.Name().Text() {
+		case "session", "lean", "select", "exec", "populate":
+			current = inner
+		default:
+			return current
+		}
+	}
+	return nil
+}
+
+// const account = await Account.findById(id), const row = await knex('accounts').first() and
+// the like: one record read outside an evidenced transaction or lock, from an entity without an
+// optimistic version column.
+func unlockedReadLibrary(identifier *ast.Node, typeChecker *checker.Checker) *requestframework.ReadModifyWriteLibrary {
+	record := declarationOfIdentifier(identifier, typeChecker)
+	if record == nil {
+		return nil
+	}
+	initializer := tsx.Unreparse(record.declaration.Initializer())
+	if initializer == nil {
+		return nil
+	}
+	read := chainBase(initializer)
+	if read == nil {
+		return nil
+	}
+	for _, argument := range tsx.Arguments(read) {
+		if request.HasTransactionOption(tsx.Unreparse(argument), typeChecker) {
+			return nil
+		}
+	}
+	library := requestframework.ReadLibrary(initializer, read, record.destructuredFirst, typeChecker)
+	if library == nil || requestframework.HasVersionColumn(identifier, typeChecker) {
+		return nil
+	}
+	return library
+}
+
+func isUnlockedModelRead(identifier *ast.Node, typeChecker *checker.Checker) bool {
+	return unlockedReadLibrary(identifier, typeChecker) != nil
+}
+
+// Kysely runs the callback through db.transaction().execute(async (trx) => ...).
+func isTransactionCallbackCall(call *ast.Node) bool {
+	name, _ := coresyntaxast.CalleeName(call, nil)
+	switch name {
+	case "transaction", "transactional", "withTransaction":
+		return true
+	}
+	callee := requestframework.PropertyAccessCallee(call)
+	if callee == nil || callee.Name().Text() != "execute" {
+		return false
+	}
+	receiver := ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)
+	if !ast.IsCallExpression(receiver) {
+		return false
+	}
+	receiverName, _ := coresyntaxast.CalleeName(receiver, nil)
+	return receiverName == "transaction"
+}
+
+func transactionCallback(node *ast.Node) *ast.Node {
+	callback := tsx.FindAncestor(node, ast.IsFunctionLike)
+	if callback == nil {
+		return nil
+	}
+	argument := callback
+	for parent := tsx.Parent(argument); parent != nil && ast.SkipOuterExpressions(parent, ast.OEKAll) == callback; parent = tsx.Parent(argument) {
+		argument = parent
+	}
+	call := tsx.Parent(argument)
+	if call == nil || !ast.IsCallExpression(call) {
+		return nil
+	}
+	for _, item := range tsx.Arguments(call) {
+		if tsx.Unreparse(item) == argument && isTransactionCallbackCall(call) {
+			return callback
+		}
+	}
+	return nil
+}
+
+func sharesTransactionCallback(record, write *ast.Node, typeChecker *checker.Checker) bool {
+	callback := transactionCallback(write)
+	found := declarationOfIdentifier(record, typeChecker)
+	if callback == nil || found == nil {
+		return false
+	}
+	read := tsx.Unreparse(found.declaration.Initializer())
+	return read != nil && transactionCallback(read) == callback
+}
+
+// account!.balance and account.balance both read the field of the variable account.
+func receiverOf(access *ast.Node) *ast.Node {
+	receiver := ast.SkipOuterExpressions(tsx.Unreparse(access.Expression()), ast.OEKAll)
+	if ast.IsIdentifier(receiver) {
+		return receiver
+	}
+	return nil
+}
+
+func fieldOfReadModel(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	access := ast.SkipOuterExpressions(expression, ast.OEKAll)
+	if !ast.IsPropertyAccessExpression(access) {
+		return nil
+	}
+	receiver := receiverOf(access)
+	if receiver != nil && isUnlockedModelRead(receiver, typeChecker) {
+		return access
+	}
+	return nil
+}
+
+func isNumberType(node *ast.Node, typeChecker *checker.Checker) bool {
+	return typeChecker.GetTypeAtLocation(node).Flags()&(checker.TypeFlagsNumberLike|checker.TypeFlagsBigIntLike) != 0
+}
+
+func sameField(left, right *ast.Node, typeChecker *checker.Checker) bool {
+	leftReceiver, rightReceiver := receiverOf(left), receiverOf(right)
+	if leftReceiver == nil || rightReceiver == nil {
+		return false
+	}
+	return typeChecker.GetSymbolAtLocation(leftReceiver) == typeChecker.GetSymbolAtLocation(rightReceiver) && left.Name().Text() == right.Name().Text()
+}
+
+// doc.balance - amount or amount + doc.balance: arithmetic on the field that was read.
+func arithmeticOn(expression, field *ast.Node, typeChecker *checker.Checker) bool {
+	value := requestframework.ComputedValue(expression, typeChecker)
+	if !ast.IsBinaryExpression(value) {
+		return false
+	}
+	binary := value.AsBinaryExpression()
+	if binary.OperatorToken.Kind != ast.KindPlusToken && binary.OperatorToken.Kind != ast.KindMinusToken {
+		return false
+	}
+	for _, operand := range []*ast.Node{binary.Left, binary.Right} {
+		access := ast.SkipOuterExpressions(tsx.Unreparse(operand), ast.OEKAll)
+		if ast.IsPropertyAccessExpression(access) && sameField(access, field, typeChecker) {
+			return true
+		}
+	}
+	return false
+}
+
+func incrementedField(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if ast.IsPrefixUnaryExpression(node) {
+		prefix := node.AsPrefixUnaryExpression()
+		if prefix.Operator == ast.KindPlusPlusToken || prefix.Operator == ast.KindMinusMinusToken {
+			return fieldOfReadModel(tsx.Unreparse(prefix.Operand), typeChecker)
+		}
+	}
+	if ast.IsPostfixUnaryExpression(node) {
+		postfix := node.AsPostfixUnaryExpression()
+		if postfix.Operator == ast.KindPlusPlusToken || postfix.Operator == ast.KindMinusMinusToken {
+			return fieldOfReadModel(tsx.Unreparse(postfix.Operand), typeChecker)
+		}
+	}
+	if !ast.IsBinaryExpression(node) {
+		return nil
+	}
+	binary := node.AsBinaryExpression()
+	field := fieldOfReadModel(tsx.Unreparse(binary.Left), typeChecker)
+	if field == nil {
+		return nil
+	}
+	switch binary.OperatorToken.Kind {
+	case ast.KindPlusEqualsToken, ast.KindMinusEqualsToken:
+		return field
+	case ast.KindEqualsToken:
+		if arithmeticOn(tsx.Unreparse(binary.Right), field, typeChecker) {
+			return field
+		}
+	}
+	return nil
+}
+
+// Whether a numeric field of a read record that accepts matches is changed in the function before write.
+func modifiesNumericFieldBefore(write *ast.Node, accepts func(*ast.Node) bool, typeChecker *checker.Checker) bool {
+	scope := tsx.FindAncestor(write, ast.IsFunctionLike)
+	if scope == nil {
+		return false
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if node.Pos() >= write.Pos() {
+			return false
+		}
+		field := incrementedField(node, typeChecker)
+		if field != nil {
+			receiver := receiverOf(field)
+			if receiver != nil && accepts(receiver) && isNumberType(field, typeChecker) {
+				return true
+			}
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(scope)
+}
+
+func sameSymbol(identifier *ast.Node, typeChecker *checker.Checker) func(*ast.Node) bool {
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	return func(receiver *ast.Node) bool { return typeChecker.GetSymbolAtLocation(receiver) == symbol }
+}
+
+// em in const wallet = await em.findOne(Wallet, { id }): the manager whose unit of work loaded
+// the record.
+func readManager(record *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	found := declarationOfIdentifier(record, typeChecker)
+	if found == nil {
+		return nil
+	}
+	initializer := tsx.Unreparse(found.declaration.Initializer())
+	if initializer == nil {
+		return nil
+	}
+	read := chainBase(initializer)
+	if read == nil {
+		return nil
+	}
+	callee := requestframework.PropertyAccessCallee(read)
+	if callee == nil {
+		return nil
+	}
+	return tsx.Unreparse(callee.Expression())
+}
+
+// The records a save-style call writes back: account.save() writes account,
+// repository.save(account) and em.persistAndFlush(account) write their arguments, and MikroORM's
+// em.flush() writes every record it loaded.
+func savedRecords(callee, call *ast.Node, typeChecker *checker.Checker) func(*ast.Node) bool {
+	receiver := ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)
+	if callee.Name().Text() == "save" && ast.IsIdentifier(receiver) && isUnlockedModelRead(receiver, typeChecker) {
+		return sameSymbol(receiver, typeChecker)
+	}
+	if requestframework.IsEntityWrite(callee, typeChecker) {
+		var matchers []func(*ast.Node) bool
+		for _, argument := range requestframework.SavedEntityArguments(call) {
+			record := tsx.Unreparse(argument)
+			if ast.IsIdentifier(record) && isUnlockedModelRead(record, typeChecker) {
+				matchers = append(matchers, sameSymbol(record, typeChecker))
+			}
+		}
+		if len(matchers) == 0 {
+			return nil
+		}
+		return func(receiver *ast.Node) bool {
+			for _, matches := range matchers {
+				if matches(receiver) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	flushed := requestframework.FlushedLibrary(callee, typeChecker)
+	if flushed == nil {
+		return nil
+	}
+	return func(receiver *ast.Node) bool {
+		return unlockedReadLibrary(receiver, typeChecker) == flushed &&
+			requestframework.SameManager(readManager(receiver, typeChecker), tsx.Unreparse(callee.Expression()), typeChecker)
+	}
+}
+
+func checkSavedAfterNumericEdit(call, callee *ast.Node, context *rule.Context) bool {
+	records := savedRecords(callee, call, context.Checker)
+	if records == nil {
+		return false
+	}
+	return modifiesNumericFieldBefore(call, func(record *ast.Node) bool {
+		return records(record) && !sharesTransactionCallback(record, call, context.Checker)
+	}, context.Checker)
+}
+
+// { balance: row.balance - amount } writes back arithmetic on the same numeric field it read; a
+// value derived into another column ({ previousBalance: row.balance - amount }) loses nothing. An
+// untyped row (plain Knex) counts when the other operand is a number.
+func writesArithmeticOnRead(property, write *ast.Node, typeChecker *checker.Checker) bool {
+	value := requestframework.WrittenValue(property, typeChecker)
+	if !ast.IsBinaryExpression(value) {
+		return false
+	}
+	binary := value.AsBinaryExpression()
+	if binary.OperatorToken.Kind != ast.KindPlusToken && binary.OperatorToken.Kind != ast.KindMinusToken {
+		return false
+	}
+	for _, operands := range [2][2]*ast.Node{{binary.Left, binary.Right}, {binary.Right, binary.Left}} {
+		field := fieldOfReadModel(tsx.Unreparse(operands[0]), typeChecker)
+		name := property.Name()
+		if field == nil || !(ast.IsIdentifier(name) || ast.IsStringLiteral(name)) || name.Text() != field.Name().Text() {
+			continue
+		}
+		record := receiverOf(field)
+		if record != nil && sharesTransactionCallback(record, write, typeChecker) {
+			continue
+		}
+		if isNumberType(field, typeChecker) || (requestframework.IsAnyType(field, typeChecker) && isNumberType(tsx.Unreparse(operands[1]), typeChecker)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Account.updateOne({ _id }, { balance: account.balance - amount }): the new value is computed
+// from the read.
+func checkWriteFromReadValue(call, callee *ast.Node, context *rule.Context) bool {
+	index, ok := requestframework.WrittenValueIndex(callee, context.Checker)
+	arguments := tsx.Arguments(call)
+	if !ok || index >= len(arguments) {
+		return false
+	}
+	for _, property := range requestframework.WrittenProperties(tsx.Unreparse(arguments[index])) {
+		if writesArithmeticOnRead(property, call, context.Checker) {
+			return true
+		}
+	}
+	return false
+}
+
+const raceMessage = "A numeric field is read from the database, changed in JavaScript, and written back outside a transaction, so two concurrent requests can both start from the same value and one update is lost. Use an atomic update (`$inc`, `increment`, `UPDATE ... SET col = col - $1 WHERE col >= $1`) or lock the row inside a transaction."
+const redisRaceMessage = "A Redis value is read, changed in JavaScript, and written back, so two concurrent requests can both start from the same value and one update is lost. Use `INCRBY`, `INCRBYFLOAT` or `HINCRBY`, or guard the read with `WATCH` and write inside `MULTI`."
+
+func checkCheckThenUpdateRace(call *ast.Node, context *rule.Context) {
+	callee := requestframework.PropertyAccessCallee(call)
+	if callee == nil {
+		return
+	}
+	var message string
+	switch {
+	case checkSavedAfterNumericEdit(call, callee, context) || checkWriteFromReadValue(call, callee, context):
+		message = raceMessage
+	case requestframework.IsRedisReadModifyWrite(call, context.Checker):
+		message = redisRaceMessage
+	default:
+		return
+	}
+	reason := ""
+	if requestsources.EnclosingRequestHandler(call) == nil {
+		reason = "Not inside a request handler, so concurrent writers may not exist; confirm before changing."
+	}
+	context.Report(call, "check-then-update-race", message, reason, nil)
+}
+
+// CheckBackendMasteryCall is exported from the TS as `check`.
+func CheckBackendMasteryCall(call *ast.Node, context *rule.Context) {
+	checkSequentialHttp(call, context)
+	if requestnode.IsTestSource(context.FS(), ast.GetSourceFileOfNode(call).FileName()) {
+		return
+	}
+	checkSelectStar(call, context)
+	requestsequelize.CheckBuilderSelectStar(call, context)
+	checkCheckThenUpdateRace(call, context)
+	queryloopsrequest.CheckPaymentIdempotency(call, context)
+	queryloopsrequest.CheckRawHttpPaymentIdempotency(call, context)
+	requestwebhook.CheckWebhookRules(call, performanceContext(context))
+}

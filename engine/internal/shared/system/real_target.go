@@ -1,0 +1,81 @@
+// Port of lib/shared/system/real-target.ts.
+package system
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+const maxSymbolicLinkDepth = 40
+
+// pathRoot is path.parse(filename).root.
+func pathRoot(filename string) string {
+	if runtime.GOOS != "windows" {
+		if strings.HasPrefix(filename, "/") {
+			return "/"
+		}
+		return ""
+	}
+	volume := filepath.VolumeName(filename)
+	rest := filename[len(volume):]
+	if strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "\\") {
+		return volume + rest[:1]
+	}
+	return volume
+}
+
+// resolveFrom is `path.resolve(base, target)`: a target with a root but no drive, such as `\\x` on Windows, takes the
+// drive of `base`.
+func resolveFrom(base string, target string) string {
+	if filepath.IsAbs(target) {
+		return nativeResolve(target)
+	}
+	if runtime.GOOS == "windows" && filepath.VolumeName(target) == "" && len(target) > 0 && (target[0] == '\\' || target[0] == '/') {
+		return nativeResolve(filepath.VolumeName(base) + target)
+	}
+	return nativeResolve(filepath.Join(base, target))
+}
+
+// RealTarget resolves links even when a proposed destination's parent directory does not exist yet (including
+// dangling symlinks). It is on the write side of a fix and goes to the operating system directly: the virtual file
+// system has no `lstat` or `readlink`, and no program job writes.
+func RealTarget(filename string, depth ...int) (string, error) {
+	currentDepth := 0
+	if len(depth) > 0 {
+		currentDepth = depth[0]
+	}
+	if currentDepth > maxSymbolicLinkDepth {
+		return "", errors.New("Too many levels of symbolic links")
+	}
+	resolved, err := filepath.EvalSymlinks(filename)
+	if err == nil {
+		return nativeResolve(resolved), nil
+	}
+	if ErrorCode(err) != "ENOENT" {
+		return "", err
+	}
+	// A trailing separator forces lstat to follow the final link instead of inspecting it.
+	root := pathRoot(filename)
+	for len(filename) > len(root) && (strings.HasSuffix(filename, string(os.PathSeparator)) || strings.HasSuffix(filename, "/")) {
+		filename = filename[:len(filename)-1]
+	}
+	if filepath.Dir(filename) == filename {
+		return "", err
+	}
+	parent, parentErr := RealTarget(filepath.Dir(filename), currentDepth)
+	if parentErr != nil {
+		return "", parentErr
+	}
+	link, linkErr := os.Lstat(filename)
+	if linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+		destination, readErr := os.Readlink(filename)
+		if readErr != nil {
+			return "", readErr
+		}
+		return RealTarget(resolveFrom(parent, destination), currentDepth+1)
+	}
+	return filepath.Join(parent, filepath.Base(filename)), nil
+}

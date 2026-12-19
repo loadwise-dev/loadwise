@@ -14,7 +14,14 @@ import (
 )
 
 // Version changes whenever a request or reply changes shape. Node refuses a binary that speaks another version.
-const Version = 1
+//
+// Version 2: a file that does not parse travels as a SkippedFile with Unparsed set, and Node decides how it is listed
+// and noted (Flow-typed files, test locations).
+const Version = 2
+
+// OldestVersion is the oldest request version the engine still answers, in that version's reply shape, so a CLI
+// built before a protocol change keeps working with a newer binary while both are being developed.
+const OldestVersion = 1
 
 // Request is one round of a scan: the programs the Node planner wants scanned now.
 type Request struct {
@@ -37,6 +44,9 @@ type Request struct {
 	// Concurrency is how many programs load and scan at once; 0 lets the engine choose.
 	Concurrency int   `json:"concurrency,omitempty"`
 	Jobs        []Job `json:"jobs"`
+	// Standalone lists source files no program holds, by absolute name, for the reliability entries that read syntax
+	// only (lib/reliability/standalone-sources.ts). The engine answers them in one standalone reply.
+	Standalone []string `json:"standalone,omitempty"`
 }
 
 // Policy is PortablePolicy of lib/performance/parallel/worker-policy.ts.
@@ -44,6 +54,30 @@ type Policy struct {
 	Data      map[string]json.RawMessage `json:"data"`
 	Functions []string                   `json:"functions"`
 	Recipe    json.RawMessage            `json:"recipe,omitempty"`
+	// RuleSettings are the rule levels and options the policy's functions answer from: what a worker thread loads
+	// again from the recipe. Absent from a CLI that does not send them, for which every rule is enabled.
+	RuleSettings *RuleSettings `json:"ruleSettings,omitempty"`
+}
+
+// RuleSettings are the layers of createSettings (lib/shared/config.ts): the loaded loadwise.config.json and the
+// configs it extends, outermost first.
+type RuleSettings struct {
+	// Directory is the folder of the loaded config, which option overrides resolve files against; empty without one.
+	Directory string      `json:"directory,omitempty"`
+	Layers    []RuleLayer `json:"layers"`
+}
+
+// RuleLayer is one config of the chain. A rule's setting is a level, or an object with a level and options.
+type RuleLayer struct {
+	Directory string                     `json:"directory"`
+	Rules     map[string]json.RawMessage `json:"rules,omitempty"`
+	Overrides []RuleOverride             `json:"overrides,omitempty"`
+}
+
+// RuleOverride is ConfigOverride: rule settings for the files its globs match, relative to the layer's folder.
+type RuleOverride struct {
+	Files []string                   `json:"files"`
+	Rules map[string]json.RawMessage `json:"rules"`
 }
 
 type Only struct {
@@ -96,6 +130,26 @@ type Reply struct {
 
 	// outcome and done
 	Timings *Timings `json:"timings,omitempty"`
+
+	// standalone: one entry per file of the request, in its order.
+	Standalone []StandaloneFile `json:"standalone,omitempty"`
+}
+
+// StandaloneFile is what checkStandaloneFile of lib/reliability/standalone-sources.ts found in one file.
+type StandaloneFile struct {
+	File string `json:"file"`
+	// Deferred says the engine did not check the file: it is not a plain readable source within the size limit. Node
+	// checks it, which reports a failure to read in its own words.
+	Deferred bool `json:"deferred,omitempty"`
+	// Findings carry the absolute file name, as checkStandaloneFile returns them. Plans pairs a finding's position
+	// among them with its fix plans.
+	Findings []*rule.Finding `json:"findings,omitempty"`
+	Plans    []Plan          `json:"plans,omitempty"`
+	// Unparsed is set for a file that does not parse and that a standalone entry would have checked.
+	Unparsed *Unparsed `json:"unparsed,omitempty"`
+	Stderr   []string  `json:"stderr,omitempty"`
+	// Error is set when the check failed, which stops the scan as a rule that throws does in the TypeScript engine.
+	Error string `json:"error,omitempty"`
 }
 
 // Outcome is ProgramOutcome before Node finishes it.
@@ -128,6 +182,25 @@ type FindingGroup struct {
 type SkippedFile struct {
 	File   string `json:"file"`
 	Reason string `json:"reason"`
+	// Unparsed is set for a file that does not parse (protocol 2). Node passes it to recordUnparsedFile of
+	// lib/shared/reporting/flow-skips.ts, which lists the file, counts it as Flow-typed or only notes it.
+	Unparsed *Unparsed `json:"unparsed,omitempty"`
+}
+
+// Unparsed holds the syntax failures of a file that does not parse.
+type Unparsed struct {
+	// Failures are the diagnostics as flow-skips.ts classifies them.
+	Failures []SyntaxFailure `json:"failures"`
+	// Reasons are the reported reason of each failure, in the same order; Reason of the SkippedFile is the first.
+	Reasons []string `json:"reasons"`
+	// NoteAt is how many stderr lines of the reply precede the notes Node prints for this file.
+	NoteAt int `json:"noteAt"`
+}
+
+// SyntaxFailure is SyntaxFailure of lib/shared/reporting/flow-skips.ts; Line is zero-based.
+type SyntaxFailure struct {
+	Code int `json:"code"`
+	Line int `json:"line"`
 }
 
 type Plan struct {

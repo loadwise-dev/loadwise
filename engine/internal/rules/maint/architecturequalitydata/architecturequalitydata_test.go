@@ -1,0 +1,279 @@
+package architecturequalitydata
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/microsoft/typescript-go/internal/core"
+	"github.com/microsoft/typescript-go/internal/parser"
+	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
+	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+)
+
+// The expected files hold what the TypeScript functions return for the sources in testdata (generated with the built
+// lib/ of the same revision); each Go result must serialize to the same compact JSON, key order included.
+
+func readTestdata(t *testing.T, name string) []byte {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
+}
+
+func parseSource(t *testing.T, name string, fileName string) *ast.SourceFile {
+	t.Helper()
+	kind := core.ScriptKindTS
+	if strings.HasSuffix(fileName, ".js") {
+		kind = core.ScriptKindJS
+	}
+	return parser.ParseSourceFile(
+		ast.SourceFileParseOptions{FileName: fileName, Path: tspath.Path(fileName)},
+		string(readTestdata(t, name+".txt")),
+		kind,
+	)
+}
+
+func expectedFindings(t *testing.T, file string) map[string][]json.RawMessage {
+	t.Helper()
+	expected := map[string][]json.RawMessage{}
+	if err := json.Unmarshal(readTestdata(t, file), &expected); err != nil {
+		t.Fatal(err)
+	}
+	return expected
+}
+
+func compact(t *testing.T, raw []byte) string {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := json.Compact(&buffer, raw); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.String()
+}
+
+func assertFindings(t *testing.T, label string, expected []json.RawMessage, actual []*rule.Finding) {
+	t.Helper()
+	if len(expected) != len(actual) {
+		t.Errorf("%s: expected %d findings, got %d", label, len(expected), len(actual))
+	}
+	for index := 0; index < min(len(expected), len(actual)); index++ {
+		var encoded bytes.Buffer
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(actual[index]); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.TrimSpace(encoded.String()), compact(t, expected[index]); want != got {
+			t.Errorf("%s[%d]:\nwant %s\n got %s", label, index, want, got)
+		}
+	}
+}
+
+func TestAnalyzeFunctions(t *testing.T) {
+	expected := expectedFindings(t, "expected.json")
+	maxDepth, maxComplexity := 2, 3
+	limitsByIndex := []*FunctionLimits{nil, {MaxDepth: &maxDepth, MaxComplexity: &maxComplexity}}
+	for _, name := range []string{"functionsDeep", "functionsQuery", "functionsComplex"} {
+		source := parseSource(t, name, "/p/src/a.ts")
+		for index, limits := range limitsByIndex {
+			label := name + "#" + string(rune('0'+index))
+			assertFindings(t, label, expected[label], AnalyzeFunctions(source, "src/a.ts", limits))
+		}
+	}
+}
+
+func TestCheckDeprecatedApis(t *testing.T) {
+	expected := expectedFindings(t, "expected.json")
+	for _, name := range []string{"deprecated", "deprecatedShadowed"} {
+		assertFindings(t, name, expected[name], CheckDeprecatedApis(parseSource(t, name, "/p/src/a.ts"), "src/a.ts"))
+	}
+}
+
+func TestCheckModernSyntax(t *testing.T) {
+	expected := expectedFindings(t, "expected.json")
+	assertFindings(t, "modern", expected["modern"], CheckModernSyntax(parseSource(t, "modern", "/p/src/a.ts"), "src/a.ts", nil))
+	assertFindings(t, "modernScript", expected["modernScript"],
+		CheckModernSyntax(parseSource(t, "modernScript", "/p/src/a.js"), "src/a.js", nil))
+	assertFindings(t, "modernTest", expected["modernTest"],
+		CheckModernSyntax(parseSource(t, "modern", "/p/src/a.test.ts"), "src/a.test.ts", nil))
+}
+
+func TestCheckDataAccess(t *testing.T) {
+	expected := expectedFindings(t, "expected-data-access.json")
+	source := parseSource(t, "dataAccess", "/p/src/service/a.ts")
+	resolve := func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
+		if strings.HasPrefix(specifier, "./") {
+			return "src/service/" + specifier[2:], true
+		}
+		return "", false
+	}
+	policy := func(execution model.TypescriptExecution) *model.DataAccessPolicy {
+		return &model.DataAccessPolicy{
+			Modules:             jskit.NewSet("pg", "mysql2", "mongodb"),
+			LocalPaths:          []string{"src/db"},
+			AllowedPaths:        []string{"src/data"},
+			TypescriptExecution: execution,
+		}
+	}
+	assertFindings(t, "emit", expected["emit"], CheckDataAccess(source, "src/service/a.ts", resolve, policy(model.TypescriptExecutionEmit), nil))
+	assertFindings(t, "node", expected["node"], CheckDataAccess(source, "src/service/a.ts", resolve, policy(model.TypescriptExecutionNode), nil))
+	assertFindings(t, "verbatim", expected["verbatim"],
+		CheckDataAccess(source, "src/service/a.ts", resolve, policy(model.TypescriptExecutionEmit), &core.CompilerOptions{VerbatimModuleSyntax: core.TSTrue}))
+	assertFindings(t, "allowed", expected["allowed"], CheckDataAccess(source, "src/data/x.ts", resolve, policy(model.TypescriptExecutionEmit), nil))
+	relative := func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
+		if strings.HasPrefix(specifier, "../") {
+			return "src/db/other", true
+		}
+		return "", false
+	}
+	assertFindings(t, "localRel", expected["localRel"], CheckDataAccess(source, "src/service/a.ts", relative, policy(model.TypescriptExecutionEmit), nil))
+}
+
+type snapshotExpectation struct {
+	Files []string `json:"files"`
+	Cases []struct {
+		RuleId  string `json:"ruleId"`
+		File    string `json:"file"`
+		Related []struct {
+			File string `json:"file"`
+		} `json:"related"`
+	} `json:"cases"`
+	Archived          []string  `json:"archived"`
+	Contexts          []*string `json:"contexts"`
+	ContextsNoBundles []*string `json:"contextsNoBundles"`
+}
+
+func TestSnapshotContext(t *testing.T) {
+	var expected snapshotExpectation
+	if err := json.Unmarshal(readTestdata(t, "expected-snapshot.json"), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if archived := ArchivedCopies(expected.Files).Values(); !slices.Equal(archived, expected.Archived) {
+		t.Errorf("ArchivedCopies: want %v, got %v", expected.Archived, archived)
+	}
+	snapshots := jskit.NewSet("snap/a.ts", "snap/b.ts")
+	generated := jskit.NewSet("gen/a.ts")
+	bundles := jskit.NewSet("bundle/a.ts", "bundle/b.ts")
+	for index, testCase := range expected.Cases {
+		finding := rule.NewFinding(testCase.File, 1, 1, testCase.RuleId, "message")
+		if testCase.Related != nil {
+			related := []any{}
+			for _, site := range testCase.Related {
+				related = append(related, rule.NewObject().Set("file", site.File))
+			}
+			finding.Set("related", related)
+		}
+		for _, variant := range []struct {
+			bundles *jskit.Set[string]
+			want    *string
+		}{{bundles, expected.Contexts[index]}, {nil, expected.ContextsNoBundles[index]}} {
+			got, found := SourceContext(nil, finding, snapshots, generated, "", variant.bundles)
+			if (variant.want == nil) == found || (found && got != *variant.want) {
+				t.Errorf("SourceContext case %d (%s %s): want %v, got %q (%v)", index, testCase.RuleId, testCase.File, variant.want, got, found)
+			}
+		}
+	}
+}
+
+func TestPillarOfRule(t *testing.T) {
+	pillar, found := PillarOfRule("var-declaration")
+	if !found || pillar != model.PillarNameMaintainability {
+		t.Errorf("var-declaration: got %q %v", pillar, found)
+	}
+	if _, found := PillarOfRule("no-such-rule"); found {
+		t.Error("an unknown rule has no pillar")
+	}
+	if got := SourcePillarOf("swallowed-error", model.PillarNamePerformance); got != model.PillarNameReliability {
+		t.Errorf("a reliability rule found by the performance analyzer belongs to reliability, got %q", got)
+	}
+	if got := SourcePillarOf("var-declaration", model.PillarNameMaintainability); got != model.PillarNameMaintainability {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSourceContextReadsVendorAttribution(t *testing.T) {
+	var expected struct {
+		Files map[string]string  `json:"files"`
+		Out   map[string]*string `json:"out"`
+	}
+	if err := json.Unmarshal(readTestdata(t, "expected-vendored.json"), &expected); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for name, text := range expected.Files {
+		files["/p/"+name] = text
+	}
+	fileSystem := vfstest.FromMap(files, true)
+	for name, want := range expected.Out {
+		if name == "testWithRoot" {
+			continue
+		}
+		finding := rule.NewFinding(name, 1, 1, "deep-control-flow", "message")
+		got, found := SourceContext(fileSystem, finding, jskit.NewSet[string](), jskit.NewSet[string](), "/p", nil)
+		if (want == nil) == found || (found && got != *want) {
+			t.Errorf("SourceContext(%s) = %q (%v), want %v", name, got, found, want)
+		}
+	}
+}
+
+func parseSourceAs(t *testing.T, name string, fileName string, kind core.ScriptKind) *ast.SourceFile {
+	t.Helper()
+	return parser.ParseSourceFile(
+		ast.SourceFileParseOptions{FileName: fileName, Path: tspath.Path(fileName)},
+		string(readTestdata(t, name+".txt")),
+		kind,
+	)
+}
+
+// TestNonAsciiAndScriptKinds replays sources with characters outside the basic plane, JavaScript and TSX files, and
+// a bundled-output module, against the output of the built lib/.
+func TestNonAsciiAndScriptKinds(t *testing.T) {
+	expected := expectedFindings(t, "expected-extra.json")
+	maxDepth, maxComplexity := 2, 3
+	limits := &FunctionLimits{MaxDepth: &maxDepth, MaxComplexity: &maxComplexity}
+	assertFindings(t, "flipTs", expected["flipTs"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts", nil))
+	assertFindings(t, "flipJs", expected["flipJs"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.js", core.ScriptKindJS), "src/a.js", nil))
+	assertFindings(t, "flipTsx", expected["flipTsx"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.tsx", core.ScriptKindTSX), "src/a.tsx", nil))
+	assertFindings(t, "flipLimits", expected["flipLimits"], AnalyzeFunctions(parseSourceAs(t, "extraFlip", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts", limits))
+	assertFindings(t, "modernTs", expected["modernTs"], CheckModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts", nil))
+	assertFindings(t, "modernMts", expected["modernMts"], CheckModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.mts", core.ScriptKindTS), "src/a.mts", nil))
+	assertFindings(t, "modernJs", expected["modernJs"], CheckModernSyntax(parseSourceAs(t, "extraModern", "/p/src/a.js", core.ScriptKindJS), "src/a.js", nil))
+	resolve := func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
+		if specifier == "./a.ts" {
+			return "src/a.ts", true
+		}
+		return "", false
+	}
+	assertFindings(t, "emitted", expected["emitted"], CheckModernSyntax(parseSourceAs(t, "extraEmitted", "/p/src/a.mjs", core.ScriptKindJS), "src/a.mjs", resolve))
+	assertFindings(t, "emittedNoResolve", expected["emittedNoResolve"], CheckModernSyntax(parseSourceAs(t, "extraEmitted", "/p/src/a.mjs", core.ScriptKindJS), "src/a.mjs", nil))
+	assertFindings(t, "deprecatedTs", expected["deprecatedTs"], CheckDeprecatedApis(parseSourceAs(t, "extraDeprecated", "/p/src/a.ts", core.ScriptKindTS), "src/a.ts"))
+	assertFindings(t, "deprecatedJs", expected["deprecatedJs"], CheckDeprecatedApis(parseSourceAs(t, "extraDeprecated", "/p/src/a.js", core.ScriptKindJS), "src/a.js"))
+	resolveLocal := func(specifier string, _ string, _ *ast.Node, _ func(model.UnscannedLocation)) (string, bool) {
+		if strings.HasPrefix(specifier, "./") {
+			return "src/" + specifier[2:], true
+		}
+		return "", false
+	}
+	policy := func(execution model.TypescriptExecution) *model.DataAccessPolicy {
+		return &model.DataAccessPolicy{
+			Modules:             jskit.NewSet("pg", "mysql2", "mongodb"),
+			LocalPaths:          []string{"src/db"},
+			AllowedPaths:        []string{"src/data"},
+			TypescriptExecution: execution,
+		}
+	}
+	data := parseSourceAs(t, "extraData", "/p/src/service/a.ts", core.ScriptKindTS)
+	assertFindings(t, "dataEmit", expected["dataEmit"], CheckDataAccess(data, "src/service/a.ts", resolveLocal, policy(model.TypescriptExecutionEmit), nil))
+	assertFindings(t, "dataNode", expected["dataNode"], CheckDataAccess(data, "src/service/a.ts", resolveLocal, policy(model.TypescriptExecutionNode), nil))
+}

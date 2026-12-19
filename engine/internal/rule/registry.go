@@ -3,6 +3,7 @@
 package rule
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -33,6 +34,12 @@ type Entry struct {
 	File func(context *Context)
 	// Standalone entries read syntax only and also run on files no program holds; Program and Checker are nil there.
 	Standalone bool
+	// Direct, when set, replays a test that calls the TypeScript function itself with arguments the analyzer derives
+	// on its own: arguments holds what the fixture recorded of them (supportsErrorOptions, hasProgram, ...). The
+	// context has no Program and no Checker when the test passed no checker, and its Scan belongs to that one replay.
+	// Only the fixture runner calls it; an entry without it is replayed through File when the test passed nothing
+	// but the file and a checker.
+	Direct func(context *Context, arguments map[string]json.RawMessage)
 }
 
 // Analyzer is one of the scan's analyzers (lib/<checker>/analyze.ts analyzeFile).
@@ -43,6 +50,9 @@ type Analyzer struct {
 	AnalyzeFile func(context *Context)
 	// Order lists, per hook, the entry names in the order the TypeScript analyzer calls them.
 	Order map[Hook][]string
+	// Accepts reports whether the analyzer's walk calls the entries of a node hook on the node. The fixture runner
+	// replays a test that calls one rule function on every such node with it. Nil when the analyzer has no node hooks.
+	Accepts func(hook Hook, node *ast.Node) bool
 }
 
 var (
