@@ -110,6 +110,22 @@ const unwatchedFileSystem = { readFileSync: fs.readFileSync, readdirSync: fs.rea
 const rememberedRealpaths = new Map<string, { dev: number; ino: number; resolved: string }>();
 const maxRememberedRealpaths = 200_000;
 
+// The real path of an existing entry, undefined under a dangling link, or false to resolve through its parent.
+function resolvedEntry(current: string, entry: fs.Stats): string | false | undefined {
+  const viaLink = entry.isSymbolicLink();
+  const known = viaLink ? undefined : rememberedRealpaths.get(current);
+  if (known && known.dev === entry.dev && known.ino === entry.ino) return known.resolved;
+  try {
+    const resolved = fs.realpathSync.native(current);
+    if (!viaLink && rememberedRealpaths.size < maxRememberedRealpaths)
+      rememberedRealpaths.set(current, { dev: entry.dev, ino: entry.ino, resolved });
+    return resolved;
+  } catch {
+    // The entry vanished or refused resolution: resolve through its parent, as before.
+    return viaLink ? undefined : false;
+  }
+}
+
 // A link anywhere on the path counts, the file itself included, also inside ignored folders and under node_modules.
 // A missing file resolves through its nearest existing folder, since a later read of it would land there, except
 // under a dangling link, whose target can appear anywhere: that path has no known place.
@@ -117,21 +133,9 @@ function resolvedPath(absolute: string): string | undefined {
   const missing: string[] = [];
   for (let current = absolute; ; current = path.dirname(current)) {
     const entry = lstatUnwatched(current, { throwIfNoEntry: false });
-    if (entry) {
-      const viaLink = entry.isSymbolicLink();
-      const known = viaLink ? undefined : rememberedRealpaths.get(current);
-      if (known && known.dev === entry.dev && known.ino === entry.ino)
-        return path.join(known.resolved, ...missing.reverse());
-      try {
-        const resolved = fs.realpathSync.native(current);
-        if (!viaLink && rememberedRealpaths.size < maxRememberedRealpaths)
-          rememberedRealpaths.set(current, { dev: entry.dev, ino: entry.ino, resolved });
-        return path.join(resolved, ...missing.reverse());
-      } catch {
-        if (viaLink) return undefined;
-        // The entry vanished or refused resolution: resolve through its parent, as before.
-      }
-    }
+    const resolved = entry ? resolvedEntry(current, entry) : false;
+    if (resolved === undefined) return undefined;
+    if (resolved !== false) return path.join(resolved, ...missing.reverse());
     if (current === path.dirname(current)) return absolute;
     missing.push(path.basename(current));
   }
