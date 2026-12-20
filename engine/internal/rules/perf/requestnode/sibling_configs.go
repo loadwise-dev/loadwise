@@ -5,20 +5,21 @@ package requestnode
 
 import (
 	"encoding/json"
+	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 var siblingConfigsCache = rule.NewKey[[]SiblingConfigEntry](unitID + ".siblingConfigs")
@@ -72,6 +73,10 @@ var projectSourcesCache = rule.NewKey[[]*ast.SourceFile](unitID + ".projectSourc
 var siblingDependencyPattern = jsre.MustCompile(`[\\/]node_modules[\\/]`, "i")
 var siblingDeclarationPattern = jsre.MustCompile(`\.d\.[cm]?ts$`, "i")
 
+func isProjectSourceCandidate(source *ast.SourceFile) bool {
+	return !source.IsDeclarationFile && coresyntaxast.IsSourceInput(source.FileName()) && !siblingDependencyPattern.Test(source.FileName())
+}
+
 func ProjectSources(context *rule.Context) []*ast.SourceFile {
 	if context.Program == nil || context.Program.TS == nil {
 		return nil
@@ -80,10 +85,7 @@ func ProjectSources(context *rule.Context) []*ast.SourceFile {
 		var sources []*ast.SourceFile
 		// The native adapter lists the source inputs outside node_modules through getToolingSourceFiles.
 		for _, source := range context.Program.TS.SourceFiles() {
-			if !coresyntaxast.IsSourceInput(source.FileName()) {
-				continue
-			}
-			if !source.IsDeclarationFile && !siblingDependencyPattern.Test(source.FileName()) && !IsTestSource(context.FS(), source.FileName()) {
+			if isProjectSourceCandidate(source) && !IsTestSource(context.FS(), source.FileName()) {
 				sources = append(sources, source)
 			}
 		}
@@ -259,54 +261,84 @@ func readSiblingFileRecord(context *rule.Context, fileName string) *siblingFileR
 		// Ignore unreadable files in sibling configs.
 		return nil
 	}
+	record := callerFileRecord(context, fileName, text)
+	if record.FileName != fileName {
+		// The sibling program looks up its own spelling of a path shared with another program.
+		return &siblingFileRecord{FileName: fileName, Text: text, Names: record.Names}
+	}
+	return record
+}
+
+func projectCallerNames(context *rule.Context, source *ast.SourceFile) *jskit.Set[string] {
+	if context.Scan.ProgramCount < 2 {
+		return sharedmisc.CallerNames(source.FileName(), source.Text())
+	}
+	return callerFileRecord(context, source.FileName(), source.Text()).Names
+}
+
+// Project and sibling programs share only the immutable text inventory. Each indexes its own syntax trees.
+func callerFileRecord(context *rule.Context, fileName, text string) *siblingFileRecord {
 	records := siblingRecords.InScan(context.Scan, func() *rule.Memo[siblingRecordKey, *siblingFileRecord] {
 		return &rule.Memo[siblingRecordKey, *siblingFileRecord]{}
 	})
 	key := siblingRecordKey{path: resolvePath(context, fileName), text: text}
 	return records.Get(key, func() *siblingFileRecord {
-		return &siblingFileRecord{FileName: fileName, Text: text, Names: sharedmisc.CallerNames(fileName, text)}
+		return &siblingFileRecord{FileName: key.path, Text: text, Names: sharedmisc.CallerNames(key.path, text)}
 	})
 }
 
 func siblingConfigs(context *rule.Context, anchor *ast.Node) []SiblingConfigEntry {
 	return siblingConfigsCache.InProgram(context.Program, func() []SiblingConfigEntry {
-		configDir := findConfigDir(context, anchor)
-		if configDir == "" {
-			return nil
-		}
-		ownKey := ""
-		if rawOwn := context.Program.Options.ConfigFilePath; rawOwn != "" {
-			ownKey = fileKey(context, rawOwn)
-		}
-		// A file belongs to this program, or else to the first sibling config that lists it.
-		seenFileKeys := map[string]bool{}
-		for _, source := range ProjectSources(context) {
-			seenFileKeys[fileKey(context, source.FileName())] = true
-		}
-		var entries []SiblingConfigEntry
-		for _, listing := range siblingConfigListings(context, findRepoRoot(context, configDir)) {
-			if listing.configKey == ownKey {
-				continue
+		entries := siblingConfigsFrom(context, anchor)
+		if context.Program.Options.ConfigFilePath == "" {
+			// Without a config, the first anchor's folder decides where the search starts.
+			var decided strings.Builder
+			for _, entry := range entries {
+				decided.WriteString(entry.ConfigPath + "\n")
 			}
-			var files []siblingFileRecord
-			for _, fileName := range listing.candidates {
-				key := fileKey(context, fileName)
-				if seenFileKeys[key] {
-					continue
-				}
-				seenFileKeys[key] = true
-				if record := readSiblingFileRecord(context, fileName); record != nil {
-					files = append(files, *record)
-				}
-			}
-			if len(files) > 0 {
-				entries = append(entries, SiblingConfigEntry{
-					ConfigPath: listing.configPath, Options: listing.options, FileNames: listing.fileNames, Files: files,
-				})
-			}
+			context.Program.Decide(unitID+".siblingConfigs", decided.String())
 		}
 		return entries
 	})
+}
+
+func siblingConfigsFrom(context *rule.Context, anchor *ast.Node) []SiblingConfigEntry {
+	configDir := findConfigDir(context, anchor)
+	if configDir == "" {
+		return nil
+	}
+	ownKey := ""
+	if rawOwn := context.Program.Options.ConfigFilePath; rawOwn != "" {
+		ownKey = fileKey(context, rawOwn)
+	}
+	// A file belongs to this program, or else to the first sibling config that lists it.
+	seenFileKeys := map[string]bool{}
+	for _, source := range ProjectSources(context) {
+		seenFileKeys[fileKey(context, source.FileName())] = true
+	}
+	var entries []SiblingConfigEntry
+	for _, listing := range siblingConfigListings(context, findRepoRoot(context, configDir)) {
+		if listing.configKey == ownKey {
+			continue
+		}
+		var files []siblingFileRecord
+		for _, fileName := range listing.candidates {
+			key := fileKey(context, fileName)
+			if seenFileKeys[key] {
+				continue
+			}
+			seenFileKeys[key] = true
+			if record := readSiblingFileRecord(context, fileName); record != nil {
+				files = append(files, *record)
+			}
+		}
+		if len(files) > 0 {
+			entries = append(entries, SiblingConfigEntry{
+				ConfigPath: listing.configPath, Options: listing.options, FileNames: listing.fileNames, Files: files,
+			})
+		}
+	}
+	return entries
 }
 
 func siblingProgramFor(context *rule.Context, entry SiblingConfigEntry) *compiler.Program {

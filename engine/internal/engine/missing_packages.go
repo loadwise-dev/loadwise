@@ -3,9 +3,9 @@ package engine
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // Port of collectUnresolvedPackages (lib/performance/analysis/missing-packages.ts). The notes built from the
@@ -47,8 +47,11 @@ func importedPackageName(specifier string) string {
 	return parts[0] + "/" + parts[1]
 }
 
-// collectUnresolvedPackages adds the supported packages that `file` imports but the program could not resolve.
-func collectUnresolvedPackages(program *rule.Program, file *ast.SourceFile, unresolved *jskit.Set[string]) {
+// unresolvedPackagesOf is collectUnresolvedPackages for one file: the supported packages that `file` imports but the
+// program could not resolve, in import order. Adding each file's list to one set in input order gives the set of the
+// program.
+func unresolvedPackagesOf(program *rule.Program, file *ast.SourceFile) []string {
+	unresolved := jskit.NewSet[string]()
 	for _, importNode := range file.Imports() {
 		packageName := importedPackageName(importNode.Text())
 		if !isTypeResolvedPackage(packageName) || unresolved.Has(packageName) {
@@ -58,4 +61,5 @@ func collectUnresolvedPackages(program *rule.Program, file *ast.SourceFile, unre
 			unresolved.Add(packageName)
 		}
 	}
+	return unresolved.Values()
 }

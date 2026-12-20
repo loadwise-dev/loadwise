@@ -2,21 +2,24 @@ package rule
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Scan is what every program of one engine request shares.
 type Scan struct {
 	// CurrentDirectory is Node's process.cwd(), with forward slashes; findings report files relative to it.
 	CurrentDirectory string
+	// ProgramCount lets rules skip cross-program caches when no other job can reuse them.
+	ProgramCount int
 	// FS is the scan's file system. Rules read through Program.FS or Context.FS instead, which record what a program
 	// depended on.
 	FS vfs.FS
@@ -35,6 +38,10 @@ type Scan struct {
 	// OnlyUnits and OnlyRules limit the run for the parity harness; nil means everything.
 	OnlyUnits map[string]bool
 	OnlyRules map[string]bool
+	// SkipRules are the rules the request leaves unrun, and SkippedEntries the entries that can report nothing else
+	// (see Skip). Nil runs every rule.
+	SkipRules      map[string]bool
+	SkippedEntries map[*Entry]bool
 
 	state sync.Map
 }
@@ -50,15 +57,71 @@ type Program struct {
 	// disk through it.
 	FS vfs.FS
 	// Index is the job's place in the scan plan.
-	Index int
-	notes []string
-	state map[any]any
+	Index     int
+	notes     []Note
+	claims    []any
+	decisions map[string]string
+	state     map[any]any
+}
+
+// Decide records what a program-wide cache computed from whichever file asked first, under the cache's key. The
+// engine analyses a large program's files in shards, each with its own caches; when two shards decided a key
+// differently, a shard's findings may depend on it, and the engine analyses the program again whole.
+func (p *Program) Decide(key string, value string) {
+	if _, decided := p.decisions[key]; decided {
+		return
+	}
+	if p.decisions == nil {
+		p.decisions = map[string]string{}
+	}
+	p.decisions[key] = value
+}
+
+// Decisions are the values Decide recorded, by key.
+func (p *Program) Decisions() map[string]string {
+	return p.decisions
+}
+
+// Claim records that the file being analysed claimed key, for a rule where only the first file in input order to
+// reach something reports it (Finding.Claim). The rule keeps its own record of claims within the program; when the
+// engine analyses a program's files in shards, each shard has its own, and the engine drops a claimed finding when an
+// earlier file claimed the same key.
+func (p *Program) Claim(key any) {
+	p.claims = append(p.claims, key)
+}
+
+// TakeClaims returns and clears the keys claimed since the previous call.
+func (p *Program) TakeClaims() []any {
+	claims := p.claims
+	p.claims = nil
+	return claims
+}
+
+// Note is one line a program prints on stderr. Key is empty for a plain Note and names the cause for NoteOnce, so that
+// Node can print each key once across all jobs (noteOnce of lib/shared/reporting/coverage-notes.ts).
+type Note struct {
+	Key  string
+	Line string
 }
 
 // Note prints a line on stderr of the scan, as console.error does in a worker thread. Node prints each distinct line
 // once and in job order.
 func (p *Program) Note(line string) {
-	p.notes = append(p.notes, line)
+	p.notes = append(p.notes, Note{Line: line})
+}
+
+// NoteOnce is noteOnce(key, line): the line is printed once per key. The program keeps the first line of a key and
+// Node drops later ones across jobs with its own set. The key is not empty.
+func (p *Program) NoteOnce(key string, line string) {
+	if key == "" {
+		panic("rule.Program.NoteOnce: the key is empty")
+	}
+	for _, note := range p.notes {
+		if note.Key == key {
+			return
+		}
+	}
+	p.notes = append(p.notes, Note{Key: key, Line: line})
 }
 
 // NoteCount is how many notes the program holds, which places a later note among them.
@@ -66,10 +129,34 @@ func (p *Program) NoteCount() int {
 	return len(p.notes)
 }
 
-// TakeNotes returns and clears the notes, for the engine's reply.
+// TakeNotes returns and clears the notes as plain lines, in the order they were made.
 func (p *Program) TakeNotes() []string {
+	notes := p.TakeKeyedNotes()
+	if notes == nil {
+		return nil
+	}
+	lines := make([]string, len(notes))
+	for index, note := range notes {
+		lines[index] = note.Line
+	}
+	return lines
+}
+
+// TakeKeyedNotes returns and clears the notes with their keys, for the engine's reply (`[key, line]` pairs).
+func (p *Program) TakeKeyedNotes() []Note {
 	notes := p.notes
 	p.notes = nil
+	return notes
+}
+
+// TakeNotesSince returns and removes the notes made after NoteCount returned mark, for the engine to place a file's
+// notes when it merges the shards of a program.
+func (p *Program) TakeNotesSince(mark int) []Note {
+	if mark >= len(p.notes) {
+		return nil
+	}
+	notes := slices.Clone(p.notes[mark:])
+	p.notes = p.notes[:mark]
 	return notes
 }
 
@@ -86,6 +173,8 @@ type Context struct {
 	File    *ast.SourceFile
 	// Text is sourceFile.text.
 	Text string
+	// ReportedAs is the explicit file argument of a direct call, independent of the compiler path.
+	ReportedAs string
 	// Pillar is the analyzer that is running.
 	Pillar   string
 	Reporter Reporter
@@ -94,6 +183,7 @@ type Context struct {
 	newlineStarts []int
 	state         map[any]any
 	guards        map[*Entry]bool
+	analyzer      any
 }
 
 func NewContext(scan *Scan, program *Program, file *ast.SourceFile, pillar string) *Context {
@@ -158,9 +248,15 @@ func (c *Context) SetFindings(findings []*Finding) {
 	c.findings = findings
 }
 
-// Enabled reports whether the entry runs on this file: its unit is selected, it can run without a program when
-// there is none, and its guard, evaluated once per file, accepts the file.
+// Enabled reports whether the entry runs on this file: its unit is selected, the scan does not skip it, it can run
+// without a program when there is none, and its guard, evaluated once per file, accepts the file.
 func (c *Context) Enabled(entry *Entry) bool {
+	return !c.Scan.SkippedEntries[entry] && c.Applies(entry)
+}
+
+// Applies reports whether the entry would run on this file if the scan skipped no rules. Coverage decisions use it,
+// so a skipped rule never hides a file the full scan would report as unchecked.
+func (c *Context) Applies(entry *Entry) bool {
 	if c.Scan.OnlyUnits != nil && !c.Scan.OnlyUnits[entry.Unit] {
 		return false
 	}
@@ -232,18 +328,40 @@ func splitPath(path string) []string {
 	return parts
 }
 
-// Allowed drops the findings a request limited to some rules did not ask for.
+// Allowed drops the findings of rules the request skips or, when it is limited to some rules, did not ask for.
 func (s *Scan) Allowed(findings []*Finding) []*Finding {
-	if s.OnlyRules == nil {
+	if s.OnlyRules == nil && s.SkipRules == nil {
 		return findings
 	}
 	kept := findings[:0:0]
 	for _, finding := range findings {
-		if s.OnlyRules[finding.RuleID()] {
+		ruleID := finding.RuleID()
+		if (s.OnlyRules == nil || s.OnlyRules[ruleID]) && !s.SkipRules[ruleID] {
 			kept = append(kept, finding)
 		}
 	}
 	return kept
+}
+
+// Skip sets the rules the scan leaves unrun, and with them the entries that can report nothing else. An entry that
+// lists no rules may feed other entries, so it always runs. Verify must have succeeded.
+func (s *Scan) Skip(ruleIDs []string) {
+	if len(ruleIDs) == 0 {
+		s.SkipRules, s.SkippedEntries = nil, nil
+		return
+	}
+	s.SkipRules = make(map[string]bool, len(ruleIDs))
+	for _, ruleID := range ruleIDs {
+		s.SkipRules[ruleID] = true
+	}
+	s.SkippedEntries = map[*Entry]bool{}
+	for _, hookEntries := range ordered {
+		for _, entry := range hookEntries {
+			if len(entry.Rules) > 0 && !slices.ContainsFunc(entry.Rules, func(ruleID string) bool { return !s.SkipRules[ruleID] }) {
+				s.SkippedEntries[entry] = true
+			}
+		}
+	}
 }
 
 // RunNode calls every entry of a node hook in dispatch order.

@@ -7,16 +7,16 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 type ModuleExport struct {
@@ -55,13 +55,8 @@ var parsers = map[string][]string{
 var fsExtraRead = regexp.MustCompile(`^read(?:Json|JSON)(?:Sync)?$`)
 
 // parameterWritesByChecker is the WeakMap of assignedParameters, keyed by the checker and the file; the parameters
-// are a pure function of both.
-var parameterWritesByChecker rule.Memo[parameterWritesKey, map[*ast.Node]bool]
-
-type parameterWritesKey struct {
-	checker *checker.Checker
-	file    *ast.SourceFile
-}
+// are a pure function of both. It lives with the checker's program, so the checker is not kept after it.
+var parameterWritesByChecker = rule.NewKey[map[*ast.SourceFile]map[*ast.Node]bool]("coreboundary.parameterWrites")
 
 // Outermost ports outermost.
 func Outermost(node *ast.Node) *ast.Node {
@@ -632,27 +627,32 @@ func thisClass(node *ast.Node) *ast.Node {
 }
 
 func assignedParameters(sourceFile *ast.SourceFile, typeChecker *checker.Checker) map[*ast.Node]bool {
-	return parameterWritesByChecker.Get(parameterWritesKey{checker: typeChecker, file: sourceFile}, func() map[*ast.Node]bool {
-		// Several stream pairs can use different parameters from the same file. Index only assignment
-		// targets once, using binding identity to distinguish shadowed and destructured parameters.
-		written := map[*ast.Node]bool{}
-		relmisc.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) bool {
-			if !ast.IsIdentifier(node) || !ast.IsAssignmentTarget(node) {
-				return false
-			}
-			symbol := sharedmisc.SymbolOf(node, typeChecker)
-			if symbol == nil {
-				return false
-			}
-			for _, declaration := range symbol.Declarations {
-				if ast.IsParameterDeclaration(declaration) && declaration.Name() != node {
-					written[declaration] = true
-				}
-			}
-			return false
-		}, nil)
-		return written
+	byFile := parameterWritesByChecker.InChecker(typeChecker, func() map[*ast.SourceFile]map[*ast.Node]bool {
+		return map[*ast.SourceFile]map[*ast.Node]bool{}
 	})
+	if written, ok := byFile[sourceFile]; ok {
+		return written
+	}
+	// Several stream pairs can use different parameters from the same file. Index only assignment
+	// targets once, using binding identity to distinguish shadowed and destructured parameters.
+	written := map[*ast.Node]bool{}
+	relmisc.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) bool {
+		if !ast.IsIdentifier(node) || !ast.IsAssignmentTarget(node) {
+			return false
+		}
+		symbol := sharedmisc.SymbolOf(node, typeChecker)
+		if symbol == nil {
+			return false
+		}
+		for _, declaration := range symbol.Declarations {
+			if ast.IsParameterDeclaration(declaration) && declaration.Name() != node {
+				written[declaration] = true
+			}
+		}
+		return false
+	}, nil)
+	byFile[sourceFile] = written
+	return written
 }
 
 // StableParameter ports stableParameter.

@@ -5,10 +5,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 )
 
 // Taint analysis stops at fixed depth and size limits rather than guessing. Each stop is counted per
@@ -189,6 +189,41 @@ func TakeTaintLimitNote(scan *rule.Scan) *TaintLimitNote {
 	coverage := TaintLimitCoverage{Status: "incomplete", TaintLimitTotals: store.pendingTotals}
 	store.pendingTotals = TaintLimitTotals{}
 	return &TaintLimitNote{Message: message, Coverage: coverage}
+}
+
+// ProgramTaintTotals is the `takeTaintLimitNote()?.coverage` totals of a program job in program-job.ts: the limits
+// this program reached, each node counted once. reached is false when it reached none.
+func ProgramTaintTotals(program *rule.Program) (totals TaintLimitTotals, reached bool) {
+	return ShardTaintTotals(ProgramTaintHits(program))
+}
+
+// TaintLimitHits are the nodes a program reached each limit at, which outlive the program's state.
+type TaintLimitHits struct {
+	hits *taintLimitHits
+}
+
+// ProgramTaintHits are the limit hits of a program so far.
+func ProgramTaintHits(program *rule.Program) TaintLimitHits {
+	return TaintLimitHits{hitsOf(currentLimits(program.Scan), program)}
+}
+
+// ShardTaintTotals is ProgramTaintTotals of a program whose files several shard programs analysed: a node that more
+// than one shard reached a limit at is counted once.
+func ShardTaintTotals(shards ...TaintLimitHits) (totals TaintLimitTotals, reached bool) {
+	for _, kind := range limitKinds {
+		if len(shards) == 1 {
+			*totals.count(kind) = len(shards[0].hits.nodes(kind))
+			continue
+		}
+		union := map[*ast.Node]bool{}
+		for _, shard := range shards {
+			for node := range shard.hits.nodes(kind) {
+				union[node] = true
+			}
+		}
+		*totals.count(kind) = len(union)
+	}
+	return totals, totals != TaintLimitTotals{}
 }
 
 // AddTaintLimitTotals is addTaintLimitTotals: limits a program scanned on a worker thread reached, counted as if this

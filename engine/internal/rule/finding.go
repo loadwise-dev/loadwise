@@ -7,6 +7,8 @@ type Finding struct {
 	// Plans holds the fix plans the TypeScript engine keeps under symbol keys (errorCausePlan, throwStringPlan). They
 	// travel beside the finding, as lib/performance/parallel/finding-plans.ts carries them between threads.
 	Plans *Object
+	// Claim is the key a rule claimed with Program.Claim to report this finding; nil for a finding every file reports.
+	Claim any
 }
 
 // NewFinding builds `{ file, line, column, ruleId, message }` in that key order. Line and column are one-based.

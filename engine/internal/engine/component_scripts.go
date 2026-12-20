@@ -7,10 +7,10 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // The engine's side of the Vue and Svelte script blocks (lib/performance/analysis/component-script-findings.ts). Node
@@ -52,17 +52,15 @@ func terminalSafe(text string) string {
 	return string(runes)
 }
 
-// skippedComponentScript records a script block that does not parse, as recordSkippedComponent does: the component
-// is listed with the first syntax error and only its script blocks are skipped. It reports whether it did.
-func skippedComponentScript(outcome *protocol.Outcome, program *rule.Program, file *ast.SourceFile, component string) bool {
+// componentScriptSkip is what recordSkippedComponent records for a script block that does not parse: the component
+// is listed with the first syntax error and only its script blocks are skipped. failed is false when the block parses.
+func componentScriptSkip(program *rule.Program, file *ast.SourceFile, component string) (skipped protocol.SkippedFile, note string, failed bool) {
 	syntaxErrors := program.TS.GetSyntacticDiagnostics(context.Background(), file)
 	if len(syntaxErrors) == 0 {
-		return false
+		return skipped, "", false
 	}
 	syntaxError := syntaxErrors[0]
 	line, character := tsx.ECMALineAndCharacter(file, syntaxError.Pos())
 	reason := program.Scan.RelativeToWorkingDirectory(component) + "(" + strconv.Itoa(line+1) + "," + strconv.Itoa(character+1) + "): " + syntaxFailureMessage(file, syntaxError)
-	skipped := protocol.SkippedFile{File: component, Reason: reason}
-	outcome.SkippedFiles = recordSkippedFile(outcome.SkippedFiles, skipped, program, terminalSafe(reason+" Skipped the script blocks of that component."))
-	return true
+	return protocol.SkippedFile{File: component, Reason: reason}, terminalSafe(reason + " Skipped the script blocks of that component."), true
 }
