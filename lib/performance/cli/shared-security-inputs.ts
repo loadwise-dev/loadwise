@@ -18,10 +18,11 @@ async function sharedSecurityInputs(
   files: readonly string[],
   workspace: WorkspaceTarget | undefined,
   scope: ChangedScope | undefined,
+  scanFiles = () => security.scanFiles(values, files, workspace, scope?.isChangedFile),
 ): Promise<SharedSecurityInputs> {
   const inputs: SharedSecurityInputs = {};
   try {
-    inputs.files = security.scanFiles(values, files, workspace, scope?.isChangedFile);
+    inputs.files = scanFiles();
   } catch (error) {
     inputs.filesError = error;
   }

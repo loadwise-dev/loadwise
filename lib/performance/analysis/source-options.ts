@@ -34,22 +34,21 @@ const sourceCheckOptions = {
   'changed-since': { type: 'string' },
   // Internal: `loadwise check` passes `--with rel,sec,a11y` to run several checkers over one Program.
   with: { type: 'string' },
+  // Internal: a default `loadwise check` leaves the rules whose findings it would hide unrun (skipped-rules.ts).
+  'skip-hidden-rules': { type: 'boolean' },
   online: { type: 'boolean' },
 } satisfies NonNullable<ParseArgsConfig['options']>;
 
 function sourceEngine(values: SourceCheckValues, positionals: readonly string[]): string {
   if (values.native && (values.engine ?? 'native') !== 'native')
     throw new CliUsageError('--native is an alias for --engine native.');
-  let engine = values.native ? 'native' : (values.engine ?? 'auto');
-  // Opt-in while rules are being ported: the Go engine scans the programs the JS planner plans, so the rest of the
-  // run is the JS path.
-  if (engine === 'go') {
-    selectGoEngine();
-    engine = 'js';
-  }
-  if (!['auto', 'native', 'js'].includes(engine)) throw new CliUsageError('--engine must be auto, native or js.');
+  const engine = values.native ? 'native' : (values.engine ?? 'auto');
+  if (!['auto', 'native', 'js', 'go'].includes(engine))
+    throw new CliUsageError('--engine must be auto, native, js or go.');
   if (values.watch && engine === 'native')
     throw new CliUsageError('--native supports one-shot checks. Use --watch with the incremental JS compiler.');
+  if (values.watch && engine === 'go')
+    throw new CliUsageError('--engine go supports one-shot checks. Use --watch with the incremental JS compiler.');
   if (values.watch && positionals.length) throw new CliUsageError('--watch requires a project config.');
   return engine;
 }
@@ -110,7 +109,9 @@ function validateSourceOptions(
   if (shared.length && (values.watch || values.fix || engine === 'native'))
     throw new CliUsageError('--with cannot be combined with --watch, --fix or the native engine.');
   parseMinImpact(values['min-impact']);
-  return { engine, onlyIds, withCommands: shared };
+  // Go uses the JS planner. Only explicit choices override the engine inherited from the parent checker.
+  if (values.native || values.engine !== undefined) selectGoEngine(engine === 'go');
+  return { engine: engine === 'go' ? 'js' : engine, onlyIds, withCommands: shared };
 }
 
 export { sourceCheckOptions, validateSourceOptions };

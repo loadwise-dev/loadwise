@@ -67,8 +67,8 @@ const invalidInputCode = 2;
 async function runSharedChecker(args: readonly string[], keys: readonly PillarName[]) {
   const cwd = process.cwd();
   let fresh: SharedEnvelope | undefined;
-  const run = await cachedRun(args, cwd, async (receiveFingerprint, sourceWatch) => {
-    const child = await spawnChecker(args, cwd, receiveFingerprint, sourceWatch);
+  const run = await cachedRun(args, cwd, async (receiveFingerprint, sourceWatch, workingTreeListing) => {
+    const child = await spawnChecker(args, cwd, receiveFingerprint, sourceWatch, undefined, workingTreeListing);
     // Exit 1 is cacheable only when the child actually returned its reports.
     const envelope = parseSharedEnvelope(child.stdout, keys);
     if (!envelope) return { code: invalidInputCode, stdout: '', stderr: child.stderr };
@@ -81,8 +81,8 @@ async function runSharedChecker(args: readonly string[], keys: readonly PillarNa
 
 // An unchanged project replays the stored report; see scan-cache.ts for what invalidates it.
 function runChecker(args: readonly string[], cwd = process.cwd()): Promise<ChildRun> {
-  return cachedRun(args, cwd, (receiveFingerprint, sourceWatch) =>
-    spawnChecker(args, cwd, receiveFingerprint, sourceWatch),
+  return cachedRun(args, cwd, (receiveFingerprint, sourceWatch, workingTreeListing) =>
+    spawnChecker(args, cwd, receiveFingerprint, sourceWatch, undefined, workingTreeListing),
   );
 }
 
@@ -202,7 +202,8 @@ function runSecurityDependencies({ directory, flags, relative }: PillarRunOption
   // Lockfile findings cover the pinned versions, regardless of which source lines changed.
   const dependencyFlags: string[] = [];
   for (let index = 0; index < flags.length; index++) {
-    if (flags[index] === '--staged' || flags[index].startsWith('--changed-since=')) continue;
+    if (['--staged', '--skip-hidden-rules'].includes(flags[index]) || flags[index].startsWith('--changed-since='))
+      continue;
     if (flags[index] === '--changed-since') index++;
     else dependencyFlags.push(flags[index]);
   }
@@ -331,22 +332,22 @@ async function runPillars(
   selected: readonly PillarDefinition[],
   options: (pillar: PillarDefinition) => PillarRunOptions,
 ): Promise<(ChildRun | undefined)[]> {
-  const sources = selected.filter((pillar) => sourcePillarNames.has(pillar.name));
-  // A standalone checker performs its own probe. For a shared run, decide once, even on
-  // backend-only projects where the probe must visit the entire source tree.
-  const shared =
-    sources.length < 2
-      ? sources
-      : sources.filter((pillar) => {
-          if (pillar.name !== 'a11y') return true;
-          const { directory, workspaces } = options(pillar);
-          return hasFrontendSourcesInWorkspaces(directory, workspaces);
-        });
-  // One shared child builds the programs of every source checker in it; any other source checker builds its own.
-  const programBuilders =
-    shared.length >= 2 ? 1 + sources.filter((pillar) => !shared.includes(pillar)).length : sources.length;
-  const runs = await withChildBudget(programBuilders, () =>
-    withSharedInputFingerprint(() => {
+  const runs = await withSharedInputFingerprint(() => {
+    const sources = selected.filter((pillar) => sourcePillarNames.has(pillar.name));
+    // A standalone checker performs its own probe. For a shared run, decide once, even on
+    // backend-only projects where the probe must visit the entire source tree.
+    const shared =
+      sources.length < 2
+        ? sources
+        : sources.filter((pillar) => {
+            if (pillar.name !== 'a11y') return true;
+            const { directory, workspaces } = options(pillar);
+            return hasFrontendSourcesInWorkspaces(directory, workspaces);
+          });
+    // One shared child builds the programs of every source checker in it; any other source checker builds its own.
+    const programBuilders =
+      shared.length >= 2 ? 1 + sources.filter((pillar) => !shared.includes(pillar)).length : sources.length;
+    return withChildBudget(programBuilders, () => {
       const sharedRun = shared.length >= 2 && runSharedSourceCheck(shared, options);
       return Promise.all(
         selected.map((pillar) => {
@@ -356,8 +357,8 @@ async function runPillars(
           return pillar.run(options(pillar));
         }),
       );
-    }),
-  );
+    });
+  });
   return runs.map((run, index) => (run && 'reports' in run ? run.reports[selected[index].jsonKey] : run));
 }
 

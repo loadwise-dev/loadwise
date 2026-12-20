@@ -1,0 +1,266 @@
+package engine
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysismodule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes/flowskips"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
+)
+
+func init() {
+	RegisterScanKind(ScanKind{Name: "maint", UsesGit: true, Handler: runMaint})
+}
+
+func runMaint(run *KindRun, payload json.RawMessage) (any, error) {
+	var request protocol.MaintRequest
+	if err := json.Unmarshal(payload, &request); err != nil {
+		return nil, err
+	}
+	// The maintainability kind reads through its note-collecting FS. Use that same
+	// identity for its program-local path probes throughout this scan.
+	run.Program.FS = run.FS
+	files, _ := run.FS.(*kindFS)
+	preview := files != nil && canPreviewIdentifiers(&request)
+	if preview {
+		request.Options.IndexIdentifiers = false
+	}
+	result, err := scanMaint(run.Program, request)
+	if diagnostic, ok := err.(maintinputs.ConfigError); ok {
+		diagnostic.Filename = filepath.FromSlash(diagnostic.Filename)
+		return nil, diagnostic
+	}
+	if err != nil {
+		return nil, err
+	}
+	reply := maintReply(result)
+	if preview && len(result.SkippedFiles) == 0 {
+		if witnesses := identifierWitnesses(files, &request, result.Findings); witnesses != nil {
+			reply.Set("identifierWitnesses", witnesses)
+		}
+	}
+	return reply, nil
+}
+
+func maintPolicy(input protocol.MaintPolicy) model.MaintainabilityPolicy {
+	policy := model.MaintainabilityPolicy{
+		Exclude: input.Exclude, Boundaries: input.Boundaries, Placement: input.Placement,
+		DeclarativeRules: input.DeclarativeRules, Limits: input.Limits.SizeLimits,
+	}
+	if access := input.DataAccess; access != nil {
+		policy.DataAccess = &model.DataAccessPolicy{
+			Modules: jskit.NewSet(access.Modules...), LocalPaths: access.LocalPaths,
+			AllowedPaths: access.AllowedPaths, TypescriptExecution: access.TypescriptExecution,
+		}
+	}
+	// Programmatic callers can supply analysis thresholds directly on limits.
+	policy.LimitsFor = func(file string) model.AnalysisLimits {
+		if limits, ok := input.LimitsFor[file]; ok {
+			return limits
+		}
+		return input.Limits
+	}
+	if input.Ignored != nil {
+		policy.IsIgnored = func(file string, subtree bool) bool {
+			if subtree {
+				return input.IgnoredSubtrees[file]
+			}
+			return input.Ignored[file]
+		}
+	}
+	return policy
+}
+
+// Keep the original property order and nested JSON of the Node findings. Only the
+// location and rule keys are inspected while attaching contextual reasons.
+func polyglotFinding(raw json.RawMessage) (*rule.Finding, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('{') {
+		return nil, fmt.Errorf("invalid polyglot finding")
+	}
+	finding := rule.EmptyFinding()
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+		name := key.(string)
+		// Keep optional nulls and unknown values exactly as supplied.
+		finding.Set(name, value)
+		if string(value) == "null" {
+			continue
+		}
+		switch name {
+		case "file", "ruleId", "contextualReason":
+			var text string
+			if json.Unmarshal(value, &text) == nil {
+				finding.Set(name, text)
+			}
+		case "related":
+			var locations []json.RawMessage
+			if err := json.Unmarshal(value, &locations); err != nil {
+				return nil, err
+			}
+			related := make([]*rule.Finding, len(locations))
+			for index, location := range locations {
+				entry, err := polyglotFinding(location)
+				if err != nil {
+					return nil, err
+				}
+				related[index] = entry
+			}
+			finding.Set(name, related)
+		case "line", "column":
+			var position float64
+			if json.Unmarshal(value, &position) == nil && float64(int(position)) == position {
+				finding.Set(name, int(position))
+			}
+		}
+	}
+	return finding, nil
+}
+
+func (fileSystem *scanFS) UncachedFS() vfs.FS {
+	direct := fileSystem.FS
+	if fileSystem.onDisk {
+		// The exercise stability check needs fresh metadata and listings, even below scanFS.
+		direct = bundled.WrapFS(osvfs.FS())
+	}
+	if fileSystem.watch != nil {
+		return &observedFS{FS: direct, watch: fileSystem.watch}
+	}
+	return direct
+}
+
+func scanMaint(program *rule.Program, request protocol.MaintRequest) (model.SourceScan, error) {
+	return scanMaintWithPolicy(program, request, maintPolicy(request.Policy))
+}
+
+func scanMaintWithPolicy(program *rule.Program, request protocol.MaintRequest, policy model.MaintainabilityPolicy) (result model.SourceScan, err error) {
+	// The JS scan throws for input errors. Only internal faults should reach the engine's panic reporter.
+	defer func() {
+		switch failure := recover().(type) {
+		case nil:
+		case maintinputs.ConfigError:
+			err = failure
+		case analysismodule.UnreadableSource:
+			err = failure
+		default:
+			panic(failure)
+		}
+	}()
+	fileSystem := program.Scan.FS
+	environment := &flowskips.Environment{FS: fileSystem, CurrentDirectory: program.Scan.CurrentDirectory}
+	skipped := &coveragenotes.SkippedFiles{}
+	host := analysismodule.ScanHost{
+		ChangedFiles:         request.ChangedFiles,
+		NoteOnce:             program.NoteOnce,
+		WithoutGit:           request.Inventory == nil,
+		Inventory:            request.Inventory,
+		InventorySkips:       request.InventorySkips,
+		InventorySkippedLink: request.InventorySkippedLink,
+		CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
+			return maintinputs.CreateResolver(fileSystem, root, files, declarations)
+		},
+		LanguageOf: func(extension string) (string, bool) {
+			language, found := request.Languages[extension]
+			return language, found
+		},
+		RecordUnparsedFile: func(files *[]model.SkippedFile, filename string, failures []model.UnparsedError, describe func(int) (model.SkippedFile, string)) {
+			skipped.Entries = *files
+			diagnostics := make([]flowskips.SyntaxFailure, len(failures))
+			for index, failure := range failures {
+				if failure.Line != nil {
+					diagnostics[index].Line = *failure.Line
+				}
+				if failure.Code != nil {
+					diagnostics[index].Code = *failure.Code
+				}
+			}
+			flowskips.RecordUnparsedFile(environment, program, skipped, filename, diagnostics, func(index int) flowskips.UnparsedNote {
+				file, note := describe(index)
+				return flowskips.UnparsedNote{Skipped: file, Note: note}
+			})
+			*files = skipped.Entries
+		},
+		NoteFlowSkips: func(files []model.SkippedFile) {
+			skipped.Entries = files
+			flowskips.NoteFlowSkips(program, skipped)
+		},
+	}
+	if files, ok := fileSystem.(*kindFS); ok && request.WorkerLimit > 1 {
+		// Bind project settings on the owner before letting a worker finish
+		// its source with a private program and classification cache.
+		shared, scan := files.scanFS, program.Scan
+		host.WorkerLimit = request.WorkerLimit
+		host.CreateFileResolver = func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
+			return maintinputs.CreateFileResolver(fileSystem, root, files)
+		}
+		host.NewWorkerFS = func() vfs.FS {
+			worker := &kindFS{scanFS: shared, program: &rule.Program{Scan: scan}}
+			worker.program.FS = worker
+			return worker
+		}
+	}
+	host.Polyglot.Unparsable = request.Polyglot.Unparsable
+	for _, raw := range request.Polyglot.Findings {
+		finding, err := polyglotFinding(raw)
+		if err != nil {
+			return model.SourceScan{}, err
+		}
+		host.Polyglot.Findings = append(host.Polyglot.Findings, finding)
+	}
+	options := model.ScanOptions{IndexIdentifiers: request.Options.IndexIdentifiers}
+	if scope := request.Options.InScope; scope != nil {
+		options.InScope = func(file string) bool { return scope[file] }
+	}
+	if enabled := request.Options.MayEnableRule; enabled != nil {
+		options.MayEnableRule = func(ruleID string) bool { return enabled[ruleID] }
+	}
+	return analysismodule.Scan(fileSystem, host, request.Root, policy, options)
+}
+
+func maintReply(scan model.SourceScan) *rule.Object {
+	counts := rule.NewObject()
+	scan.LanguageCounts.Each(func(language string, count int) { counts.Set(language, count) })
+	findings := scan.Findings
+	if findings == nil {
+		findings = []*rule.Finding{}
+	}
+	result := rule.NewObject().Set("mode", "source").
+		Set("discoveredFiles", scan.DiscoveredFiles).Set("scannedFiles", scan.ScannedFiles).
+		Set("dependencyFiles", scan.DependencyFiles).Set("placementFiles", scan.PlacementFiles).
+		Set("resolvedInternalEdges", scan.ResolvedInternalEdges).Set("languageCounts", counts).
+		Set("findings", findings)
+	if len(scan.SkippedFiles) > 0 {
+		skipped := make([]*rule.Object, len(scan.SkippedFiles))
+		for index, file := range scan.SkippedFiles {
+			skipped[index] = rule.NewObject().Set("file", file.File).Set("reason", file.Reason)
+		}
+		result.Set("skippedFiles", skipped)
+	}
+	result.SetIf(len(scan.SkippedRules) > 0, "skippedRules", scan.SkippedRules).SetIf(len(scan.PartialRules) > 0, "partialRules", scan.PartialRules)
+	result.SetIf(scan.IgnoredAllSources, "ignoredAllSources", true)
+	if scan.IdentifierIndex != nil {
+		entries := make([][2]string, 0, scan.IdentifierIndex.Len())
+		scan.IdentifierIndex.Each(func(file, index string) { entries = append(entries, [2]string{file, index}) })
+		result.Set("identifierIndex", entries)
+	}
+	return result
+}

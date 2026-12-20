@@ -7,6 +7,7 @@ import { watchCheckInputs } from './check-watch-inputs.js';
 import {
   checkerGroupVariable,
   expectedWatchExit,
+  runHiddenRulesVariable,
   stopWatchWorker,
   verifyClosedWatchWorker,
 } from './check-watch-process.js';
@@ -97,6 +98,7 @@ function watchCheck({ args, directory, format, dependencyFiles, inheritedConfigF
         env: childEnvironment({
           LOADWISE_AGENT: '0',
           [checkerGroupVariable]: '1',
+          [runHiddenRulesVariable]: '1',
           ...(format === 'editor' ? { [skipEditorRefreshVariable]: '1' } : {}),
         }),
       });

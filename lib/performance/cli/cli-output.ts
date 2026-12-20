@@ -15,6 +15,7 @@ import type { ChangedScope, ScanSettings } from '../types/source-scan-values.js'
 import { findProjectRoot } from '../schema/context.js';
 import { terminalPrinter } from '../../shared/system/terminal-safe.js';
 import { collectFixSignals, reportTextFindings } from '../../shared/reporting/automatic-fix-signal.js';
+import { dropSkippedRules } from '../../shared/reporting/skipped-rules.js';
 import { assignFindingIds as assignFindingIdsFindingIds } from './finding-ids.js';
 import { keepChangedFindings, collectProjectChangedLines, fileKey } from './changed-lines.js';
 import { attachExample } from './finding-text.js';
@@ -44,9 +45,10 @@ export function scanFilter(
 }
 
 export function selectFindings(
-  result: Pick<PerformanceScanResult, 'findings' | 'contextualFindingCount'>,
+  result: Pick<PerformanceScanResult, 'findings' | 'contextualFindingCount' | 'skippedUnprovenRules'>,
   values: PrintValues,
 ): Finding[] {
+  dropSkippedRules(result, values.sourcePillar ?? 'performance');
   if (values.settings) result.findings = values.settings.apply(result.findings, process.cwd());
   result.findings = result.findings.filter((finding: Finding) => !values.ignore.includes(finding.ruleId));
   if (values['include-contextual'] !== undefined) {

@@ -3,19 +3,25 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/bundled"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/internal/vfs/cachedvfs"
-	"github.com/microsoft/typescript-go/internal/vfs/osvfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/iovfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // The scan assumes the tree does not change while it runs, as the TypeScript engine's per-run probe caches do.
@@ -24,14 +30,16 @@ import (
 // from one cached listing per directory: module resolution probes several candidate names in every directory it
 // visits, and on Windows each probe of a missing name costs as much as listing the directory once.
 type scanFS struct {
-	vfs.FS
+	observedFS
 	contents  sync.Map // path -> *fileContent
 	listings  sync.Map // directory -> *directoryListing
-	realpaths sync.Map // path -> string
+	realpaths sync.Map // path -> *resolvedPath
 	// scan is set once the scan that reads through the file system exists.
 	scan *rule.Scan
 	// onDisk says the files are the operating system's, so their bytes can be read as they are stored.
 	onDisk bool
+	// omitInputs is set before the scan starts when the caller will not cache job outcomes.
+	omitInputs bool
 }
 
 // LoadwiseScan lets rule.ScanOf find the scan from the file system a rule reads through.
@@ -42,8 +50,14 @@ func (fileSystem *scanFS) LoadwiseScan() *rule.Scan {
 type fileContent struct {
 	once   sync.Once
 	text   string
+	raw    []byte
 	ok     bool
 	digest string
+	// failure is the code Node names for the error of reading the file (rule.FailureCode), set when ok is false on a
+	// disk file system.
+	failure string
+	// info is the metadata of the handle the disk read used, set when the read succeeded.
+	info vfs.FileInfo
 }
 
 type directoryListing struct {
@@ -57,7 +71,7 @@ type directoryListing struct {
 }
 
 func newScanFS(inner vfs.FS) *scanFS {
-	return &scanFS{FS: inner}
+	return &scanFS{observedFS: observedFS{FS: inner}}
 }
 
 // newDiskScanFS is the file system of a real scan.
@@ -70,34 +84,138 @@ func newDiskScanFS() *scanFS {
 // ReadFileBytes lets rule.ReadFileBytes read a file's bytes as they are stored: ReadFile drops a byte order mark and
 // decodes UTF-16.
 func (fileSystem *scanFS) ReadFileBytes(path string) ([]byte, bool) {
-	if fileSystem.onDisk && !bundled.IsBundled(path) {
-		bytes, err := os.ReadFile(path)
-		return bytes, err == nil
+	content := fileSystem.content(path)
+	if content.raw != nil {
+		// The compiler's decoded string can share this backing array.
+		return bytes.Clone(content.raw), true
 	}
-	text, ok := fileSystem.ReadFile(path)
-	return []byte(text), ok
+	return []byte(content.text), content.ok
 }
 
 func (fileSystem *scanFS) content(path string) *fileContent {
-	loaded, _ := fileSystem.contents.LoadOrStore(path, &fileContent{})
+	loaded, found := fileSystem.contents.Load(path)
+	if !found {
+		loaded, _ = fileSystem.contents.LoadOrStore(path, &fileContent{})
+	}
 	content := loaded.(*fileContent)
 	content.once.Do(func() {
-		content.text, content.ok = fileSystem.FS.ReadFile(path)
-		if content.ok && !bundled.IsBundled(path) {
-			content.digest = contentDigest(path, content.text)
+		fileSystem.watch.file(path)
+		isBundled := bundled.IsBundled(path)
+		if fileSystem.onDisk && !isBundled {
+			content.readDisk(path)
+		} else {
+			content.text, content.ok = fileSystem.FS.ReadFile(path)
+		}
+		if content.ok && !fileSystem.omitInputs && !isBundled {
+			raw := content.raw
+			if raw == nil {
+				raw = []byte(content.text)
+			}
+			sum := sha256.Sum256(raw)
+			content.digest = hex.EncodeToString(sum[:])
 		}
 	})
 	return content
 }
 
-// contentDigest is the SHA-256 of the file's bytes on disk. The decoded text equals those bytes unless the file starts
-// with a byte order mark or is not UTF-8, and only then is the file read again.
-func contentDigest(path string, text string) string {
-	sum := sha256.Sum256([]byte(text))
-	if raw, err := os.ReadFile(path); err == nil && len(raw) != len(text) {
-		sum = sha256.Sum256(raw)
+// Match osvfs's bound on blocking reads when the compiler loads many roots concurrently.
+const maxDiskReads = 128
+
+var diskReads = core.NewLimitedSemaphore(maxDiskReads)
+
+// diskRead captures the bytes, the failure and the handle's metadata before typescript-go decodes the text and drops
+// the error.
+type diskRead struct {
+	fs.FS
+	raw  []byte
+	err  error
+	info fs.FileInfo
+}
+
+func (read *diskRead) ReadFile(name string) ([]byte, error) {
+	read.raw, read.err = read.readFile(name)
+	return read.raw, read.err
+}
+
+// readFile is os.ReadFile on the opened file, keeping the stat it sizes the buffer with.
+func (read *diskRead) readFile(name string) ([]byte, error) {
+	file, err := read.FS.Open(name)
+	if err != nil {
+		return nil, err
 	}
-	return hex.EncodeToString(sum[:])
+	defer file.Close()
+	var size int64
+	info, statErr := file.Stat()
+	if statErr == nil {
+		size = info.Size()
+	}
+	const minBuffer = 512
+	capacity := 0
+	if int64(int(size)) == size {
+		capacity = int(size)
+	}
+	capacity = max(capacity+1, minBuffer)
+	data := make([]byte, 0, capacity)
+	for {
+		n, err := file.Read(data[len(data):cap(data)])
+		data = data[:len(data)+n]
+		if err != nil {
+			if err != io.EOF {
+				return nil, err
+			}
+			if statErr == nil {
+				read.info = info
+			}
+			return data, nil
+		}
+		if remaining := cap(data) - len(data); remaining == 0 || (size == 0 && remaining < minBuffer) {
+			data = slices.Grow(data, minBuffer)
+		}
+	}
+}
+
+func (content *fileContent) readDisk(path string) {
+	defer diskReads.Acquire()()
+	// Use the same root as osvfs, including drive and UNC roots. iovfs applies the compiler's BOM and UTF-16
+	// decoding to this one read, so the source and the cache digest always belong to the same snapshot.
+	normalized := tspath.NormalizePath(path)
+	rootLength := tspath.GetRootLength(normalized)
+	if rootLength == 0 {
+		panic("vfs: path is not absolute: " + path)
+	}
+	read := &diskRead{FS: os.DirFS(normalized[:rootLength])}
+	content.text, content.ok = iovfs.From(read, true).ReadFile("/" + normalized[rootLength:])
+	if !content.ok {
+		content.failure = rule.FailureCode(read.err)
+		return
+	}
+	content.raw = read.raw
+	content.info = read.info
+}
+
+// Stat answers a file the scan read on disk from the metadata of that read's handle, the same snapshot as its bytes:
+// the maintainability scan stats every source it reads, and on Windows a path stat costs about as much as the read.
+func (fileSystem *scanFS) Stat(path string) vfs.FileInfo {
+	if _, read := fileSystem.contents.Load(path); read {
+		if info := fileSystem.content(path).info; info != nil {
+			fileSystem.watch.file(path)
+			return info
+		}
+	}
+	return fileSystem.observedFS.Stat(path)
+}
+
+// ReadFileOrFailure lets rule.ReadFileOrFailure name why a read failed (D16): the code of the error Node's readFileSync
+// throws, so that noteUnreadable prints the same line on both engines.
+func (fileSystem *scanFS) ReadFileOrFailure(path string) (string, string) {
+	content := fileSystem.content(path)
+	if content.ok {
+		return content.text, ""
+	}
+	if content.failure != "" {
+		return "", content.failure
+	}
+	return "", rule.FailureNoEntry
 }
 
 func (fileSystem *scanFS) ReadFile(path string) (string, bool) {
@@ -114,7 +232,10 @@ func (fileSystem *scanFS) entryName(name string) string {
 
 // listingOf returns the listing of a directory, empty when the directory does not exist.
 func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
-	loaded, _ := fileSystem.listings.LoadOrStore(directory, &directoryListing{})
+	loaded, found := fileSystem.listings.Load(directory)
+	if !found {
+		loaded, _ = fileSystem.listings.LoadOrStore(directory, &directoryListing{})
+	}
 	listing := loaded.(*directoryListing)
 	listing.once.Do(func() {
 		if !fileSystem.FS.DirectoryExists(directory) {
@@ -176,13 +297,26 @@ func splitEntry(path string) (directory string, name string, ok bool) {
 func (fileSystem *scanFS) FileExists(path string) bool {
 	directory, name, ok := splitEntry(path)
 	if !ok || bundled.IsBundled(path) {
+		fileSystem.watch.file(path)
 		return fileSystem.FS.FileExists(path)
 	}
-	_, found := fileSystem.listingOf(directory).files[fileSystem.entryName(name)]
+	listing := fileSystem.listingOf(directory)
+	key := fileSystem.entryName(name)
+	_, found := listing.files[key]
+	if fileSystem.watch != nil {
+		// Existence checks try both kinds, including on ancestor and temporary directories.
+		// Only a confirmed directory is a probe. A missing file can have any extension.
+		if _, folder := listing.directories[key]; folder && !found {
+			fileSystem.watch.probe(path)
+		} else {
+			fileSystem.watch.file(path)
+		}
+	}
 	return found
 }
 
 func (fileSystem *scanFS) DirectoryExists(path string) bool {
+	fileSystem.watch.probe(path)
 	directory, name, ok := splitEntry(path)
 	if !ok || bundled.IsBundled(path) {
 		return fileSystem.FS.DirectoryExists(path)
@@ -192,19 +326,36 @@ func (fileSystem *scanFS) DirectoryExists(path string) bool {
 }
 
 func (fileSystem *scanFS) GetAccessibleEntries(path string) vfs.Entries {
+	fileSystem.watch.listing(path)
 	if bundled.IsBundled(path) {
 		return fileSystem.FS.GetAccessibleEntries(path)
 	}
 	return fileSystem.listingOf(tspath.RemoveTrailingDirectorySeparator(path)).entries
 }
 
+// resolvedPath is one realpath answer. Goroutines that ask for the same path together wait for one resolution: the
+// maintainability workers and concurrent jobs reach the same directories at about the same time.
+type resolvedPath struct {
+	once     sync.Once
+	resolved string
+	done     bool
+}
+
 func (fileSystem *scanFS) Realpath(path string) string {
-	if known, ok := fileSystem.realpaths.Load(path); ok {
-		return known.(string)
+	known, ok := fileSystem.realpaths.Load(path)
+	if !ok {
+		known, _ = fileSystem.realpaths.LoadOrStore(path, &resolvedPath{})
 	}
-	resolved := fileSystem.FS.Realpath(path)
-	fileSystem.realpaths.Store(path, resolved)
-	return resolved
+	entry := known.(*resolvedPath)
+	entry.once.Do(func() {
+		entry.resolved = fileSystem.observedFS.Realpath(path)
+		entry.done = true
+	})
+	if !entry.done {
+		// The resolution panicked (a path that is not rooted). Every caller meets that panic itself, as before.
+		return fileSystem.observedFS.Realpath(path)
+	}
+	return entry.resolved
 }
 
 // jobFS is one job's view of the scan's file system. It records every path the job read, probed, listed or resolved,
@@ -222,30 +373,46 @@ type jobFS struct {
 }
 
 func newJobFS(shared *scanFS, virtualScripts [][2]string) *jobFS {
-	fileSystem := &jobFS{
-		scanFS: shared,
-		read:   map[string]struct{}{},
-		probed: map[string]struct{}{},
-		listed: map[string]struct{}{},
-		linked: map[string]string{},
+	fileSystem := &jobFS{scanFS: shared}
+	if !shared.omitInputs {
+		fileSystem.read = map[string]struct{}{}
+		fileSystem.probed = map[string]struct{}{}
+		fileSystem.listed = map[string]struct{}{}
+		fileSystem.linked = map[string]string{}
 	}
 	if len(virtualScripts) > 0 {
 		fileSystem.virtual = make(map[string]string, len(virtualScripts))
 		for _, script := range virtualScripts {
-			fileSystem.virtual[virtualKey(script[0])] = script[1]
+			fileSystem.virtual[fileSystem.virtualKey(script[0])] = script[1]
 		}
 	}
 	return fileSystem
 }
 
-// virtualKey matches canonicalFileName(path.resolve(file)) on a case-insensitive file system: Node sends the keys in
-// that form, with the platform's separators.
-func virtualKey(path string) string {
-	return strings.ToLower(strings.ReplaceAll(path, "\\", "/"))
+// Node sends canonical names with platform separators. Preserve case on case-sensitive hosts.
+func (fileSystem *scanFS) virtualKey(path string) string {
+	return fileSystem.entryName(tspath.NormalizeSlashes(path))
+}
+
+func (fileSystem *jobFS) virtualScript(path string) (string, bool) {
+	if len(fileSystem.virtual) == 0 {
+		return "", false
+	}
+	text, found := fileSystem.virtual[fileSystem.virtualKey(path)]
+	return text, found
+}
+
+// Compiler metadata probes of an overlaid script must not register its synthetic path on disk.
+func (fileSystem *jobFS) skipVirtualWatch(path string) bool {
+	if fileSystem.watch == nil {
+		return false
+	}
+	_, virtual := fileSystem.virtualScript(path)
+	return virtual
 }
 
 func (fileSystem *jobFS) record(set map[string]struct{}, path string) {
-	if bundled.IsBundled(path) {
+	if fileSystem.omitInputs || bundled.IsBundled(path) {
 		return
 	}
 	fileSystem.mutex.Lock()
@@ -254,15 +421,23 @@ func (fileSystem *jobFS) record(set map[string]struct{}, path string) {
 }
 
 func (fileSystem *jobFS) ReadFile(path string) (string, bool) {
-	if text, ok := fileSystem.virtual[virtualKey(path)]; ok {
+	if text, ok := fileSystem.virtualScript(path); ok {
 		return text, true
 	}
 	fileSystem.record(fileSystem.read, path)
 	return fileSystem.scanFS.ReadFile(path)
 }
 
+func (fileSystem *jobFS) ReadFileOrFailure(path string) (string, string) {
+	if text, ok := fileSystem.virtualScript(path); ok {
+		return text, ""
+	}
+	fileSystem.record(fileSystem.read, path)
+	return fileSystem.scanFS.ReadFileOrFailure(path)
+}
+
 func (fileSystem *jobFS) ReadFileBytes(path string) ([]byte, bool) {
-	if text, ok := fileSystem.virtual[virtualKey(path)]; ok {
+	if text, ok := fileSystem.virtualScript(path); ok {
 		return []byte(text), true
 	}
 	fileSystem.record(fileSystem.read, path)
@@ -276,7 +451,7 @@ func (fileSystem *jobFS) LoadwiseProgram() *rule.Program {
 
 func (fileSystem *jobFS) FileExists(path string) bool {
 	// The native program loader asks whether a root exists before it reads it, which ts.createProgram does not.
-	if _, ok := fileSystem.virtual[virtualKey(path)]; ok {
+	if _, ok := fileSystem.virtualScript(path); ok {
 		return true
 	}
 	fileSystem.record(fileSystem.probed, path)
@@ -285,6 +460,9 @@ func (fileSystem *jobFS) FileExists(path string) bool {
 
 func (fileSystem *jobFS) DirectoryExists(path string) bool {
 	fileSystem.record(fileSystem.probed, path)
+	if fileSystem.skipVirtualWatch(path) {
+		return fileSystem.FS.DirectoryExists(path)
+	}
 	return fileSystem.scanFS.DirectoryExists(path)
 }
 
@@ -295,10 +473,16 @@ func (fileSystem *jobFS) GetAccessibleEntries(path string) vfs.Entries {
 
 func (fileSystem *jobFS) Stat(path string) vfs.FileInfo {
 	fileSystem.record(fileSystem.probed, path)
+	if fileSystem.skipVirtualWatch(path) {
+		return fileSystem.FS.Stat(path)
+	}
 	return fileSystem.scanFS.Stat(path)
 }
 
 func (fileSystem *jobFS) WalkDir(root string, walk vfs.WalkDirFunc) error {
+	if fileSystem.omitInputs {
+		return fileSystem.scanFS.WalkDir(root, walk)
+	}
 	return fileSystem.scanFS.WalkDir(root, func(path string, entry vfs.DirEntry, err error) error {
 		if entry != nil && entry.IsDir() {
 			fileSystem.record(fileSystem.listed, path)
@@ -308,8 +492,13 @@ func (fileSystem *jobFS) WalkDir(root string, walk vfs.WalkDirFunc) error {
 }
 
 func (fileSystem *jobFS) Realpath(path string) string {
-	resolved := fileSystem.scanFS.Realpath(path)
-	if !bundled.IsBundled(path) {
+	var resolved string
+	if fileSystem.skipVirtualWatch(path) {
+		resolved = fileSystem.FS.Realpath(path)
+	} else {
+		resolved = fileSystem.scanFS.Realpath(path)
+	}
+	if !fileSystem.omitInputs && !bundled.IsBundled(path) {
 		fileSystem.mutex.Lock()
 		fileSystem.linked[path] = resolved
 		fileSystem.mutex.Unlock()

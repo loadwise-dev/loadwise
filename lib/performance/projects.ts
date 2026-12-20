@@ -11,8 +11,8 @@ import {
 import { sourcePillarOf } from '../shared/rule-registry.js';
 import { CliUsageError } from '../shared/system/sentry.js';
 import { withoutEmitOptions } from './cli/emit-options.js';
-import { cacheFileText, cachePathTest, canonicalFileName } from './probe-caches.js';
-import { batchRoots, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
+import { cacheFileStats, cacheFileText, cachePathTest, canonicalFileName, preReadSourceTexts } from './probe-caches.js';
+import { batchRoots, batchSourceBytes, packageDirectoryFinder, planConfigBatches } from './program-batches.js';
 import { analyzesSchemaTooling, schemaToolingTracker } from './analysis/schema-tooling.js';
 import { emailPrograms } from './analysis/email-programs.js';
 import { missingPackageNotes, optionsWithFallbackJsx } from './analysis/missing-packages.js';
@@ -58,9 +58,10 @@ import { existingRootFiles } from '../shared/config-root-files.js';
 import { cacheWorkspaceEntries } from './workspace-sources.js';
 import { createSharedLibs } from './shared-libs.js';
 import { entryRootOwners } from './analysis/root-owners.js';
-import { configuredConcurrency, workerCount, type ConcurrencySetting } from './parallel/concurrency.js';
+import { configuredConcurrency, goWorkerCount, workerCount, type ConcurrencySetting } from './parallel/concurrency.js';
 import { runInWorkers } from './parallel/program-pool.js';
 import { goEngineSelected, runInGoEngine, traceOutcome } from './engine/go-engine.js';
+import { runGoPrograms } from './engine/go-programs.js';
 import { createThreadCaches, runProgramJob } from './parallel/program-job.js';
 import { mergeOutcome, settleProgram, type MergeTargets, type PendingProgram } from './parallel/program-merge.js';
 import { policyRecipeOf, portablePolicy } from './parallel/worker-policy.js';
@@ -136,9 +137,10 @@ function parallelScan({
 }: SourceScanOptions): ParallelScan | undefined {
   const concurrency = configuredConcurrency();
   const policyRecipe = policyRecipeOf(policy);
-  if (concurrency === 'off' || !policyRecipe) return undefined;
-  const portable = portablePolicy(policy, policyRecipe);
+  // Go still needs the program plan when it runs the source checkers one at a time.
+  if (!policyRecipe || (concurrency === 'off' && !goEngineSelected())) return undefined;
   const pillars = analyzers.map(knownPillar);
+  const portable = portablePolicy(policy, policyRecipe);
   if (!portable || pillars.some((pillar) => pillar === undefined)) return undefined;
   const reviewFixes = reviewFixesRequested();
   const separatesAnalyzerSkips = analyzerSkips !== undefined;
@@ -157,32 +159,133 @@ function parallelScan({
   };
 }
 
+function supportsGoProgramPlanning(pillar: PillarName): boolean {
+  return pillar === 'performance' || pillar === 'reliability' || pillar === 'accessibility';
+}
+
+function runPlannedPrograms(jobs: ProgramJob[], parallel: ParallelScan) {
+  const { concurrency, workerSettings } = parallel;
+  const useGo = goEngineSelected();
+  if (useGo && workerSettings.pillars.every(supportsGoProgramPlanning))
+    return runGoPrograms(jobs, concurrency, workerSettings);
+  const sourceBytes = jobs.map((job) => job.sourceBytes);
+  if (useGo) return runInGoEngine(jobs, goWorkerCount(concurrency, sourceBytes), workerSettings);
+  const workers = workerCount(concurrency, sourceBytes);
+  return workers ? runInWorkers(jobs, workers, workerSettings) : new Map();
+}
+
 function sourceBytes(filename: string, preRead: SourceScanOptions['preRead']): number {
   const text = preRead?.get(canonicalFileName(path.resolve(filename)));
   return text?.length ?? fs.statSync(filename, { throwIfNoEntry: false })?.size ?? 0;
 }
 
+function prepareSourceScan(options: SourceScanOptions) {
+  const { files, project, ownership, preRead } = options;
+  const parallel = parallelScan(options);
+  const skippedFiles: SkippedFile[] = [];
+  const componentScripts = new components.ComponentScripts(skippedFiles, canonicalFileName);
+  const goFileStats = goEngineSelected() ? cacheFileStats() : undefined;
+  // Filled before planning when a config is large enough for batch planning to read its inputs.
+  const plannedTexts = goFileStats && !preRead ? new Map<string, string | undefined>() : undefined;
+  const probes: HostProbes = {
+    fileExists: goFileStats?.fileExists ?? cachePathTest(ts.sys.fileExists),
+    directoryExists: cachePathTest(ts.sys.directoryExists),
+    readFile: componentScripts.reader(cacheFileText(ts.sys.readFile, preRead ?? plannedTexts)),
+  };
+  const entries = files.length ? [] : scanEntries(project, ownership);
+  // Each config parses once: root ownership reads every entry's roots before the visits do.
+  const parsedConfigs = new Map<string, ParsedCommandLine | undefined>();
+  function parseConfig(filename: string): ParsedCommandLine | undefined {
+    if (parsedConfigs.has(filename)) return parsedConfigs.get(filename);
+    const parsed = parseProjectConfig(filename, probes);
+    parsedConfigs.set(filename, parsed);
+    return parsed;
+  }
+  const analyzesRoot = entryRootOwners(
+    entries,
+    parseConfig,
+    (file) => canonicalFileName(path.resolve(file)),
+    probes.readFile,
+  );
+  return {
+    parallel,
+    skippedFiles,
+    componentScripts,
+    goFileStats,
+    plannedTexts,
+    probes,
+    entries,
+    parsedConfigs,
+    parseConfig,
+    analyzesRoot,
+  };
+}
+
+const minimumRootsToPrewarm = 1024;
+
+// Reuse only complete ownership plans. Single configs, references and parse failures keep their
+// normal lazy visits, including the original diagnostic order.
+async function analyzeCliSources(options: SourceScanOptions): Promise<ScanResult> {
+  const plan = prepareSourceScan(options);
+  const { goFileStats, plannedTexts, entries, parsedConfigs, parallel } = plan;
+  if (goFileStats && !watchesSourceReads() && parallel?.workerSettings.pillars.every(supportsGoProgramPlanning)) {
+    const roots = new Set<string>();
+    for (const { config } of entries) {
+      const parsed = parsedConfigs.get(config);
+      if (!parsed || parsed.projectReferences?.length || parsed.errors.length) return runSourceScan(options, plan);
+      for (const file of parsed.fileNames) roots.add(file);
+    }
+    if (roots.size >= minimumRootsToPrewarm) {
+      await goFileStats.prewarm(roots);
+      if (plannedTexts) await preReadSourceTexts(batchPlanningReads(entries, parsedConfigs, goFileStats), plannedTexts);
+    }
+  }
+  return runSourceScan(options, plan);
+}
+
+// Batch planning reads the inputs of a config whose roots exceed the batch budget to find project-wide facts.
+// Its roots are a superset of those inputs, and a text read here is the one the planner would read.
+function* batchPlanningReads(
+  entries: readonly ScanEntry[],
+  parsedConfigs: ReadonlyMap<string, ParsedCommandLine | undefined>,
+  stats: { sizeOf(filename: string): number },
+): Generator<string> {
+  const limit = batchSourceBytes();
+  for (const { config } of entries) {
+    const files = parsedConfigs.get(config)?.fileNames ?? [];
+    let bytes = 0;
+    for (const file of files) bytes += stats.sizeOf(file);
+    if (bytes > limit) yield* files.filter(isSourceInput);
+  }
+}
+
 // `project` is one config or an array of them. `onlyFiles` limits reportable roots while retaining configured declarations;
 // imports still resolve through the config.
 function analyzeSources(options: SourceScanOptions): ScanResult {
-  return withSourceScanInventories(() => withCallNameInventory(() => scanSources(options)));
+  return runSourceScan(options, prepareSourceScan(options));
 }
 
-function scanSources({
-  project,
-  ownership,
-  files,
-  standaloneFiles = [],
-  standaloneScope,
-  standaloneExcluded,
-  analyzerSkips,
-  policy,
-  onlyFiles,
-  analyzers,
-  preRead,
-  allowNoSourceFiles,
-}: SourceScanOptions): ScanResult {
-  const parallel = parallelScan({ files, policy, analyzers, analyzerSkips });
+type SourceScanPlan = ReturnType<typeof prepareSourceScan>;
+
+function runSourceScan(options: SourceScanOptions, plan: SourceScanPlan): ScanResult {
+  return withSourceScanInventories(() => withCallNameInventory(() => scanSources(options, plan)));
+}
+
+function scanSources(options: SourceScanOptions, plan: SourceScanPlan): ScanResult {
+  const {
+    project,
+    files,
+    standaloneFiles = [],
+    standaloneScope,
+    standaloneExcluded,
+    analyzerSkips,
+    policy,
+    onlyFiles,
+    analyzers,
+    preRead,
+    allowNoSourceFiles,
+  } = options;
+  const { parallel, skippedFiles, componentScripts, goFileStats, probes, entries, parseConfig, analyzesRoot } = plan;
   const findings: Finding[] = [];
   const scanned = new Set<string>();
   const configs = new Set<string>();
@@ -196,18 +299,10 @@ function scanSources({
   const standaloneRoots = new Set(analyzers?.includes(reliabilityAnalyzer) ? standaloneScope : undefined);
   const referenceFindings = new Map<string, Finding>();
   const unresolvedPackages = new Set<string>();
-  const skippedFiles: SkippedFile[] = [];
-  const componentScripts = new components.ComponentScripts(skippedFiles, canonicalFileName);
-  const probes: HostProbes = {
-    fileExists: cachePathTest(ts.sys.fileExists),
-    directoryExists: cachePathTest(ts.sys.directoryExists),
-    readFile: componentScripts.reader(cacheFileText(ts.sys.readFile, preRead)),
-  };
   const findWorkspaceEntry = cacheWorkspaceEntries();
   let sharedLibs: SharedLibs | undefined;
   // Findings merge and schema tooling follow project references, not mere lib sharing.
   let usesReferences = false;
-  const entries = files.length ? [] : scanEntries(project, ownership);
   const packagesByRoot = new Map<string, Map<string, string>>();
   const packagesByDirectory = new Map<string, Map<string, string>>();
   function workspaceFor(directory: string): Map<string, string> {
@@ -232,20 +327,7 @@ function scanSources({
   const batchedConfigs: BatchedConfig[] = [];
   const emails = emailPrograms();
   const findPackageDirectory = packageDirectoryFinder(probes.fileExists);
-  // Each config parses once: root ownership reads every entry's roots before the visits do.
-  const parsedConfigs = new Map<string, ParsedCommandLine | undefined>();
-  function parseConfig(filename: string): ParsedCommandLine | undefined {
-    if (parsedConfigs.has(filename)) return parsedConfigs.get(filename);
-    const parsed = parseProjectConfig(filename, probes);
-    parsedConfigs.set(filename, parsed);
-    return parsed;
-  }
-  const analyzesRoot = entryRootOwners(
-    entries,
-    parseConfig,
-    (file) => canonicalFileName(path.resolve(file)),
-    probes.readFile,
-  );
+  const sizeOf = goFileStats?.sizeOf;
 
   // Every program re-parses the lib.*.d.ts files unless several configs share them.
   if (entries.length > 1 || sharesFilesAcrossConfigs) sharedLibs = createSharedLibs(docMode);
@@ -278,7 +360,7 @@ function scanSources({
       const merges = usesReferences || mergesFindings || batches.length > 1;
       const recordsEmails = !onlyFiles && !files.length && analyzesSchemaTooling(analyzers);
       if (!parallel && goEngineSelected())
-        throw new CliUsageError('--engine go cannot scan with --concurrency off or a policy built in code.');
+        throw new CliUsageError('--engine go requires supported analyzers and a policy loaded from settings.');
       if (parallel) {
         const { recordsFiles, enables } = schemaTooling.plan(schemaUsesReferences);
         pending.push({
@@ -299,6 +381,8 @@ function scanSources({
           merges,
           skipOffset: skippedFiles.length,
         });
+        // One at a time, each program's notes print where the main-thread scan prints them.
+        if (parallel.concurrency === 'off') runPending();
         continue;
       }
       const program = ts.createProgram(
@@ -347,7 +431,7 @@ function scanSources({
     addFinding,
   };
   function rootBytes(root: string): number {
-    return componentScripts.read(root)?.length ?? sourceBytes(root, preRead);
+    return componentScripts.read(root)?.length ?? sizeOf?.(root) ?? sourceBytes(root, preRead);
   }
   function virtualScriptsOf(roots: readonly string[]): Array<[string, string]> {
     return roots.flatMap((root): Array<[string, string]> => {
@@ -364,15 +448,7 @@ function scanSources({
     const programs = pending.splice(0);
     if (!parallel || !programs.length) return;
     const jobs = programs.map(({ job }) => job);
-    const workers = workerCount(
-      parallel.concurrency,
-      jobs.map(({ sourceBytes: bytes }) => bytes),
-    );
-    const results = goEngineSelected()
-      ? runInGoEngine(jobs, parallel.workerSettings)
-      : workers
-        ? runInWorkers(jobs, workers, parallel.workerSettings)
-        : new Map();
+    const results = runPlannedPrograms(jobs, parallel);
     let inserted = 0;
     for (const program of programs) {
       const outcome = settleProgram(program.job, results.get(program.job.index), printedWorkerLines, (job) =>
@@ -398,6 +474,7 @@ function scanSources({
       configName,
       packageOf: findPackageDirectory,
       readFile: probes.readFile ?? ts.sys.readFile,
+      sizeOf,
     });
     if (batches.length > 1) batchedConfigs.push({ config: configName, batches: batches.length });
     for (const note of notes) console.error(note);
@@ -475,10 +552,17 @@ function scanSources({
   };
   for (const entry of entries) visitConfig(entry);
   runPending();
-  const filesIn = sourceSweepFiles(scopesWithoutJs, standaloneRoots);
+  // A whole-workspace Go scan can share the Git listing across package fallbacks even without a reliability sweep.
+  const goPillars = goEngineSelected() ? parallel?.workerSettings.pillars : undefined;
+  const shareFallbackListing =
+    standaloneScope?.length === 1 &&
+    goPillars?.length === 1 &&
+    (goPillars[0] === 'performance' || goPillars[0] === 'accessibility');
+  const filesIn = sourceSweepFiles(scopesWithoutJs, shareFallbackListing ? new Set(standaloneScope) : standaloneRoots);
   if (files.length) {
     const paths = files.map((filename: string) => {
-      if (!ts.sys.fileExists(filename) || !isSourceInput(filename)) {
+      const exists = goFileStats?.fileExists(filename) ?? ts.sys.fileExists(filename);
+      if (!exists || !isSourceInput(filename)) {
         throw sourceFileInputError(filename);
       }
       return path.resolve(filename);
@@ -534,6 +618,7 @@ function scanSources({
 export {
   analysisOptions,
   analyzeProgram,
+  analyzeCliSources,
   analyzeSources,
   createHost,
   diagnosticText,

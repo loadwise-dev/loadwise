@@ -91,9 +91,14 @@ export interface ScanFinding {
 
 export interface CheckerResult {
   findings: ScanFinding[];
-  engine?: 'js' | 'native';
+  engine?: 'js' | 'native' | 'go';
   scannedFiles?: number;
   contextualFindingCount?: number;
+  /**
+   * Present when a default report left unproven rules unrun; `contextualFindingCount` then counts only the rules that
+   * ran. `--all-findings` runs them.
+   */
+  skippedUnprovenRules?: boolean;
   contractFindingCount?: number;
   baselineHidden?: number;
   baselineStale?: number | null;

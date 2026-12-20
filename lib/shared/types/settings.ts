@@ -101,6 +101,11 @@ export interface LoadwiseSettings {
   isRuleEnabled(ruleId: string, fileBase: string, file: string): boolean;
   /** True when neither the global setting nor any path override can enable a rule. */
   isRuleOffEverywhere(ruleId: string): boolean;
+  /**
+   * True when the config could show a rule the default policy hides: `showUnprovenRules`, or a "warn" or "error"
+   * level in any layer or path override.
+   */
+  mayShowHiddenRule(ruleId: string): boolean;
   /** Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level. */
   apply(findings: Finding[], fileBase: string): Finding[];
   /**

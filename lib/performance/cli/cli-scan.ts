@@ -4,6 +4,7 @@ import { rulesByPillar } from '../../shared/rule-registry.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import { sourceCheckOptions, validateSourceOptions } from '../analysis/source-options.js';
 import { plannedScanEngine } from '../engine/go-engine.js';
+import { overlapWithEngine } from '../engine/engine-overlap.js';
 import { annotateImpact, filterMinImpact } from '../../shared/reporting/impact-levels.js';
 import { loadSourceSettings } from '../../shared/config.js';
 import { baselineForScan } from '../../shared/reporting/baseline.js';
@@ -13,6 +14,10 @@ import { collectFixSignals } from '../../shared/reporting/automatic-fix-signal.j
 import { withReviewFixes } from '../../shared/fix/review-fix-mode.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { editorSharedMarkupVariable, isEditorScan } from '../../shared/system/environment.js';
+import { withSharedWorkingTree } from '../../shared/system/git-inventory.js';
+import { withProbeSnapshot, withoutProbeSnapshot } from '../../shared/system/probe-snapshot.js';
+import { listFiles } from '../../shared/system/project-files.js';
+import type { GitEntrySource } from '../../shared/types/git-entry-source.js';
 import { fixPresentation } from '../../shared/fix/fix-presentation.js';
 import {
   editorAnalyzers,
@@ -41,10 +46,11 @@ import { loadSnapshot, useSnapshot } from '../schema/context.js';
 import { appendPrismaSchemaFindings } from './prisma-schema-findings.js';
 import { noteTaintLimits, withTaintLimits } from '../../security/taint-limit-note.js';
 import * as sourceReport from '../../shared/reporting/source-report.js';
+import { selectSkippedRules } from '../../shared/reporting/skipped-rules.js';
 import * as security from '../../security/cli.js';
 import { sharedSecurityInputs } from './shared-security-inputs.js';
 import {
-  analyzeSources,
+  analyzeCliSources,
   performanceAnalyzers,
   preReadSources,
   accessibilityAnalyzer,
@@ -132,9 +138,14 @@ function reportEmptyScope(
   return true;
 }
 
-function allowsConfiglessMarkup(project: string | undefined, command: SourceCommand, supportsMarkup: boolean): boolean {
+function allowsConfiglessMarkup(
+  project: string | undefined,
+  command: SourceCommand,
+  supportsMarkup: boolean,
+  gitEntries: GitEntrySource,
+): boolean {
   if (!isConfiglessDirectory(project)) return false;
-  return command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(project ?? '.')));
+  return command === 'a11y' || (supportsMarkup && mayHavePerfMarkup(path.resolve(project ?? '.'), gitEntries));
 }
 
 // The accessibility checker has no program to analyze for a folder of plain markup, for markup files named alone, or
@@ -192,7 +203,7 @@ export async function checkCode(
   baselineFlags: BaselineFlagOptions = {},
   pillar: EngineCommand = performanceCommand,
 ): Promise<number | Finding[]> {
-  return withFrontendListings(() => runCodeCheck(args, report, baselineFlags, pillar));
+  return withFrontendListings(() => withProbeSnapshot(() => runCodeCheck(args, report, baselineFlags, pillar)));
 }
 
 async function runCodeCheck(
@@ -220,19 +231,23 @@ async function runCodeCheck(
   if (reportEmptyScope(scope, parsedValues, commands)) return 0;
   await loadSqlParser();
   loadSchemaSnapshot(parsedValues.schema);
-  const workspace = workspaceTarget(parsedValues, namedFiles);
-  if (workspace && parsedValues.watch) throw new CliUsageError('--watch needs one project config, not a monorepo.');
-  // The folder that names the project in ids, the policy lookup and the printed fix command.
-  const project = workspace ? relativeToCwd(workspace.directory) : parsedValues.project;
-  // Node reuses bytecode for the compiler across invocations. Each run still reads the current
-  // project.
-  enableCompileCache?.();
-  const { directory, inferredFiles } = resolveScanInputs(
-    parsedValues,
-    namedFiles,
-    workspace,
-    !namedFiles.length && allowsConfiglessMarkup(parsedValues.project, pillar.command, supportsMarkup),
-  );
+  // Workspace, markup and loose-source discovery may all list the same root. Each still checks its own paths.
+  const { workspace, project, directory, inferredFiles } = withSharedWorkingTree((gitEntries) => {
+    const workspace = workspaceTarget(parsedValues, namedFiles);
+    if (workspace && parsedValues.watch) throw new CliUsageError('--watch needs one project config, not a monorepo.');
+    // The folder that names the project in ids, the policy lookup and the printed fix command.
+    const project = workspace ? relativeToCwd(workspace.directory) : parsedValues.project;
+    // Node reuses bytecode for the compiler across invocations. Each run still reads the current project.
+    enableCompileCache?.();
+    const inputs = resolveScanInputs(
+      parsedValues,
+      namedFiles,
+      workspace,
+      !namedFiles.length && allowsConfiglessMarkup(parsedValues.project, pillar.command, supportsMarkup, gitEntries),
+      gitEntries,
+    );
+    return { workspace, project, ...inputs };
+  });
   const values: ScanValues = {
     ...parsedValues,
     readOnly: workspace?.readOnly,
@@ -243,6 +258,14 @@ async function runCodeCheck(
     projectDirectory: directory,
     sourcePillar: pillar.jsonKey,
   };
+  selectSkippedRules(
+    Boolean(values['skip-hidden-rules']) &&
+      plannedScanEngine() === 'go' &&
+      !values['include-contextual'] &&
+      !values.fix &&
+      !values.watch,
+    values.settings,
+  );
   const policyFilename = sourcePolicy(values.policy, values.settings).filename;
   const runsPerformance = pillar.command === 'perf' || withCommands.includes('perf');
   const performanceRules = { runsPerformance, ignore: values.ignore, directory, watch: values.watch };
@@ -287,7 +310,7 @@ async function runCodeCheck(
   if (values.watch) {
     const { watchSource } = await import('./watch-source.js');
     const watched = { pillar, analyzers: analyzersByCommand[pillar.command] };
-    return watchSource(values, watched, policyFilename, policyForSettings, policy);
+    return withoutProbeSnapshot(() => watchSource(values, watched, policyFilename, policyForSettings, policy));
   }
   const markupInput = { values, workspace, scope, markupFiles, hasNamedSources: positionals.length > 0 };
   // Older editors omit the flag and rely on a11y to return both sets of template findings.
@@ -321,7 +344,10 @@ async function runCodeCheck(
   if (!namedFiles.length && pillar.command !== 'a11y')
     appendPrismaSchemaFindings(result, workspace?.configs ?? [project ?? '.'], scope);
   if (values.fix && report === printResult) {
-    return exitCodeWithSkips(result, await applySourceFixes(result, values, onlyIds, project, namedFiles));
+    return exitCodeWithSkips(
+      result,
+      await withoutProbeSnapshot(() => applySourceFixes(result, values, onlyIds, project, namedFiles)),
+    );
   }
   // Only the editor's shared template pass keeps findings from both checkers.
   if (report === printResult && !(sharedMarkup && pillar.command === 'a11y'))
@@ -345,10 +371,14 @@ function resolveScanInputs(
   positionals: readonly string[],
   workspace: WorkspaceTarget | undefined,
   readsMarkupOnly: boolean,
+  gitEntries: GitEntrySource,
 ): { directory: string; inferredFiles: string[] | undefined } {
   // A monorepo root keeps its policy and config at the root, beside no project config.
   const input = path.resolve(values.project ?? '.');
-  const coverage = !workspace && !positionals.length && !values.watch ? configlessCoverage(input) : undefined;
+  const coverage =
+    !workspace && !positionals.length && !values.watch
+      ? configlessCoverage(input, (directory, exclude) => listFiles(directory, exclude, undefined, gitEntries))
+      : undefined;
   const inferredFiles = coverage?.sources.length ? coverage.sources : undefined;
   // A folder of plain markup has no project config to take its folder from.
   const isMarkupFolder = readsMarkupOnly && !workspace && !positionals.length;
@@ -501,18 +531,25 @@ async function checkWithPillars({
   const skipProgram = markupOnly && !securityProjectScope;
   const securityMarkupOnly = withSecurity && skipProgram && markupFiles.length > 0;
   const onlyFiles = scanFilter(values.settings, scope);
-  const preRead = skipProgram
-    ? undefined
-    : await preReadSources({
-        project: workspace?.configs ?? values.project,
-        files: inferredFiles ?? positionals,
-        onlyFiles,
-      });
+  const preRead =
+    skipProgram || plannedScanEngine() === 'go'
+      ? undefined
+      : await preReadSources({
+          project: workspace?.configs ?? values.project,
+          files: inferredFiles ?? positionals,
+          onlyFiles,
+        });
+  const namedFiles = [...positionals, ...markupFiles];
+  const securityFileScope = securityProjectScope ? positionals : namedFiles;
+  // The project-file scan reads no program, so it runs while the Go engine scans them.
+  const securityFiles = withSecurity
+    ? overlapWithEngine(() => security.scanFiles(values, securityFileScope, workspace, scope?.isChangedFile))
+    : undefined;
   const analyzerSkips: AnalyzerSkips = {};
   const result: PerformanceScanResult = skipProgram
     ? { scannedFiles: 0, findings: [] }
-    : withReviewFixes(values.fix || resolveFormat(values) !== 'text', () =>
-        analyzeSources({
+    : await withReviewFixes(values.fix || resolveFormat(values) !== 'text', () =>
+        analyzeCliSources({
           project: inferredFiles ? [] : (workspace?.configs ?? values.project),
           ownership: workspace?.ownership,
           files: positionals,
@@ -531,12 +568,17 @@ async function checkWithPillars({
   // The shared pass always uses the JS compiler, or the Go engine in its place. Preserve this evidence when splitting
   // reports.
   result.engine = plannedScanEngine();
-  const namedFiles = [...positionals, ...markupFiles];
   if (!namedFiles.length && commands.some((command) => command !== 'a11y'))
     appendPrismaSchemaFindings(result, workspace?.configs ?? [project ?? '.'], scope);
   if (workspace) result.packages = workspace.packages;
   const securityInputs = withSecurity
-    ? await sharedSecurityInputs(values, securityProjectScope ? positionals : namedFiles, workspace, scope)
+    ? await sharedSecurityInputs(
+        values,
+        securityFileScope,
+        workspace,
+        scope,
+        securityFiles && (() => securityFiles.take()),
+      )
     : {};
   const collectCounts = resolveFormat(values) === 'text' && process.env[collectFixSignals] === '1';
   async function reportPillar(command: SourceCommand): Promise<PillarOutput> {
@@ -617,8 +659,9 @@ function loadSchemaSnapshot(filename: string | undefined): void {
 // is ruled out.
 async function analyzeSourceCode(options: SourceCodeOptions, engine: string): Promise<PerformanceScanResult> {
   if (engine !== 'native') {
-    const preRead = await preReadSources(options);
-    return { ...analyzeSources({ ...options, preRead }), engine: plannedScanEngine() };
+    // Go reads its own sources. The planner can still read individual files for ownership and batching.
+    const preRead = plannedScanEngine() === 'go' ? undefined : await preReadSources(options);
+    return { ...(await analyzeCliSources({ ...options, preRead })), engine: plannedScanEngine() };
   }
   const { analyzeNative } = await import('../engine/native.js');
   const result = analyzeNative(options);

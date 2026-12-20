@@ -6,6 +6,8 @@ import { errorCode } from './system/error-code.js';
 
 // Descendants must stay in the worker's process group so a forced stop reaches the entire scan.
 const checkerGroupVariable = 'LOADWISE_CHECKER_GROUP';
+// Each scan of a watch runs every rule, so its hidden findings stay counted (a default check leaves some unrun).
+const runHiddenRulesVariable = 'LOADWISE_INTERNAL_RUN_HIDDEN_RULES';
 const shutdownMilliseconds = 3000;
 const groupPollMilliseconds = 100;
 const windowsTreeShutdownMilliseconds = 10_000;
@@ -64,4 +66,11 @@ async function verifyClosedWatchWorker(pid: number | undefined, expectedExit: bo
   return !signalProcessGroup(pid, 0) || stopProcessGroup(pid);
 }
 
-export { checkerGroupVariable, expectedWatchExit, killWindowsTree, stopWatchWorker, verifyClosedWatchWorker };
+export {
+  checkerGroupVariable,
+  expectedWatchExit,
+  killWindowsTree,
+  runHiddenRulesVariable,
+  stopWatchWorker,
+  verifyClosedWatchWorker,
+};

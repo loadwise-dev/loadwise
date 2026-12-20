@@ -504,6 +504,15 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
       return levelFor(ruleId, path.resolve(fileBaseOrFilename, file ?? '')) !== 'off';
     },
     isRuleOffEverywhere,
+    mayShowHiddenRule(ruleId: string): boolean {
+      if (showUnprovenRules) return true;
+      const shows = (setting: RuleSetting) => ['warn', 'error'].includes(levelOf(setting) ?? '');
+      return layers.some(
+        ({ config, overrides }) =>
+          (config.rules !== undefined && Object.hasOwn(config.rules, ruleId) && shows(config.rules[ruleId])) ||
+          overrides.some(({ rules }) => Object.hasOwn(rules, ruleId) && shows(rules[ruleId])),
+      );
+    },
     // Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
     // fileBase is the folder the findings' file paths are relative to.
     apply(findings: Finding[], fileBase: string): Finding[] {

@@ -1,0 +1,116 @@
+// The worker thread of an engine session (engine-session.ts): it starts `loadwise-engine serve`, writes each request
+// as a frame, splits the engine's output at the "end" line that closes each request and hands every answer to the
+// main thread, which may be blocked waiting for it.
+import { spawn } from 'node:child_process';
+import { workerData, type MessagePort } from 'node:worker_threads';
+
+interface SessionWorkerData {
+  command: string;
+  args: string[];
+  port: MessagePort;
+  /** Slot 0 counts answers, slot 1 counts heartbeats. */
+  signal: Int32Array;
+}
+
+interface SessionRequest {
+  id: number;
+  input: string;
+}
+
+/** A request's replies and the exit a one-shot scan would have ended with, or why the session cannot answer it. */
+type SessionAnswer = { id: number; status: number; stdout: string; stderr: string } | { id: number; lost: string };
+
+/** The line engine.Serve ends each request with (engine/internal/engine/serve.go). */
+interface SessionEnd {
+  kind: 'end';
+  status: number;
+  message?: string;
+}
+
+const endLine = '{"kind":"end"';
+const heartbeatMilliseconds = 1000;
+
+function startSession({ command, args, port, signal }: SessionWorkerData): void {
+  const waiting: number[] = [];
+  let lostReason: string | undefined;
+
+  const answer = (reply: SessionAnswer) => {
+    port.postMessage(reply);
+    Atomics.add(signal, 0, 1);
+    Atomics.notify(signal, 0);
+  };
+  const lose = (reason: string) => {
+    lostReason ??= reason;
+    for (const id of waiting.splice(0)) answer({ id, lost: lostReason });
+  };
+
+  const engine = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  engine.on('error', (error) => lose(`the engine session did not start (${error.message})`));
+  engine.on('close', (code, signalName) => lose(`the engine session ended (${signalName ?? `exit ${code}`})`));
+  // A request that fails reports its own message; anything else the engine prints is not part of an answer.
+  engine.stderr.resume();
+  engine.stdin.on('error', () => {});
+  engine.stdout.setEncoding('utf8');
+  // A reply line is JSON, which holds no raw line break, so the end line is the only line that starts like it. Only the
+  // start of each line is examined; the rest is kept as received.
+  let replies: string[] = [];
+  let head = '';
+  let lineKind: 'unknown' | 'reply' | 'end' = 'unknown';
+  let endPieces: string[] = [];
+  const finish = (line: string) => {
+    const id = waiting.shift();
+    let end: SessionEnd | undefined;
+    try {
+      end = JSON.parse(line);
+    } catch {
+      end = undefined;
+    }
+    if (id === undefined || typeof end?.status !== 'number') {
+      if (id !== undefined) waiting.unshift(id);
+      lose(id === undefined ? 'the engine answered a request it was not sent' : 'the engine sent an invalid end line');
+      engine.kill();
+      return;
+    }
+    answer({
+      id,
+      status: end.status,
+      stdout: replies.join(''),
+      stderr: end.message === undefined ? '' : `loadwise-engine: ${end.message}\n`,
+    });
+    replies = [];
+  };
+  engine.stdout.on('data', (chunk: string) => {
+    for (let position = 0; position < chunk.length && lostReason === undefined;) {
+      const newline = chunk.indexOf('\n', position);
+      const piece = chunk.slice(position, newline === -1 ? chunk.length : newline + 1);
+      position += piece.length;
+      if (lineKind === 'unknown') {
+        head += piece;
+        if (head.length < endLine.length && !head.endsWith('\n')) continue;
+        lineKind = head.startsWith(endLine) ? 'end' : 'reply';
+        (lineKind === 'end' ? endPieces : replies).push(head);
+        head = '';
+      } else {
+        (lineKind === 'end' ? endPieces : replies).push(piece);
+      }
+      if (!piece.endsWith('\n')) continue;
+      if (lineKind === 'end') finish(endPieces.join(''));
+      endPieces = [];
+      lineKind = 'unknown';
+    }
+  });
+  port.on('message', ({ id, input }: SessionRequest) => {
+    if (lostReason !== undefined) {
+      answer({ id, lost: lostReason });
+      return;
+    }
+    waiting.push(id);
+    engine.stdin.write(`${Buffer.byteLength(input)}\n`);
+    engine.stdin.write(input);
+  });
+  setInterval(() => Atomics.add(signal, 1, 1), heartbeatMilliseconds);
+}
+
+startSession(workerData);
+
+export type { SessionAnswer, SessionRequest, SessionWorkerData };

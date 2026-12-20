@@ -11,6 +11,8 @@ export interface SourceReportResult extends ScanResult {
   dependencyCoverage?: DependencyCoverage;
   taintCoverage?: CheckerResult['taintCoverage'];
   contextualFindingCount?: number;
+  /** True when the default report left unproven rules unrun (see skipped-rules.ts). */
+  skippedUnprovenRules?: boolean;
   contractFindingCount?: number;
   baselineHidden?: number;
   baselineStale?: number | null;

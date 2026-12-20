@@ -2,6 +2,7 @@ import { baselineNoteLines } from '../../shared/reporting/baseline.js';
 import type { Finding, PackageScope, ScanResult } from '../../shared/types.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
 import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
+import { skippedRulesNote } from '../../shared/reporting/skipped-rules.js';
 import { printFindings, findingLabel } from '../cli/finding-text.js';
 
 type PrintLine = (line: string) => void;
@@ -19,6 +20,7 @@ interface SourceReport {
   packages?: PackageScope[];
   contractFindingCount?: number;
   contextualFindingCount?: number;
+  skippedUnprovenRules?: boolean;
 }
 
 /**
@@ -78,6 +80,7 @@ function printFullReport(
   if (result.contextualFindingCount && !values['include-contextual']) {
     print(hiddenFindingsLine(result.contextualFindingCount, { triage: true }));
   }
+  if (result.skippedUnprovenRules) print(skippedRulesNote);
   if (baseline) for (const line of baselineNoteLines(baseline)) print(line);
   const fixableIds = result.findings
     .filter((finding: Finding) => finding.fixable && !finding.fix?.requiresReview)

@@ -36,6 +36,8 @@ import { pillarOfRule } from './rule-registry.js';
 import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
+import { runHiddenRulesVariable } from './check-watch-process.js';
+import { goEngineSelected } from '../performance/engine/go-binary.js';
 
 /** The values `loadwise check` reads from its command line. */
 interface CheckValues {
@@ -254,9 +256,28 @@ function dedupeMissingBaseNotes(runs: readonly CheckRun[]): CheckRun[] {
   });
 }
 
+// A default report hides the findings of unproven rules, so the Go engine can leave those rules unrun. A run that
+// lists, judges or records hidden findings, or that watches, runs them all.
+function skipsHiddenRules({ values, format, baselineOptions }: CheckOptions): boolean {
+  return (
+    goEngineSelected() &&
+    (format === 'text' || format === 'json') &&
+    !values['include-contextual'] &&
+    !values.confidence &&
+    !values.review &&
+    !values['report-unused-dismissals'] &&
+    values['fail-on'] !== 'contract' &&
+    !baselineOptions.baseline &&
+    !baselineOptions.writeBaseline &&
+    !isEditorScan() &&
+    process.env[runHiddenRulesVariable] !== '1'
+  );
+}
+
 async function scanCheck(
   { values, format, directory, selected, settings, baselineOptions }: CheckOptions,
   maintFlags: readonly string[] = [],
+  skipHiddenRules = false,
 ): Promise<CheckRun[]> {
   // Relative paths keep the fix commands the checkers print short and runnable from the same
   // folder. The working directory is already resolved, so resolve the target too: otherwise a
@@ -267,7 +288,11 @@ async function scanCheck(
   const optionsFor = (pillar: PillarDefinition): PillarRunOptions => ({
     directory,
     contractFlags,
-    flags: [...flags, ...ignoreArgs(pillar, values.ignore, settings), ...(pillar.name === 'maint' ? maintFlags : [])],
+    flags: [
+      ...flags,
+      ...ignoreArgs(pillar, values.ignore, settings),
+      ...(pillar.name === 'maint' ? maintFlags : skipHiddenRules ? ['--skip-hidden-rules'] : []),
+    ],
     online: pillar.name === 'sec' && values.online,
     workspaces: values.workspace,
     relative,
@@ -617,7 +642,7 @@ async function runCheck(
   if (values.watch) return runWatchedCheck(args, options);
   if (format === 'text') printScanScope(options);
   const checkStartedAt = Date.now();
-  const runs = await scanCheck(options);
+  const runs = await scanCheck(options, [], skipsHiddenRules(options));
   const unreadable = new Set<number>();
   const parsedReports =
     format === 'text'
@@ -660,4 +685,13 @@ async function runCheck(
   return exitCode;
 }
 
-export { parseCheckArgs, parsedReport, requireCompleteRun, runCheck, scanCheck, scanForFixes, sourceCoverageGap };
+export {
+  parseCheckArgs,
+  parsedReport,
+  requireCompleteRun,
+  runCheck,
+  scanCheck,
+  scanForFixes,
+  skipsHiddenRules,
+  sourceCoverageGap,
+};

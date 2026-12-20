@@ -7,13 +7,13 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // The standalone sweep is checkStandaloneFile of lib/reliability/standalone-sources.ts: the reliability entries that
@@ -48,11 +48,12 @@ func parseStandaloneSource(fileName string, text string) *ast.SourceFile {
 }
 
 // standaloneEntryApplies reports whether some standalone entry would check the file: an entry's guard is the test its
-// TypeScript function starts with (swallowedErrorApplies).
+// TypeScript function starts with (swallowedErrorApplies). An entry the scan skips still counts, so the skipped file
+// is reported as it is when every rule runs.
 func standaloneEntryApplies(analyzer *rule.Analyzer, context *rule.Context) bool {
 	for hook := range analyzer.Order {
 		for _, entry := range rule.Entries(hook) {
-			if entry.Standalone && context.Enabled(entry) {
+			if entry.Standalone && context.Applies(entry) {
 				return true
 			}
 		}
@@ -112,6 +113,8 @@ func (r *scanRun) checkStandaloneFile(fileName string) (result protocol.Standalo
 			}
 		}
 	}()
+	// The bounded reader goes directly to the OS, including when Node must handle the file.
+	r.watch.file(fileName)
 	text, ok := readStandaloneSource(fileName)
 	if !ok {
 		return protocol.StandaloneFile{File: fileName, Deferred: true}

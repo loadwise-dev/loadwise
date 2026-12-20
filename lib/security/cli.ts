@@ -50,6 +50,7 @@ import { analyzeSources, preReadSources } from '../performance/projects.js';
 import { describePolicy } from '../performance/parallel/worker-policy.js';
 import { plannedScanEngine, selectGoEngine } from '../performance/engine/go-engine.js';
 import * as report from '../shared/reporting/source-report.js';
+import { selectSkippedRules } from '../shared/reporting/skipped-rules.js';
 import { sourceHistoryProject } from '../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from '../performance/cli/fix-cli.js';
 import type * as Projects from '../performance/projects.js';
@@ -109,6 +110,8 @@ const options = {
   'no-format': { type: 'boolean' },
   staged: { type: 'boolean' },
   'changed-since': { type: 'string' },
+  // Internal: a default `loadwise check` leaves the rules whose findings it would hide unrun (skipped-rules.ts).
+  'skip-hidden-rules': { type: 'boolean' },
 } satisfies ParseArgsOptionsConfig;
 
 // The parsed command line, plus what the later steps derive from it: the engine, the finding ids
@@ -136,6 +139,7 @@ interface SecurityFlags {
   'no-format'?: boolean;
   staged?: boolean;
   'changed-since'?: string;
+  'skip-hidden-rules'?: boolean;
   sourceEngine: SourceEngine;
   onlyIds: string[];
   settings?: LoadwiseSettings;
@@ -282,6 +286,14 @@ async function scanProjectSources(
     !coveringConfig(input);
   const directory = filesOnly ? input : (workspace?.directory ?? projectDirectory(values.project, positionals));
   values.settings = loadSourceSettings(values, directory);
+  selectSkippedRules(
+    Boolean(values['skip-hidden-rules']) &&
+      values.sourceEngine !== 'native' &&
+      plannedScanEngine() === 'go' &&
+      !values['include-contextual'] &&
+      !values.fix,
+    values.settings,
+  );
   enableCompileCache?.();
   const coverage = filesOnly ? configlessCoverage(input) : undefined;
   const inferredFiles = coverage?.sources.length ? coverage.sources : undefined;

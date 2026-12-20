@@ -5,6 +5,7 @@ import path from 'node:path';
 import { isBuildOutputFolder } from '../../shared/system/build-output.js';
 import { errorCode } from '../../shared/system/error-code.js';
 import { runGit } from '../../shared/system/git.js';
+import { nativeRealpaths } from '../../shared/system/parallel-realpath.js';
 import { parsedWorkingTree } from '../../shared/system/git-inventory.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
 import type { GitResult } from '../../shared/system/git.js';
@@ -78,13 +79,34 @@ function skippedParent(root: string, absolute: string): string | undefined {
   }
 }
 
+function isMissing(code: string | undefined): boolean {
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
 function canonicalDirectory(directory: string): string | undefined {
   try {
     return fs.realpathSync.native(directory);
   } catch (error) {
-    if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return undefined;
+    if (isMissing(errorCode(error))) return undefined;
     throw error;
   }
+}
+
+// The same lookup as canonicalDirectory for every parent folder at once, which Git lists by the thousand.
+function canonicalParents(root: string, files: readonly string[]) {
+  const parents = new Set<string>();
+  for (const file of files) {
+    const parent = path.dirname(file);
+    if (containsDirectory(root, parent)) parents.add(parent);
+  }
+  const resolved = nativeRealpaths([...parents]);
+  return (directory: string): string | undefined => {
+    const known = resolved.get(directory);
+    if (!known) return canonicalDirectory(directory);
+    if ('path' in known) return known.path;
+    if (isMissing(known.code)) return undefined;
+    throw new Error(`Could not resolve ${directory} (${known.code ?? 'unknown error'}).`);
+  };
 }
 
 function containsDirectory(root: string, directory: string): boolean {
@@ -107,10 +129,11 @@ function listProjectFiles(root: string, isIgnored?: PathPredicate, includeUntrac
   if (canonicalRoot) trackedDirectories.set(resolvedRoot, canonicalRoot);
   const unverifiedTrackedFiles: string[] = [];
   let unsafeTrackedDirectories = false;
+  const canonicalParent = canonicalRoot ? canonicalParents(root, files) : canonicalDirectory;
   function resolveTrackedParent(parent: string): string | null | undefined {
     if (!canonicalRoot || !containsDirectory(root, parent)) return null;
     try {
-      const canonical = canonicalDirectory(parent);
+      const canonical = canonicalParent(parent);
       return canonical && !containsDirectory(canonicalRoot, canonical) ? null : canonical;
     } catch {
       return null;

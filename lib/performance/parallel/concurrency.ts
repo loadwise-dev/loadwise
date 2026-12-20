@@ -13,6 +13,12 @@ const workerBaseBytes = 384 * megabyte;
 // Measured on n8n's batches (about 20 MB of root source each, 3 GB of heap each): roots pull in their imports and
 // declarations, so a program takes about this many heap bytes per byte of root source text.
 const heapBytesPerSourceByte = 150;
+// The Go engine shares parsed files between programs and has no per-thread runtime to load, so a program that runs
+// beside others adds little: on Twenty with every rule running (122 MB of root sources, 4 batches of 25 MB), the
+// peak live heap was 2.5 GB with 1 worker, 2.7 GB with 4 and 2.9 GB with 17, about 80 MB more per large program.
+// These charge a 25 MB program 264 MB.
+const goJobBaseBytes = 64 * megabyte;
+const goHeapBytesPerSourceByte = 8;
 // Leave room for the main thread, the operating system and the other checkers `check` runs beside this one.
 const freeMemoryShare = 0.6;
 // Starting a thread costs about a second of loading; two programs this small finish sooner on the main thread.
@@ -99,6 +105,35 @@ function estimatedWorkerBytes(largestSourceBytes: number): number {
   return workerBaseBytes + largestSourceBytes * heapBytesPerSourceByte;
 }
 
+function estimatedGoJobBytes(sourceBytes: number): number {
+  return goJobBaseBytes + sourceBytes * goHeapBytesPerSourceByte;
+}
+
+// Go runs the jobs in one process, where a goroutine starts for free and parsed files are shared, so `auto` may use
+// every core this checker has, but no more workers than it takes to run the other jobs beside the largest: the scan
+// cannot finish before the largest job, and extra workers slow it on shared or efficiency cores (Twenty with every
+// rule, 17 jobs on a 6+8-core CPU: 57 s with 4 workers, 62 s with 17). Charge the biggest programs that could run
+// together, including every copy of a program whose reported inputs are divided among independent checkers.
+function goWorkerCount(
+  setting: ConcurrencySetting,
+  memorySourceBytes: readonly number[],
+  resources: MachineResources = machineResources(),
+): number {
+  if (setting === 'off') return 1;
+  const sizes = [...memorySourceBytes].sort((left, right) => right - left);
+  const total = sizes.reduce((sum, bytes) => sum + bytes, 0);
+  const alongsideLargest = sizes[0] ? Math.ceil(total / sizes[0]) : sizes.length;
+  const coreLimit = typeof setting === 'number' ? setting : Math.min(resources.cpus, alongsideLargest);
+  let remaining = resources.freeMemoryBytes * freeMemoryShare;
+  let count = 0;
+  for (const bytes of sizes) {
+    remaining -= estimatedGoJobBytes(bytes);
+    if (remaining < 0 || count >= coreLimit) break;
+    count++;
+  }
+  return Math.max(1, count);
+}
+
 /**
  * The worker count for programs whose root sources weigh `sourceBytes`, or 0 to keep the serial scan. `auto` follows
  * ESLint's `--concurrency auto`: half the cores, never more workers than programs, and here also no more than free
@@ -127,6 +162,7 @@ export {
   childBudgetEnvironment,
   concurrencyVariable,
   configuredConcurrency,
+  goWorkerCount,
   machineResources,
   parseConcurrency,
   withChildBudget,

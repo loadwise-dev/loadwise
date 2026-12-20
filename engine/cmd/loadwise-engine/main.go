@@ -2,6 +2,7 @@
 // reads newline-delimited replies from stdout (internal/protocol).
 //
 //	loadwise-engine scan     read a request from stdin, answer on stdout
+//	loadwise-engine serve    answer length-framed requests from stdin until it ends (engine.Serve)
 //	loadwise-engine hello    print the protocol version, the compiler version and the ported rules
 package main
 
@@ -10,12 +11,12 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/engine"
-	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 	// Every analyzer and every ported unit registers itself when its package is linked in.
-	_ "github.com/microsoft/typescript-go/loadwise/internal/registry"
+	_ "github.com/loadwise-dev/loadwise/engine/internal/registry"
 )
 
 const usageExitCode = 2
@@ -33,6 +34,7 @@ func main() {
 		encoded, _ := json.Marshal(engine.Hello())
 		fmt.Println(string(encoded))
 	case "scan":
+		tuneGC()
 		request := &protocol.Request{}
 		if err := json.NewDecoder(os.Stdin).Decode(request); err != nil {
 			fail(fmt.Errorf("the scan request is not valid JSON: %w", err))
@@ -40,12 +42,17 @@ func main() {
 		if err := engine.Run(request, os.Stdout); err != nil {
 			fail(err)
 		}
+	case "serve":
+		tuneGC()
+		if err := engine.Serve(os.Stdin, os.Stdout); err != nil {
+			fail(err)
+		}
 	case "fixture":
 		if err := engine.RunFixtures(os.Stdin, os.Stdout); err != nil {
 			fail(err)
 		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: loadwise-engine scan < request.json | loadwise-engine hello")
+		fmt.Fprintln(os.Stderr, "usage: loadwise-engine scan < request.json | loadwise-engine serve | loadwise-engine hello")
 		os.Exit(usageExitCode)
 	}
 }

@@ -3,22 +3,23 @@ package queryloopsguard
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormormloop"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/queryloopsrequest"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintpath"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/queryloopsrequest"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // A function reached from the root, with the project functions between them.
@@ -377,7 +378,20 @@ func (reader *functionSummaries) validationsOf(fn model.FunctionWithBody) []mode
 		}
 	}
 	reader.validations[fn] = found
+	reader.decideValidations(fn, found)
 	return found
+}
+
+// Mutually recursive validators read each other's placeholder, so what the one asked second records depends on which
+// was asked first. Shards ask in their own order; recording every result makes the engine analyse the program whole
+// when two shards judged a function differently.
+func (reader *functionSummaries) decideValidations(fn model.FunctionWithBody, found []model.Validation) {
+	var decided strings.Builder
+	for _, validation := range found {
+		decided.WriteString(strconv.Itoa(validation.ParameterIndex) + ":" + string(validation.Kind) + ":" + string(validation.Mode) + "\n")
+	}
+	key := unitID + ".validations:" + ast.GetSourceFileOfNode(fn).FileName() + ":" + strconv.Itoa(fn.Pos())
+	reader.program.Decide(key, decided.String())
 }
 
 // The parameter, and the consts in `fn` that parse it as a URL or resolve it as a path.

@@ -24,6 +24,7 @@ export interface SourceCheckValues {
   staged?: boolean;
   'changed-since'?: string;
   with?: string;
+  'skip-hidden-rules'?: boolean;
   online?: boolean;
   /** Set after parsing: the command that applies fixes, shown in reports. */
   fixCommand?: string;

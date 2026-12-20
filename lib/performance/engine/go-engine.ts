@@ -7,15 +7,24 @@
 // with the functions scanProgram uses, so the two engines cannot drift apart there.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { sourcePillarOf } from '../../shared/rule-registry.js';
-import { packagePath } from '../../shared/package-root.js';
+import { packageRoot } from '../../shared/package-root.js';
 import { loadSourceSettings } from '../../shared/config.js';
-import { CliUsageError } from '../../shared/system/sentry.js';
+import { engineBinary, goEngineSelected, plannedScanEngine, selectGoEngine } from './go-binary.js';
+import { startEngineRun } from './engine-session.js';
+import { runOverlappedWork } from './engine-overlap.js';
 import { isRecord } from '../../shared/system/is-record.js';
-import { relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
+import {
+  noteFoldersListed,
+  noteSourcesRead,
+  reportOutsideSource,
+  watchesSourceReads,
+} from '../../shared/analysis/scan-cache-sources.js';
+import { normalizeSlashes, relativeToWorkingDirectory } from '../../shared/system/posix-path.js';
 import * as components from '../../shared/analysis/component-scripts.js';
 import { flowSkipCount, recordUnparsedFile, unparsedFileNote } from '../../shared/reporting/flow-skips.js';
+import { noteOnce } from '../../shared/reporting/coverage-notes.js';
+import { skippedRules } from '../../shared/reporting/skipped-rules.js';
 import { compareFindings } from '../analysis/source-inputs.js';
 import { canonicalFileName } from '../probe-caches.js';
 import { attachPlans, detachPlans, type PortablePlans } from '../parallel/finding-plans.js';
@@ -28,19 +37,14 @@ import type { PortablePolicy } from '../parallel/worker-policy.js';
 import type { RuleSettingsLayer } from '../../shared/types/settings.js';
 
 /** Changes with the request or reply shape; engine/internal/protocol/protocol.go holds the same number. */
-const protocolVersion = 2;
-const engineVariable = 'LOADWISE_ENGINE';
-const binaryVariable = 'LOADWISE_ENGINE_BINARY';
+const protocolVersion = 4;
 /** A folder that receives every program's finished outcome, from either engine, for the parity harness. */
 const traceVariable = 'LOADWISE_ENGINE_TRACE';
 /** Porting units or rule ids the engine is limited to, comma separated, for the parity harness. */
 const onlyUnitsVariable = 'LOADWISE_ENGINE_UNITS';
 const onlyRulesVariable = 'LOADWISE_ENGINE_RULES';
-const goEngineName = 'go';
 /** The only key of the object the engine sends for an undefined value; undefinedMarker in engine/internal/rule/object.go. */
 const undefinedMarkerKey = '$undefined';
-// A report for a large monorepo holds every finding of every program.
-const maxReplyBytes = 4 * 1024 * 1024 * 1024;
 
 interface FindingGroup {
   file: string;
@@ -94,44 +98,33 @@ interface StandaloneCheck {
   unparsed?: Omit<Unparsed, 'noteAt'>;
 }
 
-interface EngineReply {
-  kind: 'hello' | 'outcome' | 'error' | 'done' | 'standalone';
+/** A line for stderr; a keyed one is printed once per key in the whole run, wherever it was made (noteOnce). */
+type EngineNote = [key: string, line: string];
+
+interface EngineReply<Result = unknown> {
+  kind: 'hello' | 'outcome' | 'error' | 'done' | 'standalone' | 'scan';
   version?: number;
   rules?: string[];
+  scanKinds?: string[];
   outcome?: EngineOutcome;
   plans?: EnginePlans;
   inputs?: EngineInputs;
+  observedInputs?: { files: string[]; listings: string[]; probes: string[] };
   stderr?: string[];
+  notes?: EngineNote[];
   index?: number;
   message?: string;
   standalone?: EngineStandaloneFile[];
+  /** The kind of the scan a `scan` reply answers, or an `error` reply names. */
+  scan?: string;
+  result?: Result;
 }
 
-/** `--engine go` reaches every checker process of the run through the environment. */
-function selectGoEngine(): void {
-  process.env[engineVariable] = goEngineName;
-}
-
-function goEngineSelected(environment: NodeJS.ProcessEnv = process.env): boolean {
-  return environment[engineVariable] === goEngineName;
-}
-
-/** The engine a report names for a scan the JS planner runs: the Go engine when it scans the planned programs. */
-function plannedScanEngine(): 'go' | 'js' {
-  return goEngineSelected() ? goEngineName : 'js';
-}
-
-function engineBinary(): string {
-  const configured = process.env[binaryVariable];
-  const binary =
-    configured ??
-    packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
-  if (!fs.existsSync(binary)) {
-    throw new CliUsageError(
-      `--engine go needs the Go engine binary at ${binary}. Build it with node scripts/go-engine/build.mjs, or set ${binaryVariable}.`,
-    );
-  }
-  return binary;
+/** A document Node parsed for a file the engine has no parser for: Astro's `{ast, diagnostics}`, or null when it threw. */
+interface ParsedDocument {
+  kind: 'astro';
+  file: string;
+  document: unknown;
 }
 
 function listed(variable: string): string[] {
@@ -176,9 +169,24 @@ function onlyFilter(): { only?: { units: string[]; rules: string[] } } {
   return units.length > 0 || rules.length > 0 ? { only: { units, rules } } : {};
 }
 
-function engineRequest(jobs: readonly ProgramJob[], settings: ProgramWorkerSettings): string {
+/** The rules a default report leaves unrun, as the request names them; absent, the engine runs every rule. */
+function skipFilter(): { skipRules?: string[] } {
+  const rules = skippedRules();
+  return rules.size ? { skipRules: [...rules].sort() } : {};
+}
+
+function engineRequest(
+  jobs: readonly ProgramJob[],
+  workers: number,
+  settings: ProgramWorkerSettings,
+  watchInputs: boolean,
+): string {
   return JSON.stringify({
     version: protocolVersion,
+    // The planner uses zero for serial execution, but the Go protocol uses zero for automatic concurrency.
+    concurrency: Math.max(1, workers),
+    omitInputs: !settings.watchesReads || watchInputs,
+    ...(watchInputs && { watchInputs }),
     currentDirectory: process.cwd(),
     pillars: settings.pillars,
     policy: settings.policy && { ...settings.policy, ruleSettings: ruleSettingsOf(settings.policy) },
@@ -186,7 +194,9 @@ function engineRequest(jobs: readonly ProgramJob[], settings: ProgramWorkerSetti
     separatesAnalyzerSkips: settings.separatesAnalyzerSkips,
     snapshot: settings.snapshot,
     sqlParser: settings.sqlParser,
+    packageRoot,
     ...onlyFilter(),
+    ...skipFilter(),
     jobs: jobs.map((job) => ({ ...job, workspacePackages: [...(job.workspacePackages ?? [])] })),
   });
 }
@@ -216,13 +226,30 @@ function withCapturedNotes<Result>(run: () => Result): { result: Result; notes: 
 }
 
 /**
+ * The lines a list of engine notes prints, each keyed note once per key across the run as noteOnce prints it, with the
+ * notes of the same position in `inserted` placed before the note at that position (and those at the end after the
+ * last).
+ */
+function noteLines(notes: readonly EngineNote[], inserted: ReadonlyMap<number, string[]> = new Map()): string[] {
+  const lines: string[] = [];
+  for (let index = 0; index <= notes.length; index++) {
+    lines.push(...(inserted.get(index) ?? []));
+    if (index === notes.length) break;
+    const [key, line] = notes[index];
+    if (key === '') lines.push(line);
+    else lines.push(...withCapturedNotes(() => noteOnce(key, line)).notes);
+  }
+  return lines;
+}
+
+/**
  * The program's skipped files and stderr lines as scanProgram leaves them. The engine lists a file that does not parse
  * with its syntax failures; whether it is listed, counted as Flow-typed or only noted is decided here, by the function
  * the JS engine calls, and its note goes where the JS engine would have printed it.
  */
 function recordSkippedFiles(
   entries: readonly EngineSkippedFile[],
-  stderr: readonly string[],
+  notes: readonly EngineNote[],
 ): { skippedFiles: SkippedFile[]; flowSkips: number; stderr: string[] } {
   const skippedFiles: SkippedFile[] = [];
   const notesAt = new Map<number, string[]>();
@@ -239,12 +266,7 @@ function recordSkippedFiles(
     );
     notesAt.set(unparsed.noteAt, [...(notesAt.get(unparsed.noteAt) ?? []), ...notes]);
   }
-  const lines: string[] = [];
-  for (let index = 0; index <= stderr.length; index++) {
-    lines.push(...(notesAt.get(index) ?? []));
-    if (index < stderr.length) lines.push(stderr[index]);
-  }
-  return { skippedFiles, flowSkips: flowSkipCount(skippedFiles), stderr: lines };
+  return { skippedFiles, flowSkips: flowSkipCount(skippedFiles), stderr: noteLines(notes, notesAt) };
 }
 
 /**
@@ -283,7 +305,7 @@ function finishOutcome(
     ...skipped,
     file: relativeToWorkingDirectory(skipped.file),
   });
-  const { skippedFiles, flowSkips, stderr } = recordSkippedFiles(skippedEntries, reply.stderr ?? []);
+  const { skippedFiles, flowSkips, stderr } = recordSkippedFiles(skippedEntries, reply.notes ?? []);
   return {
     outcome: {
       ...outcome,
@@ -299,11 +321,53 @@ function finishOutcome(
   };
 }
 
-function parseReplies(output: string): EngineReply[] {
+function parseReplies<Result = unknown>(output: string): EngineReply<Result>[] {
   return output
     .split('\n')
     .filter(Boolean)
-    .map((line): EngineReply => JSON.parse(line));
+    .map((line): EngineReply<Result> => JSON.parse(line));
+}
+
+// Each process sends its protocol version with the scan. A newer engine can
+// accept this CLI's request while replying with a different wire format.
+function protocolError(replies: readonly EngineReply[]): string | undefined {
+  const hello = replies[0];
+  if (
+    hello?.kind !== 'hello' ||
+    !Number.isInteger(hello.version) ||
+    replies.some((reply, index) => index > 0 && reply.kind === 'hello')
+  )
+    return 'The Go engine returned an invalid protocol greeting. Rebuild the engine.';
+  if (hello.version !== protocolVersion)
+    return `The Go engine speaks protocol ${hello.version}, but this CLI requires protocol ${protocolVersion}. Rebuild the engine.`;
+}
+
+// Report caching needs the request's paths once, including shared config probes and reads
+// outside any program. An older engine can still scan, but cannot certify those dependencies.
+function observeInputs(replies: readonly EngineReply[]): void {
+  const done = replies.at(-1);
+  // Only the final reply can certify every read in the request.
+  const premature = replies.some(
+    (reply, index) => index < replies.length - 1 && (reply.kind === 'done' || reply.observedInputs !== undefined),
+  );
+  const observed = done?.observedInputs;
+  const paths = (names: unknown): names is string[] =>
+    Array.isArray(names) && names.every((name) => typeof name === 'string' && name.length > 0);
+  if (
+    premature ||
+    done?.kind !== 'done' ||
+    !observed ||
+    !paths(observed.files) ||
+    !paths(observed.listings) ||
+    !paths(observed.probes)
+  ) {
+    reportOutsideSource();
+    return;
+  }
+  // The listing hook observes every path regardless of extension, including unsuccessful file lookups.
+  noteFoldersListed(observed.files);
+  noteFoldersListed(observed.listings);
+  noteSourcesRead(observed.probes);
 }
 
 function failed(jobs: readonly ProgramJob[], message: string): Map<number, JobResult> {
@@ -320,26 +384,39 @@ function failed(jobs: readonly ProgramJob[], message: string): Map<number, JobRe
  * engine could not scan is an error: falling back to the JS engine would hide the difference `--engine go` exists to
  * show.
  */
-function runInGoEngine(jobs: readonly ProgramJob[], settings: ProgramWorkerSettings): Map<number, JobResult> {
-  const run = spawnSync(engineBinary(), ['scan'], {
-    input: engineRequest(jobs, settings),
-    encoding: 'utf8',
-    maxBuffer: maxReplyBytes,
-    windowsHide: true,
-  });
+function runInGoEngine(
+  jobs: readonly ProgramJob[],
+  workers: number,
+  settings: ProgramWorkerSettings,
+): Map<number, JobResult> {
+  const watchInputs =
+    settings.watchesReads &&
+    settings.pillars.every(
+      (pillar) => pillar === 'performance' || pillar === 'reliability' || pillar === 'accessibility',
+    );
+  const pending = startEngineRun(engineBinary(), engineRequest(jobs, workers, settings, watchInputs));
+  runOverlappedWork();
+  const run = pending.wait();
   if (run.error) return failed(jobs, `The Go engine did not start (${run.error.message}).`);
   const replies = parseReplies(run.stdout);
   if (run.status !== 0 || !replies.some((reply) => reply.kind === 'done')) {
     return failed(jobs, `The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()}`);
   }
+  const mismatch = protocolError(replies);
+  if (mismatch) return failed(jobs, mismatch);
+  if (watchInputs) observeInputs(replies);
   const results = failed(jobs, 'The Go engine returned no result for this program.');
-  for (const reply of replies) {
-    if (reply.kind === 'error' && reply.index !== undefined) {
-      results.set(reply.index, {
+  // Go replies in completion order. Consume shared noteOnce keys in the order the CLI settles the jobs.
+  const byJob = new Map(replies.map((reply) => [reply.outcome?.index ?? reply.index, reply]));
+  for (const { index } of jobs) {
+    const reply = byJob.get(index);
+    if (!reply) continue;
+    if (reply.kind === 'error') {
+      results.set(index, {
         kind: 'error',
-        index: reply.index,
+        index,
         message: reply.message ?? 'The Go engine failed.',
-        stderr: reply.stderr ?? [],
+        stderr: [...noteLines(reply.notes ?? []), ...(reply.stderr ?? [])],
         retryOnMainThread: false,
       });
     } else if (reply.kind === 'outcome' && reply.outcome) {
@@ -357,30 +434,85 @@ function runInGoEngine(jobs: readonly ProgramJob[], settings: ProgramWorkerSetti
   return results;
 }
 
+// Node restores the requested file name by position. Check the entire batch before attaching any fixes or findings.
+function validStandaloneFile(check: EngineStandaloneFile, expected: string): boolean {
+  if (!isRecord(check) || typeof check.file !== 'string') return false;
+  if (canonicalFileName(normalizeSlashes(check.file)) !== canonicalFileName(normalizeSlashes(expected))) return false;
+  const { deferred = false, findings = [], plans = [], unparsed, stderr = [], error } = check;
+  if (typeof deferred !== 'boolean' || (error !== undefined && typeof error !== 'string')) return false;
+  if (!Array.isArray(stderr) || !stderr.every((line) => typeof line === 'string')) return false;
+  if (
+    !Array.isArray(findings) ||
+    !findings.every(
+      (finding) => isRecord(finding) && typeof finding.ruleId === 'string' && typeof finding.message === 'string',
+    )
+  )
+    return false;
+  if (
+    !Array.isArray(plans) ||
+    !plans.every(
+      (plan) => isRecord(plan) && Number.isInteger(plan.finding) && findings[plan.finding] && isRecord(plan.plans),
+    )
+  )
+    return false;
+  if (deferred) return !findings.length && unparsed === undefined;
+  if (unparsed === undefined) return true;
+  if (findings.length || !isRecord(unparsed)) return false;
+  const { failures, reasons } = unparsed;
+  return (
+    Array.isArray(failures) &&
+    failures.length > 0 &&
+    failures.every(
+      (failure) => isRecord(failure) && Number.isInteger(failure.code) && Number.isInteger(failure.line),
+    ) &&
+    Array.isArray(reasons) &&
+    reasons.length === failures.length &&
+    reasons.every((reason) => typeof reason === 'string')
+  );
+}
+
 /**
  * Checks source files no program holds with the engine's reliability entries that read syntax only: the engine's side
  * of checkStandaloneFile. Returns one result per file, in order. As for a program, a failure of the engine stops the
  * scan instead of falling back to the JS check.
  */
 function checkStandaloneInGoEngine(files: readonly string[]): StandaloneCheck[] {
-  const run = spawnSync(engineBinary(), ['scan'], {
-    input: JSON.stringify({
+  if (!files.length) return [];
+  const watchInputs = watchesSourceReads();
+  const run = startEngineRun(
+    engineBinary(),
+    JSON.stringify({
       version: protocolVersion,
       currentDirectory: process.cwd(),
       pillars: [],
+      omitInputs: true,
+      ...(watchInputs && { watchInputs }),
+      packageRoot,
       ...onlyFilter(),
+      ...skipFilter(),
       jobs: [],
       standalone: files,
     }),
-    encoding: 'utf8',
-    maxBuffer: maxReplyBytes,
-    windowsHide: true,
-  });
+  ).wait();
   if (run.error) throw new Error(`The Go engine did not start (${run.error.message}).`);
-  const checked = parseReplies(run.stdout).find((reply) => reply.kind === 'standalone')?.standalone;
-  if (run.status !== 0 || checked?.length !== files.length) {
+  const replies = parseReplies(run.stdout);
+  if (run.status !== 0) {
     throw new Error(`The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()}`);
   }
+  const mismatch = protocolError(replies);
+  if (mismatch) throw new Error(mismatch);
+  if (watchInputs) observeInputs(replies);
+  const [, reply, done, unexpected] = replies;
+  const checked = reply?.standalone;
+  if (
+    done?.kind !== 'done' ||
+    unexpected !== undefined ||
+    reply?.kind !== 'standalone' ||
+    !Array.isArray(checked) ||
+    checked.length !== files.length ||
+    !checked.every((check, index) => validStandaloneFile(check, files[index]))
+  )
+    throw new Error('The Go engine returned an invalid standalone reply.');
   return checked.map(({ file, deferred = false, findings = [], plans = [], unparsed, stderr = [], error }) => {
     for (const line of stderr) console.error(line);
     if (error !== undefined) throw new Error(`The Go engine failed on ${file}: ${error}`);
@@ -391,6 +523,60 @@ function checkStandaloneInGoEngine(files: readonly string[]): StandaloneCheck[] 
     );
     return { deferred, findings, unparsed };
   });
+}
+
+/** What a scan kind needs beyond its own payload. */
+interface ScanKindOptions {
+  /** Documents Node parsed for the kind's files with parsers the engine does not have. */
+  documents?: readonly ParsedDocument[];
+}
+
+/** A scan kind's answer: the handler's own result, and the lines its notes print (each keyed note once per run). */
+interface ScanKindResult<Result> {
+  result: Result;
+  notes: string[];
+}
+
+/**
+ * Runs one scan that is not a program job (`maint`, `markup`, `files`: the handlers of engine/internal/engine/kinds.go)
+ * and returns the handler's result. `payload` is the handler's own request and `Result` the shape it answers with; both
+ * are the kind's to define. As for a program, a scan the engine cannot answer is an error: no fallback to a JS scan.
+ * The caller prints `notes` where the JS scan would have printed them.
+ */
+function runScanKind<Result>(kind: string, payload: unknown, options: ScanKindOptions = {}): ScanKindResult<Result> {
+  const watchInputs = (kind === 'maint' || kind === 'markup') && watchesSourceReads();
+  const run = startEngineRun(
+    engineBinary(),
+    JSON.stringify({
+      version: protocolVersion,
+      currentDirectory: process.cwd(),
+      pillars: [],
+      omitInputs: true,
+      ...(watchInputs && { watchInputs }),
+      packageRoot,
+      ...onlyFilter(),
+      jobs: [],
+      scans: [{ kind, payload }],
+      ...(options.documents && { documents: options.documents }),
+    }),
+  ).wait();
+  if (run.error) throw new Error(`The Go engine did not start (${run.error.message}).`);
+  const replies = parseReplies<Result>(run.stdout);
+  const answer = replies.find((reply) => (reply.kind === 'scan' || reply.kind === 'error') && reply.scan === kind);
+  if (run.status !== 0 || !replies.some((reply) => reply.kind === 'done') || !answer) {
+    throw new Error(`The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()}`);
+  }
+  const mismatch = protocolError(replies);
+  if (mismatch) throw new Error(mismatch);
+  if (watchInputs) observeInputs(replies);
+  const notes = noteLines(answer.notes ?? []);
+  if (answer.kind === 'error') {
+    for (const line of [...notes, ...(answer.stderr ?? [])]) console.error(line);
+    throw new Error(answer.message ?? `The Go engine failed on the ${kind} scan.`);
+  }
+  if (answer.result === undefined || answer.result === null)
+    throw new Error(`The Go engine returned no result for the ${kind} scan.`);
+  return { result: answer.result, notes };
 }
 
 /** Writes a program's finished outcome where the parity harness reads it; a no-op unless the trace folder is set. */
@@ -408,5 +594,14 @@ function traceOutcome(outcome: ProgramOutcome, job: ProgramJob): void {
   );
 }
 
-export { checkStandaloneInGoEngine, goEngineSelected, plannedScanEngine, runInGoEngine, selectGoEngine, traceOutcome };
-export type { StandaloneCheck };
+export {
+  checkStandaloneInGoEngine,
+  goEngineSelected,
+  plannedScanEngine,
+  restoreUndefinedKeys,
+  runInGoEngine,
+  runScanKind,
+  selectGoEngine,
+  traceOutcome,
+};
+export type { ParsedDocument, ScanKindOptions, ScanKindResult, StandaloneCheck };

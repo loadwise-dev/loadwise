@@ -25,10 +25,30 @@ function noteUnreadable({ error, location, consequence, absentCodes = [] }: Unre
   noteOnce(JSON.stringify([consequence, cause]), `Note: could not read ${location} (${cause}); ${consequence}.`);
 }
 
+let heldNotes: ((key: string, message: string) => void) | undefined;
+
 function noteOnce(key: string, message: string) {
+  if (heldNotes) {
+    heldNotes(key, message);
+    return;
+  }
   if (reportedNotes.has(key)) return;
   reportedNotes.add(key);
   console.error(message);
+}
+
+/**
+ * Runs `work` with its noteOnce calls handed to `hold` instead of printed and remembered, for work whose output is
+ * written later: replaying them through noteOnce then prints each where the work's output lands.
+ */
+function holdingNotes<Result>(hold: (key: string, message: string) => void, work: () => Result): Result {
+  const previous = heldNotes;
+  heldNotes = hold;
+  try {
+    return work();
+  } finally {
+    heldNotes = previous;
+  }
 }
 
 function resetCoverageNotes() {
@@ -74,4 +94,4 @@ export function recordSkippedFile(skippedFiles: SkippedFile[], { file, reason }:
   console.error('Note: ' + note);
 }
 
-export { isSkippedFileRecorded, noteOnce, noteUnreadable, resetCoverageNotes };
+export { holdingNotes, isSkippedFileRecorded, noteOnce, noteUnreadable, resetCoverageNotes };

@@ -20,6 +20,7 @@ import { reportTextFindings } from './automatic-fix-signal.js';
 import { assignFindingIds as assignFindingIdsFindingIds } from '../../performance/cli/finding-ids.js';
 import { keepChangedFindings } from '../../performance/cli/changed-lines.js';
 import { hiddenFindingsLine, printFindingSections } from './needs-review.js';
+import { dropSkippedRules, skippedRulesNote } from './skipped-rules.js';
 import { attachExample, printFindings, findingLabel } from '../../performance/cli/finding-text.js';
 import { createTestWriteClassifier } from '../../performance/analysis/review-context.js';
 import { withdrawConfirmation } from './confidence.js';
@@ -38,6 +39,7 @@ function assignFindingIds(findings: Finding[], root: string): void {
 }
 
 function selectFindings(result: SourceReportResult, values: SourceReportValues): Finding[] {
+  dropSkippedRules(result, 'security');
   if (values.settings) result.findings = values.settings.apply(result.findings, process.cwd());
   result.findings = result.findings.filter((finding: Finding) => !values.ignore.includes(finding.ruleId));
   if (values['include-contextual'] !== undefined) {
@@ -173,6 +175,7 @@ function printTextSummary(result: SourceReportResult, values: SourceReportValues
   if (result.contextualFindingCount && !values['include-contextual']) {
     print(hiddenFindingsLine(result.contextualFindingCount, { triage: true }));
   }
+  if (result.skippedUnprovenRules) print(skippedRulesNote);
   const fixableIds = result.findings
     .filter((finding: Finding) => finding.fixable && !needsFixReview(finding.fix))
     .map((finding: Finding) => finding.id);
