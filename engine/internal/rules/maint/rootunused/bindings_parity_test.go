@@ -4,10 +4,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
 // expectedBindingFindings were produced by dist/bin/loadwise.js maint --json --all-findings on the sources in testdata.
@@ -54,14 +54,78 @@ var expectedBindingFindings = []bindingFinding{
 	{"src/main.ts", 23, 33, "unused-local-variable", "'deadAfter' is declared but never read. Delete it, or prefix it with an underscore if the value is kept on purpose. If the initializer has side effects, keep the expression and drop only the name."},
 }
 
-func parseTestdata(t *testing.T, name string, kind core.ScriptKind) *ast.SourceFile {
-	t.Helper()
+func parseTestdata(test testing.TB, name string, kind core.ScriptKind) *ast.SourceFile {
+	test.Helper()
 	text, err := os.ReadFile("testdata/" + name)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	fileName := "/project/src/" + name
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: tspath.Path(fileName)}, string(text), kind)
+}
+
+func TestStaticBlockUsesAndShadowsImports(test *testing.T) {
+	const file = "/project/src/app.module.ts"
+	const text = `import { registerSchemas, controllers, local } from './registry';
+export class ApiModule {
+	static {
+		registerSchemas({ controllers });
+		if (controllers.length) { var local = controllers[0]; }
+		registerSchemas(local);
+	}
+}`
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, text, core.ScriptKindTS)
+	unused := UnusedImportBindings(source, nil)
+	if len(unused) != 1 || unused[0].Name != "local" {
+		test.Fatalf("unused imports = %v, want only the binding shadowed by the static block's var", unused)
+	}
+}
+
+func TestUnusedBindingsIgnoreMemberNames(test *testing.T) {
+	const file = "src/members.ts"
+	const fileName = "/project/" + file
+	const source = `import { fromProperty, used } from './inputs';
+const local = 1;
+function callback() {}
+const obj = { fromProperty: 2, local: 3, callback() {}, used };
+export const result = obj.fromProperty + obj.local + obj.callback() + late();
+import './setup';
+import { late } from './helpers';`
+	parse := func(text string) *ast.SourceFile {
+		return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: fileName}, text, core.ScriptKindTS)
+	}
+	got := CheckUnusedBindings(parse(source), file, nil)
+	want := []string{"unused-import", "unused-local-variable", "unused-local-function"}
+	if len(got) != len(want) {
+		test.Fatalf("got %d findings, want %d", len(got), len(want))
+	}
+	for index, finding := range got {
+		if finding.RuleID() != want[index] || finding.Line() != index+1 {
+			test.Errorf("got %s on line %d, want %s on line %d", finding.RuleID(), finding.Line(), want[index], index+1)
+		}
+	}
+	if findings := CheckUnusedBindings(parse(source+"\nobj.eval();"), file, nil); len(findings) != 0 {
+		test.Errorf("dynamic scope produced %d findings", len(findings))
+	}
+}
+
+func BenchmarkCheckUnusedBindings(benchmark *testing.B) {
+	for _, sample := range []struct {
+		file string
+		kind core.ScriptKind
+	}{
+		{"main.ts", core.ScriptKindTS},
+		{"scopes.tsx", core.ScriptKindTSX},
+	} {
+		benchmark.Run(sample.file, func(benchmark *testing.B) {
+			source := parseTestdata(benchmark, sample.file, sample.kind)
+			file := "src/" + sample.file
+			benchmark.ReportAllocs()
+			for benchmark.Loop() {
+				CheckUnusedBindings(source, file, nil)
+			}
+		})
+	}
 }
 
 func TestCheckUnusedBindingsMatchesTheTypeScript(t *testing.T) {

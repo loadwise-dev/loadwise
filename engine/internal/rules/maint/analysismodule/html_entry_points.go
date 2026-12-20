@@ -4,8 +4,8 @@ package analysismodule
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 const maxHtmlEntryBytes = 1024 * 1024
@@ -125,7 +125,7 @@ func htmlScriptEntries(text string) []string {
 	entries := []string{}
 	inert := []string{}
 	for start := nextMarkup(text, 0); start != -1; start = nextMarkup(text, start+1) {
-		next := start + 1
+		var next int
 		if sectionEnd, isSection := xmlSectionEnd(text, start); isSection {
 			next = sectionEnd
 		} else {

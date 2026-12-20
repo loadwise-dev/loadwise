@@ -3,40 +3,42 @@ package analysismodule
 
 import (
 	"errors"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/architecturequalitydata"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/quality"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/rootunused"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/quality"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// Starting a thread and loading TypeScript in it costs more than analysing a small project. The Go port analyses the
-// files one after the other (the worker pool, LOADWISE_MAINT_WORKERS and the batch size belong to Node's worker
-// threads), so the threshold of PARALLEL_FROM_FILES (600 files) has no counterpart.
-
-// scanHost is what the scan takes from code that stays in Node: the module resolver of lib/maintainability/cli/inputs.ts,
-// the non-JavaScript analysis and language table of lib/maintainability/polyglot.ts, and the skipped-file bookkeeping of
-// lib/shared/reporting/flow-skips.ts.
-// TODO(F-scan-program): Node supplies these; the engine reply must carry the notes recordUnparsedFile and noteFlowSkips
-// print.
-type scanHost struct {
-	// createResolver is createResolver(root, files, declarationFiles).
-	createResolver func(root string, files []string, declarationFiles []string) model.ModuleResolver
-	// analyzePolyglot is analyzePolyglot({ root, files, parameterLimit }).
-	analyzePolyglot func(root string, files []string, parameterLimit func(file string) int) model.PolyglotAnalysis
-	// languageOf is `nonJsLanguages[extension]`; ok is false for an extension that is not an own key.
-	languageOf func(extension string) (language string, ok bool)
-	// recordUnparsedFile is recordUnparsedFile(skippedFiles, filename, failures, describe).
-	recordUnparsedFile func(skippedFiles *[]model.SkippedFile, filename string, failures []model.UnparsedError, describe func(index int) (skipped model.SkippedFile, note string))
-	// noteFlowSkips is noteFlowSkips(skippedFiles).
-	noteFlowSkips func(skippedFiles []model.SkippedFile)
+// ScanHost supplies the services and language analysis of one scan.
+type ScanHost struct {
+	WorkerLimit    int
+	NewWorkerFS    func() vfs.FS
+	ChangedFiles   []string
+	NoteOnce       func(string, string)
+	WithoutGit     bool
+	Inventory      []string
+	InventorySkips []model.SkippedFile
+	// InventorySkippedLink is set when the client listed Inventory with this request's exclusions and ignore
+	// tables, so the scan uses that listing instead of walking the tree again.
+	InventorySkippedLink *bool
+	Polyglot             model.PolyglotAnalysis
+	CreateResolver       func(root string, files []string, declarations []string) model.ModuleResolver
+	CreateFileResolver   func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver)
+	LanguageOf           func(extension string) (string, bool)
+	RecordUnparsedFile   func(skippedFiles *[]model.SkippedFile, filename string, failures []model.UnparsedError, describe func(index int) (model.SkippedFile, string))
+	NoteFlowSkips        func(skippedFiles []model.SkippedFile)
 }
 
 var (
@@ -51,41 +53,178 @@ type scanAnalysisOptions struct {
 	model.AnalysisOptions
 	limitsFor      func(file string) model.AnalysisLimits
 	cachedFactsFor func(file string) *model.CachedFileFacts
+	testPaths      *analysis.TestPaths
 }
 
-// An unreadable file stops the scan immediately; an unparsable one comes back with parseErrors for
-// the caller to skip.
-func analyzeSequentially(fileSystem vfs.FS, host scanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
-	resolve := host.createResolver(root, jsFiles, nil)
-	entries := ReadSourceFiles(fileSystem, root, jsFiles)
+func (analysisOptions scanAnalysisOptions) forFile(file string) model.AnalysisOptions {
+	options := analysisOptions.AnalysisOptions
+	if analysisOptions.limitsFor != nil {
+		limits := analysisOptions.limitsFor(file)
+		options.Limits = &limits
+	}
+	options.CachedFacts = nil
+	if analysisOptions.cachedFactsFor != nil {
+		options.CachedFacts = analysisOptions.cachedFactsFor(file)
+	}
+	return options
+}
+
+// Limit the number of files analysed at once, even on hosts with many cores. Eight is the Node scan's worker cap
+// (MAXIMUM_WORKERS of lib/maintainability/scan.ts).
+const maxPreparedSources = 8
+
+// Each worker keeps up to three more parsed sources waiting, which bounds live syntax trees while the workers run
+// ahead of the in-order owner when it waits on one slow file.
+const preparedSourcesPerWorker = 4
+
+func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
 	results := make([]model.SourceAnalysis, len(jsFiles))
+	count := min(host.WorkerLimit, maxPreparedSources, runtime.GOMAXPROCS(0), len(jsFiles))
+	if count < 2 || host.NewWorkerFS == nil || analysisOptions.CacheEnvironment != nil || analysisOptions.cachedFactsFor != nil {
+		resolve := host.CreateResolver(root, jsFiles, nil)
+		entries := ReadSourceFiles(fileSystem, root, jsFiles)
+		for index, file := range jsFiles {
+			options := analysisOptions.forFile(file)
+			options.Disk = &entries[index]
+			results[index].Unparsable, results[index].Analyzed = AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, options)
+		}
+		return results
+	}
+
+	var resolve model.ModuleResolver
+	var bind func(string) model.ModuleResolver
+	if host.CreateFileResolver == nil {
+		resolve = host.CreateResolver(root, jsFiles, nil)
+	} else {
+		resolve, bind = host.CreateFileResolver(root, jsFiles)
+	}
+
+	// Only the owner consults policy callbacks and the mutable project resolver.
+	running := make(chan struct{}, count)
+	count *= preparedSourcesPerWorker
+	slots := make([]sourceSlot, count)
+	for index := range slots {
+		slots[index].running = running
+		slots[index].testPaths = analysisOptions.testPaths
+	}
+	started := 0
+	defer func() {
+		// A previous file may still be finishing when a later read or
+		// configuration fails. Join every worker and prefer the earliest error.
+		failure := recover()
+		for index := range slots {
+			slot := &slots[index]
+			slot.done.Wait()
+			if slot.failure != nil && slot.fileIndex < started {
+				started, failure = slot.fileIndex, slot.failure
+			}
+		}
+		if failure != nil {
+			panic(failure)
+		}
+	}()
+	// Prepare worker file systems and policy callbacks on the owner. A failure stops preparation of later
+	// files, but earlier workers still finish before we report it.
+	limit := len(jsFiles)
+	var preparationFailure any
+	nextOptions := func(slot *sourceSlot, index int) (options model.AnalysisOptions) {
+		if index >= limit {
+			return options
+		}
+		defer func() {
+			if failure := recover(); failure != nil {
+				limit, preparationFailure = index, failure
+			}
+		}()
+		if slot.fileSystem == nil {
+			slot.fileSystem = host.NewWorkerFS()
+		}
+		return analysisOptions.forFile(jsFiles[index])
+	}
+	for index := range slots {
+		slot := &slots[index]
+		options := nextOptions(slot, index)
+		if index == limit {
+			break
+		}
+		slot.start(root, jsFiles, index, options, nil)
+	}
 	for index, file := range jsFiles {
-		options := analysisOptions.AnalysisOptions
-		if analysisOptions.limitsFor != nil {
-			limits := analysisOptions.limitsFor(file)
-			options.Limits = &limits
+		if index == limit {
+			panic(preparationFailure)
 		}
-		options.Disk = &entries[index]
-		options.CachedFacts = nil
-		if analysisOptions.cachedFactsFor != nil {
-			options.CachedFacts = analysisOptions.cachedFactsFor(file)
+		slot := &slots[index%count]
+		slot.done.Wait()
+		if slot.failure != nil {
+			panic(slot.failure)
 		}
-		unparsable, analyzed := AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, options)
-		results[index] = model.SourceAnalysis{Unparsable: unparsable, Analyzed: analyzed}
+		var finish func()
+		// A malformed source may still have imports, but the serial analyzer never
+		// asks for compiler options unless it resolves one of them.
+		if bind == nil || len(slot.parsed.parseErrors) != 0 {
+			results[index].Unparsable, results[index].Analyzed = slot.parsed.finish(fileSystem, file, resolve, slot.options)
+		} else {
+			bound := bind(slot.parsed.source.FileName())
+			finish = func() {
+				results[index].Unparsable, results[index].Analyzed = slot.parsed.finish(slot.fileSystem, file, bound, slot.options)
+			}
+		}
+		started = index + 1
+		next := index + count
+		options := nextOptions(slot, next)
+		if finish != nil || next < limit {
+			slot.start(root, jsFiles[:limit], next, options, finish)
+		}
 	}
 	return results
 }
 
-// analyzeFiles: the TypeScript moves a project of parallelFrom files or more onto worker threads; the port always
-// analyses sequentially.
-func analyzeFiles(fileSystem vfs.FS, host scanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
-	return analyzeSequentially(fileSystem, host, root, jsFiles, analysisOptions)
+type sourceSlot struct {
+	fileSystem vfs.FS
+	done       sync.WaitGroup
+	fileIndex  int
+	options    model.AnalysisOptions
+	parsed     parsedSource
+	failure    any
+	running    chan struct{}
+	testPaths  *analysis.TestPaths
+}
+
+func (slot *sourceSlot) start(root string, files []string, index int, options model.AnalysisOptions, finish func()) {
+	slot.done.Go(func() {
+		// Preserve the engine's error handling and report the first failure in
+		// file order even if another worker fails sooner.
+		defer func() { slot.failure = recover() }()
+		slot.running <- struct{}{}
+		defer func() { <-slot.running }()
+		if finish != nil {
+			finish()
+		}
+		slot.parsed = parsedSource{}
+		if index >= len(files) {
+			return
+		}
+		slot.fileIndex = index
+		file := files[index]
+		// Overlap source opens with preparation instead of retaining all decoded
+		// copies until the last file has been analysed.
+		entry := readSourceFile(slot.fileSystem, platformJoin(root, file))
+		options.Disk = &entry
+		slot.options = options
+		parsed := parseSource(slot.fileSystem, root, file, entry.Text, options)
+		if len(parsed.parseErrors) == 0 {
+			facts := computeFileFacts(slot.fileSystem, slot.testPaths, parsed.isolatedChecker, parsed.source, file, parsed.source.Text(), parsed.disk, options)
+			facts.SourceFacts = withIdentifierIndex(facts.SourceFacts, parsed.source.Text(), parsed.disk, options.IndexIdentifiers)
+			parsed.precomputed = &facts
+		}
+		slot.parsed = parsed
+	})
 }
 
 // parseError reads "file:line:column message"; the skipped file is listed once so the run can no
 // longer look like a pass.
-func reportUnparsable(host scanHost, root string, skippedFiles *[]model.SkippedFile, file string, parseErrors []model.UnparsedError) {
-	host.recordUnparsedFile(skippedFiles, platformJoin(root, file), parseErrors, func(index int) (model.SkippedFile, string) {
+func reportUnparsable(host ScanHost, root string, skippedFiles *[]model.SkippedFile, file string, parseErrors []model.UnparsedError) {
+	host.RecordUnparsedFile(skippedFiles, platformJoin(root, file), parseErrors, func(index int) (model.SkippedFile, string) {
 		parseError := parseErrors[index].ParseError
 		reason := parseError[len(file)+1:]
 		return model.SkippedFile{File: file, Reason: reason}, parseError + " Skipped that file, which does not parse."
@@ -96,12 +235,12 @@ func isAnalyzableSource(file string) bool {
 	return analyzableSourcePattern.Test(file) && !declarationSourcePattern.Test(file)
 }
 
-func isOtherSource(host scanHost, file string) bool {
-	_, isLanguage := host.languageOf(jskit.ToLowerCase(posixExtname(file)))
+func isOtherSource(host ScanHost, file string) bool {
+	_, isLanguage := host.LanguageOf(jskit.ToLowerCase(posixExtname(file)))
 	return isLanguage
 }
 
-func sourceCoverage(host scanHost, input model.SourceCoverageInput) model.SourceCoverage {
+func sourceCoverage(host ScanHost, input model.SourceCoverageInput) model.SourceCoverage {
 	discoveredFiles := len(input.Inventory)
 	scripts := input.JsFiles
 	other := input.OtherSources
@@ -120,7 +259,7 @@ func sourceCoverage(host scanHost, input model.SourceCoverageInput) model.Source
 		languageCounts.Set(language, count+1)
 	}
 	for _, file := range other {
-		language, _ := host.languageOf(jskit.ToLowerCase(posixExtname(file)))
+		language, _ := host.LanguageOf(jskit.ToLowerCase(posixExtname(file)))
 		count, _ := languageCounts.Get(language)
 		languageCounts.Set(language, count+1)
 	}
@@ -159,7 +298,7 @@ func filterFiles(files []string, keep func(file string) bool) []string {
 }
 
 // Declaration files are not analysed or reported, but what they import is still used.
-func declarationUsages(fileSystem vfs.FS, host scanHost, root string, inventory []string, jsFiles []string, identifierIndex *jskit.Map[string, string]) []model.ModuleUsage {
+func declarationUsages(fileSystem vfs.FS, host ScanHost, root string, inventory []string, jsFiles []string, identifierIndex *jskit.Map[string, string]) []model.ModuleUsage {
 	declarations := []string{}
 	for _, file := range inventory {
 		if declarationSourcePattern.Test(file) {
@@ -169,7 +308,7 @@ func declarationUsages(fileSystem vfs.FS, host scanHost, root string, inventory 
 	if len(declarations) == 0 {
 		return []model.ModuleUsage{}
 	}
-	resolve := host.createResolver(root, jsFiles, declarations)
+	resolve := host.CreateResolver(root, jsFiles, declarations)
 	entries := ReadSourceFiles(fileSystem, root, declarations)
 	usages := []model.ModuleUsage{}
 	for index, file := range declarations {
@@ -207,33 +346,19 @@ func createIdentifierIndex(fileSystem vfs.FS, root string, wanted bool) *jskit.M
 	return nil
 }
 
-func reportUnparsablePolyglot(host scanHost, root string, skippedFiles *[]model.SkippedFile, polyglot model.PolyglotAnalysis) {
+func reportUnparsablePolyglot(host ScanHost, root string, skippedFiles *[]model.SkippedFile, polyglot model.PolyglotAnalysis) {
 	for _, unparsable := range polyglot.Unparsable {
 		reportUnparsable(host, root, skippedFiles, unparsable.File, []model.UnparsedError{{ParseError: unparsable.ParseError}})
 	}
 }
 
-// analysesWithPolyglot starts the non-JavaScript analysis before the JavaScript one, as the TypeScript does.
-func analyzeWithPolyglot(fileSystem vfs.FS, host scanHost, root string, jsFiles []string, otherSources []string, options scanAnalysisOptions) ([]model.SourceAnalysis, model.PolyglotAnalysis) {
-	polyglot := host.analyzePolyglot(root, otherSources, func(file string) int {
-		if options.limitsFor != nil {
-			return options.limitsFor(file).LongParameterCount
-		}
-		if options.Limits != nil {
-			return options.Limits.LongParameterCount
-		}
-		return quality.DefaultLimits.LongParameterCount
-	})
-	return analyzeFiles(fileSystem, host, root, jsFiles, options), polyglot
-}
-
-func detectIgnoredAllSources(fileSystem vfs.FS, root string, policy model.MaintainabilityPolicy, host scanHost, jsFiles []string, otherSources []string) (bool, error) {
+func detectIgnoredAllSources(fileSystem vfs.FS, root string, policy model.MaintainabilityPolicy, host ScanHost, jsFiles []string, otherSources []string) (bool, error) {
 	if len(jsFiles) > 0 || len(otherSources) > 0 || len(policy.Placement) > 0 {
 		return false, nil
 	}
 	ignoredAllSources := false
 	if policy.IsIgnored != nil {
-		listed, err := system.ListFiles(fileSystem, root, policy.Exclude, nil, nil, nil)
+		listed, err := host.listFiles(fileSystem, root, policy.Exclude, nil, nil)
 		if err != nil {
 			return false, err
 		}
@@ -271,32 +396,40 @@ func applyExerciseContext(fileSystem vfs.FS, findings []*rule.Finding, evidence 
 	contextualizeExerciseDuplicates(fileSystem, findings, evidence, snapshotIsCurrent)
 }
 
-// scan reads the project below root and reports what the maintainability rules find. The result is the SourceScan; the
+func checkPlacement(inventory []string, rules []model.PlacementRule) []*rule.Finding {
+	placement := make([]*model.PlacementRule, len(rules))
+	for index := range rules {
+		placement[index] = &rules[index]
+	}
+	return rootunused.CheckPlacement(inventory, placement)
+}
+
+// Scan reads the project below root and reports what the maintainability rules find. The result is the SourceScan; the
 // error is what the TypeScript throws for a directory with nothing to scan or an unlistable one.
-func scan(fileSystem vfs.FS, host scanHost, root string, policy model.MaintainabilityPolicy, options model.ScanOptions) (model.SourceScan, error) {
-	skippedFiles := []model.SkippedFile{}
+func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.MaintainabilityPolicy, options model.ScanOptions) (model.SourceScan, error) {
+	skippedFiles := slices.Clone(host.InventorySkips)
 	coverage := &system.InventoryCoverage{SkippedFiles: &skippedFiles}
-	inventory, err := system.ListFiles(fileSystem, root, policy.Exclude, policy.IsIgnored, nil, coverage)
+	inventory, err := host.scanInventory(fileSystem, root, policy, coverage)
 	if err != nil {
 		return model.SourceScan{}, err
 	}
 	completeScope := len(skippedFiles) == 0 && completeRootScope(coverage.SkippedLink, options.InScope, policy)
-	snapshotIsCurrent := exerciseSnapshot(fileSystem, root, inventory, completeScope)
+
 	jsFiles := filterFiles(inventory, isAnalyzableSource)
 	otherSources := filterFiles(inventory, func(file string) bool { return isOtherSource(host, file) })
+	if host.ChangedFiles != nil {
+		return scanChanged(fileSystem, host, root, policy, options, inventory, jsFiles, otherSources, skippedFiles, completeScope)
+	}
+	snapshotIsCurrent := host.exerciseSnapshot(fileSystem, root, inventory, completeScope)
 	ignoredAllSources, err := detectIgnoredAllSources(fileSystem, root, policy, host, jsFiles, otherSources)
 	if err != nil {
 		return model.SourceScan{}, err
 	}
-	duplicates := analysis.CreateDuplicateIndex()
+	duplicates := analysis.CreateDuplicateIndexOn(fileSystem)
 	edges := []model.ModuleEdge{}
 	constEnums := jskit.NewMap[string, []string]()
 	usages := []model.ModuleUsage{}
-	placement := make([]*model.PlacementRule, len(policy.Placement))
-	for index := range policy.Placement {
-		placement[index] = &policy.Placement[index]
-	}
-	findings := rootunused.CheckPlacement(inventory, placement)
+	findings := checkPlacement(inventory, policy.Placement)
 	groups := architecturequalitydata.CreateSourceGroups()
 	identifierIndex := createIdentifierIndex(fileSystem, root, options.IndexIdentifiers)
 	fileFacts := jskit.NewMap[string, model.SourceFacts]()
@@ -310,13 +443,15 @@ func scan(fileSystem vfs.FS, host scanHost, root string, policy model.Maintainab
 			IndexIdentifiers: identifierIndex != nil,
 		},
 		limitsFor: policy.LimitsFor,
+		testPaths: &analysis.TestPaths{},
 	}
 	if factsCache != nil {
 		environment := factsCache.Environment()
 		analysisOptions.CacheEnvironment = &environment
 		analysisOptions.cachedFactsFor = factsCache.Lookup
 	}
-	analyses, polyglot := analyzeWithPolyglot(fileSystem, host, root, jsFiles, otherSources, analysisOptions)
+	analyses := analyzeFiles(fileSystem, host, root, jsFiles, analysisOptions)
+	polyglot := host.Polyglot
 	for index, file := range jsFiles {
 		result := analyses[index]
 		if result.Failed != nil {
@@ -353,10 +488,10 @@ func scan(fileSystem vfs.FS, host scanHost, root string, policy model.Maintainab
 	findings = append(findings, polyglot.Findings...)
 	findings = append(findings, quality.CheckTsconfigStrictness(fileSystem, root, inventory)...)
 	reportUnparsablePolyglot(host, root, &skippedFiles, polyglot)
-	host.noteFlowSkips(skippedFiles)
+	host.NoteFlowSkips(skippedFiles)
 	findings = append(findings, duplicates.Findings()...)
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
-	entryPoints := createEntryPoints(fileSystem, root, inventory, jsFiles, fileFacts)
+	entryPoints := createEntryPoints(fileSystem, root, inventory, jsFiles, fileFacts, analysisOptions.testPaths)
 	declarationUsage := declarationUsages(fileSystem, host, root, inventory, jsFiles, identifierIndex)
 	declarations := make([]model.DeclarationUsage, len(declarationUsage))
 	for index, usage := range declarationUsage {
@@ -406,4 +541,102 @@ func scan(fileSystem vfs.FS, host scanHost, root string, policy model.Maintainab
 		result.SkippedFiles = skippedFiles
 	}
 	return result, nil
+}
+
+func (host ScanHost) listFiles(fileSystem vfs.FS, root string, exclude []string, ignored func(string, bool) bool, coverage *system.InventoryCoverage) ([]string, error) {
+	// Node already reported these directories. Keep them out of the inventory
+	// even if they become readable before Go checks the remaining files.
+	exclude = slices.Clip(exclude)
+	for _, skipped := range host.InventorySkips {
+		exclude = append(exclude, system.RelativePosix(root, skipped.File))
+	}
+	list := system.ListFiles
+	if host.WithoutGit {
+		list = system.ListFilesWithoutGit
+	}
+	return list(fileSystem, root, exclude, ignored, nil, coverage)
+}
+
+func (host ScanHost) scanInventory(fileSystem vfs.FS, root string, policy model.MaintainabilityPolicy, coverage *system.InventoryCoverage) ([]string, error) {
+	if host.Inventory != nil && host.InventorySkippedLink != nil {
+		coverage.SkippedLink = *host.InventorySkippedLink
+		return host.Inventory, nil
+	}
+	inventory, err := host.listFiles(fileSystem, root, policy.Exclude, policy.IsIgnored, coverage)
+	if err != nil {
+		return nil, err
+	}
+	if host.Inventory != nil && !slices.Equal(inventory, host.Inventory) {
+		return nil, errors.New("source inventory changed during maintainability scan")
+	}
+	return inventory, nil
+}
+
+// A changed-lines scan resolves against the whole project, but reads only changed sources.
+func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.MaintainabilityPolicy, options model.ScanOptions, inventory, sourceFiles, otherSources []string, skipped []model.SkippedFile, completeScope bool) (model.SourceScan, error) {
+	changed := jskit.NewSet(host.ChangedFiles...)
+	targets := filterFiles(sourceFiles, changed.Has)
+	jskit.SortStrings(targets)
+	polyglotTargets := filterFiles(otherSources, changed.Has)
+	resolve := host.CreateResolver(root, sourceFiles, nil)
+	entries := ReadSourceFiles(fileSystem, root, targets)
+	findings := checkPlacement(inventory, policy.Placement)
+	edges := []model.ModuleEdge{}
+	constEnums := jskit.NewMap[string, []string]()
+	groups := architecturequalitydata.CreateSourceGroups()
+	for index, file := range targets {
+		limits := model.AnalysisLimits{SizeLimits: policy.Limits}
+		if policy.LimitsFor != nil {
+			limits = policy.LimitsFor(file)
+		}
+		unparsable, analyzed := AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, model.AnalysisOptions{
+			Disk: &entries[index], Limits: &limits,
+			DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
+		})
+		if unparsable != nil {
+			reportUnparsable(host, root, &skipped, file, unparsable.ParseErrors)
+			continue
+		}
+		groups.Record(file, analyzed)
+		findings = append(findings, analyzed.Findings...)
+		edges = append(edges, analyzed.Edges...)
+		constEnums.Set(file, analyzed.ConstEnums)
+	}
+	findings = append(findings, host.Polyglot.Findings...)
+	findings = append(findings, quality.CheckTsconfigStrictness(fileSystem, root, filterFiles(inventory, changed.Has))...)
+	reportUnparsablePolyglot(host, root, &skipped, host.Polyglot)
+	host.NoteFlowSkips(skipped)
+	dependenciesChecked := completeScope && len(sourceFiles) > 0 && len(skipped) == 0
+	wholeGraph := constEnums.Len() == len(sourceFiles)
+	skippedRules, partialRules := changedCoverage(host, options, dependenciesChecked, wholeGraph)
+	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: sourceFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
+	attachContextualReasons(fileSystem, root, findings, architecturequalitydata.ArchivedCopies(inventory), groups.Generated, groups.Bundles)
+	return model.SourceScan{
+		SourceCoverage: sourceCoverage(host, model.SourceCoverageInput{
+			Inventory: inventory, JsFiles: targets, OtherSources: polyglotTargets,
+			Edges: edges, PlacementRuleCount: len(policy.Placement), InScope: options.InScope,
+		}),
+		Findings: findings, SkippedFiles: skipped, SkippedRules: skippedRules, PartialRules: partialRules,
+	}, nil
+}
+
+func changedCoverage(host ScanHost, options model.ScanOptions, dependenciesChecked, wholeGraph bool) (skipped, partial []string) {
+	enabled := func(id string) bool { return options.MayEnableRule == nil || options.MayEnableRule(id) }
+	for _, id := range []string{"duplicate-implementation", "unreferenced-file", "unused-dependency", "unused-export"} {
+		if enabled(id) && (id != "unused-dependency" || dependenciesChecked) {
+			skipped = append(skipped, id)
+		}
+	}
+	missed := []string{}
+	if len(skipped) > 0 {
+		missed = append(missed, "rules that need every file ("+strings.Join(skipped, ", ")+")")
+	}
+	if !wholeGraph && enabled("dependency-cycle") {
+		partial = append(partial, "dependency-cycle")
+		missed = append(missed, "dependency cycles that pass through unchanged files")
+	}
+	if len(missed) > 0 {
+		host.NoteOnce("maintainability-changed-cross-file-rules", "Note: the changed-lines maintainability scan skipped "+strings.Join(missed, " and ")+". Run a full scan to include them.")
+	}
+	return skipped, partial
 }

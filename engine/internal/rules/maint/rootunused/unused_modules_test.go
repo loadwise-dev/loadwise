@@ -1,13 +1,13 @@
 package rootunused
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 func readExpected(t *testing.T, name string) string {
@@ -16,7 +16,11 @@ func readExpected(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(text))
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, text); err != nil {
+		t.Fatal(err)
+	}
+	return compact.String()
 }
 
 // The expected JSON in testdata was produced by dist/lib/maintainability/unused/unused-modules.js on the same input.

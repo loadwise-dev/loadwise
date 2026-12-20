@@ -4,25 +4,23 @@ package quality
 import (
 	"encoding/json"
 	"path"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -122,14 +120,14 @@ const maxExtendsDepth = 16
 // unreadableConfig is the panic value standing for an exception of `fs.readFileSync`, caught per config file.
 type unreadableConfig struct{}
 
-func virtualPath(file string) string { return filepath.ToSlash(file) }
+func virtualPath(file string) string { return system.NormalizeSlashes(file) }
 
 // isFile is `fs.statSync(file, { throwIfNoEntry: false })?.isFile()`.
 func isFile(fileSystem vfs.FS, file string) bool { return fileSystem.FileExists(virtualPath(file)) }
 
 // isAbsolutePath is path.isAbsolute: a leading slash counts on Windows too.
 func isAbsolutePath(file string) bool {
-	return strings.HasPrefix(file, "/") || strings.HasPrefix(file, "\\") || filepath.IsAbs(file)
+	return strings.HasPrefix(file, "/") || strings.HasPrefix(file, "\\") || tspath.IsRootedDiskPath(file)
 }
 
 func parseJSONText(fileName string, text string) *ast.SourceFile {
@@ -233,7 +231,7 @@ func extendedConfigPath(context *scanContext, configFile string, parent string) 
 	if !strings.HasPrefix(normalized, ".") && !isAbsolutePath(normalized) {
 		return "", false
 	}
-	target := resolvePath(filepath.Dir(configFile), normalized)
+	target := resolvePath(tspath.GetDirectoryPath(configFile), normalized)
 	if !system.IsPathInside(context.repositoryRoot, target) {
 		return "", false
 	}
@@ -369,21 +367,21 @@ func declaredTypescript(manifest map[string]any) (declared any, found bool) {
 
 // The repository root ends the climb; a workspace package scanned alone takes its TypeScript from there.
 func isClimbEnd(fileSystem vfs.FS, directory string) bool {
-	gitEntry := virtualPath(filepath.Join(directory, ".git"))
-	return filepath.Dir(directory) == directory || fileSystem.FileExists(gitEntry) || fileSystem.DirectoryExists(gitEntry)
+	gitEntry := virtualPath(tspath.CombinePaths(directory, ".git"))
+	return tspath.GetDirectoryPath(directory) == directory || fileSystem.FileExists(gitEntry) || fileSystem.DirectoryExists(gitEntry)
 }
 
 func repositoryRootOf(fileSystem vfs.FS, directory string) string {
 	current := resolvePath("", directory)
 	for !isClimbEnd(fileSystem, current) {
-		current = filepath.Dir(current)
+		current = tspath.GetDirectoryPath(current)
 	}
 	return current
 }
 
 // nearest climbs from directory; read returns ok false where the TS callback returns undefined.
 func nearest[Value any](fileSystem vfs.FS, directory string, read func(folder string) (Value, bool)) (Value, bool) {
-	for current := resolvePath("", directory); ; current = filepath.Dir(current) {
+	for current := resolvePath("", directory); ; current = tspath.GetDirectoryPath(current) {
 		value, ok := read(current)
 		if ok || isClimbEnd(fileSystem, current) {
 			return value, ok
@@ -399,7 +397,7 @@ func typescriptMajor(context *scanContext, directory string) (int, bool) {
 		return cached.major, cached.known
 	}
 	installed, hasInstalled := nearest(context.fileSystem, key, func(folder string) (map[string]any, bool) {
-		manifest := readJson(context.fileSystem, filepath.Join(folder, "node_modules", "typescript", "package.json"))
+		manifest := readJson(context.fileSystem, tspath.CombinePaths(folder, "node_modules", "typescript", "package.json"))
 		return manifest, manifest != nil
 	})
 	var major int
@@ -408,7 +406,7 @@ func typescriptMajor(context *scanContext, directory string) (int, bool) {
 		major, known = versionMajor(installed["version"])
 	} else {
 		declared, found := nearest(context.fileSystem, key, func(folder string) (any, bool) {
-			return declaredTypescript(readJson(context.fileSystem, filepath.Join(folder, "package.json")))
+			return declaredTypescript(readJson(context.fileSystem, tspath.CombinePaths(folder, "package.json")))
 		})
 		if found {
 			major, known = versionMajor(declared)
@@ -421,7 +419,7 @@ func typescriptMajor(context *scanContext, directory string) (int, bool) {
 func strictIsOn(context *scanContext, configFile string) bool {
 	strict := resolvedOption(context, configFile, "strict", 0)
 	if strict == optionAbsent {
-		major, _ := typescriptMajor(context, filepath.Dir(configFile))
+		major, _ := typescriptMajor(context, tspath.GetDirectoryPath(configFile))
 		return major >= strictByDefaultMajor
 	}
 	return strict == optionTrue
@@ -562,7 +560,7 @@ func leavesStrictnessToOthers(context *scanContext, configFile string, config *c
 	}
 	if objectProperty(config.root, "files") != nil ||
 		objectProperty(config.root, "include") != nil ||
-		strings.ToLower(filepath.Base(configFile)) == "tsconfig.json" {
+		strings.ToLower(path.Base(configFile)) == "tsconfig.json" {
 		return false
 	}
 	return extendedConfigs(context)[caseKey(context.fileSystem, configFile)]
@@ -573,7 +571,7 @@ func hasMissingStrictGap(context *scanContext, configFile string, config *config
 	if resolvedOption(context, configFile, "strict", 0) != optionAbsent {
 		return false
 	}
-	major, known := typescriptMajor(context, filepath.Dir(configFile))
+	major, known := typescriptMajor(context, tspath.GetDirectoryPath(configFile))
 	if !known || major >= strictByDefaultMajor {
 		return false
 	}
@@ -640,6 +638,48 @@ func parentReportsOptOut(context *scanContext, configFile string, config *config
 		}
 		return name == "strict" || slices.Contains(loosenedChecks, name) || strictIsOn(context, target)
 	})
+}
+
+func hasStrictnessOverride(options *ast.Node) bool {
+	if options == nil {
+		return false
+	}
+	for _, name := range append([]string{"strict"}, loosenedChecks...) {
+		if objectProperty(options, name) != nil {
+			return true
+		}
+	}
+	for _, check := range strictFamilyEffects {
+		if objectProperty(options, check.name) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// An empty solution does not report its own opt-outs. Only skip past it when the whole
+// chain passes a scanned base's explicit strict:false through unchanged.
+func inheritsReportedSolutionOptOut(context *scanContext, configFile string, config *configSource, depth int) bool {
+	if depth >= maxExtendsDepth || hasStrictnessOverride(config.options) {
+		return false
+	}
+	parent := objectProperty(config.root, "extends")
+	if parent == nil || !ast.IsStringLiteral(parent.Initializer()) {
+		return false
+	}
+	target, ok := extendedConfigPath(context, configFile, parent.Initializer().Text())
+	if !ok || !context.checkedConfigs[caseKey(context.fileSystem, target)] {
+		return false
+	}
+	base := readConfig(context, target)
+	if base == nil {
+		return false
+	}
+	if selectsNoFiles(base) {
+		return inheritsReportedSolutionOptOut(context, target, base, depth+1)
+	}
+	return depth > 0 && objectProperty(base.root, "extends") == nil &&
+		base.options != nil && isFalse(objectProperty(base.options, "strict"))
 }
 
 func strictFamilyProblem(context *scanContext, configFile string, config *configSource) *strictnessProblem {
@@ -737,6 +777,9 @@ func strictnessProblemOf(context *scanContext, configFile string) *strictnessPro
 	if inherited != nil {
 		for _, name := range append([]string{"strict"}, loosenedChecks...) {
 			if resolvedOption(context, configFile, name, 0) == optionFalse && !parentReportsOptOut(context, configFile, config, name) {
+				if inheritsReportedSolutionOptOut(context, configFile, config, 0) {
+					return nil
+				}
 				return disabledProblem(context, configFile, inherited)
 			}
 		}
@@ -777,11 +820,12 @@ func isProductionTsconfig(fileSystem vfs.FS, root string, file string) bool {
 // checkTsconfigGuarded runs checkTsconfig the way the TS wraps it: an unreadable config is not this rule's finding.
 func checkTsconfigGuarded(context *scanContext, file string) (findings []*rule.Finding) {
 	defer func() {
-		if recovered := recover(); recovered != nil {
-			if _, notPorted := recovered.(rule.NotPortedError); notPorted {
-				panic(recovered)
-			}
+		switch failure := recover().(type) {
+		case nil:
+		case unreadableConfig:
 			findings = []*rule.Finding{}
+		default:
+			panic(failure)
 		}
 	}()
 	return checkTsconfig(context, file)
@@ -811,14 +855,4 @@ func CheckTsconfigStrictness(fileSystem vfs.FS, root string, inventory []string)
 		findings = append(findings, checkTsconfigGuarded(context, file)...)
 	}
 	return findings
-}
-
-// StrictnessPreview is strictnessPreview; nil when undefined.
-//
-// It stays in Node: the preview builds a full TypeScript program of the project twice (before and after the edit)
-// and reports `ts.version` and the diagnostic counts of that compiler, which only the bundled TypeScript can give. The
-// Go engine reports the finding; the fix flow asks Node for the preview.
-// TODO(F-scan-program): Node keeps strictnessPreview; nothing to receive.
-func StrictnessPreview(finding *rule.Finding, root string, entry model.LoadedFile) *model.FixResult {
-	panic(rule.NotPorted("R-maint-quality", "StrictnessPreview"))
 }

@@ -5,17 +5,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -66,15 +68,6 @@ const (
 	optionRunnerNodeSuite optionRunnerKind = "node-suite"
 	optionRunnerVitest    optionRunnerKind = "vitest"
 )
-
-// originalChecker stands for `originalProgram(sourceFile).getTypeChecker()` of lib/maintainability/site-fixes/
-// isolated-program.ts, which stays in Node: the checker of the file checked alone. Callers evaluate it on first use
-// only, like the TS (a file that never names an import is settled without building a type checker).
-// TODO(F-scan-program): the isolated single-file program's checker must come from the scan; until then use the
-// *WithChecker entry.
-func originalChecker(sourceFile *ast.SourceFile) *checker.Checker {
-	panic(rule.NotPorted("F-scan-program", "originalProgram"))
-}
 
 // testRunnerScan holds the two per-file WeakMaps of the TS (referencedDeclarations, reassignedContexts) together with the
 // checker of the file; it lives for one entry call, which sees one file.
@@ -811,7 +804,7 @@ func hasFocusedTestOptions(scan *testRunnerScan, node *ast.Node) bool {
 // IsDirectFocusedTestModifier reports a direct `.only` call on a test runner.
 func IsDirectFocusedTestModifier(node *ast.Node) bool {
 	sourceFile := ast.GetSourceFileOfNode(node)
-	return isDirectFocusedTestModifier(newTestRunnerScan(func() *checker.Checker { return originalChecker(sourceFile) }), node)
+	return isDirectFocusedTestModifier(newTestRunnerScan(architecturequalitydata.IsolatedChecker(nil, sourceFile)), node)
 }
 
 func isDirectFocusedTestModifier(scan *testRunnerScan, node *ast.Node) bool {
@@ -851,10 +844,33 @@ func isTestFile(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool
 	return sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file }) != sharedmisc.TestPathNone
 }
 
-func checkFocusedTests(fileSystem vfs.FS, scan *testRunnerScan, sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	if !focusedTestHint.Test(sourceFile.Text()) {
-		return []*rule.Finding{}
+// The hints use literal words bounded by \b. Keep one rune on either side
+// so the same expression checks both boundaries without converting the file
+// to runes for every occurrence of e.g. "only" within "readonly".
+func hasWordHint(text string, pattern *jsre.Regexp, words ...string) bool {
+	for _, word := range words {
+		for offset := 0; offset < len(text); {
+			index := strings.Index(text[offset:], word)
+			if index < 0 {
+				break
+			}
+			start := offset + index
+			offset = start + len(word)
+			_, before := utf8.DecodeLastRuneInString(text[:start])
+			_, after := utf8.DecodeRuneInString(text[offset:])
+			if pattern.Test(text[start-before : offset+after]) {
+				return true
+			}
+		}
 	}
+	return false
+}
+
+func hasFocusedTestHint(text string) bool {
+	return hasWordHint(text, focusedTestHint, "only", "fit", "fdescribe")
+}
+
+func checkFocusedTests(fileSystem vfs.FS, scan *testRunnerScan, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	kind := sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file })
 	isTest := kind == sharedmisc.TestPathTestFile || kind == sharedmisc.TestPathTestDirectory || kind == sharedmisc.TestPathE2E ||
 		sharedmisc.HasTestCaseFileName(file)
@@ -917,10 +933,11 @@ func hasInvalidTestCaseReason(fileSystem vfs.FS, sourceFile *ast.SourceFile, fil
 	return reason != "" && wordCharacter.Test(reason) && isTestFile(fileSystem, sourceFile, file)
 }
 
+func hasWatchedDirective(text string) bool {
+	return strings.Contains(text, "@ts-") && watchedDirective.Test(text)
+}
+
 func checkSuppressionReasons(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	if !watchedDirective.Test(sourceFile.Text()) {
-		return []*rule.Finding{}
-	}
 	findings := []*rule.Finding{}
 	for _, commentRange := range maintanalysis.CommentRangesOf(sourceFile) {
 		directive, hasReason, ok := suppressionReason(sourceFile.Text()[commentRange.Pos():commentRange.End()])
@@ -971,13 +988,14 @@ func hasEnclosingTypeParameters(node *ast.Node) bool {
 	return false
 }
 
+func hasDoubleAssertionHint(text string) bool {
+	return hasWordHint(text, doubleAssertionTypeName, "unknown", "any") &&
+		(strings.Contains(text, "<") || hasWordHint(text, doubleAssertionOpening, "as"))
+}
+
 func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	// Tests cast through `unknown` to build partial mocks, which is the accepted way to do it there.
 	if !typeSafetyHygieneTypescriptFile.Test(file) || e2eTestDirectory.Test(file) || isTestFile(fileSystem, sourceFile, file) {
-		return []*rule.Finding{}
-	}
-	// Only prefilter on the opening token. The AST below checks the complete assertion.
-	if !doubleAssertionOpening.Test(sourceFile.Text()) || !doubleAssertionTypeName.Test(sourceFile.Text()) {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
@@ -1000,16 +1018,23 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 
 // CheckTypeSafetyHygiene reports focused tests, suppression comments without reason, double type assertions and type
 // escape hatches. It reads the file system (test-path probes), so it takes the leading fileSystem parameter.
-//
-// The type checker of the file checked alone (originalProgram in the TS) is not available yet, see originalChecker;
-// CheckTypeSafetyHygieneWithChecker takes it from the caller.
 func CheckTypeSafetyHygiene(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	return CheckTypeSafetyHygieneWithChecker(fileSystem, sourceFile, file, func() *checker.Checker { return originalChecker(sourceFile) })
+	return CheckTypeSafetyHygieneWithChecker(fileSystem, sourceFile, file, architecturequalitydata.IsolatedChecker(fileSystem, sourceFile))
 }
 
 // CheckTypeSafetyHygieneWithChecker is CheckTypeSafetyHygiene with the isolated program's type checker supplied by the
 // caller. isolatedTypeChecker is evaluated on first use, once: a file that needs no symbol never builds one.
 func CheckTypeSafetyHygieneWithChecker(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, isolatedTypeChecker func() *checker.Checker) []*rule.Finding {
+	// Each check has a necessary text hint. Avoid path classification and
+	// project probes for checks that cannot contribute a finding.
+	text := sourceFile.Text()
+	focusedTests := hasFocusedTestHint(text)
+	suppressions := hasWatchedDirective(text)
+	doubleAssertions := hasDoubleAssertionHint(text)
+	escapeHatches := hasEscapeHint(text)
+	if !focusedTests && !suppressions && !doubleAssertions && !escapeHatches {
+		return []*rule.Finding{}
+	}
 	if architecture.IsExcludedSource(file, sourceFile) {
 		return []*rule.Finding{}
 	}
@@ -1020,11 +1045,18 @@ func CheckTypeSafetyHygieneWithChecker(fileSystem vfs.FS, sourceFile *ast.Source
 		}
 		return typeChecker
 	}
-	scan := newTestRunnerScan(once)
 	findings := []*rule.Finding{}
-	findings = append(findings, checkFocusedTests(fileSystem, scan, sourceFile, file)...)
-	findings = append(findings, checkSuppressionReasons(fileSystem, sourceFile, file)...)
-	findings = append(findings, checkDoubleTypeAssertions(fileSystem, once, sourceFile, file)...)
-	findings = append(findings, CheckTypeEscapeHatches(fileSystem, sourceFile, file)...)
+	if focusedTests {
+		findings = append(findings, checkFocusedTests(fileSystem, newTestRunnerScan(once), sourceFile, file)...)
+	}
+	if suppressions {
+		findings = append(findings, checkSuppressionReasons(fileSystem, sourceFile, file)...)
+	}
+	if doubleAssertions {
+		findings = append(findings, checkDoubleTypeAssertions(fileSystem, once, sourceFile, file)...)
+	}
+	if escapeHatches {
+		findings = append(findings, checkEscapeCandidates(fileSystem, sourceFile, file)...)
+	}
 	return findings
 }

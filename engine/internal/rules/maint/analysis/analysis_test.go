@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 const cycleTail = ". Modules in a cycle cannot be loaded, tested or changed independently. Move the code both sides need into a new module that imports neither, or pass the value in as a parameter instead of importing it. A lazy `require()` only hides the cycle."

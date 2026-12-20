@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // The expected values were produced by running the TypeScript functions of lib/maintainability/entry-points on the same

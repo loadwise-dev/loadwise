@@ -4,19 +4,19 @@ package analysismodule
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/rootunused"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -454,42 +454,14 @@ func textReaderPrefixes(
 		if imported.Len() == 0 {
 			return
 		}
-		text, readable := readInside(fileSystem, root, platformJoin(root, file), "Exercise reader")
+		absolute := platformJoin(root, file)
+		text, readable := readInside(fileSystem, root, absolute, "Exercise reader")
 		if !readable || text == "" {
 			return
 		}
-		prefixes = append(prefixes, readsDirectoryAsText(createSourceFile(file, text), directory, imported)...)
+		prefixes = append(prefixes, readsDirectoryAsText(createSourceFile(absolute, text), directory, imported)...)
 	})
 	return prefixes
-}
-
-// manifestIds returns ok=false when the manifest does not parse (undefined in TypeScript); an empty set when it parses
-// but lists nothing.
-func manifestIds(text string) (map[int]bool, bool) {
-	manifest, parsed := parseYamlDocument(text)
-	if !parsed {
-		// A parser error must never count as evidence that an ID is listed.
-		return nil, false
-	}
-	if manifest.kind != yamlMapping {
-		return map[int]bool{}, true
-	}
-	fixes := manifest.get("fixes")
-	if fixes == nil || fixes.kind != yamlSequence {
-		return map[int]bool{}, true
-	}
-	ids := map[int]bool{}
-	for _, fix := range fixes.items {
-		if fix.kind != yamlMapping {
-			continue
-		}
-		identifier, explanation := fix.get("id"), fix.get("explanation")
-		if identifier != nil && identifier.kind == yamlNumber && isSafeInteger(identifier.number) &&
-			explanation != nil && explanation.kind == yamlString {
-			ids[int(identifier.number)] = true
-		}
-	}
-	return ids, true
 }
 
 func alignedExplanations(text string) string {
@@ -600,11 +572,12 @@ func isGlobalPackageLoad(fileSystem vfs.FS, root string, file string, site model
 	if (site.Directory != nil && *site.Directory != "") || !scriptsFolder.Test(file) {
 		return false
 	}
-	text, readable := readInside(fileSystem, root, platformJoin(root, file), "Package loader")
+	absolute := platformJoin(root, file)
+	text, readable := readInside(fileSystem, root, absolute, "Package loader")
 	if !readable || text == "" {
 		return false
 	}
-	source := createSourceFile(file, text)
+	source := createSourceFile(absolute, text)
 	createRequire := nodeImport(source, "node:module", "createRequire", false)
 	pathBinding := nodeImport(source, "node:path", "", false)
 	execSync := nodeImport(source, "node:child_process", "execSync", false)

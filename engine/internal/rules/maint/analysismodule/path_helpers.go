@@ -351,7 +351,7 @@ func platformRelative(from string, to string) string {
 
 func splitSegments(text string) []string {
 	segments := []string{}
-	for _, segment := range strings.Split(text, "/") {
+	for segment := range strings.SplitSeq(text, "/") {
 		if segment != "" {
 			segments = append(segments, segment)
 		}

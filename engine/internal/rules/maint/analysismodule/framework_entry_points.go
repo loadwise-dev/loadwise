@@ -2,8 +2,8 @@
 package analysismodule
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 // Files a framework loads by folder or file name, so no import names them. Each convention applies

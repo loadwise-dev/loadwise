@@ -2,10 +2,10 @@
 package quality
 
 import (
-	"path/filepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // DefaultLimits are the defaults for the size rules; the "maintainability" config section can override each one under
@@ -14,21 +14,14 @@ var DefaultLimits = model.SizeLimits{LargeModuleLines: 600, LargeClassMembers: 3
 
 // resolvePath is path.resolve(root, file): the file as it is when absolute, otherwise below root.
 func resolvePath(root string, file string) string {
-	if filepath.IsAbs(file) {
-		return filepath.Clean(file)
-	}
-	resolved, err := filepath.Abs(filepath.Join(root, file))
-	if err != nil {
-		return filepath.Clean(filepath.Join(root, file))
-	}
-	return resolved
+	return tspath.ResolvePath(root, file)
 }
 
 // ConfiguredLimits builds the per-file limits lookup (file is relative to root).
 func ConfiguredLimits(settings *model.LoadwiseSettings, root string, legacy model.SizeLimits) func(file string) model.AnalysisLimits {
 	base := root
 	if settings.Filename != nil && *settings.Filename != "" {
-		base = filepath.Dir(*settings.Filename)
+		base = tspath.GetDirectoryPath(*settings.Filename)
 	}
 	return func(file string) model.AnalysisLimits {
 		relative := system.RelativePosix(base, resolvePath(root, file))

@@ -2,10 +2,13 @@ package analysismodule
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"testing/fstest"
 
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func TestExportTargetMatcher(test *testing.T) {
@@ -54,15 +57,99 @@ func TestNestEntryPaths(test *testing.T) {
 	}
 }
 
-func TestIsUTF16File(test *testing.T) {
-	if isUTF16File("abc", 3) || isUTF16File("abc", 6) {
-		test.Errorf("UTF-8 with or without a mark is not UTF-16")
+type sourceBytesFS struct {
+	vfs.FS
+	raw []byte
+}
+
+func (fileSystem sourceBytesFS) ReadFileBytes(name string) ([]byte, bool) {
+	return fileSystem.raw, fileSystem.FileExists(name)
+}
+
+func TestReadSourceFilesEncoding(test *testing.T) {
+	for _, sample := range []struct {
+		encoded, text string
+		utf16         bool
+	}{
+		{"abc", "abc", false},
+		{"\xef\xbb\xbfa", "a", false},
+		{"\xff\xfea\x00", "a", true},
+		{"\xfe\xff\x00a", "a", true},
+		{"\xff\xfe\x3d\xd8\x00\xde", "\U0001F600", true},
+	} {
+		raw := []byte(sample.encoded)
+		files := map[string]any{"/proj/source.ts": &fstest.MapFile{Data: raw}}
+		fileSystem := sourceBytesFS{FS: vfstest.FromMap(files, true), raw: raw}
+		entry := ReadSourceFiles(fileSystem, "/proj", []string{"source.ts"})[0]
+		if entry.Text == nil || *entry.Text != sample.text || entry.Size == nil || *entry.Size != len(raw) || entry.UTF16 != sample.utf16 {
+			test.Errorf("read %x: got %+v, want %q, %d bytes, UTF-16 %v", raw, entry, sample.text, len(raw), sample.utf16)
+		}
 	}
-	if !isUTF16File("abc", 8) {
-		test.Errorf("a UTF-16 file is a two byte mark plus two bytes per unit")
+}
+
+func TestCompilerProjectsReadRelativeManifest(t *testing.T) {
+	fileSystem := vfstest.FromMap(map[string]any{
+		"/proj/package.json": &fstest.MapFile{Data: []byte(`{"scripts":{"build":"tsc -p build.json"}}`)},
+	}, true)
+	projects, ok := configuredCompilerProjects(fileSystem, "/proj", []string{"package.json", "build.json"})
+	if !ok || !reflect.DeepEqual(projects, []string{"build.json"}) {
+		t.Fatalf("expected the project's build.json, got %v, ok=%v", projects, ok)
 	}
-	if !isUTF16File("\U0001F600", 6) {
-		test.Errorf("an astral character is two UTF-16 units")
+}
+
+func TestEntryPointPathGuardsMatchExpressions(test *testing.T) {
+	for _, prefix := range []string{
+		"", "/", "src/", "packages/deep/src/", "nested/app/", "App/", "nested/aPP/",
+		"app/nested/", "abc.app/", "jest.setup/tools/", "VITEST.globalsetup/deep/",
+		"tests/.mocharc.json/", "équipe/", "日本/app/", "bad\xff/", "bad\xff/App/",
+	} {
+		for _, name := range []string{
+			"", "main.ts", "library.ts", "root.tsx", "routes.js", "entry.client.ts", "entry.server.jsx",
+			"vite.config.ts", "vitest.browser.config.mts", "jest.config.json", "jest.config.json\n",
+			"webpack.local.config.cjs", ".mocharc.json", ".mocharc.js", ".mocharc.CJS", "karma.config.mjs",
+			"VITE.CONFIG.TS", "config.json", "apprc.ts", "1234567890Seed.ts", "lib.global-setup.ts",
+			"ſervice.story.tsx", "π.entity.ts", "vite\xff.config.ts", "input\xff.ts", "main.ts\r\n",
+		} {
+			file := prefix + name
+			if hasConventionalName(file) != conventionalName.Test(file) {
+				test.Errorf("entry point name differs for %q", file)
+			}
+			if isToolConfig(file) != (configFile.Test(file) || jsonConfigFile.Test(file)) {
+				test.Errorf("tool config classification differs for %q", file)
+			}
+		}
+	}
+}
+
+func TestEntryPointClassificationsMatchOriginalPaths(test *testing.T) {
+	files := []string{
+		"src/app/routes.ts", "src/App/ENTRY.SERVER.tsx", "src/App/library.ts",
+		"packages/tool/jest.setup/other/lib/child.ts", "packages/Vitest.global-setup/a/b/c.ts",
+		"packages/équipe/src/api/thing.entity.ts", "src/lib/other.ts", "src/lib/name.ts",
+		"src/db-migrations-old/api/first.ts", "src/db-migrations-old/api/second.ts",
+		"src/static/unused.js", "src/public/worker.ts", "src/bin/run.js", "entry.ts",
+	}
+	sources := map[string]string{"/proj/package.json": "{}"}
+	for _, file := range files {
+		sources["/proj/"+file] = "export const value = 1;"
+	}
+	fileSystem := vfstest.FromMap(sources, true)
+	entries := createEntryPoints(fileSystem, "/proj", append(slices.Clone(files), "package.json"), files, nil, nil)
+	for pass := 0; pass < 2; pass++ {
+		for _, file := range files {
+			if hasConventionalName(file) != conventionalName.Test(file) {
+				test.Errorf("filename classification differs for %q", file)
+			}
+			tooling := sharedmisc.TestPathKindInProject(fileSystem, "/proj/"+file, nil) != sharedmisc.TestPathNone ||
+				conventionalFolder.Test(file) || conventionalName.Test(file) || file == "entry.ts"
+			if entries.IsToolingFile(file) != (staticAssetFolder.Test(file) || tooling) {
+				test.Errorf("tooling classification differs for %q", file)
+			}
+			if tooling && !entries.IsExecutableEntryPoint(file) {
+				test.Errorf("expected executable tooling for %q", file)
+			}
+		}
+		slices.Reverse(files)
 	}
 }
 
@@ -75,7 +162,7 @@ func TestCreateEntryPoints(test *testing.T) {
 		"/proj/src/empty.ts":      &fstest.MapFile{Data: []byte("// kept on purpose\n")},
 	}, true)
 	files := []string{"package.json", "server/run.ts", "src/empty.ts", "src/index.ts", "src/lib/helper.ts"}
-	entryPoints := createEntryPoints(fileSystem, "/proj", files, []string{"server/run.ts", "src/empty.ts", "src/index.ts", "src/lib/helper.ts"}, nil)
+	entryPoints := createEntryPoints(fileSystem, "/proj", files, []string{"server/run.ts", "src/empty.ts", "src/index.ts", "src/lib/helper.ts"}, nil, nil)
 	for file, want := range map[string]bool{
 		"src/index.ts":      true,
 		"server/run.ts":     true,

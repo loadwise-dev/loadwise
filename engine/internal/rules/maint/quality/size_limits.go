@@ -5,19 +5,20 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/architecturequalitydata"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -25,26 +26,36 @@ var (
 	vendoredScriptFolder = jsre.MustCompile(`(?:^|\/)(?:vendors?|third[-_]party|assets\/private)\/.*\.js$`, "i")
 )
 
-// tokenLines adds the lines a token covers, from its first character to its end.
-func tokenLines(codeLines map[int]bool, sourceFile *ast.SourceFile, start int, end int) {
-	first, _ := tsx.ECMALineAndCharacter(sourceFile, start)
-	last, _ := tsx.ECMALineAndCharacter(sourceFile, end)
+// codeLines is the set of lines that hold a token, indexed by zero-based ECMAScript line.
+type codeLines struct {
+	lineStarts []core.TextPos
+	marked     []bool
+	count      int
+}
+
+// add marks the lines a token covers, from its first character to its end.
+func (lines *codeLines) add(start int, end int) {
+	first := scanner.ComputeLineOfPosition(lines.lineStarts, start)
+	last := scanner.ComputeLineOfPosition(lines.lineStarts, end)
 	for line := first; line <= last; line++ {
-		codeLines[line] = true
+		if !lines.marked[line] {
+			lines.marked[line] = true
+			lines.count++
+		}
 	}
 }
 
 // Lines that hold at least one token, so comments and blank lines are not counted.
 // root is the source file's own node in the TS default.
 func linesOfCode(sourceFile *ast.SourceFile, root *ast.Node) int {
-	codeLines := map[int]bool{}
+	lineStarts := sourceFile.ECMALineMap()
+	codeLines := &codeLines{lineStarts: lineStarts, marked: make([]bool, len(lineStarts))}
 	pending := []*ast.Node{root}
 	tokenScanner := scanner.NewScanner()
 	tokenScanner.SetText(sourceFile.Text())
 	tokenScanner.SetLanguageVariant(sourceFile.LanguageVariant)
 	// gapTokens is addSyntheticNodes of getChildren: the tokens between pos and end, which the parser keeps no node for.
-	var gapTokens func(position int, end int) []tokenSpan
-	gapTokens = func(position int, end int) []tokenSpan {
+	gapTokens := func(position int, end int) []tokenSpan {
 		var tokens []tokenSpan
 		tokenScanner.ResetPos(position)
 		for position < end {
@@ -67,7 +78,7 @@ func linesOfCode(sourceFile *ast.SourceFile, root *ast.Node) int {
 			continue
 		}
 		if node.Kind <= ast.KindLastToken {
-			tokenLines(codeLines, sourceFile, tsx.Start(sourceFile, node), node.End())
+			codeLines.add(tsx.Start(sourceFile, node), node.End())
 			continue
 		}
 		// Collect the children in order, then push them reversed so the walk keeps the source order of the TS stack.
@@ -87,13 +98,13 @@ func linesOfCode(sourceFile *ast.SourceFile, root *ast.Node) int {
 		// A node of a kind that has children but none present (an empty block) still holds its tokens.
 		for _, child := range children {
 			if child.isToken {
-				tokenLines(codeLines, sourceFile, child.token.start, child.token.end)
+				codeLines.add(child.token.start, child.token.end)
 			} else {
 				pending = append(pending, child.node)
 			}
 		}
 	}
-	return len(codeLines)
+	return codeLines.count
 }
 
 type tokenSpan struct{ start, end int }
@@ -268,6 +279,104 @@ func callerSuppliedParameters(node *ast.Node) []*ast.Node {
 	return parameters
 }
 
+// A spread or computed key can replace any of the fields that identify a provider.
+func nestFields(object *ast.Node) map[string]*ast.Node {
+	if !ast.IsObjectLiteralExpression(object) {
+		return nil
+	}
+	fields := make(map[string]*ast.Node, len(object.Properties()))
+	for _, property := range object.Properties() {
+		if !ast.IsPropertyAssignment(property) {
+			return nil
+		}
+		name := property.Name()
+		if !(ast.IsIdentifier(name) || ast.IsStringLiteral(name)) || fields[name.Text()] != nil {
+			return nil
+		}
+		fields[name.Text()] = property.Initializer()
+	}
+	return fields
+}
+
+func isNestModuleMetadata(source *ast.SourceFile, metadata *ast.Node) bool {
+	call := metadata.Parent
+	if !ast.IsCallExpression(call) || call.AsCallExpression().QuestionDotToken != nil ||
+		!ast.IsIdentifier(call.Expression()) || !ast.IsDecorator(call.Parent) {
+		return false
+	}
+	if arguments := tsx.Arguments(call); len(arguments) != 1 || arguments[0] != metadata {
+		return false
+	}
+	// A nested class could see a local binding shadowing the imported decorator.
+	declaration := call.Parent.Parent
+	local := call.Expression().Text()
+	if !ast.IsClassDeclaration(declaration) || declaration.Parent != source.AsNode() ||
+		(declaration.Name() != nil && declaration.Name().Text() == local) {
+		return false
+	}
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteral(statement.ModuleSpecifier()) ||
+			statement.ModuleSpecifier().Text() != "@nestjs/common" {
+			continue
+		}
+		clause := statement.ImportClause()
+		if clause == nil || clause.IsTypeOnly() {
+			continue
+		}
+		named := clause.AsImportClause().NamedBindings
+		if named == nil || !ast.IsNamedImports(named) {
+			continue
+		}
+		for _, item := range named.Elements() {
+			if !item.IsTypeOnly() && item.Name().Text() == local && item.PropertyNameOrName().Text() == "Module" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isNestToken(token *ast.Node) bool {
+	return token != nil && (ast.IsStringLiteral(token) || (ast.IsIdentifier(token) && token.Text() != "undefined"))
+}
+
+// Nest calls a factory with one positional argument for each entry in its inject array.
+func isInjectedFactory(source *ast.SourceFile, node *ast.Node) bool {
+	if !(ast.IsArrowFunction(node) || ast.IsFunctionExpression(node)) || !ast.IsPropertyAssignment(node.Parent) {
+		return false
+	}
+	provider := node.Parent.Parent
+	providers := provider.Parent
+	if !ast.IsArrayLiteralExpression(providers) || !ast.IsPropertyAssignment(providers.Parent) {
+		return false
+	}
+	fields := nestFields(provider)
+	if fields["useFactory"] != node || !isNestToken(fields["provide"]) ||
+		fields["useClass"] != nil || fields["useValue"] != nil || fields["useExisting"] != nil {
+		return false
+	}
+	for _, entry := range providers.Elements() {
+		if ast.IsSpreadElement(entry) || ast.IsOmittedExpression(entry) {
+			return false
+		}
+	}
+	inject := fields["inject"]
+	parameters := tsx.Parameters(node)
+	if inject == nil || !ast.IsArrayLiteralExpression(inject) || len(inject.Elements()) != len(parameters) {
+		return false
+	}
+	for index, parameter := range parameters {
+		info := parameter.AsParameterDeclaration()
+		if !isNestToken(inject.Elements()[index]) || !ast.IsIdentifier(parameter.Name()) || parameter.Name().Text() == "this" ||
+			info.Initializer != nil || info.DotDotDotToken != nil || info.QuestionToken != nil ||
+			len(parameter.Decorators()) != 0 || len(modifiersOf(parameter)) != 0 {
+			return false
+		}
+	}
+	metadata := providers.Parent.Parent
+	return nestFields(metadata)["providers"] == providers && isNestModuleMetadata(source, metadata)
+}
+
 // False when a parameter is not a plain injected property, so the class keeps other state.
 func collectInjectedNames(constructor *ast.Node, injected map[string]bool) bool {
 	for _, parameter := range tsx.Parameters(constructor) {
@@ -393,7 +502,7 @@ func CheckSizeLimits(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string,
 			return
 		}
 		count := len(callerSuppliedParameters(node))
-		if count > limitValues.LongParameterCount {
+		if count > limitValues.LongParameterCount && !isInjectedFactory(sourceFile, node) {
 			report(
 				architecturequalitydata.FunctionAnchor(node, tsx.Parent(node)),
 				"long-parameter-list",

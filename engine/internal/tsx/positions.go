@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
 // Start is node.getStart(sourceFile): the offset of the node's first token, after leading trivia.
@@ -60,8 +60,12 @@ func LineIndex(starts []int, position int) int {
 // ECMALine is sourceFile.getLineAndCharacterOfPosition(position).line: zero-based, with TypeScript's line breaks
 // (\n, \r\n, a lone \r, U+2028 and U+2029).
 func ECMALine(file *ast.SourceFile, position int) int {
-	line, _ := scanner.GetECMALineAndUTF16CharacterOfPosition(file, position)
-	return line
+	if position < 0 || position > len(file.Text()) {
+		// Out of range: keep the panic the line-and-character lookup raises.
+		line, _ := scanner.GetECMALineAndUTF16CharacterOfPosition(file, position)
+		return line
+	}
+	return scanner.GetECMALineOfPosition(file, position)
 }
 
 // ECMALineAndCharacter is sourceFile.getLineAndCharacterOfPosition(position), both zero-based, the character in
@@ -75,6 +79,11 @@ func ECMALineAndCharacter(file *ast.SourceFile, position int) (line int, charact
 func UTF16Len(text string) int {
 	length := 0
 	for index := 0; index < len(text); {
+		if text[index] < utf8.RuneSelf {
+			length++
+			index++
+			continue
+		}
 		character, size := utf8.DecodeRuneInString(text[index:])
 		index += size
 		if character >= 0x10000 {
@@ -99,6 +108,11 @@ func ByteOffset(text string, utf16Offset int) int {
 		if units >= utf16Offset {
 			return index
 		}
+		if text[index] < utf8.RuneSelf {
+			units++
+			index++
+			continue
+		}
 		character, size := utf8.DecodeRuneInString(text[index:])
 		if character >= 0x10000 {
 			units += 2
@@ -116,6 +130,14 @@ func ByteOffset(text string, utf16Offset int) int {
 // Slice is text.slice(start, end) with JavaScript offsets; negative offsets count from the end, as in JavaScript.
 // Pass end < 0 only for a real negative index; use SliceFrom for `text.slice(start)`.
 func Slice(text string, start int, end int) string {
+	if start >= 0 && end >= 0 {
+		// Offsets past the end map to len(text), as clamping to the length would. Both are measured from the start
+		// of the text: an offset inside a surrogate pair maps to that character's start.
+		if start >= end {
+			return ""
+		}
+		return text[ByteOffset(text, start):ByteOffset(text, end)]
+	}
 	length := UTF16Len(text)
 	clamp := func(offset int) int {
 		if offset < 0 {
@@ -132,5 +154,8 @@ func Slice(text string, start int, end int) string {
 
 // SliceFrom is text.slice(start).
 func SliceFrom(text string, start int) string {
+	if start >= 0 {
+		return text[ByteOffset(text, start):]
+	}
 	return Slice(text, start, UTF16Len(text))
 }

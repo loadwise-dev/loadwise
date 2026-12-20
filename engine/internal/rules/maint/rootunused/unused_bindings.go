@@ -4,17 +4,17 @@ package rootunused
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // ImportBinding is one name an import declaration brings into the file; Anchor is the node a fix removes.
@@ -26,11 +26,12 @@ type ImportBinding struct {
 	Declaration *ast.Node
 }
 
-// fileFacts is what one pass over the tree learns. Counting every identifier of a name, whatever it refers to,
-// can only over-count uses, so a name seen once is certainly unused. A name seen more often is
-// unused only when every other occurrence provably names something else.
+// Local declarations only need to know whether a second non-property occurrence
+// exists. Imports also need the nodes to check whether a local shadows a reference.
 type fileFacts struct {
-	identifiers          map[string][]*ast.Node
+	occurrences          map[string]int
+	imports              []ImportBinding
+	importReferences     map[string][]*ast.Node
 	variableDeclarations []*ast.Node
 	functionDeclarations []*ast.Node
 	hasJsx               bool
@@ -69,17 +70,34 @@ func jsDocBlocksOf(text string) string {
 
 func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 	facts := &fileFacts{
-		identifiers:       map[string][]*ast.Node{},
+		occurrences:       make(map[string]int, len(sourceFile.Identifiers)),
+		imports:           make([]ImportBinding, 0, len(sourceFile.Imports())),
 		jsDocText:         jsDocBlocksOf(sourceFile.Text()),
 		hoistedVarsByBody: map[*ast.Node]map[string]bool{},
+	}
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if ast.IsImportDeclaration(statement) {
+			facts.imports = appendImportBindings(facts.imports, statement)
+		}
+	}
+	facts.importReferences = make(map[string][]*ast.Node, len(facts.imports))
+	for _, binding := range facts.imports {
+		facts.importReferences[binding.Name] = nil
 	}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		switch {
 		case ast.IsIdentifier(node):
-			facts.identifiers[node.Text()] = append(facts.identifiers[node.Text()], node)
+			name := node.Text()
 			// Direct eval and `with` can read any local by name.
-			if node.Text() == "eval" {
+			if name == "eval" {
 				facts.hasDynamicScope = true
+			}
+			if namesMember(node) {
+				return
+			}
+			facts.occurrences[name]++
+			if references, imported := facts.importReferences[name]; imported {
+				facts.importReferences[name] = append(references, node)
 			}
 		case ast.IsVariableDeclaration(node):
 			facts.variableDeclarations = append(facts.variableDeclarations, node)
@@ -102,10 +120,6 @@ func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 // not hold a package-level cache.
 func factsOf(sourceFile *ast.SourceFile) *fileFacts {
 	return gatherFacts(sourceFile)
-}
-
-func occurrencesOf(facts *fileFacts, name string) []*ast.Node {
-	return facts.identifiers[name]
 }
 
 // namesMember: `order.total`, `{ total: 1 }`, `{ total: sum } = order`, `Ns.Total`, `<Row total={1} />` and member
@@ -232,7 +246,7 @@ func scopeDeclares(facts *fileFacts, scope *ast.Node, text string, via *ast.Node
 		return false
 	}
 	if ast.IsClassStaticBlockDeclaration(scope) {
-		return hoistedVarNames(facts, scope.Body())[text]
+		return hoistedVarNames(facts, scope.AsClassStaticBlockDeclaration().Body)[text]
 	}
 	if ast.IsClassExpression(scope) {
 		name := scope.Name()
@@ -335,7 +349,7 @@ func shadowedTypeReference(identifier *ast.Node) bool {
 
 // readsImport: value parameters do not hide type references. Generic parameters do.
 func readsImport(facts *fileFacts, occurrence *ast.Node) bool {
-	if namesMember(occurrence) || declaresBinding(occurrence) {
+	if declaresBinding(occurrence) {
 		return false
 	}
 	parent := tsx.Parent(occurrence)
@@ -398,11 +412,14 @@ func isWordOrDollarByte(character byte) bool {
 
 // ImportBindingsOf is importBindingsOf.
 func ImportBindingsOf(declaration *ast.Node) []ImportBinding {
+	return appendImportBindings([]ImportBinding{}, declaration)
+}
+
+func appendImportBindings(bindings []ImportBinding, declaration *ast.Node) []ImportBinding {
 	clause := declaration.AsImportDeclaration().ImportClause
 	if clause == nil {
-		return []ImportBinding{}
+		return bindings
 	}
-	bindings := []ImportBinding{}
 	if name := clause.Name(); name != nil {
 		bindings = append(bindings, ImportBinding{Name: name.Text(), Identifier: name, Anchor: name, Declaration: declaration})
 	}
@@ -418,8 +435,8 @@ func ImportBindingsOf(declaration *ast.Node) []ImportBinding {
 	return bindings
 }
 
-func skippedSource(sourceFile *ast.SourceFile, file string) bool {
-	return analysis.GeneratedSource(sourceFile, file) ||
+func skippedSource(sourceFile *ast.SourceFile, file string, generated bool) bool {
+	return generated ||
 		sharedmisc.IsVendoredMinified(file) ||
 		maintanalysis.IsVendoredOrSamplePath(file) ||
 		maintanalysis.IsBundledLibrary(sourceFile)
@@ -437,27 +454,18 @@ func unusedImportBindings(sourceFile *ast.SourceFile, options *core.CompilerOpti
 		keptByJsx = maintanalysis.JsxFactoryNames(sourceFile, options, known.hasJsxFragment)
 	}
 	unused := []ImportBinding{}
-	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
-		if !ast.IsImportDeclaration(statement) {
+	for _, binding := range known.imports {
+		if keptByJsx != nil && keptByJsx.Has(binding.Name) {
 			continue
 		}
-		for _, binding := range ImportBindingsOf(statement) {
-			if keptByJsx != nil && keptByJsx.Has(binding.Name) {
-				continue
+		read := false
+		for _, occurrence := range known.importReferences[binding.Name] {
+			if occurrence != binding.Identifier && readsImport(known, occurrence) {
+				read = true
+				break
 			}
-			read := false
-			for _, occurrence := range occurrencesOf(known, binding.Name) {
-				if occurrence != binding.Identifier && readsImport(known, occurrence) {
-					read = true
-					break
-				}
-			}
-			if read {
-				continue
-			}
-			if mentionedInJsDoc(known, binding.Name) {
-				continue
-			}
+		}
+		if !read && !mentionedInJsDoc(known, binding.Name) {
 			unused = append(unused, binding)
 		}
 	}
@@ -533,15 +541,7 @@ func unusedLocalFindings(sourceFile *ast.SourceFile, file string, facts *fileFac
 		if identifier == nil {
 			continue
 		}
-		// Without scope analysis, any other occurrence that is not a property name may read this local.
-		read := false
-		for _, occurrence := range occurrencesOf(facts, identifier.Text()) {
-			if occurrence != identifier && !namesMember(occurrence) {
-				read = true
-				break
-			}
-		}
-		if read {
+		if facts.occurrences[identifier.Text()] > 1 {
 			continue
 		}
 		name := identifier.Text()
@@ -581,14 +581,7 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 		if name == nil || strings.HasPrefix(name.Text(), "_") {
 			continue
 		}
-		referenced := false
-		for _, occurrence := range occurrencesOf(facts, name.Text()) {
-			if occurrence != name && !namesMember(occurrence) {
-				referenced = true
-				break
-			}
-		}
-		if referenced {
+		if facts.occurrences[name.Text()] > 1 {
 			continue
 		}
 		if (jsxFactories != nil && jsxFactories.Has(name.Text())) ||
@@ -617,7 +610,15 @@ func unusedImportFindings(sourceFile *ast.SourceFile, file string, options *core
 // TypeScript reports unused bindings itself under `noUnusedLocals`, so reporting them here would
 // duplicate its diagnostics.
 func CheckUnusedBindings(sourceFile *ast.SourceFile, file string, options *core.CompilerOptions) []*rule.Finding {
-	if (options != nil && options.NoUnusedLocals == core.TSTrue) || sourceFile.IsDeclarationFile || skippedSource(sourceFile, file) {
+	if (options != nil && options.NoUnusedLocals == core.TSTrue) || sourceFile.IsDeclarationFile {
+		return []*rule.Finding{}
+	}
+	return CheckUnusedBindingsOf(sourceFile, file, options, analysis.GeneratedSource(sourceFile, file))
+}
+
+// CheckUnusedBindingsOf is CheckUnusedBindings for a caller that already knows analysis.GeneratedSource of the file.
+func CheckUnusedBindingsOf(sourceFile *ast.SourceFile, file string, options *core.CompilerOptions, generated bool) []*rule.Finding {
+	if (options != nil && options.NoUnusedLocals == core.TSTrue) || sourceFile.IsDeclarationFile || skippedSource(sourceFile, file, generated) {
 		return []*rule.Finding{}
 	}
 	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_UNUSED_RULES, false)

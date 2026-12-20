@@ -5,8 +5,8 @@ package analysis
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // nodeBuiltinModules are the names `isBuiltin` of node:module accepts without a `node:` prefix (the runtime's
@@ -19,7 +19,7 @@ var nodePrefixOnlyBuiltinModules = namesOf(`ffi sea sqlite test test/reporters`)
 // namesOf is the set of the space-separated names; the sets are only read.
 func namesOf(names string) map[string]bool {
 	set := map[string]bool{}
-	for _, name := range strings.Fields(names) {
+	for name := range strings.FieldsSeq(names) {
 		set[name] = true
 	}
 	return set

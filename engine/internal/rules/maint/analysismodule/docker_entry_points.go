@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 var (
@@ -167,7 +167,7 @@ func dockerNodeEntry(text *string, contextDirectory string, known *jskit.Set[str
 
 // containsSegment is `value.split('/').includes(segment)`.
 func containsSegment(value string, segment string) bool {
-	for _, part := range strings.Split(value, "/") {
+	for part := range strings.SplitSeq(value, "/") {
 		if part == segment {
 			return true
 		}

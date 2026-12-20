@@ -3,16 +3,35 @@ package analysis
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/stringutil"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func BenchmarkExtractImplementations(benchmark *testing.B) {
+	source, err := os.ReadFile("testdata/duplicates_source.ts.txt")
+	if err != nil {
+		benchmark.Fatal(err)
+	}
+	file := parseSource(string(source))
+	fileSystem := vfstest.FromMap(map[string]string{file.FileName(): file.Text()}, true)
+	generated := false
+	benchmark.ReportAllocs()
+	for benchmark.Loop() {
+		ExtractImplementations(fileSystem, file, "src/src.ts", &generated, nil)
+	}
+}
 
 func parseSource(source string) *ast.SourceFile {
 	const fileName = "/duplicates.ts"
@@ -21,11 +40,52 @@ func parseSource(source string) *ast.SourceFile {
 
 func keyOfFirstFunction(t *testing.T, source string) string {
 	file := parseSource(source)
-	key, ok := canonicalKey(file.Statements.Nodes[0], file, false)
+	key, ok := newKeyEncoder(file, false).canonicalKey(file.Statements.Nodes[0])
 	if !ok {
 		t.Fatalf("no key for %s", source)
 	}
 	return key
+}
+
+// The TypeScript 6.0.3 canonicalKey oracle includes list boundaries and hashes UTF-16 code units.
+func TestCanonicalKeyMatchesTypeScript(t *testing.T) {
+	const loneHighSurrogate = 0xd800
+	cases := []struct{ source, key string }{
+		{`function f(a) { return f(a, g()); }`, "mU2Iy4QTP6jIBp7AX/JUJochC4ErY1nirDVOPOyZUL0="},
+		{`function f() { return "` + stringutil.EncodeJSStringRune(loneHighSurrogate) + `"; }`, "NIhWhUuMudhmI/QZlYkDCF0Qcs/noMLN8EC4FQc68pE="},
+	}
+	for _, test := range cases {
+		if key := keyOfFirstFunction(t, test.source); key != test.key {
+			t.Errorf("canonicalKey(%q) = %s, want %s", test.source, key, test.key)
+		}
+	}
+}
+
+func TestCanonicalKeyVisitorMatchesFreshNavigation(test *testing.T) {
+	const filename = "/example.tsx"
+	const text = `/** café */
+export class Widget<T> {
+  /** render a row */
+  public async render(value: T, ...rest: number[]) {
+    const label = /[x]/g.test("日本") ? "😀" : "x";
+    return <div title={label}>{call(/* empty */)}{value ?? rest[0]}</div>;
+  }
+}`
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: filename, Path: filename}, text, core.ScriptKindTSX)
+	reused := keyEncoder{file: source, scanner: scanner.NewScanner()}
+	reused.scanner.SetText(text)
+	tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {
+		if node.Kind <= ast.KindLastToken {
+			return
+		}
+		fresh := keyEncoder{file: source, scanner: scanner.NewScanner(), position: node.Pos()}
+		fresh.scanner.SetText(text)
+		astnav.VisitEachChildAndJSDoc(node, source, fresh.visitChild, fresh.visitList)
+		want := fresh.gapTokens(fresh.children, fresh.position, node.End())
+		if !slices.Equal(reused.childrenWithTokens(node), want) {
+			test.Errorf("children for %v at %d differ from fresh navigation", node.Kind, node.Pos())
+		}
+	})
 }
 
 func TestCanonicalKeyEquivalence(t *testing.T) {
@@ -59,6 +119,22 @@ func TestCanonicalKeyEquivalence(t *testing.T) {
 	}
 }
 
+func TestStandaloneCopyPrefilterMatchesDirectoryExpression(test *testing.T) {
+	for _, folder := range []string{
+		"", "src", "samples", "Sample", "EXAMPLE", "examples", "fixture", "__fixtures__",
+		"INTEGRATION", "migration", "Migrations", "seed", "seeds", "seeder", "seEders",
+		"tenant-seed", "db-fixture-seeders", "pre-seed-extra", "fixture-utils", "V1.2_3-4",
+		"2-34", "3_2", "2.3.4", "v2", "9-service", "not-a-release", "préparation",
+		"équipe/fixtures", "日本/01.2", "ſeed", "ſamples", "١.٢", "\xff", "bad\xff/MIGRATIONS",
+	} {
+		for _, file := range []string{folder, folder + "/", folder + "/index.ts", "src/" + folder + "/nested/seed.ts", folder + "/\xff.ts"} {
+			if isStandaloneCopyPath(file) != standaloneCopyDirectory.Test(file) {
+				test.Errorf("standalone copy classification differs for %q", file)
+			}
+		}
+	}
+}
+
 func TestMinifiedText(t *testing.T) {
 	if !minifiedText(strings.Repeat("a=1;", 600)) {
 		t.Error("a long line of statements is minified")
@@ -70,11 +146,30 @@ func TestMinifiedText(t *testing.T) {
 
 func TestGeneratedComment(t *testing.T) {
 	for text, want := range map[string]bool{
-		"// @generated":                           true,
-		"/* This file was auto-generated */":      true,
-		"// Code generated by tool. DO NOT EDIT.": true,
-		"// generated from x\n// do not edit":     false,
-		"// a regular comment":                    false,
+		"// @generated":                                                                     true,
+		"/* This file was auto-generated */":                                                true,
+		"// Code generated by tool. DO NOT EDIT.":                                           true,
+		"// generated from x\n// do not edit":                                               false,
+		"// a regular comment":                                                              false,
+		"// Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT":                true,
+		"/* Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT */":             true,
+		"/*\n * Generated from grammar/Expr.g4 by ANTLR 4.13.1\n */":                        true,
+		"// Generated from src\\grammar\\TSQLLexer.g4 by ANTLR 4.9":                         true,
+		"// Generated from user input":                                                      false,
+		"// Generated from src/grammar/TSQLLexer.g4":                                        false,
+		"// Generated from src/grammar/TSQLLexer.g4\n// by ANTLR 4.9.0-SNAPSHOT":            false,
+		"// Generated from src/grammar/TSQLLexer.ts by ANTLR 4.9.0-SNAPSHOT":                false,
+		"// Generated from src/grammar/TSQLLexer.g4.txt by ANTLR 4.9.0-SNAPSHOT":            false,
+		"// Generated from .g4 by ANTLR 4.9.0-SNAPSHOT":                                     false,
+		"// Generated from src/grammar/TSQLLexer.g4 by UnknownTool 4.9.0-SNAPSHOT":          false,
+		"// Generated from src/grammar/TSQLLexer.g4 by ANTLR":                               false,
+		"// Generated from src/grammar/TSQLLexer.g4 by ANTLR dev":                           false,
+		"// Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-":                        false,
+		"// Example: Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT":       false,
+		"// Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT (example)":      false,
+		"const s = \"// Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT\";": false,
+		"// \"// Generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT\"":         false,
+		"// This file was generated from src/grammar/TSQLLexer.g4 by ANTLR 4.9.0-SNAPSHOT":  false,
 	} {
 		if got := generatedComment.Test(text); got != want && text != "// generated from x\n// do not edit" {
 			t.Errorf("%q: got %v, want %v", text, got, want)
@@ -141,6 +236,70 @@ func TestExtractImplementationsMatchesTypeScript(t *testing.T) {
 	}
 	if GeneratedSource(file, "src/src.ts") {
 		t.Error("source is not generated")
+	}
+}
+
+func TestDuplicateKeysIgnoreJSDocButKeepTypeScriptSyntax(test *testing.T) {
+	const source = `function selectItems(request) {
+		const filter = (request.filter);
+		if (filter) {
+			request.items = request.items.filter(item => {
+				return item.active && item.matches(filter);
+			});
+		}
+		return request.items;
+	}`
+	key := func(filename, text string, kind core.ScriptKind) string {
+		test.Helper()
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: filename, Path: tspath.Path(filename)}, text, kind)
+		fileSystem := vfstest.FromMap(map[string]string{filename: text}, true)
+		extracted := ExtractImplementations(fileSystem, file, filename, nil, nil)
+		if extracted == nil || len(extracted.Implementations) != 1 {
+			test.Fatalf("expected one implementation for %s", text)
+		}
+		return extracted.Implementations[0].Key
+	}
+	const javascript = "/project/select.js"
+	plain := key(javascript, source, core.ScriptKindJS)
+	for _, documented := range []string{
+		"/** @param {Object} request */\n" + source,
+		"/** @param {Object} [request] */\n" + source,
+		strings.Replace(source, "(request.filter)", "/** @type {string} */ (request.filter)", 1),
+	} {
+		if key(javascript, documented, core.ScriptKindJS) != plain {
+			test.Errorf("JSDoc changed the key for %s", documented)
+		}
+	}
+	for _, typed := range []string{
+		strings.Replace(source, "(request)", "(request: Request)", 1),
+		strings.Replace(source, "(request.filter)", "(request.filter as string)", 1),
+	} {
+		if key("/project/select.ts", typed, core.ScriptKindTS) == plain {
+			test.Errorf("lost explicit TypeScript syntax in %s", typed)
+		}
+	}
+}
+
+func TestExtractImplementationsAfterOversizedKey(test *testing.T) {
+	const implementation = `function process(value) {
+		const item = normalize(value);
+		if (!item) return 0;
+		return calculate(item) + calculate(item) + calculate(item);
+	}`
+	oversized := strings.Replace(implementation, "normalize(value)", `"`+strings.Repeat("x", maximumKeyLength+1)+`"`, 1)
+	text := strings.Join([]string{implementation, oversized, implementation}, "\n")
+	file := parseSource(text)
+	fileSystem := vfstest.FromMap(map[string]string{file.FileName(): text}, true)
+	minimumBodyNodes := 0
+	extracted := ExtractImplementations(fileSystem, file, "src/process.ts", nil, &minimumBodyNodes)
+	if extracted == nil {
+		test.Fatal("source skipped")
+	}
+	if count := len(extracted.Implementations); count != 2 {
+		test.Fatalf("got %d implementations, want the two surrounding the oversized function", count)
+	}
+	if extracted.Implementations[0].Key != extracted.Implementations[1].Key {
+		test.Error("an oversized function changed the next implementation's key")
 	}
 }
 

@@ -6,41 +6,33 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/architecturequalitydata"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/quality"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/rootunused"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/quality"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The TypeScript reads up to READ_CONCURRENCY files at once; the result order is the order of the files either way,
-// so the port reads them one after the other.
+const (
+	utf8Mark              = "\uFEFF"
+	utf16LittleEndianMark = "\xff\xfe"
+	utf16BigEndianMark    = "\xfe\xff"
+)
 
-// utf8ByteOrderMarkLength is the three bytes the virtual file system drops from the start of a UTF-8 file.
-const utf8ByteOrderMarkLength = 3
+// UnreadableSource identifies a source file that disappeared or became unreadable after inventory.
+type UnreadableSource string
 
-// utf16ByteOrderMarkLength is the two bytes the virtual file system drops from the start of a UTF-16 file.
-const utf16ByteOrderMarkLength = 2
-
-// isUTF16File reports whether the bytes behind text were UTF-16. The virtual file system returns decoded text only
-// (it decodes a UTF-16 byte order mark and drops a UTF-8 one), so the file's byte size tells: UTF-8 is as long as the
-// text, or three bytes longer with a byte order mark; UTF-16 is two bytes of mark and two bytes per code unit.
-// DEVIATION: a four byte file that is either a UTF-8 mark and one ASCII letter or a UTF-16 mark and one letter reads
-// as UTF-8.
-func isUTF16File(text string, size int) bool {
-	if size == len(text) || size == len(text)+utf8ByteOrderMarkLength {
-		return false
-	}
-	return size == utf16ByteOrderMarkLength+2*jskit.Length(text)
+func (file UnreadableSource) Error() string {
+	return "Unable to read source: " + string(file)
 }
 
 // continuesUTF8 reports whether candidate lies in the continuation range lower to upper.
@@ -108,28 +100,35 @@ func decodeUTF8Lossily(text string) string {
 	return decoded.String()
 }
 
-// ReadSourceFiles reads every file under root. TypeScript runs the reads concurrently on a worker pool; the result
-// order is the order of files. It reads the file system, so it takes the leading fileSystem parameter.
-// Synchronous opens are slow on Windows; overlapping them hides most of that latency.
+// ReadSourceFiles returns one entry per input, including files that could not be read.
 func ReadSourceFiles(fileSystem vfs.FS, root string, files []string) []model.SourceRead {
 	entries := make([]model.SourceRead, len(files))
 	for index, file := range files {
-		filename := platformJoin(root, file)
-		info := fileSystem.Stat(filename)
-		contents, readable := fileSystem.ReadFile(filename)
-		if info == nil || !info.Mode().IsRegular() || !readable {
-			entries[index] = model.SourceRead{}
-			continue
-		}
-		size := int(info.Size())
-		// ts.sys.readFile owns UTF-16 detection; keep its decoding for those rare files.
-		utf16 := isUTF16File(contents, size)
-		// The virtual file system has already dropped one byte order mark, which the TypeScript's
-		// replace(/^\uFEFF/, '') does too.
-		text := decodeUTF8Lossily(contents)
-		entries[index] = model.SourceRead{Text: &text, Size: &size, UTF16: utf16}
+		entries[index] = readSourceFile(fileSystem, platformJoin(root, file))
 	}
 	return entries
+}
+
+func readSourceFile(fileSystem vfs.FS, filename string) model.SourceRead {
+	// Reading first lets the engine's file system answer the stat from the read.
+	contents, readable := rule.ReadFileBytes(fileSystem, filename)
+	info := fileSystem.Stat(filename)
+	if info == nil || !info.Mode().IsRegular() || !readable {
+		return model.SourceRead{}
+	}
+	size := len(contents)
+	text := string(contents)
+	// The compiler decodes UTF-16, but only the original byte order mark identifies it reliably.
+	utf16 := strings.HasPrefix(text, utf16LittleEndianMark) || strings.HasPrefix(text, utf16BigEndianMark)
+	if utf16 {
+		text, readable = fileSystem.ReadFile(filename)
+		if !readable {
+			return model.SourceRead{}
+		}
+	} else {
+		text = decodeUTF8Lossily(strings.TrimPrefix(text, utf8Mark))
+	}
+	return model.SourceRead{Text: &text, Size: &size, UTF16: utf16}
 }
 
 // optionsOf is `resolve.optionsFor(filename)`: nil when the resolver has no per-file options.
@@ -149,9 +148,23 @@ func optionsOf(resolve model.ModuleResolver, filename string) *core.CompilerOpti
 // DEVIATION: the skeleton had no leading fileSystem parameter; the functions called below read the file system
 // (test-path probes, package files, tsconfig), so the playbook's rule adds it.
 func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, resolve model.ModuleResolver, options model.AnalysisOptions) (*model.UnparsableSource, *model.AnalyzedSource) {
-	dataAccess, limits := options.DataAccess, options.Limits
+	parsed := parseSource(fileSystem, root, file, text, options)
+	return parsed.finish(fileSystem, file, resolve, options)
+}
+
+// A worker hands the tree and its lazy checker to the scan owner together.
+// Only a cold parallel scan computes facts before the resolver runs.
+type parsedSource struct {
+	source          *ast.SourceFile
+	isolatedChecker func() *checker.Checker
+	disk            model.DiskFacts
+	parseErrors     []model.UnparsedError
+	precomputed     *model.FileFacts
+}
+
+func parseSource(fileSystem vfs.FS, root, file string, text *string, options model.AnalysisOptions) parsedSource {
 	if text == nil {
-		panic("Unable to read source: " + file)
+		panic(UnreadableSource(file))
 	}
 	sourceText := *text
 	disk := model.DiskFacts{Size: len(sourceText)}
@@ -160,6 +173,8 @@ func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, re
 	}
 	filename := platformJoin(root, file)
 	source := createSourceFile(filename, sourceText)
+	isolatedChecker := architecturequalitydata.IsolatedChecker(fileSystem, source)
+	parsed := parsedSource{source: source, isolatedChecker: isolatedChecker, disk: disk}
 	errors := coresyntaxast.RemainingSyntaxFailures(fileSystem, filename, source.Diagnostics(), coresyntaxast.LocateDiagnostic, &sourceText)
 	if len(errors) > 0 {
 		// One broken file, such as a deliberately invalid fixture, must not cost the report on the rest
@@ -176,13 +191,23 @@ func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, re
 				Line:       &line,
 			}
 		}
+		parsed.parseErrors = parseErrors
+	}
+	return parsed
+}
+
+func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model.ModuleResolver, options model.AnalysisOptions) (*model.UnparsableSource, *model.AnalyzedSource) {
+	source, disk, isolatedChecker := parsed.source, parsed.disk, parsed.isolatedChecker
+	sourceText := source.Text()
+	if len(parsed.parseErrors) > 0 {
 		return &model.UnparsableSource{
-			ParseErrors: parseErrors,
+			ParseErrors: parsed.parseErrors,
 			Usage:       collectModuleUsage(source, file, resolve),
 			Facts:       factsOfSource(source, sourceText, disk, options.IndexIdentifiers),
 		}, nil
 	}
-	compilerOptions := optionsOf(resolve, filename)
+	dataAccess, limits := options.DataAccess, options.Limits
+	compilerOptions := optionsOf(resolve, source.FileName())
 	accessFindings := []*rule.Finding{}
 	if dataAccess != nil {
 		accessFindings = architecturequalitydata.CheckDataAccess(source, file, resolve.Resolve, dataAccess, compilerOptions)
@@ -199,8 +224,10 @@ func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, re
 	var facts model.FileFacts
 	if cached != nil {
 		facts = *cached
+	} else if parsed.precomputed != nil {
+		facts = *parsed.precomputed
 	} else {
-		facts = computeFileFacts(fileSystem, source, file, sourceText, disk, options)
+		facts = computeFileFacts(fileSystem, nil, isolatedChecker, source, file, sourceText, disk, options)
 	}
 	usage := collectModuleUsage(source, file, resolve)
 	// Bundled output loads files by computed paths that say nothing about the project's own code.
@@ -219,10 +246,18 @@ func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, re
 	findings = append(findings, facts.FunctionFindings...)
 	findings = append(findings, accessFindings...)
 	findings = append(findings, facts.SizeFindings...)
-	findings = append(findings, rootunused.CheckUnusedBindings(source, file, optionsOrEmpty)...)
+	if cached == nil {
+		findings = append(findings, rootunused.CheckUnusedBindingsOf(source, file, optionsOrEmpty, facts.Generated)...)
+	} else {
+		findings = append(findings, rootunused.CheckUnusedBindings(source, file, optionsOrEmpty)...)
+	}
 	findings = append(findings, quality.CheckStrayConsole(fileSystem, source, file, optionsOrEmpty, allowedConsoleMethods, resolve.Resolve)...)
 	findings = append(findings, facts.HygieneFindings...)
-	findings = append(findings, architecturequalitydata.CheckModernSyntax(source, file, resolve.Resolve)...)
+	findings = append(findings, architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolatedChecker, source, file, resolve.Resolve)...)
+	sourceFacts := facts.SourceFacts
+	if parsed.precomputed == nil {
+		sourceFacts = withIdentifierIndex(sourceFacts, sourceText, disk, options.IndexIdentifiers)
+	}
 	analyzed := &model.AnalyzedSource{
 		Generated:  facts.Generated,
 		Bundled:    facts.Bundled,
@@ -231,7 +266,7 @@ func AnalyzeSource(fileSystem vfs.FS, root string, file string, text *string, re
 		Edges:      architecture.CollectEdges(source, file, resolve.Resolve, compilerOptions),
 		ConstEnums: facts.ConstEnums,
 		Usage:      usage,
-		Facts:      withIdentifierIndex(facts.SourceFacts, sourceText, disk, options.IndexIdentifiers),
+		Facts:      sourceFacts,
 	}
 	if hasKey && cached == nil {
 		analyzed.FreshFacts = &model.CachedFileFacts{Key: key, Facts: facts}
@@ -261,7 +296,7 @@ func withIdentifierIndex(facts model.SourceFacts, text string, disk model.DiskFa
 // Everything here depends only on the file's own text, its disk facts and the policy, never on how
 // imports resolve, so it can be replayed from the facts cache. The order of the finding groups
 // matches the report order of the uncached scan.
-func computeFileFacts(fileSystem vfs.FS, source *ast.SourceFile, file string, text string, disk model.DiskFacts, options model.AnalysisOptions) model.FileFacts {
+func computeFileFacts(fileSystem vfs.FS, testPaths *analysis.TestPaths, isolatedChecker func() *checker.Checker, source *ast.SourceFile, file string, text string, disk model.DiskFacts, options model.AnalysisOptions) model.FileFacts {
 	limits := options.Limits
 	generated := analysis.GeneratedSource(source, file)
 	var minimumBodyNodes *int
@@ -271,14 +306,14 @@ func computeFileFacts(fileSystem vfs.FS, source *ast.SourceFile, file string, te
 		functionLimits = &architecturequalitydata.FunctionLimits{MaxDepth: limits.MaxDepth, MaxComplexity: limits.MaxComplexity}
 	}
 	bundled := maintanalysis.IsAttributedBundle(source, file)
-	duplicates := analysis.ExtractImplementations(fileSystem, source, file, &generated, minimumBodyNodes)
+	duplicates := analysis.ExtractImplementationsIn(testPaths, fileSystem, source, file, &generated, minimumBodyNodes)
 	functionFindings := architecturequalitydata.AnalyzeFunctions(source, file, functionLimits)
 	sizeFindings := []*rule.Finding{}
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
 	sizeFindings = append(sizeFindings, quality.CheckSizeLimits(fileSystem, source, file, limits, &generated)...)
 	hygieneFindings := []*rule.Finding{}
 	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApis(source, file)...)
-	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygiene(fileSystem, source, file)...)
+	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(fileSystem, source, file, isolatedChecker)...)
 	return model.FileFacts{
 		Generated:        generated,
 		Bundled:          bundled,

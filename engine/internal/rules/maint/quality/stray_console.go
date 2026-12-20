@@ -5,20 +5,20 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // consoleMethods is CONSOLE_METHODS: strayConsoleMethods of lib/shared/reporting/stray-console-methods.ts, which stays
@@ -805,6 +805,9 @@ func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.S
 // scanResolver is nil when undefined. It reads the file system (test-path probes, package files), so it takes the
 // leading fileSystem parameter.
 func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, options *core.CompilerOptions, allowedMethods []string, scanResolver model.SpecifierResolver) []*rule.Finding {
+	if !strings.Contains(sourceFile.Text(), "console.") {
+		return []*rule.Finding{}
+	}
 	normalized := system.NormalizeSlashes(file)
 	if sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file }) != sharedmisc.TestPathNone ||
 		nonProductionPath.Test(normalized) ||
@@ -814,7 +817,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		analysis.GeneratedSource(sourceFile, file) {
 		return []*rule.Finding{}
 	}
-	if !strings.Contains(sourceFile.Text(), "console.") || maintanalysis.IsBundledLibrary(sourceFile) {
+	if maintanalysis.IsBundledLibrary(sourceFile) {
 		return []*rule.Finding{}
 	}
 	if !isServerCode(fileSystem, sourceFile, options) || definesLogger(sourceFile, file) {

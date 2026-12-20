@@ -4,15 +4,17 @@ package quality
 import (
 	"slices"
 	"strconv"
+	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -529,13 +531,18 @@ func namesClassConstructor(candidate *escape) bool {
 }
 
 func isGeneratedSource(sourceFile *ast.SourceFile) bool {
-	return typeEscapeHatchesGeneratedHeader.Test(tsx.Slice(sourceFile.Text(), 0, generatedHeaderCharacters)) ||
-		codegenMarker.Test(sourceFile.Text())
+	// text.slice(0, generatedHeaderCharacters) without measuring the whole text.
+	text := sourceFile.Text()
+	return typeEscapeHatchesGeneratedHeader.Test(text[:tsx.ByteOffset(text, generatedHeaderCharacters)]) ||
+		codegenMarker.Test(text)
 }
 
 func lintDisabledLines(sourceFile *ast.SourceFile, ruleID escapeRule) func(line int) bool {
 	lint, biome := lintRules(ruleID)
 	lintDisabled := maintanalysis.EslintDisabledLines(sourceFile, lint, true)
+	if !strings.Contains(sourceFile.Text(), "biome-ignore") {
+		return lintDisabled
+	}
 	// `// biome-ignore lint/suspicious/noExplicitAny: reason` covers the line after it.
 	biomeIgnored := map[int]bool{}
 	for _, match := range biomeIgnore.All(sourceFile.Text()) {
@@ -606,9 +613,30 @@ func escapeMessage(candidate *escape) string {
 	return "`" + candidate.typeText + "` as a type accepts almost any value, so the compiler cannot check what is passed in or read out. Use " + replacement + "."
 }
 
+func hasEscapeHint(text string) bool {
+	if hasWordHint(text, escapeHint, "any", "Function", "Object") {
+		return true
+	}
+	// The only other possibility is an empty pair of braces. JavaScript
+	// whitespace includes line separators and the byte order mark.
+	for _, rest, found := strings.Cut(text, "{"); found; _, rest, found = strings.Cut(rest, "{") {
+		if strings.HasPrefix(jskit.TrimStart(rest), "}") {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckTypeEscapeHatches reports explicit any and unsafe wide types. It reads the file system (test-path probes), so it
 // takes the leading fileSystem parameter.
 func CheckTypeEscapeHatches(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
+	if !hasEscapeHint(sourceFile.Text()) {
+		return []*rule.Finding{}
+	}
+	return checkEscapeCandidates(fileSystem, sourceFile, file)
+}
+
+func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	if !typescriptFile.Test(file) || storyFile.Test(file) {
 		return []*rule.Finding{}
 	}
@@ -620,14 +648,18 @@ func CheckTypeEscapeHatches(fileSystem vfs.FS, sourceFile *ast.SourceFile, file 
 	if kind != sharedmisc.TestPathNone {
 		return []*rule.Finding{}
 	}
-	if !escapeHint.Test(sourceFile.Text()) || isGeneratedSource(sourceFile) {
+	if isGeneratedSource(sourceFile) {
+		return []*rule.Finding{}
+	}
+	candidates := collectEscapes(sourceFile)
+	if len(candidates) == 0 {
 		return []*rule.Finding{}
 	}
 	exportedNames := exportedLocalNames(sourceFile)
 	anyDisabled := lintDisabledLines(sourceFile, escapeRuleExplicitAny)
 	wideDisabled := lintDisabledLines(sourceFile, escapeRuleUnsafeWideType)
-	findings := []*rule.Finding{}
-	for _, candidate := range collectEscapes(sourceFile) {
+	findings := make([]*rule.Finding, 0, len(candidates))
+	for _, candidate := range candidates {
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, candidate.owner))
 		disabled := wideDisabled
 		if candidate.ruleID == escapeRuleExplicitAny {

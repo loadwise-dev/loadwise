@@ -4,16 +4,16 @@ package analysismodule
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/rootunused"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -31,6 +31,9 @@ var (
 )
 
 func withoutBundlerQuery(specifier string) string {
+	if !strings.Contains(specifier, "?") {
+		return specifier
+	}
 	return projectSpecifierQuery.Replace(specifier, func(match *jsre.Match) string {
 		return match.Groups[1] + match.Groups[2]
 	})
@@ -560,7 +563,7 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 	resolve := resolver.Resolve
 	statements := tsx.Statements(sourceFile.AsNode())
 	usage := model.ModuleUsage{
-		Executable: nodeShebang.Test(sourceFile.Text()),
+		Executable: strings.HasPrefix(sourceFile.Text(), "#!") && nodeShebang.Test(sourceFile.Text()),
 		Exports:    []model.ExportedName{},
 		DeclarationUsage: model.DeclarationUsage{
 			Imports:                 []model.ModuleImport{},

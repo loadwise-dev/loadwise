@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func parseTypeScript(source string, fileName string) *ast.SourceFile {
@@ -167,6 +167,29 @@ func TestDevPolarity(t *testing.T) {
 	}
 }
 
+func TestStrayConsolePrefilterPreservesServerFindings(test *testing.T) {
+	const name = "src/service.ts"
+	const path = "/repo/" + name
+	for _, sample := range []struct {
+		text string
+		want int
+	}{
+		{"console.log('café');", 1},
+		{"console /* gap */ .log('skipped by original literal check');", 0},
+		{"const note = 'console.log';", 0},
+		{"const π = 3;", 0},
+		{"function show(console) { console.log('local'); }", 0},
+	} {
+		text := "import 'node:http';\nexport function send() { " + sample.text + " }"
+		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+		source := parseTypeScript(text, path)
+		got := CheckStrayConsole(files, source, name, &core.CompilerOptions{}, nil, nil)
+		if len(got) != sample.want {
+			test.Errorf("got %d console findings for %q, want %d", len(got), sample.text, sample.want)
+		}
+	}
+}
+
 func TestConsoleMethodRespectsLocalBinding(t *testing.T) {
 	file := parseTypeScript("console.log(1);\nfunction f(console) { console.log(2); }\nfunction g() { var console = x; console.info(3); }\n", "console.ts")
 	var calls []*ast.Node
@@ -269,6 +292,20 @@ func TestDoubleTypeAssertionAndSuppressionAndFocusedTest(t *testing.T) {
 	want := []string{"ts-suppression-without-reason:1", "double-type-assertion:2"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestFocusedTestOptionsUseIsolatedChecker(t *testing.T) {
+	source := `import { test as run } from 'node:test';
+run("focused", { only: true }, () => {});
+function local(run: Function) {
+ run("shadowed", { only: true }, () => {});
+}`
+	file := parseTypeScript(source, "/project/src/example.test.ts")
+	fileSystem := vfstest.FromMap(map[string]any{"/project/package.json": "{}"}, true)
+	findings := CheckTypeSafetyHygiene(fileSystem, file, "src/example.test.ts")
+	if len(findings) != 1 || findings[0].RuleID() != "focused-test-committed" || findings[0].Line() != 2 {
+		t.Fatalf("expected only the imported runner call on line 2 to be focused, got %v", findings)
 	}
 }
 

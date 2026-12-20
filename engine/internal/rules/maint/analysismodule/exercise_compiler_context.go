@@ -4,12 +4,12 @@ package analysismodule
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const (
@@ -155,11 +155,12 @@ func configuredCompilerProjects(fileSystem vfs.FS, root string, inventory []stri
 		if posixBasename(manifest) != "package.json" {
 			continue
 		}
-		text, readable := readInside(fileSystem, root, platformJoin(root, manifest), "Compiler project selectors")
+		absolute := platformJoin(root, manifest)
+		text, readable := readInside(fileSystem, root, absolute, "Compiler project selectors")
 		if !readable {
 			return nil, false
 		}
-		config := parseConfigObject(manifest, text)
+		config := parseConfigObject(absolute, text)
 		scripts, hasScripts := config.Get("scripts")
 		scriptObject, isObject := asJSONObject(scripts)
 		if !hasScripts || !isObject {

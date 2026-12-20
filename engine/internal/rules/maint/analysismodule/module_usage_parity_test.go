@@ -7,9 +7,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
+
+func TestNodeShebangPrefilterMatchesExpression(test *testing.T) {
+	for _, text := range []string{
+		"", "#!/usr/bin/node", "#! /usr/bin/env -S node --flag\r\n", "#!\t/bin/node\n",
+		"#!/usr/bin/env nodejs", "\n#!/usr/bin/node", "// #!/usr/bin/node", "#!/opt/日本/node",
+		"\uFEFF#!/usr/bin/node", "#!\u00A0/usr/bin/node", "const prefix = '#!/bin/node'",
+	} {
+		source := createSourceFile("/repo/entry.js", text)
+		usage := collectModuleUsage(source, "entry.js", model.ModuleResolver{})
+		if usage.Executable != nodeShebang.Test(source.Text()) {
+			test.Errorf("executable classification differs for %q", text)
+		}
+	}
+}
 
 // testdata/module_usage_expected.json holds what collectModuleUsage of lib/maintainability/unused/module-usage.ts
 // returned for testdata/module_usage_sources.json under Node, with `absolute: false` and `runtime: false` dropped (a

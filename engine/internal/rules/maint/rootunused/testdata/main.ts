@@ -10,12 +10,8 @@ const usedLocal = 2;
 let _skip = 3;
 const é = 'ünï';
 
-function unusedFn() {
-  return 1;
-}
-function usedFn() {
-  return usedLocal + other;
-}
+function unusedFn() { return 1; }
+function usedFn() { return usedLocal + other; }
 
 export function used2() {
   const inner = 5;
@@ -23,7 +19,5 @@ export function used2() {
   return usedFn() + helper;
 }
 console.log(used, Def);
-const emoji = '😀',
-  deadEmoji = emoji.length - emoji.length && 0;
-const onlyEmoji = '😀😀';
-const deadAfter = 1;
+const emoji = '😀', deadEmoji = emoji.length - emoji.length && 0;
+const onlyEmoji = '😀😀'; const deadAfter = 1;

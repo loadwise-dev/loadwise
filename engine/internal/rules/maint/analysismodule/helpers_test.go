@@ -101,27 +101,25 @@ func TestPosixHelpers(test *testing.T) {
 	}
 }
 
-func TestParseYamlDocumentManifest(test *testing.T) {
-	text := "fixes:\n  - id: 1\n    explanation: 'one'\n  - id: 2\n    explanation: two\n  - id: x\n    explanation: skipped\n"
-	manifest, ok := parseYamlDocument(text)
-	if !ok || manifest.kind != yamlMapping {
-		test.Fatalf("parse failed: %+v %v", manifest, ok)
-	}
-	fixes := manifest.get("fixes")
-	if fixes == nil || fixes.kind != yamlSequence || len(fixes.items) != 3 {
-		test.Fatalf("fixes = %+v", fixes)
-	}
-	if id := fixes.items[0].get("id"); id == nil || id.kind != yamlNumber || id.number != 1 {
-		test.Errorf("id of the first fix = %+v", id)
-	}
-	if id := fixes.items[2].get("id"); id == nil || id.kind != yamlString {
-		test.Errorf("a non-numeric id reads as a string: %+v", id)
-	}
-	if _, ok := parseYamlDocument("a: *alias\n"); ok {
-		test.Errorf("aliases are outside the subset and must not count as a parse")
-	}
-	if _, ok := parseYamlDocument("a:\n\t- b\n"); ok {
-		test.Errorf("a tab indentation is a YAML error")
+func TestManifestIDs(test *testing.T) {
+	for _, example := range []struct {
+		text string
+		want map[int]bool
+	}{
+		{"fixes:\n  - id: 1\n    explanation: 'one'\n  - id: 2\n    explanation: two\n  - id: x\n    explanation: skipped\n", map[int]bool{1: true, 2: true}},
+		{"fixes: [\n  &entry {id: 3, explanation: !!str 42},\n  {id: '4', explanation: skip},\n  {id: 5, explanation: true}\n]", map[int]bool{3: true}},
+		{"fixes: [{id: 1.5, explanation: fraction}, {id: 9007199254740992, explanation: unsafe}]", map[int]bool{}},
+		{"fixes: null", map[int]bool{}},
+		{"[]", map[int]bool{}},
+		{"a: *alias\n", nil},
+		{"fixes: [&entry {id: 1, explanation: one}, *entry]", nil},
+		{"a:\n\t- b\n", nil},
+		{"fixes: []\n---\nfixes: []", nil},
+	} {
+		got, parsed := manifestIds(example.text)
+		if parsed != (example.want != nil) || !reflect.DeepEqual(got, example.want) {
+			test.Errorf("manifestIds(%q) = %v, %v; want %v, %v", example.text, got, parsed, example.want, example.want != nil)
+		}
 	}
 }
 

@@ -4,19 +4,20 @@ package analysismodule
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/collections"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // The parts of a package.json the entry-point search reads are read from the decoded JSON object (jsonObject) by key:
@@ -59,6 +60,23 @@ var (
 )
 
 const nestDefaultSourceRoot = "src"
+
+// Only app/ entries and Jest or Vitest setup paths can depend on a directory.
+// Setup paths always contain a dot in the matching segment.
+func hasConventionalName(file string) bool {
+	if slash := strings.LastIndexByte(file, '/'); slash > 0 {
+		directory := file[:slash]
+		if !strings.Contains(directory, ".") && !strings.EqualFold(posixBasename(directory), "app") {
+			file = file[slash+1:]
+		}
+	}
+	return conventionalName.Test(file)
+}
+
+func isToolConfig(file string) bool {
+	return (strings.Contains(file, ".config.") || strings.Contains(file, ".mocharc.")) &&
+		(configFile.Test(file) || jsonConfigFile.Test(file))
+}
 
 // readFile is `ts.sys.readFile`: nil when the file cannot be read.
 func readFile(fileSystem vfs.FS, absolute string) *string {
@@ -655,7 +673,7 @@ var packageEntryKeys = []string{"main", "module", "browser", "bin", "exports", "
 // are read from disk.
 // `fileFacts` holds what the scan already learned from each analysed file, so those files are not
 // read again; it is nil when the TS passes undefined.
-func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourceFiles []string, fileFacts *jskit.Map[string, model.SourceFacts]) model.EntryPoints {
+func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourceFiles []string, fileFacts *jskit.Map[string, model.SourceFacts], testPaths *analysis.TestPaths) model.EntryPoints {
 	known := jskit.NewSet(sourceFiles...)
 	explicit := map[string]bool{}
 	runtimeEntries := map[string]bool{}
@@ -934,9 +952,10 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		if jsonConfigFile.Test(file) {
 			paths = jsonConfigFilePaths(readConfig(fileSystem, root, file))
 		} else {
-			sourceFile := parseScript(fileSystem, platformJoin(root, file))
+			absolute := platformJoin(root, file)
+			sourceFile := parseScript(fileSystem, absolute)
 			if sourceFile == nil {
-				sourceFile = createSourceFile(file, "")
+				sourceFile = createSourceFile(absolute, "")
 			}
 			paths = configFilePaths(sourceFile)
 		}
@@ -1034,7 +1053,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 			}
 			return
 		}
-		if configFile.Test(file) || jsonConfigFile.Test(file) {
+		if isToolConfig(file) {
 			addConfigFiles(file, directory)
 			return
 		}
@@ -1171,12 +1190,31 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 
 	// Tests, scripts, configuration and migrations are run by tools, so what they load says nothing
 	// about the application.
+	// The unused-module passes ask about the same file as both an importer and
+	// an entry point. Keep the answer local to this inventory and its packages.
+	conventionalFolders := map[string]bool{}
+	inConventionalFolder := func(file string) bool {
+		// Folder conventions end in a slash, so sibling files share the result.
+		folder := file[:strings.LastIndexByte(file, '/')+1]
+		if matches, known := conventionalFolders[folder]; known {
+			return matches
+		}
+		matches := conventionalFolder.Test(folder)
+		conventionalFolders[folder] = matches
+		return matches
+	}
+	executableTooling := make(map[string]bool, len(sourceFiles))
 	isExecutableToolingFile := func(file string) bool {
+		if tooling, known := executableTooling[file]; known {
+			return tooling
+		}
 		// Files beside package.json are scripts run by hand, a Dockerfile or CI.
-		return sharedmisc.TestPathKindInProject(fileSystem, platformResolve(root, file), func(string) string { return file }) != sharedmisc.TestPathNone ||
-			conventionalFolder.Test(file) ||
-			conventionalName.Test(file) ||
+		tooling := testPaths.Kind(fileSystem, platformResolve(root, file), file) != sharedmisc.TestPathNone ||
+			inConventionalFolder(file) ||
+			hasConventionalName(file) ||
 			!strings.Contains(packageRelative(file), "/")
+		executableTooling[file] = tooling
+		return tooling
 	}
 	isToolingFile := func(file string) bool {
 		return staticAssetFolder.Test(file) || isExecutableToolingFile(file)

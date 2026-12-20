@@ -4,8 +4,8 @@ package analysismodule
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 // Files mocha loads, read from package.json scripts and .mocharc.yml, which config-entry-points.cjs
@@ -111,7 +111,7 @@ func mochaScriptPaths(script string) []string {
 // Values of one `key: value` or `key: [a, b]` line, unquoted, without blanks.
 func yamlScalarValues(rawValue string) []string {
 	values := []string{}
-	for _, value := range strings.Split(withoutOuterBrackets(rawValue), ",") {
+	for value := range strings.SplitSeq(withoutOuterBrackets(rawValue), ",") {
 		trimmed := jskit.Trim(value)
 		if trimmed != "" {
 			values = append(values, withoutOuterQuotes(trimmed))
