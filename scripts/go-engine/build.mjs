@@ -7,15 +7,31 @@
 //   node scripts/go-engine/build.mjs --unit <name>   link one porting unit only (go build -tags "lwonly lwonly_<name>")
 //   node scripts/go-engine/build.mjs --unit <name> --with <name>,<name>   link those units next to it
 //   node scripts/go-engine/build.mjs --out <file>    write this platform's binary elsewhere (an agent's own copy)
+//   node scripts/go-engine/build.mjs --no-pgo        compile without the CPU profile
 //
 // The build is reproducible: no cgo, no VCS stamp, no build id and trimmed paths, so the same commit and Go version
-// give the same bytes on any machine. LOADWISE_GO names the Go command when `go` is not on PATH.
+// give the same bytes on any machine. LOADWISE_GO names the Go command when `go` is not on PATH. The PostgreSQL parser's
+// WASM is embedded from node_modules/libpg-query after a hash check against engine/libpg-query.pin.json.
+//
+// Release and plain builds use profile-guided optimization (https://go.dev/doc/pgo) with the committed CPU profile
+// engine/cmd/loadwise-engine/default.pgo, which scripts/go-engine/pgo-profile.mjs regenerates. The profile changes only
+// how the compiler inlines and lays out code, never what the engine outputs. --unit builds skip it: they link a subset
+// of the engine and PGO makes each compile slower and larger.
 import fs from 'node:fs';
 import path from 'node:path';
-import { binaryPath, engineRoot, goCommand, releaseBinaryPath, releaseTargets, run } from './common.mjs';
+import {
+  binaryPath,
+  embedLibpgQuery,
+  engineRoot,
+  goCommand,
+  releaseBinaryPath,
+  releaseTargets,
+  run,
+} from './common.mjs';
 
 const pinScript = path.join(import.meta.dirname, 'pin.mjs');
 const reproducibleFlags = ['-trimpath', '-buildvcs=false', '-ldflags=-s -w -buildid='];
+const pgoProfile = path.join(engineRoot, 'cmd', 'loadwise-engine', 'default.pgo');
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -56,7 +72,10 @@ function build(go, target, units) {
   // A --unit build is a porting agent's development binary, and dozens of those agents build at once: two parallel
   // compiles each keeps the machine within memory. Release builds keep Go's default parallelism.
   const parallelism = units.length > 0 ? ['-p', String(unitBuildParallelism)] : [];
-  run(go, ['build', ...parallelism, ...reproducibleFlags, ...tags, '-o', output, './cmd/loadwise-engine'], {
+  // Named explicitly rather than left to Go's -pgo=auto, so --no-pgo and --unit builds really go without it.
+  const usePgo = units.length === 0 && !process.argv.includes('--no-pgo') && fs.existsSync(pgoProfile);
+  const pgo = `-pgo=${usePgo ? pgoProfile : 'off'}`;
+  run(go, ['build', ...parallelism, ...reproducibleFlags, pgo, ...tags, '-o', output, './cmd/loadwise-engine'], {
     cwd: engineRoot,
     env: {
       ...process.env,
@@ -78,6 +97,7 @@ function main() {
     return;
   }
   run(process.execPath, [pinScript]);
+  embedLibpgQuery();
   const unit = option('--unit');
   const units = unit ? [unit, ...(option('--with')?.split(',') ?? [])] : [];
   for (const target of selectedTargets())

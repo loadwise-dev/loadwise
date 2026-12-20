@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@shared/*": [
+        "shared/*"
+      ]
+    }
+  },
+  "include": [
+    "app",
+    "shared",
+    "other"
+  ]
+}

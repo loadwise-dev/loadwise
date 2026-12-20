@@ -1,0 +1,292 @@
+package workspace
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+)
+
+// Paths keep Node's native spelling: backslashes on Windows, as path.join and path.resolve return them there.
+
+// failure is what the TypeScript throws; Discover turns it into an error.
+type failure struct{ message string }
+
+func (f failure) Error() string { return f.message }
+
+func throw(message string) { panic(failure{message: message}) }
+
+// caught runs body and reports whether it threw, as a TypeScript `try { ... } catch {}`.
+func caught(body func()) bool {
+	_, thrown := thrownMessage(body)
+	return thrown
+}
+
+func thrownMessage(body func()) (message string, thrown bool) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			thrownFailure, isFailure := recovered.(failure)
+			if !isFailure {
+				panic(recovered)
+			}
+			message, thrown = thrownFailure.message, true
+		}
+	}()
+	body()
+	return "", false
+}
+
+func joinPath(segments ...string) string { return filepath.Join(segments...) }
+
+func terminalSafe(text string) string { return system.TerminalSafe(text) }
+
+func resolveFrom(base string, segments ...string) string {
+	resolved := base
+	for _, segment := range segments {
+		if segment == "" {
+			continue
+		}
+		if filepath.IsAbs(segment) {
+			resolved = segment
+		} else {
+			resolved = filepath.Join(resolved, segment)
+		}
+	}
+	return filepath.Clean(resolved)
+}
+
+// relative is path.relative: the empty string for the same path, and the resolved target on another drive.
+func relative(from string, to string) string {
+	from, to = filepath.Clean(from), filepath.Clean(to)
+	if from == to || runtime.GOOS == "windows" && strings.EqualFold(from, to) {
+		return ""
+	}
+	result, err := filepath.Rel(from, to)
+	if err != nil {
+		return to
+	}
+	return result
+}
+
+func relativePosix(from string, to string) string {
+	return filepath.ToSlash(relative(from, to))
+}
+
+func insideOrEqual(parent string, child string) bool {
+	return system.IsPathInsideOrEqual(parent, child)
+}
+
+// fileKey is lib/shared/system/file-key.ts.
+func fileKey(filename string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(filename)
+	}
+	return filename
+}
+
+func posixBase(file string) string {
+	return file[strings.LastIndex(file, "/")+1:]
+}
+
+type statResult struct {
+	info fs.FileInfo
+	err  error
+}
+
+// files caches the stats and manifests one discovery reads, as Node's probe snapshot does for one scan.
+type files struct {
+	stats     map[string]statResult
+	lstats    map[string]statResult
+	manifests map[string]manifestResult
+	reals     map[string]string
+	entries   map[string][]os.DirEntry
+}
+
+type manifestResult struct {
+	value map[string]any
+	err   string
+}
+
+func newFiles() *files {
+	return &files{
+		stats:     map[string]statResult{},
+		lstats:    map[string]statResult{},
+		manifests: map[string]manifestResult{},
+		reals:     map[string]string{},
+		entries:   map[string][]os.DirEntry{},
+	}
+}
+
+func (cache *files) stat(filename string) (fs.FileInfo, error) {
+	if known, ok := cache.stats[filename]; ok {
+		return known.info, known.err
+	}
+	info, err := os.Stat(filename)
+	cache.stats[filename] = statResult{info, err}
+	return info, err
+}
+
+func (cache *files) lstat(filename string) (fs.FileInfo, error) {
+	if known, ok := cache.lstats[filename]; ok {
+		return known.info, known.err
+	}
+	info, err := os.Lstat(filename)
+	cache.lstats[filename] = statResult{info, err}
+	return info, err
+}
+
+// statIfPresent is fs.statSync(filename, { throwIfNoEntry: false }): nil for a missing entry, a throw otherwise.
+func (cache *files) statIfPresent(filename string) fs.FileInfo {
+	info, err := cache.stat(filename)
+	if err == nil {
+		return info
+	}
+	if isNoEntry(err) {
+		return nil
+	}
+	throw(err.Error())
+	return nil
+}
+
+func (cache *files) isFile(filename string) bool {
+	info := cache.statIfPresent(filename)
+	return info != nil && info.Mode().IsRegular()
+}
+
+func (cache *files) isDirectory(filename string) bool {
+	info := cache.statIfPresent(filename)
+	return info != nil && info.IsDir()
+}
+
+// exists is fs.existsSync, which never throws.
+func (cache *files) exists(filename string) bool {
+	_, err := cache.stat(filename)
+	return err == nil
+}
+
+func (cache *files) lstatIsDirectory(filename string) bool {
+	info, err := cache.lstat(filename)
+	return err == nil && info.IsDir()
+}
+
+func (cache *files) lstatIsFile(filename string) bool {
+	info, err := cache.lstat(filename)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// readDirectory lists a folder in name order; an unreadable folder throws.
+func (cache *files) readDirectory(directory string) []os.DirEntry {
+	if known, ok := cache.entries[directory]; ok {
+		return known
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		throw(err.Error())
+	}
+	cache.entries[directory] = entries
+	return entries
+}
+
+// readChildDirectory is lib/shared/system/project-files.ts readChildDirectory: a folder that vanished or cannot be
+// read lists as empty.
+func (cache *files) readChildDirectory(directory string) []os.DirEntry {
+	var entries []os.DirEntry
+	if caught(func() { entries = cache.readDirectory(directory) }) {
+		return nil
+	}
+	return entries
+}
+
+func isNoEntry(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || isWindowsNotDirectory(err)
+}
+
+func isWindowsNotDirectory(err error) bool {
+	var errno syscall.Errno
+	// ERROR_DIRECTORY (267) and ERROR_INVALID_NAME (123) are how Windows reports a file used as a folder.
+	return runtime.GOOS == "windows" && errors.As(err, &errno) && (errno == 267 || errno == 123)
+}
+
+// realpath is fs.realpathSync.native.
+func (cache *files) realpath(filename string) (string, error) {
+	if known, ok := cache.reals[filename]; ok {
+		return known, nil
+	}
+	real, err := filepath.EvalSymlinks(filename)
+	if err != nil {
+		return "", err
+	}
+	real, err = filepath.Abs(real)
+	if err != nil {
+		return "", err
+	}
+	cache.reals[filename] = real
+	return real, nil
+}
+
+// realDirectory is lib/shared/project-root.ts realDirectory.
+func (cache *files) realDirectory(directory string) string {
+	if real, err := cache.realpath(directory); err == nil {
+		return real
+	}
+	return filepath.Clean(directory)
+}
+
+// realTarget is lib/shared/system/real-target.ts: links resolve even below a folder that does not exist yet.
+func (cache *files) realTarget(filename string, depth int) string {
+	if depth > 40 {
+		throw("Too many levels of symbolic links")
+	}
+	real, err := cache.realpath(filename)
+	if err == nil {
+		return real
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		throw(err.Error())
+	}
+	root := filepath.VolumeName(filename)
+	if len(filename) > len(root) && (filename[len(root)] == '\\' || filename[len(root)] == '/') {
+		root = filename[:len(root)+1]
+	}
+	for len(filename) > len(root) && (strings.HasSuffix(filename, string(filepath.Separator)) || strings.HasSuffix(filename, "/")) {
+		filename = filename[:len(filename)-1]
+	}
+	if filepath.Dir(filename) == filename {
+		throw(err.Error())
+	}
+	parent := cache.realTarget(filepath.Dir(filename), depth)
+	if info, lstatErr := os.Lstat(filename); lstatErr == nil && info.Mode()&fs.ModeSymlink != 0 {
+		target, readErr := os.Readlink(filename)
+		if readErr != nil {
+			throw(readErr.Error())
+		}
+		return cache.realTarget(resolveFrom(parent, target), depth+1)
+	}
+	return filepath.Join(parent, filepath.Base(filename))
+}
+
+// temporaryDirectory is os.tmpdir() of Node: TEMP, then TMP, without a trailing separator.
+func temporaryDirectory() string {
+	if runtime.GOOS != "windows" {
+		return os.TempDir()
+	}
+	for _, name := range []string{"TEMP", "TMP"} {
+		if value := os.Getenv(name); value != "" {
+			if len(value) > 1 && strings.HasSuffix(value, "\\") && !strings.HasSuffix(value, ":\\") {
+				value = value[:len(value)-1]
+			}
+			return value
+		}
+	}
+	return filepath.Join(os.Getenv("SystemRoot"), "temp")
+}
+
+// isTempRoot is lib/shared/project-root.ts isTempRoot.
+func (cache *files) isTempRoot(directory string) bool {
+	return cache.realDirectory(directory) == cache.realDirectory(temporaryDirectory())
+}

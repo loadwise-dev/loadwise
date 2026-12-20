@@ -1,0 +1,309 @@
+// Package workspace plans what `loadwise check` scans without running a checker: the children the parent starts,
+// and for the shared source child its monorepo packages, scan entries, program jobs and markup files.
+//
+// It mirrors lib/shared/workspaces.ts, workspace-manifest.ts, workspace-patterns.ts, workspace-selection.ts,
+// workspace-selector-names.ts, conventional-projects.ts and project-root.ts; lib/performance/cli/cli-policy.ts
+// (workspaceTarget) and cli-scan.ts (runCodeCheck, resolveScanInputs, skipsProgram, workspaceSweepRoots,
+// checkWithPillars); lib/performance/analysis/source-inputs.ts (scanEntries) and the visit order of projects.ts
+// scanSources; lib/accessibility/frontend-detect.ts, markup-files.ts and engine-markup.ts with
+// lib/performance/cli/cli-markup.ts; and the child selection of lib/shared/reporting/pillars.ts with the flags of
+// lib/shared/check.ts. Paths keep Node's native spelling, with backslashes on Windows.
+package workspace
+
+import (
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// SkippedFile is a file or folder the inventory could not list.
+type SkippedFile struct {
+	File   string
+	Reason string
+}
+
+// ListRequest asks for the files under Dir, as lib/shared/system/project-files.ts listFiles does.
+type ListRequest struct {
+	// Dir is an absolute native path.
+	Dir string
+	// Exclude are sub-folders of Dir, as relative POSIX paths, whose files are left out.
+	Exclude []string
+	// IsIgnored, when set, leaves out a relative POSIX path; subtree is true for a folder.
+	IsIgnored func(relative string, subtree bool) bool
+	// CollectSkipped asks for the unreadable entries in Listing.SkippedFiles, as the frontend inventory's coverage
+	// option does; otherwise they are only noted.
+	CollectSkipped bool
+}
+
+// Listing is the result of a ListRequest. Files are relative POSIX paths in listFiles order.
+type Listing struct {
+	Files        []string
+	SkippedFiles []SkippedFile
+}
+
+// Lister lists project files with the Git-aware rules of listFiles; it may share one Git listing across requests.
+type Lister interface {
+	List(request ListRequest) (Listing, error)
+}
+
+// Options are the `loadwise check` selections Discover plans for.
+type Options struct {
+	// Project is the checked folder, relative to the working directory or absolute; "" is ".".
+	Project    string
+	Workspaces []string
+	// Files are the source files named on the command line.
+	Files []string
+	// Checkers are the selected checkers (perf, rel, maint, sec, a11y); nil selects all of them.
+	Checkers []string
+	Flags    CheckFlags
+	Fix      bool
+	Policy   string
+	Lister   Lister
+	// IsScanned is the settings' ignore filter for a markup file; nil scans every file.
+	IsScanned func(absolute string) bool
+	// HasInfrastructureFiles is lib/security/files hasInfrastructureFiles; nil means none.
+	HasInfrastructureFiles func(directory string) bool
+}
+
+// Source is the discovery of the source child (`perf -p <dir> --with ...`): what its program and markup requests
+// cover.
+type Source struct {
+	// Commands are the child's checker followed by its --with checkers.
+	Commands []string
+	// Project is the child's -p argument.
+	Project   string
+	Workspace *Workspace
+	// Directory names the project in ids and holds its settings.
+	Directory string
+	// InferredFiles are the sources of a package without a config; nil when it has a config.
+	InferredFiles []string
+	SkipProgram   bool
+	Entries       []ScanEntry
+	// StandaloneFiles are checked with the standalone defaults; StandaloneScope is nil when unset.
+	StandaloneFiles    []string
+	StandaloneScope    []string
+	StandaloneExcluded []string
+	Programs           []Program
+	// Markup is the payload of the child's first markup request; nil when it sends none.
+	Markup *MarkupPayload
+	Notes  []string
+}
+
+// Target is what `loadwise check` runs for a folder.
+type Target struct {
+	Directory string
+	Children  []Child
+	// Notes are the parent's stderr notes in order.
+	Notes  []string
+	Source *Source
+}
+
+type frontendListing struct {
+	listing Listing
+	err     string
+}
+
+type planner struct {
+	cwd              string
+	options          Options
+	fs               *files
+	configs          *configReader
+	lister           Lister
+	listings         map[string][]string
+	frontendListings map[string]frontendListing
+	boundaries       map[string]func(string) bool
+	discovered       map[string]workspaceList
+	packagesByRoot   map[string][][2]string
+	rootByDirectory  map[string]string
+	notes            *[]string
+}
+
+func newPlanner(cwd string, options Options) *planner {
+	return &planner{
+		cwd:              filepath.Clean(cwd),
+		options:          options,
+		fs:               newFiles(),
+		configs:          newConfigReader(cwd),
+		lister:           options.Lister,
+		listings:         map[string][]string{},
+		frontendListings: map[string]frontendListing{},
+		boundaries:       map[string]func(string) bool{},
+		discovered:       map[string]workspaceList{},
+		packagesByRoot:   map[string][][2]string{},
+		rootByDirectory:  map[string]string{},
+	}
+}
+
+func (p *planner) note(message string) {
+	if p.notes != nil {
+		*p.notes = append(*p.notes, message)
+	}
+}
+
+func (p *planner) childNote(message string) { p.note(message) }
+
+// listFiles is listFiles(directory, exclude) of project-files.ts; a listing failure throws.
+func (p *planner) listFiles(directory string, exclude []string) []string {
+	key := directory + "\x00" + strings.Join(exclude, "\x00")
+	if known, ok := p.listings[key]; ok {
+		return known
+	}
+	if p.lister == nil {
+		throw("workspace: no file lister")
+	}
+	listing, err := p.lister.List(ListRequest{Dir: directory, Exclude: slices.Clone(exclude)})
+	if err != nil {
+		throw(err.Error())
+	}
+	p.listings[key] = listing.Files
+	return listing.Files
+}
+
+func run(body func()) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			thrown, isFailure := recovered.(failure)
+			if !isFailure {
+				panic(recovered)
+			}
+			err = errors.New(thrown.message)
+		}
+	}()
+	body()
+	return nil
+}
+
+// Discover plans `loadwise check` in cwd: the children it starts and, for the shared source child, the scan it runs.
+func Discover(cwd string, options Options) (*Target, error) {
+	p := newPlanner(cwd, options)
+	target := &Target{Directory: resolveFrom(p.cwd, options.Project), Notes: []string{}}
+	err := run(func() {
+		selected := options.Checkers
+		if selected == nil {
+			selected = pillarOrder
+		}
+		ordered := []string{}
+		for _, pillar := range pillarOrder {
+			if slices.Contains(selected, pillar) {
+				ordered = append(ordered, pillar)
+			}
+		}
+		p.notes = &target.Notes
+		children, commands := p.planChildren(target.Directory, ordered)
+		target.Children = children
+		if commands != nil {
+			source := &Source{Commands: commands, Project: p.checkRelative(target.Directory), Notes: []string{}}
+			p.notes = &source.Notes
+			p.planSource(source)
+			target.Source = source
+		}
+	})
+	return target, err
+}
+
+// DiscoverSource plans one source checker run, `<commands[0]> -p <options.Project> --with <commands[1:]>`.
+func DiscoverSource(cwd string, options Options, commands []string) (*Source, error) {
+	p := newPlanner(cwd, options)
+	source := &Source{Commands: commands, Project: options.Project, Notes: []string{}}
+	p.notes = &source.Notes
+	err := run(func() { p.planSource(source) })
+	return source, err
+}
+
+// WorkspacePackagesAround is the ordered [name, directory] pairs of the monorepo around a folder, as
+// workspacePackagesAround of workspaces.ts maps them.
+func WorkspacePackagesAround(directory string) ([][2]string, error) {
+	p := newPlanner(directory, Options{})
+	var packages [][2]string
+	err := run(func() { packages = p.workspacePackagesAround(directory) })
+	return packages, err
+}
+
+func (p *planner) isConfiglessDirectory(project string) bool {
+	input := resolveFrom(p.cwd, project)
+	return p.fs.isDirectory(input) && p.projectConfig(input, nil) == "" && p.coveringConfig(input) == ""
+}
+
+// planSource replays runCodeCheck and checkWithPillars of cli-scan.ts up to the engine requests.
+func (p *planner) planSource(source *Source) {
+	p.options.Project = source.Project
+	commands := source.Commands
+	primary := commands[0]
+	supportsMarkup := slices.Contains(commands, "a11y") || slices.Contains(commands, "perf")
+	workspace := p.workspaceTarget()
+	source.Workspace = workspace
+	readsMarkupOnly := len(p.options.Files) == 0 && p.isConfiglessDirectory(source.Project) &&
+		(primary == "a11y" || supportsMarkup && p.mayHavePerfMarkup(resolveFrom(p.cwd, source.Project)))
+	input := resolveFrom(p.cwd, source.Project)
+	var coverage *looseCoverage
+	if workspace == nil && len(p.options.Files) == 0 {
+		coverage = p.configlessCoverage(input, nil)
+	}
+	if coverage != nil && len(coverage.sources) > 0 {
+		source.InferredFiles = coverage.sources
+	}
+	switch {
+	case workspace != nil:
+		source.Directory = workspace.Directory
+	case source.InferredFiles != nil || readsMarkupOnly:
+		source.Directory = input
+	case len(p.options.Files) > 0:
+		source.Directory = p.cwd
+	default:
+		source.Directory = filepath.Dir(p.resolveConfig(source.Project))
+	}
+	if coverage != nil && len(coverage.skippedSources) > 0 {
+		if p.options.Fix {
+			throw(missingNestedConfigError(input))
+		}
+		p.noteConfiglessCoverage(input, coverage.skippedSources)
+	}
+	withPerformance := slices.Contains(commands, "perf")
+	if withPerformance && len(p.options.Files) == 0 {
+		source.Markup = p.markupPayload("perf", workspace, isPerfMarkupFile)
+	}
+	markupOnly := withPerformance && len(p.options.Files) == 0 && workspace == nil && source.InferredFiles == nil &&
+		p.isConfiglessDirectory(source.Project) && p.mayHavePerfMarkup(source.Directory)
+	securityProjectScope := markupOnly && slices.Contains(commands, "sec") && primary == "a11y" &&
+		!p.isConfiglessDirectory(source.Project)
+	source.SkipProgram = markupOnly && !securityProjectScope
+	if source.SkipProgram {
+		return
+	}
+	switch {
+	case source.InferredFiles != nil:
+		source.Entries = []ScanEntry{}
+		source.StandaloneFiles = source.InferredFiles
+	case workspace != nil:
+		source.Entries = p.workspaceEntries(workspace.Configs, workspace.Ownership)
+		source.StandaloneFiles = workspace.StandaloneFiles
+		source.StandaloneExcluded = workspace.SkippedSources
+	case len(p.options.Files) > 0:
+		source.Entries = []ScanEntry{}
+	default:
+		source.Entries = p.projectConfigs(source.Project)
+	}
+	source.StandaloneScope = p.workspaceSweepRoots(workspace)
+	if len(p.options.Files) == 0 {
+		source.Programs = p.planPrograms(source.Entries, source.StandaloneFiles)
+	}
+}
+
+// workspaceSweepRoots is cli-scan.ts workspaceSweepRoots.
+func (p *planner) workspaceSweepRoots(workspace *Workspace) []string {
+	if workspace == nil {
+		return nil
+	}
+	if workspace.StandaloneScope != nil {
+		return workspace.StandaloneScope
+	}
+	if len(p.options.Workspaces) > 0 || len(workspace.Configs) == 0 {
+		roots := []string{}
+		for _, config := range workspace.Configs {
+			roots = append(roots, filepath.Dir(config))
+		}
+		return roots
+	}
+	return []string{workspace.Directory}
+}

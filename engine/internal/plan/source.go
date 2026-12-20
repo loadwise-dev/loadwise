@@ -1,0 +1,578 @@
+package plan
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/rootowners"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
+)
+
+// programJob is a ProgramJob of lib/performance/parallel/program-job.ts.
+type programJob struct {
+	index                     int
+	config                    string
+	roots                     []string
+	inputs                    []string
+	settings                  string
+	workspacePackages         [][2]string
+	virtualScripts            [][2]string
+	sharesLibs                bool
+	recordsSchemaToolingFiles bool
+	enablesSchemaTooling      bool
+	recordsEmails             bool
+	sourceBytes               int
+}
+
+// sourceRun replays the source child of check up to its first program request.
+type sourceRun struct {
+	options     Options
+	check       *lwconfig.CheckOptions
+	cwd         string
+	getenv      func(string) string
+	source      *workspace.Source
+	concurrency concurrency
+	resources   Resources
+	timings     *PlanTimings
+
+	pillars        []string
+	sharedPillars  bool
+	host           tsconfig.Host
+	fileSystem     vfs.FS
+	components     *sharedmisc.ComponentScripts
+	parsed         map[string]parsedConfig
+	analyzesRoot   AnalyzesRoot
+	onlyFiles      func(string) bool
+	allowNoSources bool
+	packages       map[string][][2]string
+	stats          *statCache
+	packageOf      func(string) string
+
+	configs                  map[string]bool
+	notedBases               map[string]bool
+	notedRootFiles           map[string]bool
+	scopesWithoutJs          *jskit.Map[string, *perfanalysis.LeftOutScope]
+	unpreparedSources        []string
+	sharedLibs               bool
+	usesReferences           bool
+	sharesFilesAcrossConfigs bool
+	tracksSchemaTooling      bool
+	schemaToolingEnabled     bool
+	analyzesSchemaTooling    bool
+	pending                  []*programJob
+	plannedPrograms          int
+	notes                    *[]string
+	request                  string
+}
+
+type parsedConfig struct {
+	parsed *tsconfig.Parsed
+	err    error
+}
+
+// stopScan unwinds the replay once the first program request is sent.
+type stopScan struct{}
+
+// plan adds the requests of the source child to child.
+func (run *sourceRun) plan(child *Child) {
+	source := run.source
+	child.Notes = append(child.Notes, source.Notes...)
+	run.notes = &child.Notes
+	run.sharedPillars = len(source.Commands) >= 2
+	run.pillars = sourcePillars(source.Commands)
+	if source.Markup != nil && len(source.Markup.Files) > 0 {
+		request, err := run.markupRequest()
+		if err != nil {
+			child.Err = &Error{Message: err.Error(), ExitCode: invalidInputCode}
+			return
+		}
+		child.Requests = append(child.Requests, []byte(request))
+		run.allowNoSources = true
+	}
+	if source.SkipProgram {
+		return
+	}
+	failure := run.replay()
+	if run.request != "" {
+		child.Requests = append(child.Requests, []byte(run.request))
+		return
+	}
+	child.Err = failure
+}
+
+// sourcePillars are the pillars of the analyzers the child runs: sharedAnalyzers of cli-scan.ts for a shared run,
+// analyzersByCommand for one checker.
+func sourcePillars(commands []string) []string {
+	if len(commands) == 1 {
+		switch commands[0] {
+		case "perf":
+			return []string{performancePillar}
+		case "rel":
+			return []string{performancePillar, reliabilityPillar}
+		case "a11y":
+			return []string{accessibilityPillar}
+		}
+	}
+	pillars := []string{}
+	if slices.Contains(commands, "perf") || slices.Contains(commands, "rel") {
+		pillars = append(pillars, performancePillar)
+	}
+	if slices.Contains(commands, "rel") {
+		pillars = append(pillars, reliabilityPillar)
+	}
+	if slices.Contains(commands, "sec") {
+		pillars = append(pillars, securityPillar)
+	}
+	if slices.Contains(commands, "a11y") {
+		pillars = append(pillars, accessibilityPillar)
+	}
+	return pillars
+}
+
+// replay is prepareSourceScan and scanSources of projects.ts until the first request. The error is what ends the
+// child before it sends one.
+func (run *sourceRun) replay() (failure *Error) {
+	defer func() {
+		switch recovered := recover().(type) {
+		case nil, stopScan:
+		case *Error:
+			failure = recovered
+		default:
+			panic(recovered)
+		}
+	}()
+	run.prepare()
+	run.scanSources()
+	return nil
+}
+
+func throw(message string) {
+	panic(&Error{Message: message, ExitCode: invalidInputCode})
+}
+
+func (run *sourceRun) prepare() {
+	source := run.source
+	source.Entries = withNativeExclusions(source.Entries)
+	run.host = tsconfig.OSHost(run.cwd)
+	run.fileSystem = cachedvfs.From(osvfs.FS())
+	skipped := []model.SkippedFile{}
+	run.components = sharedmisc.NewComponentScripts(run.fileSystem, &skipped, func(file string) string {
+		return canonicalFileName(filepath.ToSlash(file))
+	})
+	run.parsed = map[string]parsedConfig{}
+	run.stats = newStatCache()
+	run.packageOf = perfcore.PackageDirectoryFinder(run.fileExists)
+	run.packages = map[string][][2]string{}
+	for _, program := range source.Programs {
+		if program.Config != "" {
+			run.packages[fileKey(filepath.Dir(program.Config))] = program.WorkspacePackages
+		}
+	}
+	if settings := run.check.Settings; settings.HasIgnore() {
+		cwd := run.cwd
+		run.onlyFiles = func(file string) bool { return !settings.IsIgnored(cwd, resolveNative(file), false) }
+	}
+	run.analyzesSchemaTooling = slices.Contains(run.pillars, performancePillar)
+
+	started := time.Now()
+	configs := make([]string, len(source.Entries))
+	for index, entry := range source.Entries {
+		configs[index] = entry.Config
+	}
+	parsed, errs := tsconfig.ParseAll(configs, run.host)
+	for index, config := range configs {
+		run.parsed[config] = parsedConfig{parsed: parsed[index], err: errs[index]}
+	}
+	run.timings.TSConfig += time.Since(started)
+
+	started = time.Now()
+	run.prefetchRoots(parsed)
+	run.timings.Stats += time.Since(started)
+
+	started = time.Now()
+	owners := run.options.RootOwners
+	if owners == nil {
+		owners = rootowners.New
+	}
+	run.analyzesRoot = owners(source.Entries, func(config string) (*tsconfig.Parsed, error) {
+		result := run.parseConfig(config)
+		return result.parsed, result.err
+	}, run.readFile)
+	run.timings.RootOwners += time.Since(started)
+}
+
+// prefetchRoots lists, on parallel workers, the folders of the entry configs' roots, which answers whether each root
+// exists, its size and whether its folder holds a package.json.
+func (run *sourceRun) prefetchRoots(parsed []*tsconfig.Parsed) {
+	seen := map[string]bool{}
+	folders := []string{}
+	for _, config := range parsed {
+		if config == nil {
+			continue
+		}
+		for _, file := range config.FileNames {
+			folder := filepath.Dir(resolveNative(file))
+			if !seen[folder] {
+				seen[folder] = true
+				folders = append(folders, folder)
+			}
+		}
+	}
+	prefetch(folders, run.stats.list)
+}
+
+// prefetch runs visit over files on parallel workers, to fill the caches an ordered pass reads afterwards.
+func prefetch(files []string, visit func(file string)) {
+	workers := min(len(files), 4*runtime.NumCPU())
+	if workers < 2 {
+		for _, file := range files {
+			visit(file)
+		}
+		return
+	}
+	var next atomic.Int64
+	var group sync.WaitGroup
+	for range workers {
+		group.Go(func() {
+			for index := next.Add(1) - 1; index < int64(len(files)); index = next.Add(1) - 1 {
+				visit(files[index])
+			}
+		})
+	}
+	group.Wait()
+}
+
+// withNativeExclusions spells the excluded roots of each entry as fileKey does: the workspace package keys them by
+// the lowercased parsed name, with `/` separators where Node resolves them to `\`.
+func withNativeExclusions(entries []workspace.ScanEntry) []workspace.ScanEntry {
+	result := slices.Clone(entries)
+	for index, entry := range result {
+		if entry.ExcludedRoots == nil {
+			continue
+		}
+		keys := make(map[string]bool, len(entry.ExcludedRoots))
+		for key, excluded := range entry.ExcludedRoots {
+			keys[fileKey(key)] = excluded
+		}
+		result[index].ExcludedRoots = keys
+	}
+	return result
+}
+
+func (run *sourceRun) parseConfig(config string) parsedConfig {
+	if known, ok := run.parsed[config]; ok {
+		return known
+	}
+	started := time.Now()
+	parsed, err := tsconfig.Parse(config, run.host)
+	run.timings.TSConfig += time.Since(started)
+	result := parsedConfig{parsed: parsed, err: err}
+	run.parsed[config] = result
+	return result
+}
+
+// readFile is the scan's readFile probe: a component's virtual script, else the file's text.
+func (run *sourceRun) readFile(file string) (string, bool) {
+	if text, ok := run.components.Read(file); ok {
+		return text, true
+	}
+	return run.host.ReadFile(file)
+}
+
+// sizeOf is the size cacheFileStats reports: a regular file's size, else 0.
+func (run *sourceRun) sizeOf(file string) int {
+	return run.stats.stat(file).size
+}
+
+// fileExists is the scan's fileExists probe: a regular file, following links.
+func (run *sourceRun) fileExists(file string) bool {
+	return run.stats.stat(file).regular
+}
+
+func (run *sourceRun) note(line string) {
+	*run.notes = append(*run.notes, line)
+}
+
+func (run *sourceRun) scanSources() {
+	source := run.source
+	run.configs = map[string]bool{}
+	run.notedBases = map[string]bool{}
+	run.notedRootFiles = map[string]bool{}
+	run.scopesWithoutJs = jskit.NewMap[string, *perfanalysis.LeftOutScope]()
+	// [project].flat(): no config for inferred files, the workspace's configs, else the one project.
+	switch {
+	case source.InferredFiles != nil:
+	case source.Workspace != nil:
+		run.sharesFilesAcrossConfigs = len(source.Workspace.Configs) > 1
+	}
+	run.tracksSchemaTooling = run.onlyFiles == nil && !run.sharesFilesAcrossConfigs && run.analyzesSchemaTooling
+	if len(source.Entries) > 1 || run.sharesFilesAcrossConfigs {
+		run.sharedLibs = true
+	}
+	for _, entry := range source.Entries {
+		run.visitConfig(entry)
+	}
+	run.runPending()
+	run.sweep()
+	run.runPending()
+}
+
+// sweep is the standalone scan of scanSources: JavaScript a config without allowJs left out, configless sources and
+// the sources of unprepared folders. Nothing is scanned before the first request.
+func (run *sourceRun) sweep() {
+	source := run.source
+	leftOut := perfanalysis.UnscannedJavaScript(run.fileSystem, run.scopesWithoutJs, func(string) bool { return false },
+		run.onlyFiles, nil)
+	files := []string{}
+	swept := map[string]bool{}
+	for _, file := range leftOut.Files {
+		native := resolveNative(file)
+		files = append(files, native)
+		swept[native] = true
+	}
+	for _, file := range source.StandaloneFiles {
+		if run.onlyFiles == nil || run.onlyFiles(file) {
+			files = append(files, file)
+			swept[file] = true
+		}
+	}
+	for _, file := range run.unpreparedSources {
+		if !swept[file] && (run.onlyFiles == nil || run.onlyFiles(file)) {
+			files = append(files, file)
+		}
+	}
+	run.scan(files, run.standaloneOptions(), func(string) bool { return true }, "")
+}
+
+// standaloneOptions are the options of explicit files and left-out JavaScript; check always has a policy.
+func (run *sourceRun) standaloneOptions() *tsconfig.Object {
+	options := tsconfig.NewObject()
+	options.Set("target", float64(9))
+	options.Set("module", float64(199))
+	options.Set("allowJs", true)
+	options.Set("checkJs", false)
+	options.Set("skipLibCheck", true)
+	options.Set("jsx", float64(1))
+	options.Set("strictNullChecks", true)
+	return options
+}
+
+func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
+	filename := entry.Config
+	canonical, err := filepath.EvalSymlinks(filename)
+	if err != nil {
+		throw(err.Error())
+	}
+	if run.configs[canonical] {
+		if entry.Companion {
+			run.scopesWithoutJs.Delete(scopeOr(entry.Scope, filepath.Dir(filename)))
+		}
+		return
+	}
+	run.configs[canonical] = true
+	result := run.parseConfig(filename)
+	if result.err != nil {
+		throw(result.err.Error())
+	}
+	parsed := result.parsed
+	var missingBases []*tsconfig.Diagnostic
+	for _, diagnostic := range parsed.Errors {
+		if _, ok := tsconfig.MissingPackageBase(diagnostic); ok {
+			missingBases = append(missingBases, diagnostic)
+		}
+	}
+	compilerOptions := tsconfig.OptionsWithFallbackJsx(parsed, len(missingBases) > 0)
+	allowsJs := allowsJavaScript(parsed.Options)
+	if blocking := run.blockingConfigErrors(parsed, missingBases, allowsJs, entry.Explicit); len(blocking) > 0 {
+		texts := make([]string, len(blocking))
+		for index, diagnostic := range blocking {
+			texts[index] = tsconfig.DiagnosticText(diagnostic)
+		}
+		throw(strings.Join(texts, "\n"))
+	}
+	run.noteMissingBases(missingBases, parsed, compilerOptions)
+
+	var followed, unprepared []string
+	for _, reference := range parsed.ProjectReferences {
+		path := tsconfig.ResolveProjectReferencePath(reference)
+		if _, err := os.Stat(path); err != nil && generatedConfig.MatchString(path) {
+			unprepared = append(unprepared, path)
+		} else {
+			followed = append(followed, path)
+		}
+	}
+	hasOwnSources := slices.ContainsFunc(parsed.FileNames, func(file string) bool {
+		return (isSourceInput(file) || componentFileName.MatchString(file)) && run.fileExists(file)
+	})
+	checksFolder := len(unprepared) > 0 && len(followed) == 0 && !hasOwnSources
+	if len(unprepared) > 0 {
+		run.note(perfanalysis.UnpreparedReferencesNote(run.cwd, filename, unprepared, checksFolder))
+	}
+	if len(followed) > 0 {
+		run.usesReferences = true
+		run.sharedLibs = true
+	}
+	for _, reference := range followed {
+		run.visitConfig(workspace.ScanEntry{Config: run.resolveConfig(reference), Scope: entry.Scope, Explicit: entry.Explicit})
+	}
+	if checksFolder {
+		folder := perfanalysis.ConfigFolder{Config: filename, Explicit: entry.Explicit, ExcludedRoots: entry.ExcludedRoots}
+		if entry.Scope != "" {
+			scope := entry.Scope
+			folder.Scope = &scope
+		}
+		for _, file := range perfanalysis.UnpreparedFolderSources(run.fileSystem, folder, sharedmisc.IsComponentFile) {
+			run.unpreparedSources = append(run.unpreparedSources, resolveNative(file))
+		}
+	}
+	run.recordJavaScriptBoundary(entry, allowsJs, checksFolder)
+	rootFiles := run.existingRootFiles(filename, parsed.FileNames)
+	if entry.Companion {
+		run.runPending()
+	}
+	if run.onlyFiles != nil {
+		rootFiles = slices.DeleteFunc(rootFiles, func(file string) bool {
+			return !declarationFile.MatchString(file) && !run.onlyFiles(file)
+		})
+	}
+	// Nothing is scanned before the first request, so a companion's files are all new.
+	analyzes := func(file string) bool {
+		return (entry.Scope == "" || system.IsPathInsideOrEqual(entry.Scope, file)) && !entry.ExcludedRoots[fileKey(file)]
+	}
+	run.scan(rootFiles, compilerOptions, analyzes, filename)
+}
+
+func scopeOr(scope, fallback string) string {
+	if scope != "" {
+		return scope
+	}
+	return fallback
+}
+
+// allowsJavaScript is `options.allowJs ?? options.checkJs` as a condition.
+func allowsJavaScript(options *tsconfig.Object) bool {
+	value, _ := options.Get("allowJs")
+	if !options.Defined("allowJs") {
+		value, _ = options.Get("checkJs")
+	}
+	enabled, _ := value.(bool)
+	return enabled
+}
+
+const (
+	noInputsCode       = 18003
+	emptyFilesListCode = 18002
+)
+
+// blockingConfigErrors is blockingConfigErrors of project-host.ts.
+func (run *sourceRun) blockingConfigErrors(parsed *tsconfig.Parsed, missingBases []*tsconfig.Diagnostic, allowsJs, explicit bool) []*tsconfig.Diagnostic {
+	toleratesNoInputs := run.allowNoSources || (!allowsJs && !explicit)
+	var blocking []*tsconfig.Diagnostic
+	for _, diagnostic := range parsed.Errors {
+		switch {
+		case slices.Contains(missingBases, diagnostic):
+		case diagnostic.Code == noInputsCode:
+			if !toleratesNoInputs {
+				blocking = append(blocking, diagnostic)
+			}
+		case diagnostic.Code == emptyFilesListCode:
+			if !run.allowNoSources {
+				blocking = append(blocking, diagnostic)
+			}
+		default:
+			blocking = append(blocking, diagnostic)
+		}
+	}
+	return blocking
+}
+
+// noteMissingBases is noteMissingBases of project-host.ts.
+func (run *sourceRun) noteMissingBases(missingBases []*tsconfig.Diagnostic, parsed *tsconfig.Parsed, compilerOptions *tsconfig.Object) {
+	for _, diagnostic := range missingBases {
+		base, _ := tsconfig.MissingPackageBase(diagnostic)
+		if run.notedBases[base] {
+			continue
+		}
+		run.notedBases[base] = true
+		jsx := ""
+		if compilerOptions != parsed.Options {
+			jsx = " and JSX enabled"
+		}
+		run.note(strings.TrimRight("Note: "+tsconfig.DiagnosticText(diagnostic)+" Checked with this config's own settings"+
+			jsx+" until it is installed. "+sharedcore.GeneratedConfigHint(base, true), " \t\n\r\v\f\u00a0\u2028\u2029\ufeff"))
+	}
+}
+
+// resolveConfig is resolveConfig of source-inputs.ts for a project reference.
+func (run *sourceRun) resolveConfig(reference string) string {
+	absolute := resolveNative(reference)
+	info, err := os.Stat(absolute)
+	if err == nil && info.Mode().IsRegular() {
+		return absolute
+	}
+	if err != nil || !info.IsDir() {
+		throw("Project config does not exist: " + reference)
+	}
+	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
+		candidate := filepath.Join(absolute, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate
+		}
+	}
+	throw("No tsconfig.json or jsconfig.json in " + reference + ". Pass source files explicitly.")
+	return ""
+}
+
+// recordJavaScriptBoundary is recordJavaScriptBoundary of config-folder-scope.ts.
+func (run *sourceRun) recordJavaScriptBoundary(entry workspace.ScanEntry, allowsJs, checksFolder bool) {
+	scope := scopeOr(entry.Scope, filepath.Dir(entry.Config))
+	if entry.Companion {
+		run.scopesWithoutJs.Delete(scope)
+		return
+	}
+	if allowsJs || checksFolder {
+		return
+	}
+	leftOut, ok := run.scopesWithoutJs.Get(scope)
+	if !ok {
+		leftOut = &perfanalysis.LeftOutScope{Configs: []string{}, ChecksLeftOut: !entry.Explicit}
+	}
+	leftOut.Configs = append(leftOut.Configs, entry.Config)
+	run.scopesWithoutJs.Set(scope, leftOut)
+}
+
+// existingRootFiles is existingRootFiles of config-root-files.ts.
+func (run *sourceRun) existingRootFiles(config string, fileNames []string) []string {
+	existing := make([]string, 0, len(fileNames))
+	for _, file := range fileNames {
+		if run.fileExists(file) {
+			existing = append(existing, file)
+			continue
+		}
+		if run.notedRootFiles[file] {
+			continue
+		}
+		run.notedRootFiles[file] = true
+		note := "Note: " + file + `, listed in the "files" of ` + resolveNative(config) + ", does not exist; checked the project without it."
+		run.note(terminalSafe(escapeLineBreaks(note)))
+	}
+	return existing
+}

@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "config": "tsconfig.json"
+    },
+    {
+      "config": "packages/reference/tsconfig.json"
+    },
+    {
+      "config": "packages/augment/tsconfig.json"
+    },
+    {
+      "config": "packages/ambient/tsconfig.json"
+    },
+    {
+      "config": "packages/setup/tsconfig.json"
+    },
+    {
+      "config": "packages/stylesheet/tsconfig.json"
+    },
+    {
+      "config": "packages/script/tsconfig.json"
+    },
+    {
+      "config": "packages/plain/tsconfig.json"
+    }
+  ]
+}

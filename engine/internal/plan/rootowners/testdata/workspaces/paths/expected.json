@@ -1,0 +1,35 @@
+{
+  "every": false,
+  "calls": [
+    [
+      "tsconfig.json",
+      "app/main.ts",
+      true
+    ],
+    [
+      "tsconfig.json",
+      "shared/x.ts",
+      true
+    ],
+    [
+      "tsconfig.json",
+      "other/x.ts",
+      true
+    ],
+    [
+      "packages/a/tsconfig.json",
+      "app/main.ts",
+      false
+    ],
+    [
+      "packages/b/tsconfig.json",
+      "app/main.ts",
+      true
+    ],
+    [
+      "packages/c/tsconfig.json",
+      "app/main.ts",
+      true
+    ]
+  ]
+}

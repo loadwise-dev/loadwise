@@ -1,0 +1,225 @@
+package plan
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+)
+
+// programRequest is runPlannedPrograms and engineRequest of go-engine.ts for the jobs of one runPending.
+func (run *sourceRun) programRequest(jobs []*programJob) string {
+	started := time.Now()
+	defer func() { run.timings.Marshal += time.Since(started) }()
+	var workers int
+	if allProgramPlanningPillars(run.pillars) {
+		jobs, workers = planGoPrograms(jobs, run.concurrency, run.pillars, run.resources)
+	} else {
+		sizes := make([]int, len(jobs))
+		for index, job := range jobs {
+			sizes[index] = job.sourceBytes
+		}
+		workers = goWorkerCount(run.concurrency, sizes, run.resources)
+	}
+	policy, err := lwconfig.SourcePolicy(lwconfig.SourcePolicyInputFor(run.check, run.source.Commands, run.source.Directory))
+	if err != nil {
+		throw(err.Error())
+	}
+	w := &jsonWriter{}
+	w.Grow(estimatedSize(jobs))
+	w.beginObject()
+	w.key("version")
+	w.integer(engineProtocolVersion)
+	w.key("concurrency")
+	w.integer(max(1, workers))
+	w.key("omitInputs")
+	w.boolean(true)
+	w.key("currentDirectory")
+	w.str(run.cwd)
+	w.key("pillars")
+	w.strings(run.pillars)
+	w.key("policy")
+	w.raw(jskit.JSONStringify(policy))
+	w.key("reviewFixes")
+	w.boolean(run.check.Format != "text")
+	w.key("separatesAnalyzerSkips")
+	w.boolean(run.sharedPillars)
+	w.key("sqlParser")
+	w.boolean(true)
+	w.key("packageRoot")
+	w.str(run.options.PackageRoot)
+	writeOnlyFilter(w, run.getenv)
+	if rules := lwconfig.SkipRules(run.check.Settings, run.check, run.getenv); len(rules) > 0 {
+		w.key("skipRules")
+		w.strings(rules)
+	}
+	w.key("jobs")
+	w.beginArray()
+	for _, job := range jobs {
+		writeJob(w, job)
+	}
+	w.endArray()
+	w.endObject()
+	return w.String()
+}
+
+func estimatedSize(jobs []*programJob) int {
+	size := 4096
+	for _, job := range jobs {
+		size += 256 + len(job.settings)
+		for _, root := range job.roots {
+			size += len(root) + 4
+		}
+		for _, input := range job.inputs {
+			size += len(input) + 4
+		}
+		for _, script := range job.virtualScripts {
+			size += len(script[0]) + len(script[1]) + 16
+		}
+	}
+	return size
+}
+
+func writeJob(w *jsonWriter, job *programJob) {
+	w.beginObject()
+	w.key("index")
+	w.integer(job.index)
+	if job.config != "" {
+		w.key("config")
+		w.str(job.config)
+	}
+	w.key("roots")
+	w.strings(job.roots)
+	w.key("inputs")
+	w.strings(job.inputs)
+	w.key("settings")
+	w.raw(job.settings)
+	w.key("workspacePackages")
+	w.pairs(job.workspacePackages)
+	w.key("virtualScripts")
+	w.pairs(job.virtualScripts)
+	w.key("sharesLibs")
+	w.boolean(job.sharesLibs)
+	w.key("recordsSchemaToolingFiles")
+	w.boolean(job.recordsSchemaToolingFiles)
+	w.key("enablesSchemaTooling")
+	w.boolean(job.enablesSchemaTooling)
+	w.key("recordsEmails")
+	w.boolean(job.recordsEmails)
+	w.key("sourceBytes")
+	w.integer(job.sourceBytes)
+	w.endObject()
+}
+
+// writeOnlyFilter is onlyFilter of go-engine.ts: the porting units and rules the parity harness limits the engine to.
+func writeOnlyFilter(w *jsonWriter, getenv func(string) string) {
+	units, rules := listed(getenv(onlyEngineUnitsVariable)), listed(getenv(onlyEngineRulesVariable))
+	if len(units) == 0 && len(rules) == 0 {
+		return
+	}
+	w.key("only")
+	w.beginObject()
+	w.key("units")
+	w.strings(units)
+	w.key("rules")
+	w.strings(rules)
+	w.endObject()
+}
+
+func listed(value string) []string {
+	names := []string{}
+	for _, name := range strings.Split(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// scanEnvelope writes the request of runScanKind around a scan's payload.
+func scanEnvelope(w *jsonWriter, cwd, packageRoot string, getenv func(string) string, kind string, payload func()) {
+	w.beginObject()
+	w.key("version")
+	w.integer(engineProtocolVersion)
+	w.key("currentDirectory")
+	w.str(cwd)
+	w.key("pillars")
+	w.strings(nil)
+	w.key("omitInputs")
+	w.boolean(true)
+	w.key("packageRoot")
+	w.str(packageRoot)
+	writeOnlyFilter(w, getenv)
+	w.key("jobs")
+	w.strings(nil)
+	w.key("scans")
+	w.beginArray()
+	w.beginObject()
+	w.key("kind")
+	w.str(kind)
+	w.key("payload")
+	payload()
+	w.endObject()
+	w.endArray()
+}
+
+// markupRequest is scanMarkupInGo of engine-markup.ts for the markup files discovery planned.
+func (run *sourceRun) markupRequest() (string, error) {
+	started := time.Now()
+	defer func() { run.timings.Marshal += time.Since(started) }()
+	markup := run.source.Markup
+	type document struct{ file, text string }
+	documents := []document{}
+	w := &jsonWriter{}
+	scanEnvelope(w, run.cwd, run.options.PackageRoot, run.getenv, "markup", func() {
+		w.beginObject()
+		w.key("mode")
+		w.str(markup.Mode)
+		w.key("files")
+		w.strings(markup.Files)
+		w.key("astroSources")
+		w.beginObject()
+		for _, file := range markup.Files {
+			if source, ok := markup.AstroSources[file]; ok {
+				w.key(file)
+				w.str(source)
+				documents = append(documents, document{file: file, text: source})
+			}
+		}
+		w.endObject()
+		w.key("astroErrors")
+		w.beginObject()
+		for _, file := range markup.Files {
+			if message, ok := markup.AstroErrors[file]; ok {
+				w.key(file)
+				w.str(message)
+			}
+		}
+		w.endObject()
+		w.endObject()
+	})
+	w.key("documents")
+	w.beginArray()
+	for _, parsed := range documents {
+		encoded := json.RawMessage(defaultAstroDocumentValue)
+		if run.options.AstroDocument != nil {
+			var err error
+			if encoded, err = run.options.AstroDocument(parsed.file, parsed.text); err != nil {
+				return "", err
+			}
+		}
+		w.beginObject()
+		w.key("kind")
+		w.str("astro")
+		w.key("file")
+		w.str(parsed.file)
+		w.key("document")
+		w.raw(string(encoded))
+		w.endObject()
+	}
+	w.endArray()
+	w.endObject()
+	return w.String(), nil
+}

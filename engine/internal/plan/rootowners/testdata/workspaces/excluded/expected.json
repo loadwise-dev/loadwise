@@ -1,0 +1,25 @@
+{
+  "every": false,
+  "calls": [
+    [
+      "tsconfig.json",
+      "packages/a/src/keep.ts",
+      false
+    ],
+    [
+      "tsconfig.json",
+      "packages/a/src/skip.ts",
+      true
+    ],
+    [
+      "packages/a/tsconfig.json",
+      "packages/a/src/keep.ts",
+      true
+    ],
+    [
+      "packages/a/tsconfig.json",
+      "packages/a/src/skip.ts",
+      false
+    ]
+  ]
+}

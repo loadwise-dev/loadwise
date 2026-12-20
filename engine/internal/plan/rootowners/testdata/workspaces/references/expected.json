@@ -1,0 +1,15 @@
+{
+  "every": true,
+  "calls": [
+    [
+      "tsconfig.json",
+      "packages/a/src/index.ts",
+      true
+    ],
+    [
+      "packages/a/tsconfig.json",
+      "packages/a/src/index.ts",
+      true
+    ]
+  ]
+}

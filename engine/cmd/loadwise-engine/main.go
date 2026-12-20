@@ -47,6 +47,8 @@ func main() {
 		if err := engine.Serve(os.Stdin, os.Stdout); err != nil {
 			fail(err)
 		}
+	case "check":
+		runCheck(os.Args[2:])
 	case "fixture":
 		if err := engine.RunFixtures(os.Stdin, os.Stdout); err != nil {
 			fail(err)

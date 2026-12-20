@@ -1,0 +1,224 @@
+Fixture tree for TestFixtures. Each "-- path --" section is a file; "-- path -> target --" is a directory link.
+expected.json holds what parseProjectConfig in Node produced for every config listed in it.
+-- extends/root.json --
+{
+  // Comments, single quotes and trailing commas are accepted.
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2017",
+    "lib": ["DOM", "es2020", "esnext.asynciterable"],
+    "paths": { "~/*": ["./src/*"] },
+    "types": [],
+  },
+  "include": ["src/**/*", "*.ts"],
+}
+-- extends/base.json --
+{
+  "extends": "./root.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "outDir": "./out",
+    "declaration": true,
+    "jsx": "react-jsx"
+  },
+  "exclude": ["src/skip/**"]
+}
+-- extends/tsconfig.json --
+{
+  "extends": "./base",
+  "compilerOptions": {
+    "target": "es2022",
+    "baseUrl": ".",
+    "noEmit": false,
+    "rootDirs": ["src", "generated"]
+  }
+}
+-- extends/top.ts --
+export {};
+-- extends/src/a.ts --
+export {};
+-- extends/src/a.tsx --
+export {};
+-- extends/src/plain.js --
+export {};
+-- extends/src/data.json --
+{}
+-- extends/src/deep/b.ts --
+export {};
+-- extends/src/deep/b.d.ts --
+export {};
+-- extends/src/deep/c.d.ts --
+export {};
+-- extends/src/skip/x.ts --
+export {};
+-- extends/src/node_modules/m/index.ts --
+export {};
+-- extends/out/built.d.ts --
+export {};
+-- pkg/tsconfig.json --
+{
+  "extends": ["@scope/cfg/tsconfig.base.json", "@scope/cfg"],
+  "compilerOptions": { "noUnusedLocals": true },
+  "include": ["src"]
+}
+-- pkg/src/index.ts --
+export {};
+-- pkg/node_modules/@scope/cfg/package.json --
+{ "name": "@scope/cfg", "version": "1.0.0", "tsconfig": "./tsconfig.json" }
+-- pkg/node_modules/@scope/cfg/tsconfig.json --
+{ "compilerOptions": { "strictNullChecks": false, "module": "commonjs", "esModuleInterop": true } }
+-- pkg/node_modules/@scope/cfg/tsconfig.base.json --
+{ "compilerOptions": { "strictNullChecks": true, "skipLibCheck": true, "typeRoots": ["./types"] }, "include": ["lib"] }
+-- shared/configdir-base.json --
+{
+  "compilerOptions": {
+    "outDir": "${configDir}/dist",
+    "rootDir": "${configDir}/src",
+    "paths": { "@/*": ["${configDir}/src/*"] },
+    "tsBuildInfoFile": "${configDir}/.cache/build.tsbuildinfo"
+  },
+  "include": ["${configDir}/src"],
+  "exclude": ["${configDir}/src/**/*.test.ts"]
+}
+-- configdir/tsconfig.json --
+{ "extends": "../shared/configdir-base.json" }
+-- configdir/src/main.ts --
+export {};
+-- configdir/src/main.test.ts --
+export {};
+-- configdir/dist/main.d.ts --
+export {};
+-- files/tsconfig.json --
+{ "files": ["a.ts", "./nested/../b.ts", "missing.ts"], "compilerOptions": { "allowJs": true } }
+-- files/a.ts --
+export {};
+-- files/b.ts --
+export {};
+-- files/c.ts --
+export {};
+-- js/tsconfig.json --
+{
+  "compilerOptions": { "allowJs": true, "checkJs": true, "resolveJsonModule": true, "module": "nodenext" },
+  "include": ["src", "config/*.json"],
+  "exclude": ["src/vendor"]
+}
+-- js/src/a.js --
+export {};
+-- js/src/a.ts --
+export {};
+-- js/src/b.mjs --
+export {};
+-- js/src/c.cjs --
+export {};
+-- js/src/d.d.mts --
+export {};
+-- js/src/e.mts --
+export {};
+-- js/src/app.min.js --
+export {};
+-- js/src/data.json --
+{}
+-- js/src/vendor/v.js --
+export {};
+-- js/config/settings.json --
+{}
+-- components/tsconfig.json --
+{ "compilerOptions": { "allowJs": true }, "include": ["src/**/*"] }
+-- components/src/App.vue --
+<script setup lang="ts"></script>
+-- components/src/Card.svelte --
+<script lang="ts"></script>
+-- components/src/main.ts --
+export {};
+-- components/src/util.js --
+export {};
+-- refs/tsconfig.json --
+{
+  "files": [],
+  "references": [
+    { "path": "./a" },
+    { "path": "./b/tsconfig.custom.json", "prepend": true },
+    { "path": "../missing-ref", "circular": true }
+  ]
+}
+-- refs/a/tsconfig.json --
+{ "compilerOptions": { "composite": true }, "include": ["*.ts"] }
+-- refs/a/index.ts --
+export {};
+-- refs/b/tsconfig.custom.json --
+{ "compilerOptions": { "composite": true, "outFile": "out.js" }, "files": ["index.ts"] }
+-- refs/b/index.ts --
+export {};
+-- missing/tsconfig.json --
+{
+  "extends": ["./nope.json", "@missing/pkg/tsconfig.json", ""],
+  "compilerOptions": { "jsx": "preserve" },
+  "include": ["src"]
+}
+-- missing/src/view.tsx --
+export {};
+-- missingbase/tsconfig.json --
+{ "extends": "@uninstalled/config", "include": ["src"] }
+-- missingbase/src/view.tsx --
+export {};
+-- empty/tsconfig.json --
+{ "include": ["src", "lib/**/*"], "exclude": ["dist"] }
+-- empty/src/readme.md --
+nothing to compile
+-- nofiles/tsconfig.json --
+{ "files": [] }
+-- jsconfig/jsconfig.json --
+{ "compilerOptions": { "checkJs": true } }
+-- jsconfig/a.js --
+export {};
+-- jsconfig/b.ts --
+export {};
+-- jsconfig/node_modules/dep/index.js --
+export {};
+-- invalid/tsconfig.json --
+{
+  "compilerOptions": {
+    "strictt": true,
+    "strict": "yes",
+    "target": "es2099",
+    "lib": ["es2020", "dom.notalib"],
+    "module": 5,
+    "moduleDetection": "force",
+    "outFile": null,
+    "watch": true
+  },
+  "include": "src",
+  "watchOptions": { "watchFile": "useFsEvents" }
+}
+-- invalid/src/a.ts --
+export {};
+-- wildcards/tsconfig.json --
+{
+  "include": ["src/*.ts", "src/**/?.ts", "src/**/*.d.ts", "Upper/**/*"],
+  "exclude": ["**/*.spec.ts", "src/gen*/**"]
+}
+-- wildcards/src/a.ts --
+export {};
+-- wildcards/src/a.spec.ts --
+export {};
+-- wildcards/src/deep/x.ts --
+export {};
+-- wildcards/src/deep/long.ts --
+export {};
+-- wildcards/src/deep/types.d.ts --
+export {};
+-- wildcards/src/generated/y.ts --
+export {};
+-- wildcards/src/.hidden/z.ts --
+export {};
+-- wildcards/Upper/Mixed.TS --
+export {};
+-- linked/tsconfig.json --
+{ "include": ["**/*"] }
+-- linked/real/a.ts --
+export {};
+-- linked/real/inner/b.ts --
+export {};
+-- linked/alias -> real --
+-- linked/real/inner/loop -> .. --
