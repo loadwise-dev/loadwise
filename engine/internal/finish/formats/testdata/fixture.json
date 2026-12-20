@@ -1,0 +1,609 @@
+{
+ "files": {
+  "package.json": "{ \"name\": \"fixture\" }\n",
+  "pkg/package.json": "{ \"name\": \"pkg\" }\n",
+  "src/a.ts": "import x from \"y\";\nconst a = 1;\nconst b = 2;\nconst c = 3;\nlet d = foo(bar);\nconst e = 5;\nconst f = 6;\nlet g = 7;\nconst h = [1, 2, 3];\n",
+  "src/bom.ts": "﻿var first = 1;\nvar second = 2;\n",
+  "src/crlf.ts": "one();\r\ntwo();\r\nvar three = 3;\r\n",
+  "src/lone-cr.ts": "one();\rtwo();\n",
+  "src/emoji.ts": "const s = '😀a';\nconst t = '😀';\nconst u = 'é😀x';\n",
+  "src/dir with space/ü #1.ts": "var spaced = true;\n",
+  "src/nul.ts": "var a = \"\u0000\";\n",
+  "src/ls.ts": "var a = 1; var b = 2;\n",
+  "pkg/src/p.ts": "var inPackage = 1;\nvar other = 2;\n",
+  ".git/HEAD": "ref: refs/heads/main\n",
+  "notes/readme.md": "# hi\n"
+ },
+ "entries": [
+  {
+   "pillar": "performance",
+   "root": "<ROOT>",
+   "repositoryDirectory": "<ROOT>",
+   "report": {
+    "findings": [
+     {
+      "ruleId": "n-plus-one-query",
+      "message": "Simple fix. More text.",
+      "file": "src/a.ts",
+      "line": 2,
+      "column": 7,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 2,
+         "before": "const a = 1;",
+         "after": "const a = 10;"
+        }
+       ],
+       "note": "Use ten."
+      },
+      "id": "aaa111",
+      "impactLevel": "high"
+     },
+     {
+      "ruleId": "sync-fs-in-request",
+      "message": "BOM kept!",
+      "file": "src/bom.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/bom.ts",
+         "line": 1,
+         "before": "﻿var first = 1;",
+         "after": "﻿let first = 1;"
+        }
+       ]
+      },
+      "impactLevel": "medium"
+     },
+     {
+      "ruleId": "sync-fs-in-request",
+      "message": "BOM line two",
+      "file": "src/bom.ts",
+      "line": 2,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/bom.ts",
+         "line": 2,
+         "before": "var second = 2;",
+         "after": "let second = 2;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "sync-fs-in-request",
+      "message": "BOM mismatch",
+      "file": "src/bom.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/bom.ts",
+         "line": 1,
+         "before": "﻿var first = 1;",
+         "after": "var first = 1;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "unbounded-cache",
+      "message": "CRLF fix?",
+      "file": "src/crlf.ts",
+      "line": 3,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/crlf.ts",
+         "line": 3,
+         "before": "var three = 3;",
+         "after": "const three = 3;"
+        }
+       ]
+      },
+      "impactLevel": "low",
+      "confidence": "high"
+     },
+     {
+      "ruleId": "unbounded-cache",
+      "message": "Lone CR",
+      "file": "src/lone-cr.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/lone-cr.ts",
+         "line": 1,
+         "before": "one();",
+         "after": "one(1);"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Overlap one",
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 5,
+         "before": "let d = foo(bar);",
+         "after": "const d = foo(bar);"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Overlap two",
+      "file": "src/a.ts",
+      "line": 5,
+      "column": 9,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 5,
+         "before": "let d = foo(bar);",
+         "after": "let d = foo(baz);"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Review reserves",
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 8,
+         "before": "let g = 7;",
+         "after": "const g = 7;"
+        }
+       ],
+       "requiresReview": true
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Loses to review",
+      "file": "src/a.ts",
+      "line": 8,
+      "column": 5,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 8,
+         "before": "let g = 7;",
+         "after": "let g = 8;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Two changes one line",
+      "file": "src/a.ts",
+      "line": 9,
+      "column": 12,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 9,
+         "before": "const h = [1, 2, 3];",
+         "after": "const h = [1, 2, 4];"
+        },
+        {
+         "file": "src/a.ts",
+         "line": 9,
+         "before": "const h = [1, 2, 3];",
+         "after": "const h = [0, 2, 3];"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Overlapping columns",
+      "file": "src/a.ts",
+      "line": 6,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 6,
+         "before": "const e = 5;",
+         "after": "const e = 6;"
+        },
+        {
+         "file": "src/a.ts",
+         "line": 6,
+         "before": "const e = 5;",
+         "after": "const e = 7;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Creates a file",
+      "file": "src/new.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/new.ts",
+         "line": 1,
+         "before": "",
+         "after": "export {};",
+         "create": true
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Outside",
+      "file": "../outside.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "../outside.ts",
+         "line": 1,
+         "before": "x",
+         "after": "y"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Git internals",
+      "file": ".git/HEAD",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": ".git/HEAD",
+         "line": 1,
+         "before": "ref: refs/heads/main",
+         "after": "ref: refs/heads/dev"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Emoji suffix",
+      "file": "src/emoji.ts",
+      "line": 1,
+      "column": 11,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/emoji.ts",
+         "line": 1,
+         "before": "const s = '😀a';",
+         "after": "const s = '😀b';"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Emoji swap",
+      "file": "src/emoji.ts",
+      "line": 2,
+      "column": 11,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/emoji.ts",
+         "line": 2,
+         "before": "const t = '😀';",
+         "after": "const t = '😁';"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Emoji insert",
+      "file": "src/emoji.ts",
+      "line": 3,
+      "column": 11,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/emoji.ts",
+         "line": 3,
+         "before": "const u = 'é😀x';",
+         "after": "const u = 'é😀😀x';"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Spaced name",
+      "file": "src/dir with space/ü #1.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/dir with space/ü #1.ts",
+         "line": 1,
+         "before": "var spaced = true;",
+         "after": "const spaced = true;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Multi-line before",
+      "file": "src/a.ts",
+      "line": 3,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 3,
+         "before": "const b = 2;\nconst c = 3;",
+         "after": "const bc = 5;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Past the end",
+      "file": "src/a.ts",
+      "line": 99,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 99,
+         "before": "x",
+         "after": "y"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Wrong preimage",
+      "file": "src/a.ts",
+      "line": 4,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 4,
+         "before": "const c = 4;",
+         "after": "const c = 5;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "NUL source",
+      "file": "src/nul.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/nul.ts",
+         "line": 1,
+         "before": "var a = \"\u0000\";",
+         "after": "let a = \"\u0000\";"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Line separator source",
+      "file": "src/ls.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/ls.ts",
+         "line": 1,
+         "before": "var a = 1;",
+         "after": "let a = 1;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Explicit selection",
+      "file": "src/a.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 1,
+         "before": "import x from \"y\";",
+         "after": "import z from \"y\";"
+        }
+       ],
+       "requiresExplicitSelection": true
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Bad after",
+      "file": "src/a.ts",
+      "line": 7,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/a.ts",
+         "line": 7,
+         "before": "const f = 6;",
+         "after": "const f =\n6;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "No file at all.",
+      "impactLevel": "critical"
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Missing file but in repo",
+      "file": "src/missing.ts",
+      "line": 4,
+      "column": 2
+     },
+     {
+      "ruleId": "a-rule",
+      "message": "Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\ back",
+      "file": "notes/readme.md",
+      "line": 1,
+      "column": 1,
+      "contextualReason": "ctx"
+     }
+    ],
+    "skippedFiles": [
+     {
+      "file": "src/a.ts",
+      "reason": "Too big"
+     }
+    ]
+   }
+  },
+  {
+   "pillar": "maintainability",
+   "root": "<ROOT>/pkg",
+   "repositoryDirectory": "<ROOT>/pkg",
+   "report": {
+    "findings": [
+     {
+      "ruleId": "unused-import",
+      "message": "Package fix",
+      "file": "src/p.ts",
+      "line": 1,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/p.ts",
+         "line": 1,
+         "before": "var inPackage = 1;",
+         "after": "let inPackage = 1;"
+        }
+       ]
+      },
+      "id": "m1"
+     },
+     {
+      "ruleId": "unused-import",
+      "message": "Package fix two",
+      "file": "src/p.ts",
+      "line": 2,
+      "column": 1,
+      "fix": {
+       "changes": [
+        {
+         "file": "src/p.ts",
+         "line": 2,
+         "before": "var other = 2;",
+         "after": "let other = 2;"
+        }
+       ]
+      }
+     },
+     {
+      "ruleId": "unreferenced-file",
+      "message": "Package-level finding"
+     }
+    ],
+    "batchedConfigs": [
+     {
+      "config": "tsconfig.json",
+      "batches": 3
+     }
+    ]
+   }
+  },
+  {
+   "pillar": "security",
+   "root": "<ROOT>",
+   "repositoryDirectory": "<ROOT>/pkg",
+   "report": null,
+   "coverage": {
+    "status": "incomplete",
+    "exitCode": 2
+   }
+  },
+  {
+   "pillar": "accessibility",
+   "root": "<ROOT>",
+   "repositoryDirectory": "<ROOT>",
+   "report": null,
+   "coverage": {
+    "status": "not-applicable",
+    "reason": "no-frontend-sources"
+   }
+  },
+  {
+   "pillar": "reliability",
+   "root": "<ROOT>",
+   "report": {
+    "findings": [],
+    "skippedFiles": 2
+   }
+  }
+ ],
+ "outputs": {
+  "sarif": "{\n  \"version\": \"2.1.0\",\n  \"$schema\": \"https://json.schemastore.org/sarif-2.1.0.json\",\n  \"runs\": [\n    {\n      \"columnKind\": \"utf16CodeUnits\",\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"loadwise\",\n          \"version\": \"0.12.3\",\n          \"informationUri\": \"https://github.com/loadwise-dev/loadwise\",\n          \"rules\": [\n            {\n              \"id\": \"n-plus-one-query\",\n              \"shortDescription\": {\n                \"text\": \"Simple fix.\"\n              }\n            },\n            {\n              \"id\": \"sync-fs-in-request\",\n              \"shortDescription\": {\n                \"text\": \"BOM kept!\"\n              }\n            },\n            {\n              \"id\": \"unbounded-cache\",\n              \"shortDescription\": {\n                \"text\": \"CRLF fix?\"\n              }\n            },\n            {\n              \"id\": \"a-rule\",\n              \"shortDescription\": {\n                \"text\": \"Overlap one\"\n              }\n            }\n          ]\n        }\n      },\n      \"automationDetails\": {\n        \"id\": \"loadwise/performance/\"\n      },\n      \"originalUriBaseIds\": {\n        \"%SRCROOT%\": {\n          \"description\": {\n            \"text\": \"Root of the checked repository or project.\"\n          }\n        }\n      },\n      \"artifacts\": [\n        {\n          \"location\": {\n            \"uri\": \"src/a.ts\",\n            \"uriBaseId\": \"%SRCROOT%\"\n          },\n          \"encoding\": \"UTF-8\",\n          \"hashes\": {\n            \"sha-256\": \"c632099a6a7017f113e003201ec2198e226aeaa31a7a299031e9457c3ccbd679\"\n          }\n        },\n        {\n          \"location\": {\n            \"uri\": \"src/bom.ts\",\n            \"uriBaseId\": \"%SRCROOT%\"\n          },\n          \"encoding\": \"UTF-8\",\n          \"hashes\": {\n            \"sha-256\": \"6527bc29f4d3557e7d8b128e4f9d46dd9e132e0230f703ee509034796f018fd3\"\n          }\n        },\n        {\n          \"location\": {\n            \"uri\": \"src/crlf.ts\",\n            \"uriBaseId\": \"%SRCROOT%\"\n          },\n          \"encoding\": \"UTF-8\",\n          \"hashes\": {\n            \"sha-256\": \"5f621b11971f826a48a4e270c98668456d2bcb53bb6b1401b80cd19e94e568b2\"\n          }\n        },\n        {\n          \"location\": {\n            \"uri\": \"src/emoji.ts\",\n            \"uriBaseId\": \"%SRCROOT%\"\n          },\n          \"encoding\": \"UTF-8\",\n          \"hashes\": {\n            \"sha-256\": \"7727035b0352c9f33817595fb9f0dc3748be9d09bc7c999bf0711d5bb625764c\"\n          }\n        },\n        {\n          \"location\": {\n            \"uri\": \"src/dir%20with%20space/%C3%BC%20%231.ts\",\n            \"uriBaseId\": \"%SRCROOT%\"\n          },\n          \"encoding\": \"UTF-8\",\n          \"hashes\": {\n            \"sha-256\": \"7bab9469a0c47ced389ee3bb9d92a9d7f8c0a04203b66f452bd64474d6c1c04e\"\n          }\n        }\n      ],\n      \"results\": [\n        {\n          \"ruleId\": \"n-plus-one-query\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Simple fix. More text.\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 2,\n                  \"startColumn\": 7\n                }\n              }\n            }\n          ],\n          \"partialFingerprints\": {\n            \"loadwise/findingId/v1\": \"aaa111\"\n          },\n          \"properties\": {\n            \"impact\": \"high\"\n          },\n          \"fixes\": [\n            {\n              \"description\": {\n                \"text\": \"Use ten.\"\n              },\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/a.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 2,\n                        \"startColumn\": 12,\n                        \"endColumn\": 12\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"0\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"sync-fs-in-request\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"BOM kept!\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/bom.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ],\n          \"properties\": {\n            \"impact\": \"medium\"\n          }\n        },\n        {\n          \"ruleId\": \"sync-fs-in-request\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"BOM line two\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/bom.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 2,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/bom.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 2,\n                        \"startColumn\": 1,\n                        \"endColumn\": 4\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"let\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"sync-fs-in-request\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"BOM mismatch\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/bom.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"unbounded-cache\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"CRLF fix?\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/crlf.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 3,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ],\n          \"properties\": {\n            \"impact\": \"low\",\n            \"confidence\": \"high\"\n          },\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/crlf.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 3,\n                        \"startColumn\": 1,\n                        \"endColumn\": 4\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"const\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"unbounded-cache\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Lone CR\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/lone-cr.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Overlap one\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 5,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Overlap two\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 5,\n                  \"startColumn\": 9\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Review reserves\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 8,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Loses to review\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 8,\n                  \"startColumn\": 5\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Two changes one line\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 9,\n                  \"startColumn\": 12\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/a.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 9,\n                        \"startColumn\": 18,\n                        \"endColumn\": 19\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"4\"\n                      }\n                    },\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 9,\n                        \"startColumn\": 12,\n                        \"endColumn\": 13\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"0\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Overlapping columns\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 6,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Creates a file\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/new.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Outside\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"package.json\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1\n                }\n              }\n            }\n          ],\n          \"properties\": {\n            \"loadwiseLocation\": \"fallback\"\n          }\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Git internals\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \".git/HEAD\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Emoji suffix\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/emoji.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 11\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/emoji.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 1,\n                        \"startColumn\": 14,\n                        \"endColumn\": 15\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"b\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Emoji swap\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/emoji.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 2,\n                  \"startColumn\": 11\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/emoji.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 2,\n                        \"startColumn\": 12,\n                        \"endColumn\": 14\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"😁\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Emoji insert\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/emoji.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 3,\n                  \"startColumn\": 11\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/emoji.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 3,\n                        \"startColumn\": 15,\n                        \"endColumn\": 15\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"😀\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Spaced name\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/dir%20with%20space/%C3%BC%20%231.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"src/dir%20with%20space/%C3%BC%20%231.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 1,\n                        \"startColumn\": 1,\n                        \"endColumn\": 4\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"const\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Multi-line before\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 3,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Past the end\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 99,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Wrong preimage\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 4,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"NUL source\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/nul.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Line separator source\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/ls.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Explicit selection\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Bad after\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/a.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 7,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"No file at all.\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"package.json\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1\n                }\n              }\n            }\n          ],\n          \"properties\": {\n            \"impact\": \"critical\",\n            \"loadwiseLocation\": \"fallback\"\n          }\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Missing file but in repo\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"src/missing.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 4,\n                  \"startColumn\": 2\n                }\n              }\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"a-rule\",\n          \"level\": \"note\",\n          \"message\": {\n            \"text\": \"Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\\\ back\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"notes/readme.md\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ]\n        }\n      ],\n      \"invocations\": [\n        {\n          \"executionSuccessful\": false,\n          \"toolExecutionNotifications\": [\n            {\n              \"level\": \"error\",\n              \"message\": {\n                \"text\": \"Skipped src/a.ts: Too big\"\n              },\n              \"locations\": [\n                {\n                  \"physicalLocation\": {\n                    \"artifactLocation\": {\n                      \"uri\": \"src/a.ts\",\n                      \"uriBaseId\": \"%SRCROOT%\"\n                    }\n                  }\n                }\n              ]\n            }\n          ]\n        }\n      ]\n    },\n    {\n      \"columnKind\": \"utf16CodeUnits\",\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"loadwise\",\n          \"version\": \"0.12.3\",\n          \"informationUri\": \"https://github.com/loadwise-dev/loadwise\",\n          \"rules\": [\n            {\n              \"id\": \"unused-import\",\n              \"shortDescription\": {\n                \"text\": \"An imported name is never used in the file.\"\n              },\n              \"helpUri\": \"https://loadwise.mintlify.app/rules/maintainability/unused-import\",\n              \"defaultConfiguration\": {\n                \"level\": \"warning\"\n              },\n              \"properties\": {\n                \"impact\": \"low\"\n              }\n            },\n            {\n              \"id\": \"unreferenced-file\",\n              \"shortDescription\": {\n                \"text\": \"A source file that nothing imports and that is not an entry point.\"\n              },\n              \"helpUri\": \"https://loadwise.mintlify.app/rules/maintainability/unreferenced-file\",\n              \"defaultConfiguration\": {\n                \"level\": \"warning\"\n              },\n              \"properties\": {\n                \"impact\": \"low\"\n              }\n            }\n          ]\n        }\n      },\n      \"automationDetails\": {\n        \"id\": \"loadwise/maintainability/pkg/\"\n      },\n      \"originalUriBaseIds\": {\n        \"%SRCROOT%\": {\n          \"description\": {\n            \"text\": \"Root of the checked repository or project.\"\n          }\n        }\n      },\n      \"artifacts\": [\n        {\n          \"location\": {\n            \"uri\": \"pkg/src/p.ts\",\n            \"uriBaseId\": \"%SRCROOT%\"\n          },\n          \"encoding\": \"UTF-8\",\n          \"hashes\": {\n            \"sha-256\": \"23511f7d7aa0516da64649f2fb21eb9e2e86c926b796ec28ec04c8cf0d1c7d8c\"\n          }\n        }\n      ],\n      \"results\": [\n        {\n          \"ruleId\": \"unused-import\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Package fix\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"pkg/src/p.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ],\n          \"partialFingerprints\": {\n            \"loadwise/findingId/v1\": \"m1\"\n          },\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"pkg/src/p.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 1,\n                        \"startColumn\": 1,\n                        \"endColumn\": 4\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"let\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"unused-import\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Package fix two\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"pkg/src/p.ts\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 2,\n                  \"startColumn\": 1\n                }\n              }\n            }\n          ],\n          \"fixes\": [\n            {\n              \"artifactChanges\": [\n                {\n                  \"artifactLocation\": {\n                    \"uri\": \"pkg/src/p.ts\",\n                    \"uriBaseId\": \"%SRCROOT%\"\n                  },\n                  \"replacements\": [\n                    {\n                      \"deletedRegion\": {\n                        \"startLine\": 2,\n                        \"startColumn\": 1,\n                        \"endColumn\": 4\n                      },\n                      \"insertedContent\": {\n                        \"text\": \"let\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"ruleId\": \"unreferenced-file\",\n          \"level\": \"warning\",\n          \"message\": {\n            \"text\": \"Package-level finding\"\n          },\n          \"locations\": [\n            {\n              \"physicalLocation\": {\n                \"artifactLocation\": {\n                  \"uri\": \"pkg/package.json\",\n                  \"uriBaseId\": \"%SRCROOT%\"\n                },\n                \"region\": {\n                  \"startLine\": 1\n                }\n              }\n            }\n          ],\n          \"properties\": {\n            \"loadwiseLocation\": \"fallback\"\n          }\n        }\n      ],\n      \"invocations\": [\n        {\n          \"executionSuccessful\": true,\n          \"toolExecutionNotifications\": [\n            {\n              \"level\": \"note\",\n              \"message\": {\n                \"text\": \"tsconfig.json: analysed in 3 batches to fit memory; cross-file findings between batches may be missing.\"\n              }\n            }\n          ]\n        }\n      ]\n    },\n    {\n      \"columnKind\": \"utf16CodeUnits\",\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"loadwise\",\n          \"version\": \"0.12.3\",\n          \"informationUri\": \"https://github.com/loadwise-dev/loadwise\",\n          \"rules\": []\n        }\n      },\n      \"automationDetails\": {\n        \"id\": \"loadwise/security/pkg/\"\n      },\n      \"originalUriBaseIds\": {\n        \"%SRCROOT%\": {\n          \"description\": {\n            \"text\": \"Root of the checked repository or project.\"\n          }\n        }\n      },\n      \"results\": [],\n      \"invocations\": [\n        {\n          \"executionSuccessful\": false,\n          \"toolExecutionNotifications\": [\n            {\n              \"level\": \"error\",\n              \"message\": {\n                \"text\": \"Incomplete checker run (exit 2).\"\n              }\n            }\n          ]\n        }\n      ]\n    },\n    {\n      \"columnKind\": \"utf16CodeUnits\",\n      \"tool\": {\n        \"driver\": {\n          \"name\": \"loadwise\",\n          \"version\": \"0.12.3\",\n          \"informationUri\": \"https://github.com/loadwise-dev/loadwise\",\n          \"rules\": []\n        }\n      },\n      \"automationDetails\": {\n        \"id\": \"loadwise/reliability/\"\n      },\n      \"originalUriBaseIds\": {\n        \"%SRCROOT%\": {\n          \"description\": {\n            \"text\": \"Root of the checked repository or project.\"\n          }\n        }\n      },\n      \"results\": [],\n      \"invocations\": [\n        {\n          \"executionSuccessful\": false,\n          \"toolExecutionNotifications\": [\n            {\n              \"level\": \"error\",\n              \"message\": {\n                \"text\": \"Skipped 2 files.\"\n              }\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}",
+  "github": "::warning title=loadwise::security: Incomplete checker run (exit 2).\n::warning file=package.json,line=1,title=a-rule::No file at all.\n::warning file=src/a.ts,line=2,col=7,title=n-plus-one-query::Simple fix. More text.\n::warning file=src/bom.ts,line=1,col=1,title=sync-fs-in-request::BOM kept!\n::warning file=src/crlf.ts,line=3,col=1,title=unbounded-cache::CRLF fix?\n::warning file=src/bom.ts,line=2,col=1,title=sync-fs-in-request::BOM line two\n::warning file=src/bom.ts,line=1,col=1,title=sync-fs-in-request::BOM mismatch\n::warning file=src/lone-cr.ts,line=1,col=1,title=unbounded-cache::Lone CR\n::warning file=src/a.ts,line=5,col=1,title=a-rule::Overlap one\n::warning file=src/a.ts,line=5,col=9,title=a-rule::Overlap two\n::notice file=notes/readme.md,line=1,col=1,title=a-rule::Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\ back\n::notice title=loadwise::24 more annotations are not shown (GitHub displays at most 10 per level). See the job summary or code scanning for the full list.",
+  "gitlab": "[\n  {\n    \"description\": \"Simple fix. More text.\",\n    \"check_name\": \"n-plus-one-query\",\n    \"fingerprint\": \"aaa111\",\n    \"severity\": \"critical\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 2\n      }\n    }\n  },\n  {\n    \"description\": \"BOM kept!\",\n    \"check_name\": \"sync-fs-in-request\",\n    \"fingerprint\": \"350fc0ee4cdeb01d8a9142b8b1cabb72fcfeac082bc641147bb8ba8e38fdbea6\",\n    \"severity\": \"major\",\n    \"location\": {\n      \"path\": \"src/bom.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"BOM line two\",\n    \"check_name\": \"sync-fs-in-request\",\n    \"fingerprint\": \"c6e6e5af0106ab6e7317490e6b358cd5299ae7dcb22b727eae1f84dbea0ad3a4\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/bom.ts\",\n      \"lines\": {\n        \"begin\": 2\n      }\n    }\n  },\n  {\n    \"description\": \"BOM mismatch\",\n    \"check_name\": \"sync-fs-in-request\",\n    \"fingerprint\": \"cd1d34b3899772b12d0e182e42096c3894ad6df62d674ec38a7aa607e91e630a\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/bom.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"CRLF fix?\",\n    \"check_name\": \"unbounded-cache\",\n    \"fingerprint\": \"e9bcde60b22a8b6abd87895b19676ccced8446cb6a9f042f071d9db2f78af6fd\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/crlf.ts\",\n      \"lines\": {\n        \"begin\": 3\n      }\n    }\n  },\n  {\n    \"description\": \"Lone CR\",\n    \"check_name\": \"unbounded-cache\",\n    \"fingerprint\": \"eb7fb6992f4088280acebd211b2425b041e7cf8c1edee1a83fa7add7d328806c\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/lone-cr.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Overlap one\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"f1397ccf62ddb042a31c0fd7c85dd108050212911f6a6830f8d9de74a492a6d0\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 5\n      }\n    }\n  },\n  {\n    \"description\": \"Overlap two\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"01e8e286ab60d23c80a1d16bdaf204cf109d09460f3376e3e5993cf6198e398a\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 5\n      }\n    }\n  },\n  {\n    \"description\": \"Review reserves\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"f768a38b39dd4238592f4cce5d222f8af478d99ce6094a94e0ffba2c59a86760\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 8\n      }\n    }\n  },\n  {\n    \"description\": \"Loses to review\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"43348386d67199b36a7ffe4dd08abf73ffb0c3c6a0c7510375c7f34f547d3ae9\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 8\n      }\n    }\n  },\n  {\n    \"description\": \"Two changes one line\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"da544f9572debc64d46c1598e22e90adc16dd4a5b4369f483b713f53dfa0ec0c\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 9\n      }\n    }\n  },\n  {\n    \"description\": \"Overlapping columns\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"9a9774b21bc1a2a4cbe8195de5de0203bf6e0e784a1c7465ede4718796c809ac\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 6\n      }\n    }\n  },\n  {\n    \"description\": \"Creates a file\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"3e29f56b165ac37e077a70a1fb0927481821385cfc2a9ab9820f924429cb1b17\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/new.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Outside\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"82b8c5e03f5b6ab7d3e3aca41ef9fad710ba1a1fec19f7a04eb19356d3e7ed37\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"package.json\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Git internals\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"f2356ac355e7ed5113f5777b1e0d3d01a15713b3cc668d4a1880b9ca2807879d\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \".git/HEAD\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Emoji suffix\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"5ada7385c4bb80bbeca505e1bec7085ec4c8bdbbfaf75f2fee5cb28c78f19440\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/emoji.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Emoji swap\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"943f75c71de47543fc8bb68be36f372467a9ca322cd614c2f106d6a96aa6e312\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/emoji.ts\",\n      \"lines\": {\n        \"begin\": 2\n      }\n    }\n  },\n  {\n    \"description\": \"Emoji insert\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"9bbbd9f3c770c02cec2984e78c05e204328831edbb4372cf31b57a807011a355\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/emoji.ts\",\n      \"lines\": {\n        \"begin\": 3\n      }\n    }\n  },\n  {\n    \"description\": \"Spaced name\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"b119c7dbbbb32772293c4343aada25723b7ac2de0e9f4a9ec69f7386736767cf\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/dir with space/ü #1.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Multi-line before\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"f62daa8a293acfbbc88605fcfb0433eb61e40ed9ea315698c6e6f33ee5b7deec\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 3\n      }\n    }\n  },\n  {\n    \"description\": \"Past the end\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"d14cfb4a6b75f431853d286ce0d5aa59dbf56b182255741b44221e4dde726bd8\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 99\n      }\n    }\n  },\n  {\n    \"description\": \"Wrong preimage\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"11159c39cf618e09f35ea512f69d8504038287d44ea296b708a0bde77920bcd2\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 4\n      }\n    }\n  },\n  {\n    \"description\": \"NUL source\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"62bf6a3112405fe94fcb35c31bc496d2be412b5ae9e358dca4d1b95049c50883\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/nul.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Line separator source\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"f784b4d24516132b747c24a2aca91c19a37c4edc41366bb403cfda7bd1a5da92\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/ls.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Explicit selection\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"458f7e9de986267f25311ea36b6fa8ec576e2f5a110878265a6e6c40a1253e2b\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Bad after\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"c4d45e443c276664f20b1b63b6202240d517b39dc9f54860f18ccb4c462e957e\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 7\n      }\n    }\n  },\n  {\n    \"description\": \"No file at all.\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"79ccbe30fc772a6a7d399f1dc10d4cca1d72256858985c3290d71028200c50cf\",\n    \"severity\": \"blocker\",\n    \"location\": {\n      \"path\": \"package.json\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Missing file but in repo\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"082d1dbfb97d31c8e65b77f99758c98860bc3098a2ea6520bfe653ff56bb4c94\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"src/missing.ts\",\n      \"lines\": {\n        \"begin\": 4\n      }\n    }\n  },\n  {\n    \"description\": \"Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\\\ back\",\n    \"check_name\": \"a-rule\",\n    \"fingerprint\": \"9991580ca3d09ec2e599bea1c115acc787d750e3aa83d4f92bddc606a1168265\",\n    \"severity\": \"info\",\n    \"location\": {\n      \"path\": \"notes/readme.md\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Package fix\",\n    \"check_name\": \"unused-import\",\n    \"fingerprint\": \"m1\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"pkg/src/p.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Package fix two\",\n    \"check_name\": \"unused-import\",\n    \"fingerprint\": \"923677a740f819e142fb5a102cccbf4b58265948609d80b61ec8d8e519ea2639\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"pkg/src/p.ts\",\n      \"lines\": {\n        \"begin\": 2\n      }\n    }\n  },\n  {\n    \"description\": \"Package-level finding\",\n    \"check_name\": \"unreferenced-file\",\n    \"fingerprint\": \"fc57614ce8184126fb04ac58c63eefbba5fe600795ed06c7ea54c2ee90a82af9\",\n    \"severity\": \"minor\",\n    \"location\": {\n      \"path\": \"pkg/package.json\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Too big\",\n    \"check_name\": \"loadwise.coverage\",\n    \"fingerprint\": \"14e88bbffd3642891803fc35047b303c1e8024d0b8f6b4821698dc877dcea5e3\",\n    \"severity\": \"info\",\n    \"location\": {\n      \"path\": \"src/a.ts\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Incomplete checker run (exit 2).\",\n    \"check_name\": \"loadwise.coverage\",\n    \"fingerprint\": \"7648c509d3e61af2d3c1b2675c1363305b87df58bc79f1840c4188d3e2833648\",\n    \"severity\": \"info\",\n    \"location\": {\n      \"path\": \"pkg/package.json\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  },\n  {\n    \"description\": \"Skipped 2 files.\",\n    \"check_name\": \"loadwise.coverage\",\n    \"fingerprint\": \"46f5ec225d35337dab8bf99b80b33e8fbbd1e4d0e7af3b262b661232719beacf\",\n    \"severity\": \"info\",\n    \"location\": {\n      \"path\": \"package.json\",\n      \"lines\": {\n        \"begin\": 1\n      }\n    }\n  }\n]",
+  "junit": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites tests=\"36\" failures=\"32\">\n<testsuite name=\"performance\" tests=\"30\" failures=\"29\" skipped=\"1\"><testcase classname=\"loadwise.performance\" name=\"n-plus-one-query (src/a.ts:2) #1\" file=\"src/a.ts\"><failure type=\"warning\">Simple fix. More text.</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"sync-fs-in-request (src/bom.ts:1) #2\" file=\"src/bom.ts\"><failure type=\"warning\">BOM kept!</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"sync-fs-in-request (src/bom.ts:2) #3\" file=\"src/bom.ts\"><failure type=\"warning\">BOM line two</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"sync-fs-in-request (src/bom.ts:1) #4\" file=\"src/bom.ts\"><failure type=\"warning\">BOM mismatch</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"unbounded-cache (src/crlf.ts:3) #5\" file=\"src/crlf.ts\"><failure type=\"warning\">CRLF fix?</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"unbounded-cache (src/lone-cr.ts:1) #6\" file=\"src/lone-cr.ts\"><failure type=\"warning\">Lone CR</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:5) #7\" file=\"src/a.ts\"><failure type=\"warning\">Overlap one</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:5) #8\" file=\"src/a.ts\"><failure type=\"warning\">Overlap two</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:8) #9\" file=\"src/a.ts\"><failure type=\"warning\">Review reserves</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:8) #10\" file=\"src/a.ts\"><failure type=\"warning\">Loses to review</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:9) #11\" file=\"src/a.ts\"><failure type=\"warning\">Two changes one line</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:6) #12\" file=\"src/a.ts\"><failure type=\"warning\">Overlapping columns</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/new.ts:1) #13\" file=\"src/new.ts\"><failure type=\"warning\">Creates a file</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (project:1) #14\"><failure type=\"warning\">Outside</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (.git/HEAD:1) #15\" file=\".git/HEAD\"><failure type=\"warning\">Git internals</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/emoji.ts:1) #16\" file=\"src/emoji.ts\"><failure type=\"warning\">Emoji suffix</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/emoji.ts:2) #17\" file=\"src/emoji.ts\"><failure type=\"warning\">Emoji swap</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/emoji.ts:3) #18\" file=\"src/emoji.ts\"><failure type=\"warning\">Emoji insert</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/dir with space/ü #1.ts:1) #19\" file=\"src/dir with space/ü #1.ts\"><failure type=\"warning\">Spaced name</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:3) #20\" file=\"src/a.ts\"><failure type=\"warning\">Multi-line before</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:99) #21\" file=\"src/a.ts\"><failure type=\"warning\">Past the end</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:4) #22\" file=\"src/a.ts\"><failure type=\"warning\">Wrong preimage</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/nul.ts:1) #23\" file=\"src/nul.ts\"><failure type=\"warning\">NUL source</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/ls.ts:1) #24\" file=\"src/ls.ts\"><failure type=\"warning\">Line separator source</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:1) #25\" file=\"src/a.ts\"><failure type=\"warning\">Explicit selection</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/a.ts:7) #26\" file=\"src/a.ts\"><failure type=\"warning\">Bad after</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (project:1) #27\"><failure type=\"warning\">No file at all.</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (src/missing.ts:4) #28\" file=\"src/missing.ts\"><failure type=\"warning\">Missing file but in repo</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"a-rule (notes/readme.md:1) #29\" file=\"notes/readme.md\"><failure type=\"note\">Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\ back</failure></testcase>\n<testcase classname=\"loadwise.performance\" name=\"Coverage #1\" file=\"src/a.ts\"><skipped message=\"Too big\"/></testcase></testsuite>\n<testsuite name=\"maintainability\" tests=\"3\" failures=\"3\" skipped=\"0\"><testcase classname=\"loadwise.maintainability\" name=\"unused-import (pkg/src/p.ts:1) #1\" file=\"pkg/src/p.ts\"><failure type=\"warning\">Package fix</failure></testcase>\n<testcase classname=\"loadwise.maintainability\" name=\"unused-import (pkg/src/p.ts:2) #2\" file=\"pkg/src/p.ts\"><failure type=\"warning\">Package fix two</failure></testcase>\n<testcase classname=\"loadwise.maintainability\" name=\"unreferenced-file (project:1) #3\"><failure type=\"warning\">Package-level finding</failure></testcase></testsuite>\n<testsuite name=\"security\" tests=\"1\" failures=\"0\" skipped=\"1\"><testcase classname=\"loadwise.security\" name=\"Coverage #1\"><skipped message=\"Incomplete checker run (exit 2).\"/></testcase></testsuite>\n<testsuite name=\"accessibility\" tests=\"1\" failures=\"0\" skipped=\"1\"><testcase classname=\"loadwise.accessibility\" name=\"Coverage #1\"><skipped message=\"Not applicable. no-frontend-sources\"/></testcase></testsuite>\n<testsuite name=\"reliability\" tests=\"1\" failures=\"0\" skipped=\"1\"><testcase classname=\"loadwise.reliability\" name=\"Coverage #1\"><skipped message=\"Skipped 2 files.\"/></testcase></testsuite>\n</testsuites>",
+  "checkstyle": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<checkstyle version=\"0.12.3\">\n<file name=\"src/a.ts\">\n<error line=\"2\" column=\"7\" severity=\"warning\" message=\"Simple fix. More text.\" source=\"loadwise.performance.n-plus-one-query\"/>\n<error line=\"5\" column=\"1\" severity=\"warning\" message=\"Overlap one\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"5\" column=\"9\" severity=\"warning\" message=\"Overlap two\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"8\" column=\"1\" severity=\"warning\" message=\"Review reserves\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"8\" column=\"5\" severity=\"warning\" message=\"Loses to review\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"9\" column=\"12\" severity=\"warning\" message=\"Two changes one line\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"6\" column=\"1\" severity=\"warning\" message=\"Overlapping columns\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"3\" column=\"1\" severity=\"warning\" message=\"Multi-line before\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"99\" column=\"1\" severity=\"warning\" message=\"Past the end\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"4\" column=\"1\" severity=\"warning\" message=\"Wrong preimage\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Explicit selection\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"7\" column=\"1\" severity=\"warning\" message=\"Bad after\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"1\" severity=\"warning\" message=\"Too big\" source=\"loadwise.coverage\"/>\n</file>\n<file name=\"src/bom.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"BOM kept!\" source=\"loadwise.performance.sync-fs-in-request\"/>\n<error line=\"2\" column=\"1\" severity=\"warning\" message=\"BOM line two\" source=\"loadwise.performance.sync-fs-in-request\"/>\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"BOM mismatch\" source=\"loadwise.performance.sync-fs-in-request\"/>\n</file>\n<file name=\"src/crlf.ts\">\n<error line=\"3\" column=\"1\" severity=\"warning\" message=\"CRLF fix?\" source=\"loadwise.performance.unbounded-cache\"/>\n</file>\n<file name=\"src/lone-cr.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Lone CR\" source=\"loadwise.performance.unbounded-cache\"/>\n</file>\n<file name=\"src/new.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Creates a file\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"package.json\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Outside\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"No file at all.\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"1\" severity=\"warning\" message=\"Skipped 2 files.\" source=\"loadwise.coverage\"/>\n</file>\n<file name=\".git/HEAD\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Git internals\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"src/emoji.ts\">\n<error line=\"1\" column=\"11\" severity=\"warning\" message=\"Emoji suffix\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"2\" column=\"11\" severity=\"warning\" message=\"Emoji swap\" source=\"loadwise.performance.a-rule\"/>\n<error line=\"3\" column=\"11\" severity=\"warning\" message=\"Emoji insert\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"src/dir with space/ü #1.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Spaced name\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"src/nul.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"NUL source\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"src/ls.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Line separator source\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"src/missing.ts\">\n<error line=\"4\" column=\"2\" severity=\"warning\" message=\"Missing file but in repo\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"notes/readme.md\">\n<error line=\"1\" column=\"1\" severity=\"info\" message=\"Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\ back\" source=\"loadwise.performance.a-rule\"/>\n</file>\n<file name=\"pkg/src/p.ts\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Package fix\" source=\"loadwise.maintainability.unused-import\"/>\n<error line=\"2\" column=\"1\" severity=\"warning\" message=\"Package fix two\" source=\"loadwise.maintainability.unused-import\"/>\n</file>\n<file name=\"pkg/package.json\">\n<error line=\"1\" column=\"1\" severity=\"warning\" message=\"Package-level finding\" source=\"loadwise.maintainability.unreferenced-file\"/>\n<error line=\"1\" severity=\"warning\" message=\"Incomplete checker run (exit 2).\" source=\"loadwise.coverage\"/>\n</file>\n</checkstyle>",
+  "markdown": "# Loadwise report\n\n32 findings across 3 of 5 selected checkers.\n\n## Coverage\n\n- performance — src/a.ts — Too big\n- security — Incomplete checker run (exit 2).\n- accessibility — Not applicable. no-frontend-sources\n- reliability — Skipped 2 files.\n\n| Checker | Location | Rule | Level | Finding |\n| --- | --- | --- | --- | --- |\n| performance | src/a.ts:2:7 | n-plus-one-query | warning | Simple fix. More text. |\n| performance | src/bom.ts:1:1 | sync-fs-in-request | warning | BOM kept! |\n| performance | src/bom.ts:2:1 | sync-fs-in-request | warning | BOM line two |\n| performance | src/bom.ts:1:1 | sync-fs-in-request | warning | BOM mismatch |\n| performance | src/crlf.ts:3:1 | unbounded-cache | warning | CRLF fix? |\n| performance | src/lone-cr.ts:1:1 | unbounded-cache | warning | Lone CR |\n| performance | src/a.ts:5:1 | a-rule | warning | Overlap one |\n| performance | src/a.ts:5:9 | a-rule | warning | Overlap two |\n| performance | src/a.ts:8:1 | a-rule | warning | Review reserves |\n| performance | src/a.ts:8:5 | a-rule | warning | Loses to review |\n| performance | src/a.ts:9:12 | a-rule | warning | Two changes one line |\n| performance | src/a.ts:6:1 | a-rule | warning | Overlapping columns |\n| performance | src/new.ts:1:1 | a-rule | warning | Creates a file |\n| performance | Project | a-rule | warning | Outside |\n| performance | .git/HEAD:1:1 | a-rule | warning | Git internals |\n| performance | src/emoji.ts:1:11 | a-rule | warning | Emoji suffix |\n| performance | src/emoji.ts:2:11 | a-rule | warning | Emoji swap |\n| performance | src/emoji.ts:3:11 | a-rule | warning | Emoji insert |\n| performance | src/dir with space/ü &#35;1.ts:1:1 | a-rule | warning | Spaced name |\n| performance | src/a.ts:3:1 | a-rule | warning | Multi-line before |\n| performance | src/a.ts:99:1 | a-rule | warning | Past the end |\n| performance | src/a.ts:4:1 | a-rule | warning | Wrong preimage |\n| performance | src/nul.ts:1:1 | a-rule | warning | NUL source |\n| performance | src/ls.ts:1:1 | a-rule | warning | Line separator source |\n| performance | src/a.ts:1:1 | a-rule | warning | Explicit selection |\n| performance | src/a.ts:7:1 | a-rule | warning | Bad after |\n| performance | Project | a-rule | warning | No file at all. |\n| performance | src/missing.ts:4:2 | a-rule | warning | Missing file but in repo |\n| performance | notes/readme.md:1:1 | a-rule | note | Markdown &#124; pipes &#64;here &#35;42 &#91;link&#93;(x) &#42;bold&#42; &#95;u&#95; &#96;tick&#96; &#92; back |\n| maintainability | pkg/src/p.ts:1:1 | unused-import | warning | Package fix |\n| maintainability | pkg/src/p.ts:2:1 | unused-import | warning | Package fix two |\n| maintainability | Project | unreferenced-file | warning | Package-level finding |",
+  "html": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Loadwise report</title>\n<style>body{font:1rem/1.5 system-ui,sans-serif;margin:2rem;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}th,td{padding:.55rem;border-bottom:1px solid #888;text-align:left;vertical-align:top}td{white-space:pre-wrap}</style>\n</head><body><main>\n<h1>Loadwise report</h1>\n<p>32 findings across 3 of 5 selected checkers.</p>\n<h2>Coverage</h2>\n<ul>\n<li>performance — src/a.ts — Too big</li>\n<li>security — Incomplete checker run (exit 2).</li>\n<li>accessibility — Not applicable. no-frontend-sources</li>\n<li>reliability — Skipped 2 files.</li>\n</ul>\n<h2>Findings</h2>\n<table><thead><tr><th scope=\"col\">Checker</th><th scope=\"col\">Location</th><th scope=\"col\">Rule</th><th scope=\"col\">Level</th><th scope=\"col\">Finding</th></tr></thead>\n<tbody>\n<tr><td>performance</td><td>src/a.ts:2:7</td><td>n-plus-one-query</td><td>warning</td><td>Simple fix. More text.</td></tr>\n<tr><td>performance</td><td>src/bom.ts:1:1</td><td>sync-fs-in-request</td><td>warning</td><td>BOM kept!</td></tr>\n<tr><td>performance</td><td>src/bom.ts:2:1</td><td>sync-fs-in-request</td><td>warning</td><td>BOM line two</td></tr>\n<tr><td>performance</td><td>src/bom.ts:1:1</td><td>sync-fs-in-request</td><td>warning</td><td>BOM mismatch</td></tr>\n<tr><td>performance</td><td>src/crlf.ts:3:1</td><td>unbounded-cache</td><td>warning</td><td>CRLF fix?</td></tr>\n<tr><td>performance</td><td>src/lone-cr.ts:1:1</td><td>unbounded-cache</td><td>warning</td><td>Lone CR</td></tr>\n<tr><td>performance</td><td>src/a.ts:5:1</td><td>a-rule</td><td>warning</td><td>Overlap one</td></tr>\n<tr><td>performance</td><td>src/a.ts:5:9</td><td>a-rule</td><td>warning</td><td>Overlap two</td></tr>\n<tr><td>performance</td><td>src/a.ts:8:1</td><td>a-rule</td><td>warning</td><td>Review reserves</td></tr>\n<tr><td>performance</td><td>src/a.ts:8:5</td><td>a-rule</td><td>warning</td><td>Loses to review</td></tr>\n<tr><td>performance</td><td>src/a.ts:9:12</td><td>a-rule</td><td>warning</td><td>Two changes one line</td></tr>\n<tr><td>performance</td><td>src/a.ts:6:1</td><td>a-rule</td><td>warning</td><td>Overlapping columns</td></tr>\n<tr><td>performance</td><td>src/new.ts:1:1</td><td>a-rule</td><td>warning</td><td>Creates a file</td></tr>\n<tr><td>performance</td><td>Project</td><td>a-rule</td><td>warning</td><td>Outside</td></tr>\n<tr><td>performance</td><td>.git/HEAD:1:1</td><td>a-rule</td><td>warning</td><td>Git internals</td></tr>\n<tr><td>performance</td><td>src/emoji.ts:1:11</td><td>a-rule</td><td>warning</td><td>Emoji suffix</td></tr>\n<tr><td>performance</td><td>src/emoji.ts:2:11</td><td>a-rule</td><td>warning</td><td>Emoji swap</td></tr>\n<tr><td>performance</td><td>src/emoji.ts:3:11</td><td>a-rule</td><td>warning</td><td>Emoji insert</td></tr>\n<tr><td>performance</td><td>src/dir with space/ü #1.ts:1:1</td><td>a-rule</td><td>warning</td><td>Spaced name</td></tr>\n<tr><td>performance</td><td>src/a.ts:3:1</td><td>a-rule</td><td>warning</td><td>Multi-line before</td></tr>\n<tr><td>performance</td><td>src/a.ts:99:1</td><td>a-rule</td><td>warning</td><td>Past the end</td></tr>\n<tr><td>performance</td><td>src/a.ts:4:1</td><td>a-rule</td><td>warning</td><td>Wrong preimage</td></tr>\n<tr><td>performance</td><td>src/nul.ts:1:1</td><td>a-rule</td><td>warning</td><td>NUL source</td></tr>\n<tr><td>performance</td><td>src/ls.ts:1:1</td><td>a-rule</td><td>warning</td><td>Line separator source</td></tr>\n<tr><td>performance</td><td>src/a.ts:1:1</td><td>a-rule</td><td>warning</td><td>Explicit selection</td></tr>\n<tr><td>performance</td><td>src/a.ts:7:1</td><td>a-rule</td><td>warning</td><td>Bad after</td></tr>\n<tr><td>performance</td><td>Project</td><td>a-rule</td><td>warning</td><td>No file at all.</td></tr>\n<tr><td>performance</td><td>src/missing.ts:4:2</td><td>a-rule</td><td>warning</td><td>Missing file but in repo</td></tr>\n<tr><td>performance</td><td>notes/readme.md:1:1</td><td>a-rule</td><td>note</td><td>Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\ back</td></tr>\n<tr><td>maintainability</td><td>pkg/src/p.ts:1:1</td><td>unused-import</td><td>warning</td><td>Package fix</td></tr>\n<tr><td>maintainability</td><td>pkg/src/p.ts:2:1</td><td>unused-import</td><td>warning</td><td>Package fix two</td></tr>\n<tr><td>maintainability</td><td>Project</td><td>unreferenced-file</td><td>warning</td><td>Package-level finding</td></tr>\n</tbody></table>\n</main></body></html>",
+  "editor": "loadwise | 2 | 7 | warning | n-plus-one-query | Simple fix. More text. | <ROOT>\\src\\a.ts\nloadwise | 1 | 1 | warning | sync-fs-in-request | BOM kept! | <ROOT>\\src\\bom.ts\nloadwise | 2 | 1 | warning | sync-fs-in-request | BOM line two | <ROOT>\\src\\bom.ts\nloadwise | 1 | 1 | warning | sync-fs-in-request | BOM mismatch | <ROOT>\\src\\bom.ts\nloadwise | 3 | 1 | warning | unbounded-cache | CRLF fix? | <ROOT>\\src\\crlf.ts\nloadwise | 1 | 1 | warning | unbounded-cache | Lone CR | <ROOT>\\src\\lone-cr.ts\nloadwise | 5 | 1 | warning | a-rule | Overlap one | <ROOT>\\src\\a.ts\nloadwise | 5 | 9 | warning | a-rule | Overlap two | <ROOT>\\src\\a.ts\nloadwise | 8 | 1 | warning | a-rule | Review reserves | <ROOT>\\src\\a.ts\nloadwise | 8 | 5 | warning | a-rule | Loses to review | <ROOT>\\src\\a.ts\nloadwise | 9 | 12 | warning | a-rule | Two changes one line | <ROOT>\\src\\a.ts\nloadwise | 6 | 1 | warning | a-rule | Overlapping columns | <ROOT>\\src\\a.ts\nloadwise | 1 | 1 | warning | a-rule | Creates a file | <ROOT>\\src\\new.ts\nloadwise | 1 | 1 | warning | a-rule | Outside | <PARENT>\\outside.ts\nloadwise | 1 | 1 | warning | a-rule | Git internals | <ROOT>\\.git\\HEAD\nloadwise | 1 | 11 | warning | a-rule | Emoji suffix | <ROOT>\\src\\emoji.ts\nloadwise | 2 | 11 | warning | a-rule | Emoji swap | <ROOT>\\src\\emoji.ts\nloadwise | 3 | 11 | warning | a-rule | Emoji insert | <ROOT>\\src\\emoji.ts\nloadwise | 1 | 1 | warning | a-rule | Spaced name | <ROOT>\\src\\dir with space\\ü #1.ts\nloadwise | 3 | 1 | warning | a-rule | Multi-line before | <ROOT>\\src\\a.ts\nloadwise | 99 | 1 | warning | a-rule | Past the end | <ROOT>\\src\\a.ts\nloadwise | 4 | 1 | warning | a-rule | Wrong preimage | <ROOT>\\src\\a.ts\nloadwise | 1 | 1 | warning | a-rule | NUL source | <ROOT>\\src\\nul.ts\nloadwise | 1 | 1 | warning | a-rule | Line separator source | <ROOT>\\src\\ls.ts\nloadwise | 1 | 1 | warning | a-rule | Explicit selection | <ROOT>\\src\\a.ts\nloadwise | 7 | 1 | warning | a-rule | Bad after | <ROOT>\\src\\a.ts\nLoadwise (a-rule): No file at all.\nloadwise | 4 | 2 | warning | a-rule | Missing file but in repo | <ROOT>\\src\\missing.ts\nloadwise | 1 | 1 | info | a-rule | Markdown | pipes @here #42 [link](x) *bold* _u_ `tick` \\ back | <ROOT>\\notes\\readme.md\nloadwise | 1 | 1 | warning | unused-import | Package fix | <ROOT>\\pkg\\src\\p.ts\nloadwise | 2 | 1 | warning | unused-import | Package fix two | <ROOT>\\pkg\\src\\p.ts\nLoadwise (unreferenced-file): Package-level finding"
+ }
+}

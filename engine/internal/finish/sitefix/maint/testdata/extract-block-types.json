@@ -1,0 +1,1855 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "extract-block-types-a0",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 27,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a1",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 44,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a2",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 61,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a3",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 78,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a4",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 95,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a5",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 112,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a6",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 129,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a7",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 146,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a8",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 163,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a9",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 180,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a10",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 197,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a11",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 214,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a12",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 231,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a13",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 248,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a14",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 265,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a15",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 282,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a16",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 299,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a17",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 316,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a18",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 333,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a19",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 350,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a20",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 367,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a21",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 384,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a22",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 401,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a23",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 418,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a24",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 435,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a25",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 452,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a26",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 469,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a27",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 486,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a28",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 503,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a29",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 520,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a30",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 537,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a31",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 554,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a32",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 571,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a33",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 588,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a34",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 605,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a35",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 622,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a36",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 639,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a37",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 656,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a38",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 673,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a39",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 690,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a40",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 707,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a41",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 724,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a42",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 741,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a43",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 758,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a44",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 775,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a45",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 792,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a46",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 809,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a47",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 826,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a48",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 843,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a49",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 860,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a50",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 877,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a51",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 895,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  }
+ ],
+ "after": [
+  {
+   "id": "extract-block-types-a0",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 27,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 26,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 36,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: string | number) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a1",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 44,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 43,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 53,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: \"a\" | \"b\" | \"c\") {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a2",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 61,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 60,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 70,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: { a: string; b?: number }) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a3",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 78,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 77,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 87,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Map<string, number[]>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a4",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 95,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 94,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 104,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: [string, number]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a5",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 112,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 111,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 121,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Record<string, Row>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a6",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 129,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 128,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 138,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: (x: number) => string) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a7",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 146,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 145,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 155,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Kind) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a8",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 163,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 162,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 172,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: readonly string[]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a9",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 180,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 179,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 189,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Row & { extra: boolean }) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a10",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 197,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 196,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 206,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Promise<Row[]>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a11",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 214,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 213,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 223,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Set<Kind>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a12",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 231,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 230,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 240,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: bigint) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a13",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 248,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 247,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 257,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: symbol) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a14",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 265,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 264,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 274,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Date) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a15",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 282,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 281,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 291,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: RegExp) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a16",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 299,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 298,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 308,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Partial<Row>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a17",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 316,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 315,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 325,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: keyof Row) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a18",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 333,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 332,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 342,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Cell[]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a19",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 350,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 349,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 359,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: { id: string }[]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a20",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 367,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 366,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 376,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: string[][]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a21",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 384,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 383,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 393,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Color) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a22",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 401,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 400,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 410,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Color.Red) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a23",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 418,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 417,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 427,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: { [key: string]: number }) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a24",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 435,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 434,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 444,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: string | null) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a25",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 452,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 451,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 461,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: `id-${string}`) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a26",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 469,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 468,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 478,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Omit<Row, \"id\">) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a27",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 486,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 485,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 495,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Pick<Cell, \"key\" | \"value\">) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a28",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 503,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 502,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 512,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Error) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a29",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 520,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a30",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 537,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a31",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 554,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a32",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 571,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 570,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 580,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: boolean) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a33",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 588,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 587,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 597,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: true) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a34",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 605,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 604,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 614,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: 2 | 1 | 3) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a35",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 622,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 621,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 631,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Row | Cell) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a36",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 639,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 638,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 648,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Cell[] | undefined) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a37",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 656,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 655,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 665,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: { nested: { deep: { value: number } } }) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a38",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 673,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 672,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 682,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: ReadonlyMap<string, Cell>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a39",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 690,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 689,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 699,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Iterable<Row>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a40",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 707,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 706,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 716,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Generic<number>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a41",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 724,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 723,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 733,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: WeakMap<object, string>) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a42",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 741,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 740,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 750,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: () => void) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a43",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 758,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 757,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 767,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: new () => Row) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a44",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 775,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 774,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 784,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Kind[]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a45",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 792,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 791,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 801,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: [first: string, second?: number | undefined]) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a46",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 809,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 808,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 818,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: number | Kind | null) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a47",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 826,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 825,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 835,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: \"abc\") {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a48",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 843,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 842,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 852,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Row) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a49",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 860,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 859,
+      "before": "      for (const cell of row.cells) {\n        if (cell.flag) {\n          log(v);\n        }\n        log(cell);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processCells(row, v);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 869,
+      "before": "}",
+      "after": "}\n\nfunction processCells(row: Row, v: Cell) {\n  for (const cell of row.cells) {\n    if (cell.flag) {\n      log(v);\n    }\n    log(cell);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processCells, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "extract-block-types-a50",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 877,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths."
+  },
+  {
+   "id": "extract-block-types-a51",
+   "severity": "warning",
+   "ruleId": "deep-control-flow",
+   "file": "src/types.ts",
+   "line": 895,
+   "column": 9,
+   "message": "Control flow reaches 4 nested levels. Deep nesting hides which conditions lead to the code. Invert the outer condition into an early `continue` or `return` (a guard clause), or extract the inner block into a named function. Keep side effects and cleanup on both paths.",
+   "fix": {
+    "changes": [
+     {
+      "file": "src/types.ts",
+      "line": 894,
+      "before": "      for (const pair of pairs) {\n        if (pair.id === row.id) {\n          log(pair.size);\n        }\n        log(pair);\n      }",
+      "after": "      // Loadwise deep-control-flow: The nested branch is lifted or extracted, so the\n      // control structure is shallower.\n      processPairs(pairs, row);"
+     },
+     {
+      "file": "src/types.ts",
+      "line": 904,
+      "before": "}",
+      "after": "}\n\nfunction processPairs(pairs: { id: string; size: number; first: Cell }[], row: Row) {\n  for (const pair of pairs) {\n    if (pair.id === row.id) {\n      log(pair.size);\n    }\n    log(pair);\n  }\n}"
+     }
+    ],
+    "note": "Moves the innermost levels into processPairs, called in their place.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  }
+ ]
+}

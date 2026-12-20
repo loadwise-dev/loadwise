@@ -1,0 +1,962 @@
+{
+ "options": {
+  "boundaries": [
+   {
+    "from": "bound/src/core/",
+    "disallow": [
+     "bound/src/ui"
+    ]
+   }
+  ]
+ },
+ "before": [
+  {
+   "id": "duplicate-0",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/names.ts",
+   "line": 3,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/users.ts",
+     "line": 3,
+     "column": 10
+    },
+    {
+     "file": "fn/src/teams.ts",
+     "line": 3,
+     "column": 17
+    },
+    {
+     "file": "fn/src/crlf.ts",
+     "line": 3,
+     "column": 17
+    },
+    {
+     "file": "fn/src/multi.ts",
+     "line": 5,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-1",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/names.ts",
+   "line": 3,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/already.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-2",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/same.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/same.ts",
+     "line": 7,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-3",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/async.ts",
+   "line": 1,
+   "column": 23,
+   "related": [
+    {
+     "file": "fn/src/async.ts",
+     "line": 7,
+     "column": 23
+    }
+   ]
+  },
+  {
+   "id": "duplicate-4",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/names.ts",
+   "line": 3,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/commented.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-5",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/__tests__/copy.test.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/names.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-6",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/script.ts",
+   "line": 1,
+   "column": 10,
+   "related": [
+    {
+     "file": "fn/src/names.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-7",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "sib/src/a.ts",
+   "line": 3,
+   "column": 10,
+   "related": [
+    {
+     "file": "sib/src/b.ts",
+     "line": 3,
+     "column": 10
+    }
+   ]
+  },
+  {
+   "id": "duplicate-8",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "arrow/src/tokens.ts",
+   "line": 3,
+   "column": 14,
+   "related": [
+    {
+     "file": "arrow/src/tokens.ts",
+     "line": 8,
+     "column": 14
+    }
+   ]
+  },
+  {
+   "id": "duplicate-9",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "config/src/columns.ts",
+   "line": 7,
+   "column": 33,
+   "related": [
+    {
+     "file": "config/src/columns.ts",
+     "line": 10,
+     "column": 31
+    }
+   ]
+  },
+  {
+   "id": "duplicate-10",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "methods/src/a/user-service.ts",
+   "line": 8,
+   "column": 11,
+   "related": [
+    {
+     "file": "methods/src/b/team-service.ts",
+     "line": 8,
+     "column": 11
+    },
+    {
+     "file": "methods/src/c/org-service.ts",
+     "line": 8,
+     "column": 11
+    }
+   ]
+  },
+  {
+   "id": "duplicate-11",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "methods/src/a/user-service.ts",
+   "line": 8,
+   "column": 11,
+   "related": [
+    {
+     "file": "methods/src/b/team-service.ts",
+     "line": 8,
+     "column": 11
+    }
+   ]
+  },
+  {
+   "id": "duplicate-12",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "reuse/src/a/one.ts",
+   "line": 6,
+   "column": 10,
+   "related": [
+    {
+     "file": "reuse/src/b/two.ts",
+     "line": 6,
+     "column": 10
+    }
+   ]
+  },
+  {
+   "id": "duplicate-13",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "pkg/one/index.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "pkg/two/index.ts",
+     "line": 1,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-14",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "cm/src/a.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "cm/src/b.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-15",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "lic/src/a.ts",
+   "line": 5,
+   "column": 10,
+   "related": [
+    {
+     "file": "lic/src/b.ts",
+     "line": 5,
+     "column": 10
+    }
+   ]
+  },
+  {
+   "id": "duplicate-16",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "part/src/x/alpha-store.ts",
+   "line": 8,
+   "column": 11,
+   "related": [
+    {
+     "file": "part/src/y/beta-store.ts",
+     "line": 6,
+     "column": 11
+    }
+   ]
+  },
+  {
+   "id": "duplicate-17",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "bound/src/ui/math.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "bound/src/core/math.ts",
+     "line": 1,
+     "column": 17
+    }
+   ]
+  }
+ ],
+ "after": [
+  {
+   "id": "duplicate-0",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/names.ts",
+   "line": 3,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/users.ts",
+     "line": 3,
+     "column": 10
+    },
+    {
+     "file": "fn/src/teams.ts",
+     "line": 3,
+     "column": 17
+    },
+    {
+     "file": "fn/src/crlf.ts",
+     "line": 3,
+     "column": 17
+    },
+    {
+     "file": "fn/src/multi.ts",
+     "line": 5,
+     "column": 17
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "fn/src/users.ts",
+      "line": 1,
+      "before": "import { join } from 'node:path';\n\nfunction capitalize(value: string): string {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "import { join } from 'node:path';\nimport { capitalize } from './names';"
+     },
+     {
+      "file": "fn/src/teams.ts",
+      "line": 1,
+      "before": "import { resolve } from 'node:path';\n\nexport function titleCase(value: string): string {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "import { resolve } from 'node:path';\nimport { capitalize } from './names';\n\nexport function titleCase(value: string): string {\n  return capitalize(value);\n}"
+     },
+     {
+      "file": "fn/src/crlf.ts",
+      "line": 1,
+      "before": "import { resolve } from 'node:path';\n\nexport function headline(value: string): string {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "import { resolve } from 'node:path';\nimport { capitalize } from './names';\n\nexport function headline(value: string): string {\n  return capitalize(value);\n}"
+     },
+     {
+      "file": "fn/src/multi.ts",
+      "line": 2,
+      "before": "  other,\n} from './names.js';\n\nexport function upper(value: string): string {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "  other,\n  capitalize,\n} from './names.js';\n\nexport function upper(value: string): string {\n  return capitalize(value);\n}"
+     }
+    ],
+    "note": "Keeps fn/src/names.ts:3 as the one implementation; the other copies now call it.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "duplicate-1",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/names.ts",
+   "line": 3,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/already.ts",
+     "line": 3,
+     "column": 17
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "fn/src/already.ts",
+      "line": 3,
+      "before": "export function shout(value: string): Promise<string> {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "export function shout(value: string): Promise<string> {\n  return cap(value);\n}"
+     }
+    ],
+    "note": "Keeps fn/src/names.ts:3 as the one implementation; the other copies now call it.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "duplicate-2",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/same.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/same.ts",
+     "line": 7,
+     "column": 17
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "fn/src/same.ts",
+      "line": 7,
+      "before": "export function second(value: string): string {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "export function second(value: string): string {\n  return first(value);\n}"
+     }
+    ],
+    "note": "Keeps fn/src/same.ts:1 as the one implementation; the other copies now call it.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "duplicate-3",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/async.ts",
+   "line": 1,
+   "column": 23,
+   "related": [
+    {
+     "file": "fn/src/async.ts",
+     "line": 7,
+     "column": 23
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "fn/src/async.ts",
+      "line": 7,
+      "before": "export async function loadB(value: string): Promise<string> {\n  const trimmed = value.trim();\n  if (!trimmed) return '';\n  return trimmed[0].toUpperCase() + trimmed.slice(1);\n}",
+      "after": "export function loadB(value: string): Promise<string> {\n  return loadA(value);\n}"
+     }
+    ],
+    "note": "Keeps fn/src/async.ts:1 as the one implementation; the other copies now call it.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "duplicate-4",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/names.ts",
+   "line": 3,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/commented.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-5",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/__tests__/copy.test.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "fn/src/names.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-6",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "fn/src/script.ts",
+   "line": 1,
+   "column": 10,
+   "related": [
+    {
+     "file": "fn/src/names.ts",
+     "line": 3,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-7",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "sib/src/a.ts",
+   "line": 3,
+   "column": 10,
+   "related": [
+    {
+     "file": "sib/src/b.ts",
+     "line": 3,
+     "column": 10
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "sib/src/a.ts",
+      "line": 1,
+      "before": "import { a } from './dep';\n\nfunction pad(value: string): string {\n  const padded = value.padStart(4);\n  return padded;\n}",
+      "after": "import { a } from './dep';\nimport { pad } from './pad';"
+     },
+     {
+      "file": "sib/src/b.ts",
+      "line": 1,
+      "before": "import { b } from './dep';\n\nfunction pad(value: string): string {\n  const padded = value.padStart(4);\n  return padded;\n}",
+      "after": "import { b } from './dep';\nimport { pad } from './pad';"
+     },
+     {
+      "file": "sib/src/pad.ts",
+      "line": 1,
+      "before": "",
+      "after": "export function pad(value: string): string {\n  const padded = value.padStart(4);\n  return padded;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves identical module-private helpers into a new sibling module. Verify that this helper should evolve with both consumers and is included by your build.",
+    "requiresReview": true,
+    "requiresExplicitSelection": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-8",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "arrow/src/tokens.ts",
+   "line": 3,
+   "column": 14,
+   "related": [
+    {
+     "file": "arrow/src/tokens.ts",
+     "line": 8,
+     "column": 14
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "arrow/src/tokens.ts",
+      "line": 3,
+      "before": "export const getAccessTokenOptions = (user: string, ttl: number): string => {\n  const value = sign(user);\n  return value + ttl;\n};\n\nexport const getRefreshTokenOptions = (user: string, ttl: number): string => {\n  const value = sign(user);\n  return value + ttl;\n};",
+      "after": "// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nexport const getAccessTokenOptions = (user: string, ttl: number): string => getTokenOptions(user, ttl);\n\nfunction getTokenOptions(user: string, ttl: number): string {\n  const value = sign(user);\n  return value + ttl;\n}\n\nexport const getRefreshTokenOptions = (user: string, ttl: number): string => getTokenOptions(user, ttl);"
+     }
+    ],
+    "note": "Both exported functions keep their signatures and call a private implementation. Confirm that they should evolve together.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-9",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "config/src/columns.ts",
+   "line": 7,
+   "column": 33,
+   "related": [
+    {
+     "file": "config/src/columns.ts",
+     "line": 10,
+     "column": 31
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "config/src/columns.ts",
+      "line": 3,
+      "before": "export const other = 1;",
+      "after": "export const other = 1;\n\nfunction transformDiscountDate(value: unknown) {\n  return value;\n}"
+     },
+     {
+      "file": "config/src/columns.ts",
+      "line": 5,
+      "before": "const columns: Column = {",
+      "after": "// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nconst columns: Column = {"
+     },
+     {
+      "file": "config/src/columns.ts",
+      "line": 7,
+      "before": "    { key: 'discountStartDate', transform: (value) => {\n      return value;\n    } },\n    { key: 'discountEndDate', transform: (value) => {\n      return value;\n    } },",
+      "after": "    { key: 'discountStartDate', transform: transformDiscountDate },\n    { key: 'discountEndDate', transform: transformDiscountDate },"
+     }
+    ],
+    "note": "Moves the matching callback bodies into a named helper that each field uses. Check that these fields should evolve together.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-10",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "methods/src/a/user-service.ts",
+   "line": 8,
+   "column": 11,
+   "related": [
+    {
+     "file": "methods/src/b/team-service.ts",
+     "line": 8,
+     "column": 11
+    },
+    {
+     "file": "methods/src/c/org-service.ts",
+     "line": 8,
+     "column": 11
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "methods/src/a/user-service.ts",
+      "line": 1,
+      "before": "import { format } from 'node:util';",
+      "after": "import { format } from 'node:util';\nimport { describe } from '../describe-2';"
+     },
+     {
+      "file": "methods/src/a/user-service.ts",
+      "line": 5,
+      "before": "    return this.describe(format(value));\n  }\n\n  private describe(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }",
+      "after": "    // Loadwise duplicate-implementation: The duplicates share one implementation,\n    // so a change is made once.\n    return describe(format(value));\n  }"
+     },
+     {
+      "file": "methods/src/b/team-service.ts",
+      "line": 1,
+      "before": "import { format } from 'node:util';",
+      "after": "import { format } from 'node:util';\nimport { describe } from '../describe-2';"
+     },
+     {
+      "file": "methods/src/b/team-service.ts",
+      "line": 5,
+      "before": "    return this.describe(format(value));\n  }\n\n  private describe(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }",
+      "after": "    return describe(format(value));\n  }"
+     },
+     {
+      "file": "methods/src/c/org-service.ts",
+      "line": 1,
+      "before": "import { format } from 'node:util';",
+      "after": "import { format } from 'node:util';\nimport { describe } from '../describe-2';"
+     },
+     {
+      "file": "methods/src/c/org-service.ts",
+      "line": 5,
+      "before": "    return this.describe(format(value));\n  }\n\n  private describe(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }",
+      "after": "    return describe(format(value));\n  }"
+     },
+     {
+      "file": "methods/src/describe-2.ts",
+      "line": 1,
+      "before": "",
+      "after": "import { format } from 'node:util';\n\nexport function describe(value: string): string {\n  const text = format('%s', value);\n  return text.trim();\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves identical private methods into a new shared module, and calls go to it. Verify that these methods should evolve together, that removed imports had no needed side effects and that your build includes the new module. methods/src/describe.ts already occupies the unnumbered module name; check whether the helper can be shared.",
+    "requiresReview": true,
+    "requiresExplicitSelection": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-11",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "methods/src/a/user-service.ts",
+   "line": 8,
+   "column": 11,
+   "related": [
+    {
+     "file": "methods/src/b/team-service.ts",
+     "line": 8,
+     "column": 11
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "methods/src/a/user-service.ts",
+      "line": 1,
+      "before": "import { format } from 'node:util';",
+      "after": "import { format } from 'node:util';\nimport { describe } from '../describe-3';"
+     },
+     {
+      "file": "methods/src/a/user-service.ts",
+      "line": 5,
+      "before": "    return this.describe(format(value));\n  }\n\n  private describe(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }",
+      "after": "    // Loadwise duplicate-implementation: The duplicates share one implementation,\n    // so a change is made once.\n    return describe(format(value));\n  }"
+     },
+     {
+      "file": "methods/src/b/team-service.ts",
+      "line": 1,
+      "before": "import { format } from 'node:util';",
+      "after": "import { format } from 'node:util';\nimport { describe } from '../describe-3';"
+     },
+     {
+      "file": "methods/src/b/team-service.ts",
+      "line": 5,
+      "before": "    return this.describe(format(value));\n  }\n\n  private describe(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }",
+      "after": "    return describe(format(value));\n  }"
+     },
+     {
+      "file": "methods/src/describe-3.ts",
+      "line": 1,
+      "before": "",
+      "after": "import { format } from 'node:util';\n\nexport function describe(value: string): string {\n  const text = format('%s', value);\n  return text.trim();\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves identical private methods into a new shared module, and calls go to it. Verify that these methods should evolve together, that removed imports had no needed side effects and that your build includes the new module. methods/src/describe.ts already occupies the unnumbered module name; check whether the helper can be shared.",
+    "requiresReview": true,
+    "requiresExplicitSelection": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-12",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "reuse/src/a/one.ts",
+   "line": 6,
+   "column": 10,
+   "related": [
+    {
+     "file": "reuse/src/b/two.ts",
+     "line": 6,
+     "column": 10
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "reuse/src/a/one.ts",
+      "line": 1,
+      "before": "import { inspect } from 'node:util';",
+      "after": "import { inspect } from 'node:util';\nimport { render } from '../render';"
+     },
+     {
+      "file": "reuse/src/a/one.ts",
+      "line": 6,
+      "before": "  public render(value: string): string {\n    return inspect(value).trim();\n  }",
+      "after": "  // Loadwise duplicate-implementation: The duplicates share one implementation,\n  // so a change is made once.\n  public render(value: string): string {\n    return render(value);\n  }"
+     },
+     {
+      "file": "reuse/src/b/two.ts",
+      "line": 1,
+      "before": "import { inspect } from 'node:util';",
+      "after": "import { inspect } from 'node:util';\nimport { render } from '../render';"
+     },
+     {
+      "file": "reuse/src/b/two.ts",
+      "line": 6,
+      "before": "  public render(value: string): string {\n    return inspect(value).trim();\n  }",
+      "after": "  public render(value: string): string {\n    return render(value);\n  }"
+     }
+    ],
+    "note": "Calls the exported function the project already has with this implementation, so no new module is created. Verify that these methods should evolve with it and that removed imports had no needed side effects.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-13",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "pkg/one/index.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "pkg/two/index.ts",
+     "line": 1,
+     "column": 17
+    }
+   ]
+  },
+  {
+   "id": "duplicate-14",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "cm/src/a.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "cm/src/b.ts",
+     "line": 3,
+     "column": 17
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "cm/src/b.ts",
+      "line": 1,
+      "before": "import { other } from './c';\n\nexport function retain(value: number): number {\n  // Doubles the value.\n  const result = value * 2; /* twice */\n  return result;\n}",
+      "after": "import { other } from './c';\nimport { keep } from './a';\n\nexport function retain(value: number): number {\n  return keep(value);\n}"
+     }
+    ],
+    "note": "Keeps cm/src/a.ts:1 as the one implementation; the other copies now call it.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "duplicate-15",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "lic/src/a.ts",
+   "line": 5,
+   "column": 10,
+   "related": [
+    {
+     "file": "lic/src/b.ts",
+     "line": 5,
+     "column": 10
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "lic/src/a.ts",
+      "line": 3,
+      "before": "import { a } from './dep';\n\nfunction wrap(value: string): string {\n  const wrapped = '[' + value + ']';\n  return wrapped;\n}",
+      "after": "import { a } from './dep';\nimport { wrap } from './wrap';"
+     },
+     {
+      "file": "lic/src/b.ts",
+      "line": 3,
+      "before": "import { b } from './dep';\n\nfunction wrap(value: string): string {\n  const wrapped = '[' + value + ']';\n  return wrapped;\n}",
+      "after": "import { b } from './dep';\nimport { wrap } from './wrap';"
+     },
+     {
+      "file": "lic/src/wrap.ts",
+      "line": 1,
+      "before": "",
+      "after": "/* Copyright Acme Corp. */\n\nexport function wrap(value: string): string {\n  const wrapped = '[' + value + ']';\n  return wrapped;\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves identical module-private helpers into a new sibling module. Verify that this helper should evolve with both consumers and is included by your build.",
+    "requiresReview": true,
+    "requiresExplicitSelection": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-16",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "part/src/x/alpha-store.ts",
+   "line": 8,
+   "column": 11,
+   "related": [
+    {
+     "file": "part/src/y/beta-store.ts",
+     "line": 6,
+     "column": 11
+    }
+   ],
+   "fix": {
+    "changes": [
+     {
+      "file": "part/src/x/alpha-store.ts",
+      "line": 1,
+      "before": "import { format, inspect } from 'node:util';",
+      "after": "// Loadwise duplicate-implementation: The duplicates share one implementation,\n// so a change is made once.\nimport { inspect } from 'node:util';\nimport { label as sharedLabel } from '../label';"
+     },
+     {
+      "file": "part/src/x/alpha-store.ts",
+      "line": 7,
+      "before": "export class AlphaStore {\n  private label(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }\n\n  read(value: string): string {\n    return this.label(value) + label();",
+      "after": "export class AlphaStore {\n\n  read(value: string): string {\n    return sharedLabel(value) + label();"
+     },
+     {
+      "file": "part/src/y/beta-store.ts",
+      "line": 1,
+      "before": "import { format, inspect } from 'node:util';",
+      "after": "import { inspect } from 'node:util';\nimport { label } from '../label';"
+     },
+     {
+      "file": "part/src/y/beta-store.ts",
+      "line": 5,
+      "before": "export class BetaStore {\n  private label(value: string): string {\n    const text = format('%s', value);\n    return text.trim();\n  }\n\n  read(value: string): string {\n    return this.label(value);",
+      "after": "export class BetaStore {\n\n  read(value: string): string {\n    return label(value);"
+     },
+     {
+      "file": "part/src/label.ts",
+      "line": 1,
+      "before": "",
+      "after": "import { format } from 'node:util';\n\nexport function label(value: string): string {\n  const text = format('%s', value);\n  return text.trim();\n}\n",
+      "create": true
+     }
+    ],
+    "note": "Moves identical private methods into a new shared module, and calls go to it. Verify that these methods should evolve together, that removed imports had no needed side effects and that your build includes the new module.",
+    "requiresReview": true,
+    "requiresExplicitSelection": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "duplicate-17",
+   "message": "This function body duplicates another one.",
+   "severity": "warning",
+   "ruleId": "duplicate-implementation",
+   "file": "bound/src/ui/math.ts",
+   "line": 1,
+   "column": 17,
+   "related": [
+    {
+     "file": "bound/src/core/math.ts",
+     "line": 1,
+     "column": 17
+    }
+   ]
+  }
+ ]
+}

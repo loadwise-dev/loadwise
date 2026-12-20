@@ -1,0 +1,151 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "dependency-cycle-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "b.ts",
+   "related": [
+    {
+     "file": "a.ts",
+     "line": 1,
+     "column": 23
+    }
+   ],
+   "line": 1,
+   "column": 22
+  },
+  {
+   "id": "dependency-cycle-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "c.ts",
+   "related": [
+    {
+     "file": "a.ts",
+     "line": 2,
+     "column": 22
+    }
+   ],
+   "line": 1,
+   "column": 24
+  },
+  {
+   "id": "dependency-cycle-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "d.tsx",
+   "line": 1,
+   "column": 19
+  },
+  {
+   "id": "dependency-cycle-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "d.tsx",
+   "line": 2,
+   "column": 23
+  },
+  {
+   "id": "dependency-cycle-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "g.ts",
+   "line": 1,
+   "column": 32
+  }
+ ],
+ "after": [
+  {
+   "id": "dependency-cycle-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "b.ts",
+   "related": [
+    {
+     "file": "a.ts",
+     "line": 1,
+     "column": 23
+    }
+   ],
+   "line": 1,
+   "column": 22,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 1,
+      "before": "import { Shape } from './b';",
+      "after": "import type { Shape } from './b';"
+     }
+    ],
+    "note": "The imported names are only used as types, so this import is erased and the cycle no longer loads at run time.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "dependency-cycle-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "c.ts",
+   "related": [
+    {
+     "file": "a.ts",
+     "line": 2,
+     "column": 22
+    }
+   ],
+   "line": 1,
+   "column": 24
+  },
+  {
+   "id": "dependency-cycle-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "d.tsx",
+   "line": 1,
+   "column": 19
+  },
+  {
+   "id": "dependency-cycle-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "d.tsx",
+   "line": 2,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "d.tsx",
+      "line": 2,
+      "before": "import { Props } from './f';",
+      "after": "// Loadwise dependency-cycle: The shared piece moved out of the cycle, so the\n// modules no longer import each other.\nimport type { Props } from './f';"
+     }
+    ],
+    "note": "The imported names are only used as types, so this import is erased and the cycle no longer loads at run time.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "dependency-cycle-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "dependency-cycle",
+   "file": "g.ts",
+   "line": 1,
+   "column": 32
+  }
+ ]
+}

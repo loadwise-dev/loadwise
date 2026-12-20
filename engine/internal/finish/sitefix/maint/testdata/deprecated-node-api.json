@@ -1,0 +1,3135 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "deprecated-node-api-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 2,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 2,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 4,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 5,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 6,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-5",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 7,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-6",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 8,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-7",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 9,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-8",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 10,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-9",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 9,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-10",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 12,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-11",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 13,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-12",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 14,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-13",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 15,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-14",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 16,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-15",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 17,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-16",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 18,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-17",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 16,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-18",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 20,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-19",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 21,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-20",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 22,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-21",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 23,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-22",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 24,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-23",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 25,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-24",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 26,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-25",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 23,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-26",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 28,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-27",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 29,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-28",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 30,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-29",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 31,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-30",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 32,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-31",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 33,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-32",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 34,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-33",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 30,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-34",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 36,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-35",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 37,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-36",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 38,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-37",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 39,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-38",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 40,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-39",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 41,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-40",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 42,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-41",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 37,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-42",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 44,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-43",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 44,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-44",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 46,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-45",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 47,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-46",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 48,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-47",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 49,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-48",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 50,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-49",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 51,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-50",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 52,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-51",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 51,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-52",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 54,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-53",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 55,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-54",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 56,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-55",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 57,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-56",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 58,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-57",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 59,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-58",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 60,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-59",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 58,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-60",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 62,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-61",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 63,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-62",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 64,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-63",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 65,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-64",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 66,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-65",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 67,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-66",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 68,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-67",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 65,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-68",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 70,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-69",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 71,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-70",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 72,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-71",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 73,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-72",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 74,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-73",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 75,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-74",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 76,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-75",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 72,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-76",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 78,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-77",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 79,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-78",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 80,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-79",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 81,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-80",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 82,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-81",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 83,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-82",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 84,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-83",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 79,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-84",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 86,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-85",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 86,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-86",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 88,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-87",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 89,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-88",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 90,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-89",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 91,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-90",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 92,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-91",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 93,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-92",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 94,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-93",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 93,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-94",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 96,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-95",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 97,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-96",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 98,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-97",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 99,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-98",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 100,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-99",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 101,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-100",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 102,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-101",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 100,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-102",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 104,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-103",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 105,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-104",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 106,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-105",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 107,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-106",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 108,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-107",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 109,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-108",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 110,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-109",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 107,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-110",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 112,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-111",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 113,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-112",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 1,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-113",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 2,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-114",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 3,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-115",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 4,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-116",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 5,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-117",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 6,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-118",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "shadow.js",
+   "line": 2,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-119",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "required.cjs",
+   "line": 2,
+   "column": 13
+  },
+  {
+   "id": "deprecated-node-api-120",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "required.cjs",
+   "line": 3,
+   "column": 13
+  },
+  {
+   "id": "deprecated-node-api-121",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "written.cjs",
+   "line": 3,
+   "column": 13
+  }
+ ],
+ "after": [
+  {
+   "id": "deprecated-node-api-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 2,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 2,
+      "before": "export const u0 = url.parse('http://example.com').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u0 = new URL('http://example.com').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 2,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 2,
+      "before": "export const u0 = url.parse('http://example.com').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u0 = new URL('http://example.com').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 4,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 4,
+      "before": "export const v0host = url.parse('http://example.com').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v0host = new URL('http://example.com').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 5,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 5,
+      "before": "export const v0hostname = url.parse('http://example.com').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v0hostname = new URL('http://example.com').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-4",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 6,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 6,
+      "before": "export const v0pathname = url.parse('http://example.com').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v0pathname = new URL('http://example.com').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-5",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 7,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 7,
+      "before": "export const v0protocol = url.parse('http://example.com').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v0protocol = new URL('http://example.com').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-6",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 8,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-7",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 9,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 9,
+      "before": "export const u1 = url.parse('https://example.com/').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u1 = new URL('https://example.com/').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-8",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 10,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 10,
+      "before": "export const v1href = url.parse('https://example.com/').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v1href = new URL('https://example.com/').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-9",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 9,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 9,
+      "before": "export const u1 = url.parse('https://example.com/').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u1 = new URL('https://example.com/').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-10",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 12,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 12,
+      "before": "export const v1hostname = url.parse('https://example.com/').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v1hostname = new URL('https://example.com/').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-11",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 13,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 13,
+      "before": "export const v1pathname = url.parse('https://example.com/').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v1pathname = new URL('https://example.com/').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-12",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 14,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 14,
+      "before": "export const v1protocol = url.parse('https://example.com/').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v1protocol = new URL('https://example.com/').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-13",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 15,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-14",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 16,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 16,
+      "before": "export const u2 = url.parse('http://example.com:80/a').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u2 = new URL('http://example.com:80/a').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-15",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 17,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-16",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 18,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-17",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 16,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 16,
+      "before": "export const u2 = url.parse('http://example.com:80/a').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u2 = new URL('http://example.com:80/a').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-18",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 20,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 20,
+      "before": "export const v2pathname = url.parse('http://example.com:80/a').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v2pathname = new URL('http://example.com:80/a').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-19",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 21,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 21,
+      "before": "export const v2protocol = url.parse('http://example.com:80/a').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v2protocol = new URL('http://example.com:80/a').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-20",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 22,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-21",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 23,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 23,
+      "before": "export const u3 = url.parse('https://example.com:443').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u3 = new URL('https://example.com:443').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-22",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 24,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-23",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 25,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-24",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 26,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 26,
+      "before": "export const v3hostname = url.parse('https://example.com:443').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v3hostname = new URL('https://example.com:443').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-25",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 23,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 23,
+      "before": "export const u3 = url.parse('https://example.com:443').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u3 = new URL('https://example.com:443').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-26",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 28,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 28,
+      "before": "export const v3protocol = url.parse('https://example.com:443').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v3protocol = new URL('https://example.com:443').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-27",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 29,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-28",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 30,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 30,
+      "before": "export const u4 = url.parse('http://example.com:0080/x').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u4 = new URL('http://example.com:0080/x').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-29",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 31,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-30",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 32,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-31",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 33,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 33,
+      "before": "export const v4hostname = url.parse('http://example.com:0080/x').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v4hostname = new URL('http://example.com:0080/x').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-32",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 34,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 34,
+      "before": "export const v4pathname = url.parse('http://example.com:0080/x').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v4pathname = new URL('http://example.com:0080/x').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-33",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 30,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 30,
+      "before": "export const u4 = url.parse('http://example.com:0080/x').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u4 = new URL('http://example.com:0080/x').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-34",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 36,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-35",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 37,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-36",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 38,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 38,
+      "before": "export const v5href = url.parse('http://example.com:8080/x').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v5href = new URL('http://example.com:8080/x').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-37",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 39,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 39,
+      "before": "export const v5host = url.parse('http://example.com:8080/x').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v5host = new URL('http://example.com:8080/x').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-38",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 40,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 40,
+      "before": "export const v5hostname = url.parse('http://example.com:8080/x').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v5hostname = new URL('http://example.com:8080/x').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-39",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 41,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 41,
+      "before": "export const v5pathname = url.parse('http://example.com:8080/x').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v5pathname = new URL('http://example.com:8080/x').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-40",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 42,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 42,
+      "before": "export const v5protocol = url.parse('http://example.com:8080/x').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v5protocol = new URL('http://example.com:8080/x').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-41",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 37,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-42",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 44,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-43",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 44,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-44",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 46,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-45",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 47,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-46",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 48,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-47",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 49,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-48",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 50,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-49",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 51,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-50",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 52,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-51",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 51,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-52",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 54,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-53",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 55,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-54",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 56,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-55",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 57,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-56",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 58,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 58,
+      "before": "export const u8 = url.parse('http://a.b-c.example/a/./b/../c').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u8 = new URL('http://a.b-c.example/a/./b/../c').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-57",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 59,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-58",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 60,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 60,
+      "before": "export const v8host = url.parse('http://a.b-c.example/a/./b/../c').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v8host = new URL('http://a.b-c.example/a/./b/../c').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-59",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 58,
+   "column": 19,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 58,
+      "before": "export const u8 = url.parse('http://a.b-c.example/a/./b/../c').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u8 = new URL('http://a.b-c.example/a/./b/../c').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-60",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 62,
+   "column": 27
+  },
+  {
+   "id": "deprecated-node-api-61",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 63,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 63,
+      "before": "export const v8protocol = url.parse('http://a.b-c.example/a/./b/../c').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v8protocol = new URL('http://a.b-c.example/a/./b/../c').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-62",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 64,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-63",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 65,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-64",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 66,
+   "column": 23
+  },
+  {
+   "id": "deprecated-node-api-65",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 67,
+   "column": 23,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 67,
+      "before": "export const v9host = url.parse('http://a.example/a/..').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v9host = new URL('http://a.example/a/..').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-66",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 68,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 68,
+      "before": "export const v9hostname = url.parse('http://a.example/a/..').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v9hostname = new URL('http://a.example/a/..').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-67",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 65,
+   "column": 19
+  },
+  {
+   "id": "deprecated-node-api-68",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 70,
+   "column": 27,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 70,
+      "before": "export const v9protocol = url.parse('http://a.example/a/..').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v9protocol = new URL('http://a.example/a/..').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-69",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 71,
+   "column": 25
+  },
+  {
+   "id": "deprecated-node-api-70",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 72,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 72,
+      "before": "export const u10 = url.parse('http://a.example/a/.').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u10 = new URL('http://a.example/a/.').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-71",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 73,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-72",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 74,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 74,
+      "before": "export const v10host = url.parse('http://a.example/a/.').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v10host = new URL('http://a.example/a/.').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-73",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 75,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 75,
+      "before": "export const v10hostname = url.parse('http://a.example/a/.').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v10hostname = new URL('http://a.example/a/.').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-74",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 76,
+   "column": 28
+  },
+  {
+   "id": "deprecated-node-api-75",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 72,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 72,
+      "before": "export const u10 = url.parse('http://a.example/a/.').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u10 = new URL('http://a.example/a/.').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-76",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 78,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-77",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 79,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-78",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 80,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 80,
+      "before": "export const v11href = url.parse('http://a.example//x').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v11href = new URL('http://a.example//x').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-79",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 81,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 81,
+      "before": "export const v11host = url.parse('http://a.example//x').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v11host = new URL('http://a.example//x').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-80",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 82,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 82,
+      "before": "export const v11hostname = url.parse('http://a.example//x').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v11hostname = new URL('http://a.example//x').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-81",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 83,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 83,
+      "before": "export const v11pathname = url.parse('http://a.example//x').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v11pathname = new URL('http://a.example//x').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-82",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 84,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 84,
+      "before": "export const v11protocol = url.parse('http://a.example//x').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v11protocol = new URL('http://a.example//x').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-83",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 79,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-84",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 86,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 86,
+      "before": "export const u12 = url.parse('http://a.example/A~b_c.d').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u12 = new URL('http://a.example/A~b_c.d').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-85",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 86,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 86,
+      "before": "export const u12 = url.parse('http://a.example/A~b_c.d').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u12 = new URL('http://a.example/A~b_c.d').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-86",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 88,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 88,
+      "before": "export const v12host = url.parse('http://a.example/A~b_c.d').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v12host = new URL('http://a.example/A~b_c.d').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-87",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 89,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 89,
+      "before": "export const v12hostname = url.parse('http://a.example/A~b_c.d').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v12hostname = new URL('http://a.example/A~b_c.d').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-88",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 90,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 90,
+      "before": "export const v12pathname = url.parse('http://a.example/A~b_c.d').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v12pathname = new URL('http://a.example/A~b_c.d').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-89",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 91,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 91,
+      "before": "export const v12protocol = url.parse('http://a.example/A~b_c.d').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v12protocol = new URL('http://a.example/A~b_c.d').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-90",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 92,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-91",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 93,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 93,
+      "before": "export const u13 = url.parse('http://1.2.3.example/x').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u13 = new URL('http://1.2.3.example/x').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-92",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 94,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 94,
+      "before": "export const v13href = url.parse('http://1.2.3.example/x').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v13href = new URL('http://1.2.3.example/x').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-93",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 93,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 93,
+      "before": "export const u13 = url.parse('http://1.2.3.example/x').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u13 = new URL('http://1.2.3.example/x').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-94",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 96,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 96,
+      "before": "export const v13hostname = url.parse('http://1.2.3.example/x').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v13hostname = new URL('http://1.2.3.example/x').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-95",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 97,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 97,
+      "before": "export const v13pathname = url.parse('http://1.2.3.example/x').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v13pathname = new URL('http://1.2.3.example/x').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-96",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 98,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 98,
+      "before": "export const v13protocol = url.parse('http://1.2.3.example/x').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v13protocol = new URL('http://1.2.3.example/x').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-97",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 99,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-98",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 100,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 100,
+      "before": "export const u14 = url.parse('http://-a-.example/x').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u14 = new URL('http://-a-.example/x').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-99",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 101,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 101,
+      "before": "export const v14href = url.parse('http://-a-.example/x').href;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v14href = new URL('http://-a-.example/x').href;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-100",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 102,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 102,
+      "before": "export const v14host = url.parse('http://-a-.example/x').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v14host = new URL('http://-a-.example/x').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-101",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 100,
+   "column": 20,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 100,
+      "before": "export const u14 = url.parse('http://-a-.example/x').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const u14 = new URL('http://-a-.example/x').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-102",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 104,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 104,
+      "before": "export const v14pathname = url.parse('http://-a-.example/x').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v14pathname = new URL('http://-a-.example/x').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-103",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 105,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 105,
+      "before": "export const v14protocol = url.parse('http://-a-.example/x').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v14protocol = new URL('http://-a-.example/x').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-104",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 106,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-105",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 107,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-106",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 108,
+   "column": 24
+  },
+  {
+   "id": "deprecated-node-api-107",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 109,
+   "column": 24,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 109,
+      "before": "export const v15host = url.parse('https://x/y/z/../..').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v15host = new URL('https://x/y/z/../..').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-108",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 110,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 110,
+      "before": "export const v15hostname = url.parse('https://x/y/z/../..').hostname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v15hostname = new URL('https://x/y/z/../..').hostname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-109",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 107,
+   "column": 20
+  },
+  {
+   "id": "deprecated-node-api-110",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 112,
+   "column": 28,
+   "fix": {
+    "changes": [
+     {
+      "file": "url.js",
+      "line": 112,
+      "before": "export const v15protocol = url.parse('https://x/y/z/../..').protocol;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const v15protocol = new URL('https://x/y/z/../..').protocol;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-111",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "url.js",
+   "line": 113,
+   "column": 26
+  },
+  {
+   "id": "deprecated-node-api-112",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 1,
+   "column": 18,
+   "fix": {
+    "changes": [
+     {
+      "file": "buffer.js",
+      "line": 1,
+      "before": "export const a = new Buffer(10);",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const a = Buffer.alloc(10);"
+     }
+    ],
+    "note": "A literal argument says whether the buffer is allocated or copied, so the explicit factory means the same thing.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-113",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 2,
+   "column": 18,
+   "fix": {
+    "changes": [
+     {
+      "file": "buffer.js",
+      "line": 2,
+      "before": "export const b = Buffer('text');",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const b = Buffer.from('text');"
+     }
+    ],
+    "note": "A literal argument says whether the buffer is allocated or copied, so the explicit factory means the same thing.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-114",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 3,
+   "column": 18,
+   "fix": {
+    "changes": [
+     {
+      "file": "buffer.js",
+      "line": 3,
+      "before": "export const c = new Buffer([1, 2]);",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const c = Buffer.from([1, 2]);"
+     }
+    ],
+    "note": "A literal argument says whether the buffer is allocated or copied, so the explicit factory means the same thing.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-115",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 4,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-116",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 5,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-117",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "buffer.js",
+   "line": 6,
+   "column": 18,
+   "fix": {
+    "changes": [
+     {
+      "file": "buffer.js",
+      "line": 6,
+      "before": "export const f = new Buffer(`t`, 'utf8');",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexport const f = Buffer.from(`t`, 'utf8');"
+     }
+    ],
+    "note": "A literal argument says whether the buffer is allocated or copied, so the explicit factory means the same thing.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-118",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "shadow.js",
+   "line": 2,
+   "column": 18
+  },
+  {
+   "id": "deprecated-node-api-119",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "required.cjs",
+   "line": 2,
+   "column": 13,
+   "fix": {
+    "changes": [
+     {
+      "file": "required.cjs",
+      "line": 2,
+      "before": "exports.a = parse('http://example.com/x').pathname;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexports.a = new URL('http://example.com/x').pathname;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-120",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "required.cjs",
+   "line": 3,
+   "column": 13,
+   "fix": {
+    "changes": [
+     {
+      "file": "required.cjs",
+      "line": 3,
+      "before": "exports.b = require('url').parse('http://example.com').host;",
+      "after": "// Loadwise deprecated-node-api: The deprecated Node API is replaced by its\n// supported successor.\nexports.b = new URL('http://example.com').host;"
+     }
+    ],
+    "note": "The simple HTTP(S) URL literal produces the same value for the property being read.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "deprecated-node-api-121",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "deprecated-node-api",
+   "file": "written.cjs",
+   "line": 3,
+   "column": 13
+  }
+ ]
+}

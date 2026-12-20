@@ -1,0 +1,67 @@
+package sitefix
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+)
+
+func TestApplyEditsKeepsInsertionOrderAtOneOffset(t *testing.T) {
+	got := ApplyEdits("abc", []Edit{{Start: 1, End: 1, NewText: "X"}, {Start: 1, End: 1, NewText: "Y"}, {Start: 2, End: 3}})
+	if got != "aXYb" {
+		t.Fatalf("ApplyEdits = %q, want %q", got, "aXYb")
+	}
+}
+
+func TestOffsetAtCountsUTF16Columns(t *testing.T) {
+	file := NewFile("a.html", "/a.html", "x\n\U0001F389é<b>\n", nil)
+	// Line 2: the emoji is two UTF-16 units and é one, so column 4 is the `<`.
+	if offset := OffsetAt(file, 2, 4); file.Text[offset] != '<' {
+		t.Fatalf("OffsetAt(2, 4) = %d (%q), want the offset of <", offset, file.Text[offset:])
+	}
+	// A column past the end of the text keeps counting.
+	if offset, want := OffsetAt(file, 3, 3), len(file.Text)+2; offset != want {
+		t.Fatalf("OffsetAt(3, 3) = %d, want %d", offset, want)
+	}
+}
+
+func TestHunksCoverTheEditedLine(t *testing.T) {
+	file := NewFile("a.ts", "/a.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n", nil)
+	at := strings.Index(file.Text, "2")
+	changes := Hunks(file, HunkEdits([]Edit{{Start: at, End: at + 1, NewText: "20"}}), 3)
+	if len(changes) != 1 {
+		t.Fatalf("got %d hunks, want 1", len(changes))
+	}
+	change := changes[0]
+	if change.Line != 2 || !strings.Contains(change.Before, "const b = 2;") || !strings.Contains(change.After, "const b = 20;") {
+		t.Fatalf("unexpected hunk %+v", change)
+	}
+}
+
+func TestWrapWordsBreaksAtTheWidth(t *testing.T) {
+	lines := WrapWords("one two three four", 9)
+	if strings.Join(lines, "|") != "one two|three|four" {
+		t.Fatalf("WrapWords = %q", lines)
+	}
+}
+
+func TestNewFixKeyOrderAndSafetyTier(t *testing.T) {
+	fix := NewFix([]Change{{File: "a.ts", Line: 1, Before: "a", After: "b"}}, &Result{Note: "n", RequiresReview: true})
+	if got := strings.Join(fix.Keys(), ","); got != "changes,note,requiresReview" {
+		t.Fatalf("fix keys = %s", got)
+	}
+	var unsafeRule string
+	for ruleID := range Data().UnsafeFixReasons {
+		unsafeRule = ruleID
+		break
+	}
+	if unsafeRule == "" {
+		t.Skip("no unsafe rules in the generated tables")
+	}
+	safe := NewFix(nil, &Result{})
+	ApplySafetyTier(unsafeRule, safe)
+	if safe.Get("safety") != "unsafe" || !jsv.Truthy(safe.Get("requiresReview")) {
+		t.Fatalf("unsafe tier not applied: %s", jsv.MustStringify(safe, 0))
+	}
+}

@@ -1,0 +1,270 @@
+package finish
+
+import (
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+)
+
+// invalidInputExitCode is scan-outcome invalidInputExitCode: the exit status of a scan that skipped files.
+const invalidInputExitCode = 2
+
+// Outcome is what one checker's finish writes and returns.
+type Outcome struct {
+	Stdout  string
+	Stderr  string
+	Code    int
+	Signals text.Signals
+	// Fallback lists the shown findings' rules whose fix builder only JavaScript has, in first-seen order. When it is
+	// set nothing was printed: the caller finishes this checker's raw report in JavaScript instead.
+	Fallback []string
+}
+
+// SourceRun is one performance, reliability, accessibility or security report to finish: the printResult inputs
+// without --baseline, --write-baseline or changed lines, which NeedsJavaScript sends back to JavaScript.
+type SourceRun struct {
+	// Pillar is "performance", "reliability", "accessibility" or "security".
+	Pillar string
+	// Result is the checker's ScanResult; its findings have no ids yet.
+	Result *jsv.Object
+	// Project is values.project; HasProject is false for undefined.
+	Project    string
+	HasProject bool
+	// Settings is values.settings; nil for none.
+	Settings *Settings
+	Skipped  SkippedRules
+	// Ignore is values.ignore; IncludeContextual values['include-contextual'] (nil for undefined); MinImpact
+	// values['min-impact'] ("" for undefined); FailOn values['fail-on'].
+	Ignore            []string
+	IncludeContextual *bool
+	MinImpact         string
+	FailOn            string
+	// AttachFixes is attachSiteFixes over the shown findings; it returns what the builders wrote to stderr.
+	AttachFixes func(findings []*jsv.Object) string
+	// NeedsJavaScriptFix reports a rule whose fix builder is not ported; nil when every builder is.
+	NeedsJavaScriptFix func(ruleID string) bool
+	// Output is how the report prints; its Baseline, ChangedLines and Incomplete are set here.
+	Output text.SourceOptions
+}
+
+// watchImpactByRule is the performance printResult table: the editor watcher prints performance, reliability and
+// accessibility findings in one report, so all three tables apply, later ones winning.
+var watchImpactByRule = sync.OnceValue(func() map[string]string {
+	table := map[string]string{}
+	for _, pillar := range []string{"performance", "reliability", "accessibility"} {
+		maps.Copy(table, rules().Pillars[pillar].ImpactByRule)
+	}
+	return table
+})
+
+func pillarContracts(pillars ...string) func(*jsv.Object) bool {
+	return func(finding *jsv.Object) bool {
+		ruleID := JSString(finding.Get("ruleId"))
+		for _, pillar := range pillars {
+			if slices.Contains(rules().Pillars[pillar].ContractRules, ruleID) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func (e *Env) findingRoot(run SourceRun) string {
+	project := "."
+	if run.HasProject {
+		project = run.Project
+	}
+	return e.FindProjectRoot(e.Resolve(project))
+}
+
+func hasSkippedFiles(report *jsv.Object) bool {
+	skipped, _ := report.Get("skippedFiles").([]any)
+	return len(skipped) > 0
+}
+
+func (r SourceRun) selectOptions() SelectOptions {
+	return SelectOptions{
+		Pillar:            r.Pillar,
+		Settings:          r.Settings,
+		Ignore:            r.Ignore,
+		IncludeContextual: r.IncludeContextual,
+		MinImpact:         r.MinImpact,
+	}
+}
+
+// attachFixesAndExamples is the shared end of both printResult functions before printing: the site fixes of the shown
+// findings, then `fixable` and the generic example of each. When a shown finding needs a builder only JavaScript has,
+// it records the rules in outcome.Fallback, attaches nothing and returns false.
+func (e *Env) attachFixesAndExamples(run SourceRun, findings []*jsv.Object, outcome *Outcome) bool {
+	if outcome.Fallback = UnportedFixRules(findings, run.NeedsJavaScriptFix); len(outcome.Fallback) > 0 {
+		return false
+	}
+	if len(findings) > 0 && run.AttachFixes != nil {
+		outcome.Stderr += run.AttachFixes(findings)
+	}
+	for _, finding := range findings {
+		finding.Set("fixable", jsv.Truthy(finding.Get("fix")))
+		e.AttachExample(finding)
+	}
+	return true
+}
+
+// FinishSourcePillar is performance/cli/cli-output printResult for the performance, reliability and accessibility
+// checkers.
+func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
+	result := run.Result
+	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
+	findings := e.SelectSourceFindings(result, run.Skipped, run.selectOptions())
+	findings = SortByImpactWithinFiles(FilterMinImpact(AnnotateImpact(findings, watchImpactByRule()), run.MinImpact))
+	SetFindings(result, findings)
+	contractOnly := run.FailOn == "contract"
+	isContract := pillarContracts("performance", "reliability")
+	if contractOnly {
+		result.Set("contractFindingCount", float64(countWhere(findings, isContract)))
+	}
+	var outcome Outcome
+	if !e.attachFixesAndExamples(run, findings, &outcome) {
+		return outcome
+	}
+	output := run.Output
+	output.Baseline, output.ChangedLines = nil, false
+	outcome.Stdout, outcome.Signals = text.SourcePillarOutput(result, output)
+	switch {
+	case hasSkippedFiles(result):
+		outcome.Code = invalidInputExitCode
+	case exitCount(run.Settings, findings, contractOnly, isContract, result) > 0:
+		outcome.Code = 1
+	}
+	return outcome
+}
+
+// FinishSecurity is shared/reporting/source-report printResult for the security checker.
+func (e *Env) FinishSecurity(run SourceRun) Outcome {
+	result := run.Result
+	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
+	findings := e.SelectSecurityFindings(result, run.Skipped, run.selectOptions())
+	incomplete := IncompleteDependencyCoverage(result, false)
+	contractOnly := run.FailOn == "contract"
+	isContract := pillarContracts("security")
+	if contractOnly {
+		result.Set("contractFindingCount", float64(countWhere(findings, isContract)))
+	}
+	var outcome Outcome
+	if !e.attachFixesAndExamples(run, findings, &outcome) {
+		return outcome
+	}
+	output := run.Output
+	output.Baseline, output.ChangedLines, output.Incomplete = nil, false, incomplete
+	outcome.Stdout, outcome.Signals = text.SecurityOutput(result, output)
+	switch {
+	case incomplete != "":
+		outcome.Code = invalidInputExitCode
+	case exitCount(run.Settings, findings, contractOnly, isContract, result) > 0:
+		outcome.Code = 1
+	}
+	return outcome
+}
+
+// exitCount is `values.settings?.exitCount(...) ?? fallback`: without settings, the contract count under
+// --fail-on contract, else the findings that are not contextual.
+func exitCount(settings *Settings, findings []*jsv.Object, contractOnly bool, isContract func(*jsv.Object) bool, result *jsv.Object) int {
+	if settings != nil {
+		if contractOnly {
+			return settings.ExitCount(findings, isContract, nil)
+		}
+		return settings.ExitCount(findings, nil, nil)
+	}
+	if contractOnly {
+		count, _ := result.Get("contractFindingCount").(float64)
+		return int(count)
+	}
+	return countWhere(findings, func(finding *jsv.Object) bool { return !jsv.Truthy(finding.Get("contextualReason")) })
+}
+
+// IncompleteDependencyCoverage is security/deps/scan incompleteDependencyCoverage: why the dependency scan does not
+// cover the lockfile, "" when it does. requireEveryIdentity also reports a partly checked lockfile.
+func IncompleteDependencyCoverage(result *jsv.Object, requireEveryIdentity bool) string {
+	coverage, _ := result.Get("dependencyCoverage").(*jsv.Object)
+	if coverage == nil {
+		return ""
+	}
+	skipped := coverage.Get("skippedIdentities")
+	if skipped == float64(0) {
+		return ""
+	}
+	lockfile := JSString(coverage.Get("lockfile"))
+	if result.Get("scannedPackages") == float64(0) {
+		return "none of the package identities in " + lockfile + " could be checked"
+	}
+	if requireEveryIdentity {
+		noun := "identities"
+		if skipped == float64(1) {
+			noun = "identity"
+		}
+		return "the dependency scan skipped " + JSString(skipped) + " " + noun + " in " + lockfile
+	}
+	return ""
+}
+
+// MaintRun is one maintainability report to finish: scanProject from the sort on, filterAdvisories, the no-baseline
+// processBaseline, the site fixes and printScanReport. Workspace scope, changed lines, baselines and --fix stay in
+// JavaScript (NeedsJavaScript).
+type MaintRun struct {
+	// Report is the scan's report; Root the scanned project folder.
+	Report   *jsv.Object
+	Root     string
+	Settings *Settings
+	// MinImpact is values['min-impact'] ("" for undefined).
+	MinImpact         string
+	IncludeContextual bool
+	// FailOnAll is --fail-on all; the default is contract.
+	FailOnAll bool
+	// AttachFixes is prepareScanFixes for a source scan. It returns, in first-seen order, the rules of findings whose
+	// fix only JavaScript can decide (maint.Options.Undecided); the report then falls back like an unported rule.
+	// NeedsJavaScriptFix is as in SourceRun.
+	AttachFixes        func(findings []*jsv.Object) (undecided []string)
+	NeedsJavaScriptFix func(ruleID string) bool
+	Output             text.MaintOptions
+}
+
+// FinishMaint is the maintainability CLI from the scan's report to its exit status.
+func (e *Env) FinishMaint(run MaintRun) Outcome {
+	report := run.Report
+	findings := Findings(report)
+	SortMaintFindings(findings)
+	if report.Get("mode") == "source" {
+		e.AssignMaintIDs(findings, run.Root, e.ApplyReviewDirectives(findings, run.Root))
+	} else {
+		e.AssignMaintIDs(findings, run.Root, nil)
+	}
+	if run.Settings != nil {
+		findings = run.Settings.Apply(findings, run.Root)
+	}
+	SetFindings(report, findings)
+	FilterMaintAdvisories(report, run.MinImpact, run.IncludeContextual)
+	CountMaintContracts(report)
+	var outcome Outcome
+	if report.Get("mode") == "source" {
+		if outcome.Fallback = UnportedFixRules(Findings(report), run.NeedsJavaScriptFix); len(outcome.Fallback) > 0 {
+			return outcome
+		}
+		if run.AttachFixes != nil {
+			if outcome.Fallback = run.AttachFixes(Findings(report)); len(outcome.Fallback) > 0 {
+				return outcome
+			}
+		}
+	}
+	output := run.Output
+	output.Baseline, output.ChangedLines = nil, false
+	outcome.Stdout, outcome.Signals = text.MaintOutput(report, output)
+	switch {
+	case hasSkippedFiles(report):
+		outcome.Code = invalidInputExitCode
+	case run.Settings != nil:
+		outcome.Code = MaintExitCode(report, run.Settings, run.FailOnAll)
+	}
+	return outcome
+}

@@ -1,0 +1,104 @@
+{
+ "options": {},
+ "before": [
+  {
+   "id": "unused-local-variable-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 2,
+   "column": 9
+  },
+  {
+   "id": "unused-local-variable-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 3,
+   "column": 9
+  },
+  {
+   "id": "unused-local-variable-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 4,
+   "column": 9
+  },
+  {
+   "id": "unused-local-variable-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 7,
+   "column": 7
+  }
+ ],
+ "after": [
+  {
+   "id": "unused-local-variable-0",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 2,
+   "column": 9,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 1,
+      "before": "export function f() {\n  const unused = 1;",
+      "after": "export function f() {"
+     }
+    ],
+    "note": "Removes a variable that is never read; its initializer has no side effects.",
+    "safety": "safe"
+   }
+  },
+  {
+   "id": "unused-local-variable-1",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 3,
+   "column": 9
+  },
+  {
+   "id": "unused-local-variable-2",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 4,
+   "column": 9,
+   "fix": {
+    "changes": [
+     {
+      "file": "a.ts",
+      "line": 3,
+      "before": "  const check: number = compute();\n  const alias = globalThis;",
+      "after": "  const check: number = compute();"
+     }
+    ],
+    "note": "Reading the identifier may invoke a global getter or throw if the binding is missing or uninitialized.",
+    "requiresReview": true,
+    "safety": "unsafe"
+   }
+  },
+  {
+   "id": "unused-local-variable-3",
+   "message": "m",
+   "severity": "warning",
+   "ruleId": "unused-local-variable",
+   "file": "a.ts",
+   "line": 7,
+   "column": 7
+  }
+ ]
+}
