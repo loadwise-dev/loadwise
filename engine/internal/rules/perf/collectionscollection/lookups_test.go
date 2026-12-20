@@ -4,11 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parseLookupSource(source string) *ast.SourceFile {
@@ -113,6 +115,41 @@ func TestLookupDetailsKeyOrder(t *testing.T) {
 	}
 	if string(encoded) != `{"keyType":"number","inferKey":false,"numericKey":true,"eager":false}` {
 		t.Errorf("unexpected details %s", encoded)
+	}
+}
+
+func TestFindCollectionEvidence(t *testing.T) {
+	bounded := ormprisma.LoopDomain{Kind: "bounded", Reason: "bounded loop"}
+	source := ormprisma.LoopDomain{Kind: "source", Provenance: collectionanalysis.CollectionProvenance{
+		Source: collectionanalysis.CollectionSourceDatabase, Size: collectionanalysis.CollectionSizeLarge,
+	}}
+	unknown := ormprisma.LoopDomain{Kind: "other"}
+	for _, example := range []struct {
+		contextReason string
+		domain        ormprisma.LoopDomain
+		size          collectionanalysis.CollectionSize
+		wantReason    string
+		confirmed     bool
+		sizeReads     int
+	}{
+		{childListReason, bounded, collectionanalysis.CollectionSizeLarge, childListReason, false, 0},
+		{childListReason, source, collectionanalysis.CollectionSizeLarge, childListReason, true, 1},
+		{"", bounded, collectionanalysis.CollectionSizeBounded, collectionanalysis.BOUNDED_COLLECTION_REASON, false, 1},
+		{"", bounded, collectionanalysis.CollectionSizeUnknown, bounded.Reason, false, 1},
+		{"", source, collectionanalysis.CollectionSizeLarge, "", true, 1},
+		{"", source, collectionanalysis.CollectionSizeUnknown, "", false, 1},
+		{"", source, collectionanalysis.CollectionSizeBounded, collectionanalysis.BOUNDED_COLLECTION_REASON, false, 1},
+		{"", unknown, collectionanalysis.CollectionSizeLarge, "", false, 1},
+	} {
+		reads := 0
+		reason, details := findCollectionEvidence(example.contextReason, example.domain, func() collectionanalysis.CollectionSize {
+			reads++
+			return example.size
+		})
+		confirmed := details != nil && details.String("confidence") == "confirmed"
+		if reason != example.wantReason || confirmed != example.confirmed || reads != example.sizeReads {
+			t.Errorf("%+v: got reason %q, confirmed %v, size reads %d", example, reason, confirmed, reads)
+		}
 	}
 }
 

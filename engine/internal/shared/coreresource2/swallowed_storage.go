@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 // The TS returns a Set<string> that is only tested for membership.

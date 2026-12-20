@@ -4,16 +4,16 @@ package evidencefrontendseo
 import (
 	"slices"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/frontendlifecycle"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // A public Next.js page renders state filled from fetch inside useEffect, so the server HTML lacks that content.

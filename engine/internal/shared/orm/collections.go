@@ -3,14 +3,14 @@
 package orm
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/collectionscollection"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormcartesian2"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/collectionscollection"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormcartesian2"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // The bound `indexOf()` is compared with when the comparison only asks whether the value is present. The second

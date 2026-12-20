@@ -4,13 +4,13 @@ package exposuremass
 import (
 	"sync"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/architecturequalitydata"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreproject"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource2"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 )
 
 // Strict default: a performance, reliability or security rule shows its findings by default only once labelled

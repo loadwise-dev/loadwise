@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
 // maximumCachedCharacters: up to this many characters of file text stay cached, so a very large monorepo cannot

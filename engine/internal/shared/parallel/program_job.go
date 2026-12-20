@@ -2,8 +2,8 @@
 package parallel
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // programJob is one program of a checker's scan, planned on the main thread in serial order and built wherever it

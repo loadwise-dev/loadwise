@@ -5,19 +5,18 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormtypeorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // A Sequelize or Mongoose record loaded by key only to change a few scalar fields
@@ -631,25 +630,7 @@ func enclosingIteration(node *ast.Node) bool {
 	return false
 }
 
-var (
-	drizzlePrograms  = rule.NewKey[bool]("orminstance.drizzlePrograms")
-	drizzleImport    = jsre.MustCompile(`['"]drizzle-orm(?:\/[^'"]*)?['"]`, "")
-	lastInsertIDText = jsre.MustCompile(`last_insert_id`, "i")
-)
-
-// includesDrizzle is the analyze.ts guard. Accept package signatures or a project import
-// when its types are not installed. Cache per compiler snapshot.
-func includesDrizzle(context *rule.Context) bool {
-	return drizzlePrograms.InProgram(context.Program, func() bool {
-		for _, source := range context.Program.TS.GetSourceFiles() {
-			if strings.Contains(system.NormalizeSlashes(source.FileName()), "/node_modules/drizzle-orm/") ||
-				(!source.IsDeclarationFile && drizzleImport.Test(source.Text())) {
-				return true
-			}
-		}
-		return false
-	})
-}
+var lastInsertIDText = jsre.MustCompile(`last_insert_id`, "i")
 
 func init() {
 	const unit = "R-perf-orm-instance"
@@ -658,7 +639,7 @@ func init() {
 		Rules: []string{lastInsertIDRule},
 		Node:  func(context *rule.Context, call *ast.Node) { CheckLastInsertId(call, context) },
 		Guard: func(context *rule.Context) bool {
-			return includesDrizzle(context) && lastInsertIDText.Test(context.Text)
+			return perf.IncludesDrizzle(context) && lastInsertIDText.Test(context.Text)
 		},
 	})
 	rule.Register(rule.Entry{
@@ -668,8 +649,9 @@ func init() {
 	})
 	rule.Register(rule.Entry{
 		Hook: perf.HookCall, Name: "orm/mongoose-patterns#check", Unit: unit,
-		Rules: []string{uncastIDRule, hydrateRule},
-		Node:  func(context *rule.Context, call *ast.Node) { MongoosePatternsCheck(call, context) },
+		Rules:  []string{uncastIDRule, hydrateRule},
+		Node:   func(context *rule.Context, call *ast.Node) { MongoosePatternsCheck(call, context) },
+		Direct: replayMongoosePatterns,
 	})
 	rule.Register(rule.Entry{
 		Hook: perf.HookCall, Name: "orm/instance-load-then-save#check", Unit: unit,

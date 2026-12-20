@@ -7,18 +7,18 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/a11ycore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/exposuremass"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/orm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposuremass"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // loadwise.config.json: one file for the checker selection, ignored paths, per-rule levels and each pillar's policy.
@@ -117,8 +117,7 @@ func parseConfigSource(filename string, source string) (*configSource, error) {
 	}
 	config, err := parseOrderedJSON(contents)
 	if err != nil {
-		var syntaxError *template.JSONSyntaxError
-		if errors.As(err, &syntaxError) {
+		if syntaxError, ok := errors.AsType[*template.JSONSyntaxError](err); ok {
 			format := "JSON"
 			if jsonc {
 				format = "JSONC"

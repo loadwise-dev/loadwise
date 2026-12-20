@@ -5,10 +5,10 @@ package schema
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // migrationEvent is the MigrationEvent of the TypeScript. Offsets inside the package are byte offsets into the
@@ -747,7 +747,7 @@ func dropEvents(text string) []migrationEvent {
 	events := []migrationEvent{}
 	for _, match := range dropIndexPattern.All(text) {
 		names := []string{}
-		for _, name := range strings.Split(group(match, 1), ",") {
+		for name := range strings.SplitSeq(group(match, 1), ",") {
 			names = append(names, projectIndexesEventsIndexName(withoutTemplateEnd(name)))
 		}
 		events = append(events, migrationEvent{at: match.Index, drop: names})
@@ -772,7 +772,7 @@ func tableEvents(text string) []migrationEvent {
 	events := []migrationEvent{}
 	for _, match := range dropTablePattern.All(text) {
 		tables := []string{}
-		for _, name := range strings.Split(group(match, 1), ",") {
+		for name := range strings.SplitSeq(group(match, 1), ",") {
 			tables = append(tables, TableKey(name))
 		}
 		events = append(events, migrationEvent{at: match.Index, dropTables: tables})

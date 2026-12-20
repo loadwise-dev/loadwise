@@ -229,5 +229,18 @@ if (invalidConcurrency) {
 } else if (scansProject(commandArgs) && shouldRespawnWithLargerHeap()) {
   respawnWithLargerHeap(import.meta.filename, args);
 } else {
-  void runMain(commandArgs, reportCrashesFlag);
+  void startMain(commandArgs, reportCrashesFlag);
+}
+
+async function startMain(commandArgs: readonly string[], reportCrashesFlag: boolean): Promise<void> {
+  if (
+    process.env.LOADWISE_INTERNAL_WORKING_TREE_HANDOFF === '1' &&
+    process.send &&
+    process.connected &&
+    ['perf', 'rel', 'maint', 'a11y'].includes(commandArgs[0] ?? '')
+  ) {
+    const { acceptWorkingTreeHandoff } = await import('../lib/shared/system/git-inventory.js');
+    await acceptWorkingTreeHandoff();
+  }
+  await runMain(commandArgs, reportCrashesFlag);
 }

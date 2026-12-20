@@ -3,7 +3,7 @@ package seccore
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 func TestHasTopLevelAlternation(t *testing.T) {

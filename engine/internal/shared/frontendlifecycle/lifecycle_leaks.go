@@ -6,11 +6,11 @@ package frontendlifecycle
 // Lit cleanup rules.
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/callsyntax"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 var definiteLeakConstructors = jskit.NewSet("WebSocket", "EventSource")

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 func TestPackageKey(t *testing.T) {

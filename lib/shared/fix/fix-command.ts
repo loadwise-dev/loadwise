@@ -45,9 +45,10 @@ function fixAllCommand(
   if (values['loadwise-config']) inputs.push('--loadwise-config', values['loadwise-config']);
   if (command === 'perf' || command === 'rel') {
     if (values.schema) inputs.push('--schema', values.schema);
-    const engine = values.with !== undefined ? 'js' : values.native ? 'native' : values.engine;
-    if (engine) inputs.push('--engine', engine);
-  }
+    const engine = values.native ? 'native' : values.engine;
+    if (values.with !== undefined && engine !== 'go') inputs.push('--engine', 'js');
+    else if (engine) inputs.push('--engine', engine);
+  } else if (command === 'a11y' && values.engine === 'go') inputs.push('--engine', 'go');
   inputs.push(...files.map((file) => (file.startsWith('-') ? './' + file : file)));
   return [`npx loadwise ${command}`, ...inputs.map(quoteArgument)].join(' ');
 }

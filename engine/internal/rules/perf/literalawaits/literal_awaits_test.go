@@ -3,7 +3,7 @@ package literalawaits
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 func TestInProcessModules(t *testing.T) {

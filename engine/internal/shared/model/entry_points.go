@@ -1,7 +1,7 @@
 // Port of lib/maintainability/types/entry-points.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // OperatorScripts are files that runbooks and container commands name, split by how strong the evidence is.
 type OperatorScripts struct {

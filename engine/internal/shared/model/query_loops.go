@@ -1,7 +1,7 @@
 // Port of lib/performance/types/query-loops.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // QueryCall is a query: a CallExpression, or for a raw Prisma statement a TaggedTemplateExpression.
 type QueryCall = *ast.Node

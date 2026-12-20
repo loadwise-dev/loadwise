@@ -6,11 +6,11 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // skipOuterExpressions is ts.skipOuterExpressions(node): parentheses, assertions and non-null operators.

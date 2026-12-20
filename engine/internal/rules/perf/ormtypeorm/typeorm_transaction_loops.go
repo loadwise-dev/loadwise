@@ -3,19 +3,20 @@ package ormtypeorm
 
 import (
 	"strings"
+	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/ormresolverslibrary"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 type methodWithBody = *ast.Node
@@ -263,10 +264,34 @@ func loopMessage(name string, isolated bool, savepointManager string) string {
 
 var transactionOrBegin = jsre.MustCompile("transaction|begin", "i")
 
+// Skip regexp2's full rune conversion only for ASCII misses. Non-ASCII case folding
+// and malformed UTF-8 are left to the original expression.
+func mayMentionTransaction(text string) bool {
+	for index := range len(text) {
+		var word string
+		switch text[index] {
+		case 't', 'T':
+			word = "transaction"
+		case 'b', 'B':
+			word = "begin"
+		default:
+			if text[index] >= utf8.RuneSelf {
+				return true
+			}
+			continue
+		}
+		if end := index + len(word); end <= len(text) && strings.EqualFold(text[index:end], word) {
+			return true
+		}
+	}
+	return false
+}
+
 // CreateTransactionLoopCheck returns nil where TypeScript returns undefined.
 func CreateTransactionLoopCheck(sourceFile *ast.SourceFile, checker *checker.Checker) func(call *ast.Node, context *rule.Context) {
 	// The call and the implementation must occur in this file.
-	if !transactionOrBegin.Test(sourceFile.Text()) {
+	text := sourceFile.Text()
+	if !mayMentionTransaction(text) || !transactionOrBegin.Test(text) {
 		return nil
 	}
 	return func(call *ast.Node, context *rule.Context) {

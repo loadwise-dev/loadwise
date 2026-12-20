@@ -4,13 +4,13 @@ package ormprisma
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 type prismaDelegateInventory struct {
@@ -33,33 +33,51 @@ const unreadableConsequence = "its Prisma schema models were skipped"
 
 var ownerInventory = rule.NewKey[*prismaOwnerInventory]("R-perf-orm-prisma.owners")
 
-// Keep each program's file dependency tracking intact, including when two programs
-// discover the same schema. A raw FS outside analysis has no persistent cache.
-func prismaFileSystem(context *rule.Context) vfs.FS {
-	create := func() *prismaOwnerInventory {
-		schemas := jskit.NewMap[string, *model.PrismaSchema]()
-		if inventory := schema.SchemaInventory(context.Program); inventory != nil {
-			schemas = inventory.Schemas
-		}
-		return &prismaOwnerInventory{
-			FS: context.FS(), currentDirectory: context.Scan.CurrentDirectory,
-			prismaDelegateInventory: delegateInventory(context.FS()),
-			packagesByRepository:    make(map[string][]string),
-			ownersBySourceDirectory: make(map[string][]string),
-			schemas:                 schemas,
-		}
+func newOwnerInventory(fileSystem vfs.FS, currentDirectory string, schemas *jskit.Map[string, *model.PrismaSchema]) *prismaOwnerInventory {
+	return &prismaOwnerInventory{
+		FS: fileSystem, currentDirectory: currentDirectory,
+		prismaDelegateInventory: newDelegateInventory(),
+		packagesByRepository:    make(map[string][]string),
+		ownersBySourceDirectory: make(map[string][]string),
+		schemas:                 schemas,
 	}
-	if context.Program == nil {
-		return ownerInventory.InFile(context, create)
-	}
-	return ownerInventory.InProgram(context.Program, create)
 }
 
-// Outside a scan nothing is cached: a module-level cache would never see a schema edit in a long-lived process.
-func delegateInventory(fileSystem vfs.FS) prismaDelegateInventory {
+// Keep reads on the owning program so every job records its own schema dependencies.
+func programOwnerInventory(program *rule.Program, currentDirectory string) *prismaOwnerInventory {
+	return ownerInventory.InProgram(program, func() *prismaOwnerInventory {
+		return newOwnerInventory(program.FS, currentDirectory, schema.SchemaInventory(program).Schemas)
+	})
+}
+
+func prismaFileSystem(context *rule.Context) vfs.FS {
+	if context.Program == nil {
+		return ownerInventory.InFile(context, func() *prismaOwnerInventory {
+			return newOwnerInventory(context.FS(), context.Scan.CurrentDirectory, jskit.NewMap[string, *model.PrismaSchema]())
+		})
+	}
+	return programOwnerInventory(context.Program, context.Scan.CurrentDirectory)
+}
+
+// Other rule packages pass context.FS() directly. Reuse the same inventory for both entry points.
+func inventoryOf(fileSystem vfs.FS) *prismaOwnerInventory {
 	if inventory, ok := fileSystem.(*prismaOwnerInventory); ok {
+		return inventory
+	}
+	if program := rule.ProgramOfFS(fileSystem); program != nil {
+		return programOwnerInventory(program, program.Scan.CurrentDirectory)
+	}
+	return nil
+}
+
+func delegateInventory(fileSystem vfs.FS) prismaDelegateInventory {
+	if inventory := inventoryOf(fileSystem); inventory != nil {
 		return inventory.prismaDelegateInventory
 	}
+	return newDelegateInventory()
+}
+
+func newDelegateInventory() prismaDelegateInventory {
 	return prismaDelegateInventory{make(map[string]*jskit.Map[string, string]), make(map[string]*jskit.Map[string, string])}
 }
 
@@ -68,7 +86,7 @@ func delegateInventory(fileSystem vfs.FS) prismaDelegateInventory {
 func WithPrismaPackageInventory[Result any](scan func() Result) Result { return scan() }
 
 func prismaResolvedPath(fileSystem vfs.FS, filename string) string {
-	if inventory, ok := fileSystem.(*prismaOwnerInventory); ok {
+	if inventory := inventoryOf(fileSystem); inventory != nil {
 		return tspath.GetNormalizedAbsolutePath(filename, inventory.currentDirectory)
 	}
 	return tspath.GetNormalizedAbsolutePath(filename, "")
@@ -107,7 +125,7 @@ func childDirectories(fileSystem vfs.FS, directory string) []string {
 }
 
 func repositoryPackages(fileSystem vfs.FS, root string) []string {
-	inventory, _ := fileSystem.(*prismaOwnerInventory)
+	inventory := inventoryOf(fileSystem)
 	if inventory != nil {
 		if cached, ok := inventory.packagesByRepository[root]; ok {
 			return cached
@@ -135,7 +153,7 @@ func repositoryPackages(fileSystem vfs.FS, root string) []string {
 func schemaOwnerDirectories(fileSystem vfs.FS, sourceDirectory string) []string {
 	// Native and JS source filenames may use different separators on Windows.
 	directory := prismaResolvedPath(fileSystem, sourceDirectory)
-	inventory, _ := fileSystem.(*prismaOwnerInventory)
+	inventory := inventoryOf(fileSystem)
 	if inventory != nil {
 		if cached, ok := inventory.ownersBySourceDirectory[directory]; ok {
 			return cached

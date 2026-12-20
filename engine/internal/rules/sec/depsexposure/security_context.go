@@ -1,11 +1,12 @@
 package depsexposure
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintcall"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintcall"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // Go-only: the TypeScript analyzer hands each rule a SecurityRuleContext; the Go analyzer hands the entries the plain
@@ -40,6 +41,9 @@ func (lazy lazyTaint) UrlControl(expression *ast.Node) *model.UrlControl {
 
 // securityContextOf is the SecurityRuleContext of the file `context` runs on.
 func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
+	if shared, linked := sec.SecurityContext(context); linked {
+		return shared
+	}
 	return securityContexts.InFile(context, func() *model.SecurityRuleContext {
 		libraryCalls := map[*ast.Node]*model.LibraryCall{}
 		return &model.SecurityRuleContext{

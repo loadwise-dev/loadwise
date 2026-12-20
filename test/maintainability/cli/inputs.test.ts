@@ -317,6 +317,50 @@ test('build-output folder names are skipped only at the root or beside a manifes
   ]);
 });
 
+// Paired with TestResolverEmptyPathCapture and TestResolverEmptyCaptureIgnoresSubstitutionDecoys in
+// engine/internal/shared/maintinputs/empty_capture_test.go. An empty wildcard capture leaves the
+// target alone instead of substituting an empty string; exact keys and nonempty captures still win.
+test('TS path aliases keep empty captures, priority, literal stars and nonempty captures', (context) => {
+  const root = fixture(context, {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        moduleResolution: 'bundler',
+        paths: {
+          '@lib*': ['./src*'],
+          '@data*': ['./src*', './backup.ts'],
+          'use-*': ['./src*'],
+          'use-': ['./exact.ts'],
+          'prefix*post': ['./src*'],
+          'literal*': ['./unusual*'],
+          '@single*': ['./fixed.ts'],
+        },
+      },
+    }),
+    'main.ts': '',
+    'src/index.ts': '',
+    'src/util.ts': '',
+    'src.ts': '',
+    'exact.ts': '',
+    'backup.ts': '',
+    'fixed.ts': '',
+    'unusual.ts': '',
+  });
+  const resolve = createResolver(root, listFiles(root));
+  const from = path.join(root, 'main.ts');
+  // Empty captures leave the target alone: './src*' and './unusual*' name no real file, and the
+  // substitution decoys src.ts and unusual.ts must not match. A file literally named 'unusual*.ts'
+  // would match 'literal', but Windows cannot create it; the Go pair covers that branch virtually.
+  assert.equal(resolve('@lib', from), undefined);
+  assert.equal(resolve('prefixpost', from), undefined);
+  assert.equal(resolve('literal', from), undefined);
+  // A starless target still resolves on an empty capture, including after a failed first target.
+  assert.equal(resolve('@single', from), 'fixed.ts');
+  assert.equal(resolve('@data', from), 'backup.ts');
+  // An exact key outranks the pattern, and nonempty captures substitute normally.
+  assert.equal(resolve('use-', from), 'exact.ts');
+  assert.equal(resolve('@lib/util', from), 'src/util.ts');
+});
+
 test('solution references resolve aliases for files in the corresponding project', (context) => {
   const root = fixture(context, {
     'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}',

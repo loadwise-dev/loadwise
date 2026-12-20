@@ -2,11 +2,12 @@ package indexrules
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 )
 
 func TestWithColumnKeepsFunctionNameIntact(t *testing.T) {
@@ -109,5 +110,23 @@ func TestOrderableIndexesReadsMigrationPartialFlag(t *testing.T) {
 	}
 	if indexes[2].index.Predicate == "" || !slices.Equal(indexes[2].keys, []string{"b"}) {
 		t.Fatalf("migrated partial index: %+v", indexes[2])
+	}
+}
+
+func TestIndexFixUsesScanWorkingDirectory(t *testing.T) {
+	columns := jskit.NewMap[string, *model.SchemaColumn]()
+	columns.Set("email", &model.SchemaColumn{Name: "email", DbName: "email"})
+	line := 12
+	info := &perfmisc.TableInfo{Table: &model.SchemaTable{
+		File: "/project/db/schema.ts", Line: &line, Name: "users", DbName: "users", Columns: columns,
+	}}
+	const workingDirectory = "/project/app"
+	for _, fix := range []perfmisc.IndexFixText{
+		trigramFix(workingDirectory, info, "email", model.SchemaOrmDrizzle),
+		expressionFix(workingDirectory, info, "email", "lower(email)", model.SchemaOrmDrizzle),
+	} {
+		if !strings.Contains(fix.Text, "(../db/schema.ts:12)") {
+			t.Errorf("expected scan-relative declaration in %q", fix.Text)
+		}
 	}
 }

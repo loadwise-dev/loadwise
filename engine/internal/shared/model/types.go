@@ -8,9 +8,9 @@
 package model
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 type ImpactLevel string
@@ -42,42 +42,42 @@ const (
 
 // FixChange is one change of a fix as it appears on a reported finding.
 type FixChange struct {
-	File   string
-	Line   int
-	Before string
-	After  string
-	Create bool
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Create bool   `json:"create,omitempty"`
 }
 
 // FixSourceMembership is the `membership` member of FixSourceSnapshot.
 type FixSourceMembership struct {
-	Root string
-	Hash string
+	Root string `json:"root"`
+	Hash string `json:"hash"`
 }
 
 // FixSourceSnapshot is the compiler source files that must still match before applying a reviewed edit.
 type FixSourceSnapshot struct {
-	Files []string
-	Hash  string
+	Files []string `json:"files"`
+	Hash  string   `json:"hash"`
 	// Membership is nil when undefined.
-	Membership *FixSourceMembership
+	Membership *FixSourceMembership `json:"membership,omitempty"`
 }
 
 // FindingFix is `finding.fix` in JSON output.
 type FindingFix struct {
-	Changes []FixChange
+	Changes []FixChange `json:"changes"`
 	// SourceSnapshot is nil when undefined.
-	SourceSnapshot *FixSourceSnapshot
-	Note           string
-	RequiresReview bool
+	SourceSnapshot *FixSourceSnapshot `json:"sourceSnapshot,omitempty"`
+	Note           string             `json:"note,omitempty"`
+	RequiresReview bool               `json:"requiresReview,omitempty"`
 	// Safety is 'unsafe' for fixes that may change behaviour; `--apply` skips them and `--unsafe-fixes` opts in.
 	// Always set with RequiresReview. "" when undefined.
-	Safety FixSafety
+	Safety FixSafety `json:"safety,omitempty"`
 	// SafetyReason is why an unsafe fix needs review, when the rule is classified in fix-safety-tiers.ts.
-	SafetyReason string
+	SafetyReason string `json:"safetyReason,omitempty"`
 	// RequiresExplicitSelection: the bulk fix command leaves this edit pending until the finding is selected by ID.
-	RequiresExplicitSelection bool
-	Comment                   string
+	RequiresExplicitSelection bool   `json:"requiresExplicitSelection,omitempty"`
+	Comment                   string `json:"comment,omitempty"`
 }
 
 // LoopImpactKind is 'estimated' or 'measured'.
@@ -106,32 +106,32 @@ type HotPath struct {
 
 // TextEdit is an edit in offsets of one file's text.
 type TextEdit struct {
-	Start int
-	End   int
-	Text  string
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+	Text  string `json:"text"`
 }
 
 // FileTarget is one file a builder edits, or creates when Create is set.
 type FileTarget struct {
-	File   string
-	Edits  []TextEdit
-	Create bool
+	File   string     `json:"file"`
+	Edits  []TextEdit `json:"edits,omitempty"`
+	Create bool       `json:"create,omitempty"`
 	// Text is nil when undefined.
-	Text *string
+	Text *string `json:"text,omitempty"`
 }
 
 // FixResult is what a site-fix builder returns: Edits for the flagged file, or Targets for several files.
 type FixResult struct {
-	Edits          []TextEdit
-	SourceSnapshot *FixSourceSnapshot
-	Targets        []FileTarget
-	Note           string
-	RequiresReview bool
+	Edits          []TextEdit         `json:"edits,omitempty"`
+	SourceSnapshot *FixSourceSnapshot `json:"sourceSnapshot,omitempty"`
+	Targets        []FileTarget       `json:"targets,omitempty"`
+	Note           string             `json:"note,omitempty"`
+	RequiresReview bool               `json:"requiresReview,omitempty"`
 	// RequiresExplicitSelection, OmitWhyComment and SeparateEdits are false when undefined.
-	RequiresExplicitSelection bool
-	OmitWhyComment            bool
-	Comment                   string
-	SeparateEdits             bool
+	RequiresExplicitSelection bool   `json:"requiresExplicitSelection,omitempty"`
+	OmitWhyComment            bool   `json:"omitWhyComment,omitempty"`
+	Comment                   string `json:"comment,omitempty"`
+	SeparateEdits             bool   `json:"separateEdits,omitempty"`
 }
 
 type LoadedFile struct {

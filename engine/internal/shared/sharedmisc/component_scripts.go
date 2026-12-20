@@ -5,13 +5,13 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 var (
@@ -141,7 +141,7 @@ func (scripts *ComponentScripts) add(component string) (string, bool) {
 	}
 	extracted, err := scripts.extract(absolute, framework)
 	if err != nil {
-		RecordSkippedComponent(scripts.skippedFiles, absolute, err.Error())
+		RecordSkippedComponent(scripts.currentDirectory, scripts.skippedFiles, absolute, err.Error())
 		return "", false
 	}
 	if extracted == nil {
@@ -420,9 +420,9 @@ func declaresComponentFramework(manifest map[string]jsonRaw) bool {
 }
 
 // RecordSkippedComponent records a component whose scripts the scan skipped; `reason` may start with the component's
-// own location. A nil `skippedFiles` records nothing.
-func RecordSkippedComponent(skippedFiles *[]model.SkippedFile, component string, reason string) {
-	file := system.RelativeToWorkingDirectory(component)
+// own location. A nil `skippedFiles` records nothing. `currentDirectory` is process.cwd() of the scan.
+func RecordSkippedComponent(currentDirectory string, skippedFiles *[]model.SkippedFile, component string, reason string) {
+	file := system.RelativeToCurrentDirectory(currentDirectory, component)
 	located := reason
 	if !strings.HasPrefix(reason, file) {
 		located = file + ": " + reason

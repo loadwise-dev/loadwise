@@ -311,6 +311,42 @@ test('a capture-phase click wrapper is contextual, a bubbling one is still repor
   assert.equal(bubbling[0].contextualReason, undefined);
 });
 
+test('Vue capture-phase click wrappers stay contextual without hiding mixed, bubbling or custom-button findings', () => {
+  const clickable = 'a11y-clickable-non-interactive';
+  const vueClickable = (markup: string) =>
+    checkTemplateFile('Panel.vue', `<template>${markup}</template>`).filter(({ ruleId }) => ruleId === clickable);
+  for (const markup of [
+    '<div @click.capture="track"><a href="/x">x</a></div>',
+    '<div v-on:click.capture="track"><a href="/x">x</a></div>',
+  ]) {
+    const findings = vueClickable(markup);
+    assert.equal(findings.length, 1, markup);
+    assert.match(findings[0].contextualReason ?? '', /capture phase/, markup);
+  }
+  const bubbling = vueClickable('<div @click="track"><a href="/x">x</a></div>');
+  assert.equal(bubbling.length, 1);
+  assert.equal(bubbling[0].contextualReason, undefined);
+  const mixed = vueClickable('<div @click.capture="track" @click="open"><a href="/x">x</a></div>');
+  assert.equal(mixed.length, 1);
+  assert.equal(mixed[0].contextualReason, undefined);
+  const custom = vueClickable('<div role="button" tabindex="0" @click.capture="open">Open</div>');
+  assert.equal(custom.length, 1);
+  assert.equal(custom[0].contextualReason, undefined);
+  assert.match(custom[0].message, /custom button/);
+  const guardedPrevent = checkTemplateFile(
+    'Rows.vue',
+    '<template><form><button @click.ctrl.capture.prevent="addRow">Add</button></form></template>',
+  ).filter(({ ruleId }) => ruleId === 'a11y-button-missing-type');
+  assert.equal(guardedPrevent.length, 1);
+  assert.deepEqual(
+    checkTemplateFile(
+      'Rows.vue',
+      '<template><form><button @click.capture.prevent="addRow">Add</button></form></template>',
+    ).filter(({ ruleId }) => ruleId === 'a11y-button-missing-type'),
+    [],
+  );
+});
+
 test('a lint directive for the click-without-key rule makes the finding contextual only for the next element', () => {
   const clickable = 'a11y-clickable-non-interactive';
   const reasons = (source: string) => jsxFindings(source, clickable).map(({ contextualReason }) => contextualReason);

@@ -2,18 +2,19 @@
 package ormormloop
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/jsnum"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/jsnum"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const maxConstantDepth = 6
@@ -170,7 +171,7 @@ func declaredInDrizzle(declarations []*ast.Node) bool {
 	return false
 }
 
-func usesSqlFilter(declaration model.FunctionWithBody, typeChecker *checker.Checker) bool {
+func usesSqlFilter(fileSystem vfs.FS, declaration model.FunctionWithBody, typeChecker *checker.Checker) bool {
 	parameters := tsx.Parameters(declaration)
 	if len(parameters) == 0 {
 		return false
@@ -197,11 +198,9 @@ func usesSqlFilter(declaration model.FunctionWithBody, typeChecker *checker.Chec
 				tagged := query.AsTaggedTemplateExpression()
 				tag := perfanalysis.ResolvedSymbol(tsx.Unreparse(tagged.Tag), typeChecker)
 				execute := SignatureDeclaration(node, typeChecker)
-				// The family of `execute` never depends on a package.json, so OperationFamily's missing file system
-				// cannot change the comparison with 'drizzle'.
 				family := ""
 				if execute != nil {
-					family, _ = OperationFamily("execute", execute)
+					family, _ = OperationFamilyWithFileSystem(fileSystem, "execute", execute)
 				}
 				if tag != nil && tag.Name == "sql" && execute != nil && family == "drizzle" && declaredInDrizzle(tag.Declarations) {
 					template := tagged.Template.AsTemplateExpression()
@@ -226,13 +225,13 @@ func usesSqlFilter(declaration model.FunctionWithBody, typeChecker *checker.Chec
 }
 
 // A callee that takes the item keys as a list is already a batch API called per group.
-func PassesCollection(call *ast.Node, declaration model.FunctionWithBody, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
+func PassesCollection(fileSystem vfs.FS, call *ast.Node, declaration model.FunctionWithBody, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
 	callArguments := arguments(call)
 	for index, argument := range callArguments {
 		if carriesInList(argument, typeChecker, 0) {
 			return true
 		}
-		if len(callArguments) == 1 && isDrizzleBatchFilter(argument, owner, typeChecker) && usesSqlFilter(declaration, typeChecker) {
+		if len(callArguments) == 1 && isDrizzleBatchFilter(argument, owner, typeChecker) && usesSqlFilter(fileSystem, declaration, typeChecker) {
 			return true
 		}
 		if !isArrayValue(argument, typeChecker) {

@@ -4,15 +4,15 @@
 package secexposureunit
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/sec"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/depsexposure"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/exposurecors"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/exposureprototype"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/scopedrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/depsexposure"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/exposurecors"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/exposureprototype"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/scopedrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // ruleContextCheck adapts a check that takes the plain rule context (the files of depsexposure) to the signature the

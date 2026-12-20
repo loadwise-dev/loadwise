@@ -6,18 +6,18 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -44,11 +44,11 @@ type frameSpreadState struct {
 
 // compilerPaths is `Object.keys(program.getCompilerOptions().paths ?? {})`.
 func (state *frameSpreadState) compilerPaths() iter.Seq[string] {
-	paths := state.program.Options().Paths
-	if paths == nil {
-		return func(yield func(string) bool) {}
+	// The loader emulates baseUrl with a wildcard. Only configured aliases can replace zod or kbar.
+	if host, ok := state.program.Host().(interface{ ConfiguredPathPatterns() iter.Seq[string] }); ok {
+		return host.ConfiguredPathPatterns()
 	}
-	return paths.Keys()
+	return state.program.Options().Paths.Keys()
 }
 
 // parameterPath is `ParameterPath`.
@@ -545,7 +545,7 @@ func singleOpening(expression *ast.Node) *ast.Node {
 	if ast.IsJsxFragment(node) {
 		var content []*ast.Node
 		for _, childNode := range node.Children().Nodes {
-			if !ast.IsJsxText(childNode) || jskit.Trim(childNode.Text()) != "" {
+			if !ast.IsJsxText(childNode) || jskit.Trim(childNode.AsJsxText().Text) != "" {
 				content = append(content, childNode)
 			}
 		}
@@ -829,7 +829,7 @@ func FrameSpreadFindingsWithChecker(fileSystem vfs.FS, program *compiler.Program
 			return false
 		}
 		here := perfanalysis.Location(node)
-		relatedObjects := make([]any, 0, len(related))
+		relatedObjects := make([]*rule.Object, 0, len(related))
 		for _, location := range related {
 			relatedObjects = append(relatedObjects, locationObject(location))
 		}

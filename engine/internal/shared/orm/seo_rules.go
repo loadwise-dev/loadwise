@@ -6,11 +6,11 @@
 package orm
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/evidencefrontendseo"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/frontendseo"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/evidencefrontendseo"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendseo"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 func CheckSeoFile(context *rule.Context, sourceFile *ast.SourceFile) {

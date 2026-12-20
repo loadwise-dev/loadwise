@@ -5,17 +5,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreproject"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestforgeryupload"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var methods = map[string]bool{"get": true, "head": true, "options": true, "delete": true, "post": true, "put": true, "patch": true, "request": true}
@@ -24,6 +24,10 @@ var navigationParameter = jsre.MustCompile(`^(?:to|link|url|uri|host|hostname|or
 
 const queryDataReason = "The request has a fixed HTTP destination and only known encoded query fields vary. Confirm the endpoint does not use those fields to select a redirect."
 const pathDataReason = "The request has a fixed HTTP destination and only whole path segments and known encoded query fields vary. Confirm the endpoint does not use those values to select a redirect."
+
+var navigationQuery = jsre.MustCompile(`[?&](?:to|link|url|uri|host|origin|next|destination|target|redirect|return|callback|continue|forward)\w*=`, "i")
+
+const fixedHostReason = "The code or its configuration fixes the request host; only path or query values come from input. Confirm the host does not redirect based on those values."
 const pathSegmentField = "path segment"
 
 var originPrefix = jsre.MustCompile(`^https?:\/\/[^/?#\\@\s]+`, "i")
@@ -567,6 +571,18 @@ func CheckSsrfRedirectCall(call *ast.Node, context *model.SecurityRuleContext) {
 			dataReason = queryDataReason
 		}
 	}
+	// A raw `pathname` can start with `//` and name another host; a navigation field, or a spread of input
+	// into the query, can carry a whole URL for the host to redirect to.
+	control := context.Taint.UrlControl(url)
+	urlText := tsx.Text(ast.GetSourceFileOfNode(url), url)
+	followsExplicitly := setting(redirectPolicyKey(target.Client)) != nil
+	hostFixed := !followsExplicitly &&
+		control != nil && control.Part == "path" &&
+		!control.RawPathname &&
+		navigation == nil &&
+		!unresolvedNavigation &&
+		!navigationQuery.Test(urlText) &&
+		!strings.Contains(urlText, "...")
 	redirectReason := ""
 	if requestforgeryupload.UsesGuardedDispatcher(call, context) {
 		redirectReason = requestforgeryupload.GuardedDispatcherReason
@@ -574,6 +590,8 @@ func CheckSsrfRedirectCall(call *ast.Node, context *model.SecurityRuleContext) {
 		redirectReason = dataReason
 	} else if requestforgeryupload.FollowsConfiguredHost(url, context) {
 		redirectReason = requestforgeryupload.ConfiguredHostReason
+	} else if hostFixed {
+		redirectReason = fixedHostReason
 	}
 	context.Report(
 		call,

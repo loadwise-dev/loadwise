@@ -2,9 +2,9 @@
 package ormresolverssql
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 )
 
 // `WITH recent AS , archived AS MATERIALIZED ` once the parenthesized bodies are dropped.

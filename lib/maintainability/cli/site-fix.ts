@@ -27,17 +27,14 @@ import varDeclaration from '../site-fixes/var-declaration.js';
 import { strictnessPreview } from '../quality/tsconfig-strict.js';
 import type { Finding, FindingFix, FixChange, LoadedFile, SiteFixBuilder } from '../../shared/types.js';
 import type { ModuleCreatingFix } from '../types/created-module.js';
+import type { PreviewInputs } from '../types/scan-report.js';
 import type { JumpRemovingEdit } from '../types/site-fix-edits.js';
 import type { ProjectLoad, ProjectSiteFixInput } from '../types/site-fix-loader.js';
 
-interface SiteFixOptions {
+interface SiteFixOptions extends PreviewInputs {
   boundaries?: ProjectLoad['boundaries'];
   /** Only names selected together can safely share a single import rewrite. */
   importSelection?: ReadonlySet<string> | 'all';
-  /**
-   * What the scan learned about each file's identifiers, so fixes need not read the files again.
-   */
-  identifierIndex?: Map<string, string>;
   /** `false` leaves out the why-comment above the fixed statement. */
   comments?: boolean;
   /**
@@ -282,6 +279,8 @@ function attachSiteFixes(findings: Finding[], root: string, options?: SiteFixOpt
   const load = createFileCache(root);
   load.boundaries = options?.boundaries;
   load.identifierIndex = options?.identifierIndex;
+  load.identifierWitnesses = options?.identifierWitnesses;
+  load.projectFiles = options?.projectFiles;
   const selection = options?.importSelection;
   if (selection) {
     load.reportedUnusedImports = new Set();

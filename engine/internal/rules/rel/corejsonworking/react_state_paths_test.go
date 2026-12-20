@@ -3,7 +3,7 @@ package corejsonworking
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 func pathOf(entries *jskit.Set[CaseValue], facts ...any) *Path {

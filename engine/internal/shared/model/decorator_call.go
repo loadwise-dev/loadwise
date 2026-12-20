@@ -1,7 +1,7 @@
 // Port of lib/performance/types/decorator-call.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // DecoratorCall is a decorator read as a call: `@Index('a')` or a bare `@Index`.
 type DecoratorCall struct {

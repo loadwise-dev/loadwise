@@ -6,13 +6,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // A module specifier the walk found, with whether loading it is immediate or deferred.
@@ -38,16 +38,16 @@ type importCollections struct {
 	used       map[string]bool
 }
 
-type architectureFile struct {
-	sourceFile      *ast.SourceFile
-	file            string
-	compilerOptions *core.CompilerOptions
+type ArchitectureFile struct {
+	SourceFile      *ast.SourceFile
+	File            string
+	CompilerOptions *core.CompilerOptions
 }
 
-type architectureInput struct {
-	files      []architectureFile
-	resolve    model.SpecifierResolver
-	boundaries []model.FolderBoundary
+type ArchitectureInput struct {
+	Files      []ArchitectureFile
+	Resolve    model.SpecifierResolver
+	Boundaries []model.FolderBoundary
 }
 
 func importBindings(clause *ast.Node) []string {
@@ -842,14 +842,14 @@ func hasOtherModifier(statement *ast.Node) bool {
 	})
 }
 
-func analyzeArchitecture(input architectureInput) []model.LocatedFinding {
+func AnalyzeArchitecture(input ArchitectureInput) []model.LocatedFinding {
 	names := []string{}
 	edges := []model.ModuleEdge{}
 	constEnums := jskit.NewMap[string, []string]()
-	for _, entry := range input.files {
-		names = append(names, entry.file)
-		constEnums.Set(entry.file, ExportedConstEnums(entry.sourceFile))
-		edges = append(edges, CollectEdges(entry.sourceFile, entry.file, input.resolve, entry.compilerOptions)...)
+	for _, entry := range input.Files {
+		names = append(names, entry.File)
+		constEnums.Set(entry.File, ExportedConstEnums(entry.SourceFile))
+		edges = append(edges, CollectEdges(entry.SourceFile, entry.File, input.Resolve, entry.CompilerOptions)...)
 	}
-	return analysis.CheckGraph(analysis.GraphInput{Files: names, Edges: edges, Boundaries: input.boundaries, ConstEnums: constEnums})
+	return analysis.CheckGraph(analysis.GraphInput{Files: names, Edges: edges, Boundaries: input.Boundaries, ConstEnums: constEnums})
 }

@@ -1,7 +1,7 @@
 // Port of lib/performance/types/request-input.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // InputSource is a request field a value is computed from: the field's name, where it is read, and the schema validating
 // it.

@@ -1,6 +1,6 @@
 package a11y
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 // The hooks of the accessibility analyzer. lib/accessibility/analyze.ts has no node walk: it builds markup documents
 // from the file, runs the markup rules over them, then runs two JSX-only passes over the findings. Each hook is one

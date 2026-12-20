@@ -1,7 +1,7 @@
 // Port of lib/security/types/project-files.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // PathPredicate says whether a file is outside the scan: ignored by the project's ignore rules, or not one of the
 // changed files.

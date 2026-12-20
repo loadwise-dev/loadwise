@@ -6,7 +6,7 @@ import (
 	"math/big"
 	"sort"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 const nanosecondsPerMillisecond = 1e6

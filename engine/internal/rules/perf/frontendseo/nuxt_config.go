@@ -7,20 +7,21 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/collections"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
 )
 
 var configFiles = rule.NewKey[*rule.Memo[string, string]]("frontendseo.configFiles")
@@ -500,6 +501,51 @@ func orderedConfigValue(value any) any {
 	return value
 }
 
+// YAML aliases may refer to an ancestor. JSON.stringify rejects those cycles but permits repeated subtrees.
+func yamlConfigValue(value any, ancestors map[any]bool) (any, bool) {
+	var identity any
+	switch item := value.(type) {
+	case *yamlkit.Object:
+		identity = item
+	case []any:
+		if len(item) == 0 {
+			return item, true
+		}
+		identity = &item[0]
+	case nil, bool, string, float64:
+		return value, true
+	default:
+		return nil, false
+	}
+	if ancestors[identity] {
+		return nil, false
+	}
+	ancestors[identity] = true
+	defer delete(ancestors, identity)
+	if object, ok := value.(*yamlkit.Object); ok {
+		record := nullProtoRecord()
+		for _, key := range object.Keys() {
+			child, _ := object.Get(key)
+			converted, valid := yamlConfigValue(child, ancestors)
+			if !valid {
+				return nil, false
+			}
+			setOwnProperty(record, key, converted)
+		}
+		return record, true
+	}
+	items := value.([]any)
+	result := make([]any, len(items))
+	for index, item := range items {
+		converted, valid := yamlConfigValue(item, ancestors)
+		if !valid {
+			return nil, false
+		}
+		result[index] = converted
+	}
+	return result, true
+}
+
 func parseConfigObject(configFile, text string) *parsedConfig {
 	switch jskit.ToLowerCase(path.Ext(configFile)) {
 	case ".json", ".jsonc":
@@ -512,9 +558,15 @@ func parseConfigObject(configFile, text string) *parsedConfig {
 	case ".json5":
 		return parseConfigSource(configFile+".ts", "export default ("+text+")", false)
 	case ".yaml", ".yml":
-		// TODO(F-scan-program): an ordered YAML parser equal to YAML.parse (YAML 1.2 core schema, anchors, merge
-		// keys, block scalars). Until then a project with a YAML Nuxt config is blocked, not scanned differently.
-		panic(rule.NotPorted("R-perf-frontend-seo", "parseYaml"))
+		parsed, err := yamlkit.Parse(text, nil, nil)
+		if err != nil {
+			return nil
+		}
+		record, valid := yamlConfigValue(parsed, make(map[any]bool))
+		if !valid {
+			return nil
+		}
+		return objectToSourceConfig(configFile, record)
 	case ".toml":
 		return objectToSourceConfig(configFile, parseSimpleToml(text))
 	}

@@ -24,6 +24,10 @@ const queryDataReason =
   'The request has a fixed HTTP destination and only known encoded query fields vary. Confirm the endpoint does not use those fields to select a redirect.';
 const pathDataReason =
   'The request has a fixed HTTP destination and only whole path segments and known encoded query fields vary. Confirm the endpoint does not use those values to select a redirect.';
+const navigationQuery =
+  /[?&](?:to|link|url|uri|host|origin|next|destination|target|redirect|return|callback|continue|forward)\w*=/i;
+const fixedHostReason =
+  'The code or its configuration fixes the request host; only path or query values come from input. Confirm the host does not redirect based on those values.';
 const pathSegmentField = 'path segment';
 const originPrefix = /^https?:\/\/[^/?#\\@\s]+/i;
 
@@ -340,10 +344,24 @@ export function checkSsrfRedirectCall(call: CallExpression, context: SecurityRul
         ? pathDataReason
         : queryDataReason
       : undefined;
+  // A raw `pathname` can start with `//` and name another host; a navigation field, or a spread of input
+  // into the query, can carry a whole URL for the host to redirect to.
+  const control = context.taint.urlControl(url);
+  const urlText = url.getText();
+  const followsExplicitly = setting(redirectPolicyKey(target.client)) !== undefined;
+  const hostFixed =
+    !followsExplicitly &&
+    control?.part === 'path' &&
+    !control.rawPathname &&
+    !navigation &&
+    !unresolvedNavigation &&
+    !navigationQuery.test(urlText) &&
+    !urlText.includes('...');
   const redirectReason =
     (usesGuardedDispatcher(call, context) ? guardedDispatcherReason : undefined) ??
     dataReason ??
-    (followsConfiguredHost(url, context) ? configuredHostReason : undefined);
+    (followsConfiguredHost(url, context) ? configuredHostReason : undefined) ??
+    (hostFixed ? fixedHostReason : undefined);
   context.report(
     call,
     'ssrf-redirect-bypass',

@@ -3,15 +3,15 @@ package coresyntaxast
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const checkerSource = `import { Pool } from 'pg';
@@ -37,7 +37,7 @@ func checkerProgram(t *testing.T) (*ast.SourceFile, *checker.Checker) {
 		"/repo/node_modules/pg/index.d.ts": "export class Pool {} declare const pg: { Pool: typeof Pool }; export default pg;",
 	}, true)
 	host := compiler.NewCompilerHost("/repo", fileSystem, "/lib", nil, nil)
-	options := &core.CompilerOptions{NoLib: core.TSTrue, StrictNullChecks: core.TSTrue, ESModuleInterop: core.TSTrue}
+	options := &core.CompilerOptions{NoLib: core.TSTrue, StrictNullChecks: core.TSTrue}
 	config := tsoptions.NewParsedCommandLine(options, []string{path, "/repo/globals.d.ts"}, tspath.ComparePathsOptions{UseCaseSensitiveFileNames: true, CurrentDirectory: "/repo"})
 	program := compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host, SingleThreaded: core.TSTrue})
 	program.BindSourceFiles()

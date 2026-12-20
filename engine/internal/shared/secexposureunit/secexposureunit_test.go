@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // Expected values follow the TypeScript functions of the same name.
@@ -205,5 +205,20 @@ func TestModelUsageMergeAndFlush(test *testing.T) {
 	FlushModelWarnings(func(line string) { lines = append(lines, line) })
 	if len(lines) != 0 {
 		test.Errorf("Flush forgets what it recorded, got %q", lines)
+	}
+}
+
+func TestTakeModelUsageJSONIsTheOutcomeShape(test *testing.T) {
+	FlushModelWarnings(func(string) {})
+	AddModelUsage(ModelUsage{{Root: "/p", Declarations: []ModelUsageDeclaration{
+		{ConfigPath: "security.models.sanitizers[0]", State: DeclarationState{Label: "a", Resolved: true, CompleteScan: true}},
+	}}})
+	entries := TakeModelUsageJSON()
+	want := `["/p",[["security.models.sanitizers[0]",{"label":"a","resolved":true,"used":false,"completeScan":true}]]]`
+	if len(entries) != 1 || string(entries[0]) != want {
+		test.Fatalf("entries = %s, want [%s]", entries, want)
+	}
+	if again := TakeModelUsageJSON(); len(again) != 0 {
+		test.Errorf("TakeModelUsageJSON forgets what it returned, got %s", again)
 	}
 }

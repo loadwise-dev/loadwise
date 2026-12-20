@@ -7,14 +7,14 @@ package orm
 import (
 	"strconv"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/orminstance"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormtypeorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/orminstance"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var offsetBeforeValue = jsre.MustCompile(`\boffset\s*$`, "i")

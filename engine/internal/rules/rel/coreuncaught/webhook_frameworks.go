@@ -7,20 +7,20 @@ package coreuncaught
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestforgeryupload"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestframework"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestframework"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // WebhookHandler is the TS interface WebhookHandler.
@@ -52,7 +52,7 @@ var remixPathlessSegment = jsre.MustCompile(`^(?:\(.*\)|_.*)$`, "")
 // The URL path of a file route, without the segments that never reach the URL.
 func fileRoute(path string, pathlessSegment *jsre.Regexp) string {
 	var segments []string
-	for _, segment := range strings.Split(path, "/") {
+	for segment := range strings.SplitSeq(path, "/") {
 		if !pathlessSegment.Test(segment) {
 			segments = append(segments, segment)
 		}

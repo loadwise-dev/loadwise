@@ -3,10 +3,11 @@
 package perf
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontext"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const pillar = "performance"
@@ -24,18 +25,18 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	hasReviewComments := reviewComments.InFile(context, func() bool { return reportcontext.HasReviewMarkers(context.Text) })
 	reason := ""
 	if hasReviewComments {
-		reason = reportcontext.ReviewedReason(context, tsx.ECMALine(context.File, start), ruleID)
+		reason = analyzers.ReviewedReason(context, tsx.ECMALine(context.File, start), ruleID)
 	}
 	if reason == "" {
 		reason = contextualReason
 	}
 	if reason == "" {
-		reason = reportcontext.RepeatedReviewContext(context, node, ruleID)
+		reason = analyzers.RepeatedReviewContext(context, node, ruleID)
 	}
 	finding := rule.NewFinding(context.FileName(), line, column, ruleID, message)
 	finding.SetIf(reason != "", "contextualReason", reason)
 	finding.Assign(details)
-	finding.Set("hotPath", reportcontext.HotPathOf(context, node))
+	finding.Set("hotPath", analyzers.HotPathOf(context, node))
 	if reportcontext.IsLoopRule(ruleID) {
 		finding.Set("impact", reportcontext.LoopImpact(context))
 	}
@@ -93,7 +94,7 @@ func analyzeFile(context *rule.Context) {
 		return
 	}
 	context.Reporter = report
-	runFullFileRules := !reportcontext.IsTestSourceIn(context, context.FileName())
+	runFullFileRules := !analyzers.IsTestSourceIn(context, context.FileName())
 	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {

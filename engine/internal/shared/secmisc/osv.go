@@ -2,14 +2,14 @@
 package secmisc
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Looks up pinned versions through the OSV API. Only package identities and versions leave the machine. Answers are
@@ -47,12 +47,12 @@ func PackageKey(entry model.PackageVersion) string {
 	return string(entry.Ecosystem) + ":" + entry.Name + "@" + entry.Version
 }
 
-// FindVulnerabilities is not ported: the OSV lookup belongs to the dependency scan (`loadwise sec deps`), which runs
-// outside program jobs, and needs the network, the process environment and a writable cache that context.FS() does not
-// offer.
-// TODO(F-scan-program): Node keeps findVulnerabilities; the Go side never receives lockfile facts.
-// It resolves to a map of package identities to their advisories (the TS Promise; err is its
-// rejection). `options` is the TS default `{}`.
+// ErrVulnerabilityLookupNodeOnly is the explicit unsupported reply of FindVulnerabilities.
+var ErrVulnerabilityLookupNodeOnly = errors.New("the OSV vulnerability lookup runs only in the Node security checker; the Go engine receives program jobs, never lockfile facts")
+
+// FindVulnerabilities is not ported: the OSV lookup belongs to the dependency scan (`loadwise sec deps`, `--online`),
+// which Node runs for the whole checker outside program jobs, with the network, the process environment and a
+// writable cache that context.FS() does not offer. It always returns ErrVulnerabilityLookupNodeOnly.
 func FindVulnerabilities(fileSystem vfs.FS, packages []model.PackageVersion, options model.VulnerabilityLookupOptions) (*jskit.Map[string, []model.OsvVulnerability], error) {
-	panic(rule.NotPorted("H-sec-misc", "FindVulnerabilities"))
+	return nil, ErrVulnerabilityLookupNodeOnly
 }

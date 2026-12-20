@@ -3,6 +3,8 @@
 // keeps every rule, so it runs instead. Cross-file rules that need every file are skipped:
 // duplicate-implementation, and dependency cycles that pass through unchanged files. Folder
 // boundaries and placement rules still run, since they only need the changed files' imports.
+import { goEngineSelected } from '../performance/engine/go-engine.js';
+import { scanInGo } from './engine-scan.js';
 import { listFiles, createResolver } from './cli/inputs.js';
 import { archivedCopies, createSourceGroups, sourceContext } from './analysis/snapshot-context.js';
 import { checkGraph } from './architecture/architecture.js';
@@ -49,6 +51,7 @@ async function scanChangedFiles(
   const { parallelFrom = PARALLEL_FROM_FILES, inScope, mayEnableRule = () => true } = options;
   const changed = new Set(changedFiles);
   if (changed.size >= parallelFrom) return scan(root, policy, options);
+  if (goEngineSelected()) return scanInGo(root, policy, options, isAnalyzableSource, isOtherSource, changed);
   const skippedFiles: SkippedFile[] = [];
   const coverage = { skippedLink: false, skippedFiles };
   const inventory = listFiles(root, policy.exclude, policy.isIgnored, undefined, coverage);

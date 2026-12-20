@@ -3,11 +3,11 @@ package coreboundary
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	boundary "github.com/microsoft/typescript-go/loadwise/internal/shared/coreboundary"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	boundary "github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parseCrlfSource(source string) *ast.SourceFile {

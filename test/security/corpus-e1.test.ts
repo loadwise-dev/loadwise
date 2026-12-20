@@ -386,10 +386,24 @@ test('template-autoescape-disabled: swig, nunjucks and Handlebars with escaping 
     'const other = { setDefaults(options: object) {} };',
     'other.setDefaults({ autoescape: false });',
   ].join('\n');
-  assert.deepEqual(
-    ruleLines('template-autoescape-disabled', source),
-    [5, 6, 7, 8].map((line) => [line, 'D']),
-  );
+  assert.deepEqual(ruleLines('template-autoescape-disabled', source), [
+    [5, 'D'],
+    [6, 'D'],
+    [7, 'D'],
+    [8, 'C'],
+  ]);
+});
+
+test('template-autoescape-disabled: Handlebars noEscape is default only where the file renders HTML', () => {
+  const header = ["import Handlebars from 'handlebars';", 'declare const statement: string, res: any;'];
+  const sql = [...header, 'const render = Handlebars.compile(statement, { noEscape: true });', 'run(render({}));'];
+  const html = [
+    ...header,
+    'const render = Handlebars.compile(statement, { noEscape: true });',
+    'res.send(render({}));',
+  ];
+  assert.deepEqual(ruleLines('template-autoescape-disabled', sql.join('\n')), [[3, 'C']]);
+  assert.deepEqual(ruleLines('template-autoescape-disabled', html.join('\n')), [[3, 'D']]);
 });
 
 test('nosql-operator-injection: a collection exported from a module and read through a namespace import', () => {

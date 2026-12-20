@@ -685,7 +685,7 @@ test('postmessage-missing-origin-check: diagnostic-only listeners remain context
   }
 });
 
-test('postmessage-missing-origin-check: only proven bounded iframe dimensions are contextual', () => {
+test('postmessage-missing-origin-check: bounded iframe dimensions are bounded layout, other dimensions widget layout', () => {
   const rule = 'postmessage-missing-origin-check';
   const layout = [
     'declare const frame: HTMLIFrameElement;',
@@ -698,11 +698,19 @@ test('postmessage-missing-origin-check: only proven bounded iframe dimensions ar
   assert.match(finding?.contextualReason ?? '', /bounded layout/);
   assert.equal(finding.line, registrationLine(layout));
 
-  const controls = [
+  const widgetLayout = [
     layout.replace('1024', '1000000'),
-    layout.replace('const size', 'let size'),
     layout.replace('HTMLIFrameElement', '{ style: CSSStyleDeclaration }'),
     layout.replace('frame.style.height = size;', 'frame.style.height = event.data.height;'),
+  ];
+  for (const source of widgetLayout) {
+    const [widget, ...rest] = findingsOf(rule, source);
+    assert.equal(rest.length, 0, source);
+    assert.match(widget?.contextualReason ?? '', /widget layout/, source);
+  }
+
+  const controls = [
+    layout.replace('const size', 'let size'),
     layout.replace('frame.style.height = size;', '{ frame.style.height = size; recordOperation(event.data); }'),
     layout.replace('event.data.kind', 'recordOperation(event.data)'),
   ];
@@ -767,6 +775,46 @@ test('postmessage-missing-origin-check: growing log state and layout with anothe
     assert.equal(findings[0].line, registrationLine(source), source);
     const guarded = source.replace('(event) => {', '(event) => {\n  if (event.origin !== location.origin) return;');
     assert.deepEqual(findingsOf(rule, guarded), []);
+  }
+});
+
+test('postmessage-missing-origin-check: widget resize, loading and scroll listeners are contextual', () => {
+  const rule = 'postmessage-missing-origin-check';
+  const widget = [
+    'declare const iframe: HTMLIFrameElement;',
+    'declare function setIframeHeight(value: string): void;',
+    'declare function setIsLoading(value: boolean): void;',
+    "window.addEventListener('message', (event) => {",
+    "  if (event.data.type === 'resize') {",
+    '    const newHeight = `${event.data.bodyHeight + 24}px`;',
+    '    setIframeHeight(newHeight);',
+    '    iframe.style.height = newHeight;',
+    '    if (event.data.isLoaded) setIsLoading(false);',
+    '  }',
+    "  if (event.data.type === 'close') document.body.scrollIntoView();",
+    '});',
+  ].join('\n');
+  const [finding, ...rest] = findingsOf(rule, widget);
+  assert.equal(rest.length, 0);
+  assert.match(finding?.contextualReason ?? '', /widget layout/);
+  assert.equal(finding.line, registrationLine(widget));
+
+  const privileged = [
+    widget.replace('setIsLoading(false);', 'setInputValue(event.data.value);'),
+    widget.replace('setIsLoading(false);', 'setMessages((previous) => [...previous, JSON.stringify(event.data)]);'),
+    widget.replace('setIsLoading(false);', 'location.href = event.data.url;'),
+    widget.replace('setIsLoading(false);', 'document.body.innerHTML = event.data.html;'),
+    widget.replace('setIsLoading(false);', 'sdk.login(event.data.token);'),
+  ].map((source) =>
+    source.replace(
+      'declare function setIsLoading',
+      'declare function setInputValue(value: unknown): void;\ndeclare function setMessages(update: (previous: string[]) => string[]): void;\ndeclare const sdk: { login(token: string): void };\ndeclare function setIsLoading',
+    ),
+  );
+  for (const source of privileged) {
+    const findings = defaultFindingsOf(rule, source);
+    assert.equal(findings.length, 1, source);
+    assert.equal(findings[0].line, registrationLine(source), source);
   }
 });
 

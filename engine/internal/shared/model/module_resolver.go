@@ -2,8 +2,8 @@
 package model
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
 // UnscannedLocation says where an existing file the scan does not include lies: `package` for an installed package

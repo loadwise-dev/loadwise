@@ -1,11 +1,11 @@
-//go:build lwonly && lwonly_R_perf_evidence_frontend_seo
+//go:build lwonly && lwonly_R_perf_evidence_frontend_seo && !lwonly_R_perf_frontend_frontend_2
 
 package evidencefrontendseo
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // In a full build the frontend and SEO dispatchers call these checks. In this unit's isolated build

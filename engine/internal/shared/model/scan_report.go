@@ -2,8 +2,8 @@
 package model
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // ScanOptions is how a scan is limited and tuned.

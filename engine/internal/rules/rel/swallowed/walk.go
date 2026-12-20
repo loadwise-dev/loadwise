@@ -1,6 +1,6 @@
 package swallowed
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // walkNodes mirrors lib/reliability/walk.ts walkNodes: the root and every descendant in source order, stopping when
 // the visitor returns true. The TypeScript original also replays a cached preorder for a whole source file; the order

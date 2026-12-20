@@ -14,6 +14,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
@@ -24,6 +25,8 @@ type Regexp struct {
 	source string
 	inner  *regexp2.Regexp
 	global bool
+	// filter is nil when the pattern guarantees no literal.
+	filter *prefilter
 }
 
 // MustCompile compiles `/pattern/flags`. The flags i, m, s and u change matching; g only changes Replace; y is
@@ -33,7 +36,21 @@ func MustCompile(pattern string, flags string) *Regexp {
 	if err != nil {
 		panic(err)
 	}
+	compiledPatterns.LoadOrStore(flags+"/"+pattern, compiled)
 	return compiled
+}
+
+// compiledPatterns holds every MustCompile pattern once, for the tests that compare the prefilter with the regexp2
+// engine over all of the engine's patterns. Those are fixed program text, so the table stays small.
+var compiledPatterns sync.Map // "flags/pattern" -> *Regexp
+
+// impossible reports that the prefilter rules out any match in text.
+func (r *Regexp) impossible(text string) bool {
+	if r.filter == nil {
+		return false
+	}
+	possible, _ := r.filter.verdict(text)
+	return !possible
 }
 
 // javaScriptFlags are the flags `new RegExp` accepts.
@@ -79,7 +96,12 @@ func compile(pattern string, flags string) (*Regexp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Regexp{source: pattern, inner: inner, global: strings.Contains(flags, "g")}, nil
+	return &Regexp{
+		source: pattern,
+		inner:  inner,
+		global: strings.Contains(flags, "g"),
+		filter: newPrefilter(pattern, flags),
+	}, nil
 }
 
 // javaScriptDot is what `.` matches in JavaScript without the s flag: anything but the four line terminators. The
@@ -159,9 +181,37 @@ func (m *Match) End() int {
 	return m.Index + len(m.Groups[0])
 }
 
+// A boolean match never returns a capture that could outlive the call. Reuse its
+// decoded input, but don't keep buffers for unusually large source files.
+const maxPooledTextBytes = 64 << 10
+
+var matchBuffers = sync.Pool{New: func() any { return new([]rune) }}
+
 // Test is `pattern.test(text)` for a pattern without the g flag (a g pattern's lastIndex is not modelled).
 func (r *Regexp) Test(text string) bool {
-	matched, _ := r.inner.MatchString(text)
+	if r.filter != nil {
+		if possible, decided := r.filter.verdict(text); decided {
+			return possible
+		}
+	}
+	return r.testWithoutFilter(text)
+}
+
+func (r *Regexp) testWithoutFilter(text string) bool {
+	if len(text) > maxPooledTextBytes {
+		matched, _ := r.inner.MatchString(text)
+		return matched
+	}
+	buffer := matchBuffers.Get().(*[]rune)
+	if cap(*buffer) < len(text) {
+		*buffer = make([]rune, 0, len(text))
+	}
+	runes := (*buffer)[:0]
+	for _, character := range text {
+		runes = append(runes, character)
+	}
+	matched, _ := r.inner.MatchRunes(runes)
+	matchBuffers.Put(buffer)
 	return matched
 }
 
@@ -172,18 +222,29 @@ func (r *Regexp) Exec(text string) *Match {
 
 // ExecFrom is `pattern.exec(text)` with lastIndex at a byte offset.
 func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
+	if r.impossible(text) {
+		return nil
+	}
 	runes := []rune(text)
 	found, _ := r.inner.FindRunesMatchStartingAt(runes, utf8.RuneCountInString(text[:byteOffset]))
 	if found == nil {
 		return nil
 	}
-	return matchOf(runes, found)
+	return matchOf(byteLength(runes[:found.Index]), found)
 }
 
-func matchOf(runes []rune, found *regexp2.Match) *Match {
+func byteLength(runes []rune) int {
+	size := 0
+	for _, character := range runes {
+		size += utf8.RuneLen(character)
+	}
+	return size
+}
+
+func matchOf(byteOffset int, found *regexp2.Match) *Match {
 	groups := found.Groups()
 	match := &Match{
-		Index:   len(string(runes[:found.Index])),
+		Index:   byteOffset,
 		Groups:  make([]string, len(groups)),
 		Matched: make([]bool, len(groups)),
 	}
@@ -206,11 +267,22 @@ func matchOf(runes []rune, found *regexp2.Match) *Match {
 // All is `[...text.matchAll(pattern)]` for a g pattern: every match, left to right. An empty match advances by one
 // character, as JavaScript does.
 func (r *Regexp) All(text string) []*Match {
+	if r.impossible(text) {
+		return nil
+	}
+	return r.allWithoutFilter(text)
+}
+
+func (r *Regexp) allWithoutFilter(text string) []*Match {
 	runes := []rune(text)
 	var matches []*Match
 	found, _ := r.inner.FindRunesMatch(runes)
+	// Matches advance in rune order. Recounting the entire prefix for each line makes large splits quadratic.
+	runeOffset, byteOffset := 0, 0
 	for found != nil {
-		matches = append(matches, matchOf(runes, found))
+		byteOffset += byteLength(runes[runeOffset:found.Index])
+		runeOffset = found.Index
+		matches = append(matches, matchOf(byteOffset, found))
 		found, _ = r.inner.FindNextMatch(found)
 	}
 	return matches

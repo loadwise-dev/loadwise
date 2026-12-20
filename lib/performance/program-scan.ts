@@ -1,8 +1,9 @@
 // Runs the analyzers over every source file of one TypeScript program.
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { analyzeFile } from './analyze.js';
-import { analyzeFile as analyzeReliabilityFile } from '../reliability/analyze.js';
-import { analyzeFile as analyzeAccessibilityFile } from '../accessibility/analyze.js';
+import type * as performanceRules from './analyze.js';
+import type * as reliabilityRules from '../reliability/analyze.js';
+import type * as accessibilityRules from '../accessibility/analyze.js';
 import { withSourceScanInventories } from './scan-inventories.js';
 import { sourcePillarOf } from '../shared/rule-registry.js';
 import { compareFindings, isSourceInput } from './analysis/source-inputs.js';
@@ -31,15 +32,42 @@ import type { PerformancePolicy } from './types/performance-policy.js';
 import type { AnalyzerSkips, ProgramScanOptions } from './types/program-scan.js';
 import type { SourceAnalyzer } from './types/source-analyzer.js';
 
+const require = createRequire(import.meta.url);
+const loadBuiltIn = new Map<SourceAnalyzer, () => SourceAnalyzer['analyzeFile']>();
+
+// Go plans and worker recipes need the same analyzer identities and pillar names, but no JS rules.
+// A plain method also lets callers inspect or copy the analyzer without triggering a module load.
+function deferredAnalyzer(
+  pillar: SourceAnalyzer['pillar'],
+  load: () => Pick<SourceAnalyzer, 'analyzeFile'>,
+): SourceAnalyzer {
+  let implementation: SourceAnalyzer['analyzeFile'] | undefined;
+  const resolve = () => (implementation ??= load().analyzeFile);
+  const analyzer: SourceAnalyzer = {
+    pillar,
+    analyzeFile(program, source, policy) {
+      return resolve()(program, source, policy);
+    },
+  };
+  loadBuiltIn.set(analyzer, resolve);
+  return analyzer;
+}
+
 // Each analyzer is { pillar, analyzeFile(program, sourceFile, policy) }.
 // With more than one, every finding is stamped with its pillar (see sourcePillarOf) so the caller can
 // split the report. A lone analyzer leaves the split to each finding's rule id.
-const performanceAnalyzers: SourceAnalyzer[] = [{ pillar: 'performance', analyzeFile }];
-const reliabilityAnalyzer: SourceAnalyzer = { pillar: 'reliability', analyzeFile: analyzeReliabilityFile };
+const performanceAnalyzers: SourceAnalyzer[] = [
+  deferredAnalyzer('performance', (): typeof performanceRules => require('./analyze.js')),
+];
+const reliabilityAnalyzer = deferredAnalyzer('reliability', (): typeof reliabilityRules =>
+  require('../reliability/analyze.js'),
+);
 // Reliability needs the performance analyzer too, for the reliability rules it still finds.
 const reliabilityAnalyzers: SourceAnalyzer[] = [...performanceAnalyzers, reliabilityAnalyzer];
 // Nothing of accessibility lives in the performance analyzer, so `loadwise a11y` runs this one alone.
-const accessibilityAnalyzer: SourceAnalyzer = { pillar: 'accessibility', analyzeFile: analyzeAccessibilityFile };
+const accessibilityAnalyzer = deferredAnalyzer('accessibility', (): typeof accessibilityRules =>
+  require('../accessibility/analyze.js'),
+);
 
 interface AnalyzerRun {
   readonly program: Program;
@@ -107,6 +135,8 @@ function scanProgram({
   analyzerFailures,
   analyzerSkips,
 }: ProgramScanOptions): ScanResult {
+  // Resolve before per-file error handling so a missing rule module still fails the whole scan.
+  for (const analyzer of analyzers) loadBuiltIn.get(analyzer)?.();
   const optionErrors = program.getOptionsDiagnostics();
   const missingLibraries = optionErrors.filter((diagnostic) => diagnostic.code === missingTypeLibraryCode);
   const fatalErrors = optionErrors.filter((diagnostic) => diagnostic.code !== missingTypeLibraryCode);

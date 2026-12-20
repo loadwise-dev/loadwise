@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // TODO(shared): mirrors lib/shared/project-root.ts (isTempRoot, safeExists) and the path helpers of Node's `path`

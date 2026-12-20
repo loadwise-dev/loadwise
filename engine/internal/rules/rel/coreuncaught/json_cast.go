@@ -5,17 +5,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource2"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const jsonCastRuleID = "unchecked-json-cast"
@@ -37,6 +37,11 @@ var (
 	builtinGlobalReceivers = map[string]bool{"JSON": true, "Number": true, "Date": true, "Object": true, "Array": true, "Reflect": true, "Math": true, "String": true}
 	jsonSourcePattern      = jsre.MustCompile(`\bJSON\.parse\b|\.json\(\)|\.body\b`, "")
 )
+
+func hasJSONSource(text string) bool {
+	return (strings.Contains(text, "JSON.parse") || strings.Contains(text, ".json()") || strings.Contains(text, ".body")) &&
+		jsonSourcePattern.Test(text)
+}
 
 const (
 	localReason   = "The value comes from parsed text or a response body, not directly from a request; check whether its source is trusted."
@@ -763,7 +768,7 @@ func CheckJsonCasts(context *rule.Context) {
 	if !typescriptFile.Test(file) || coreresource.IsIgnoredSource(context.FS(), context.File, file) {
 		return
 	}
-	if !jsonSourcePattern.Test(context.Text) {
+	if !hasJSONSource(context.Text) {
 		return
 	}
 	inputsByScope := map[*ast.Node][]*ast.Node{}

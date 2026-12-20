@@ -4,8 +4,8 @@ package schema
 import (
 	"fmt"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 const defaultPostgresSchema = "public"

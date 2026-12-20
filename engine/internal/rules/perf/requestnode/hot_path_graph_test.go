@@ -2,15 +2,17 @@ package requestnode
 
 import (
 	stdcontext "context"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/vfs/vfsmock"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfsmock"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func graphFile(text string) *ast.SourceFile {
@@ -94,6 +96,49 @@ func TestGraphCallLimit(t *testing.T) {
 	}
 }
 
+func TestGraphCallerFilesExcludeTestsBeforeLimit(t *testing.T) {
+	const mainFile = "/repo/main.ts"
+	files := map[string]string{
+		mainFile:                        "function exact() {} function over() {}",
+		"/repo/extra.ts":                "// over()",
+		"/repo/dependency.d.ts":         "declare function exact(): void",
+		"/repo/node_modules/lib/api.ts": "exact()",
+		"/repo/caller.test.ts":          "exact(); onlyInTests()",
+	}
+	roots := []string{mainFile, "/repo/caller.test.ts", "/repo/dependency.d.ts", "/repo/node_modules/lib/api.ts", "/repo/extra.ts"}
+	want := []string{mainFile}
+	for index := 1; index < maxCallerFiles; index++ {
+		file := "/repo/caller" + strconv.Itoa(index) + ".ts"
+		// Text matches count toward the file cap even when there are no actual call sites.
+		files[file] = "// exact(); exact(); over()"
+		roots = append(roots, file)
+		want = append(want, file)
+	}
+	context := siblingTestContext(files)
+	program := siblingProgramFor(context, SiblingConfigEntry{
+		ConfigPath: "/repo/tsconfig.json", Options: context.Program.Options, FileNames: roots,
+	})
+	source := program.GetSourceFile(mainFile)
+	context = rule.NewContext(context.Scan, &rule.Program{Scan: context.Scan, TS: program, FS: context.FS()}, source, "perf")
+	state := hotPathStateOf(context)
+	if !state.searchCallers(context, source.Statements.Nodes[0], false).complete {
+		t.Fatal("test and dependency files must not push the exact limit over the cap")
+	}
+	var got []string
+	for _, file := range state.callerFiles(context, "exact") {
+		got = append(got, file.FileName())
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("caller files = %v, want %v", got, want)
+	}
+	if state.searchCallers(context, source.Statements.Nodes[1], false).complete {
+		t.Fatal("one extra matching source must exceed the cap")
+	}
+	if len(state.callerFiles(context, "onlyInTests")) != 0 {
+		t.Fatal("test-only calls must stay out of the graph")
+	}
+}
+
 func TestGraphReachability(t *testing.T) {
 	const fileName = "/repo/graph.ts"
 	context := siblingTestContext(map[string]string{fileName: `
@@ -115,12 +160,6 @@ func TestGraphReachability(t *testing.T) {
 	source := program.GetSourceFile(fileName)
 	context = rule.NewContext(context.Scan, &rule.Program{Scan: context.Scan, TS: program, FS: context.FS(), Checker: typeChecker}, source, "perf")
 	state := hotPathStateOf(context)
-	state.callerIndexes = map[string][]*ast.SourceFile{}
-	for _, declaration := range tsx.Statements(source.AsNode()) {
-		if ast.IsFunctionDeclaration(declaration) {
-			state.callerIndexes[declaration.Name().Text()] = []*ast.SourceFile{source}
-		}
-	}
 	for _, example := range []struct {
 		index        int
 		rank, reason string

@@ -1,6 +1,6 @@
 package sec
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 // The hooks of the security analyzer. lib/security/analyze.ts looks the checks up by syntax kind; each hook is one
 // kind, and runs on every node of that kind during the single walk of the file (the source file itself included).

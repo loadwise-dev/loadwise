@@ -3,6 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { listFiles, someProjectFile } from '../shared/system/project-files.js';
+import type { GitEntrySource } from '../shared/types/git-entry-source.js';
 import type { SkippedFile } from '../shared/types.js';
 import { isRecord } from '../shared/system/is-record.js';
 import { discoverWorkspaces } from '../shared/workspaces.js';
@@ -81,13 +82,13 @@ function withFrontendListings<Result>(scan: () => Result): Result {
   return listings.run(new Map(), scan);
 }
 
-function listFrontendCandidateFiles(root: string): FrontendInventory {
+function listFrontendCandidateFiles(root: string, gitEntries?: GitEntrySource): FrontendInventory {
   const resolved = path.resolve(root);
   const listingByRoot = listings.getStore();
   const known = listingByRoot?.get(resolved);
   if (known) return known;
   const skippedFiles: SkippedFile[] = [];
-  const files = listFiles(resolved, [], isGeneratedPath, undefined, { skippedLink: false, skippedFiles });
+  const files = listFiles(resolved, [], isGeneratedPath, gitEntries, { skippedLink: false, skippedFiles });
   const inventory = { files, skippedFiles };
   listingByRoot?.set(resolved, inventory);
   return inventory;
@@ -101,9 +102,9 @@ function isPerfMarkupFile(file: string): boolean {
   return name === 'index.html' || (name === 'app.html' && path.basename(path.dirname(path.resolve(file))) === 'src');
 }
 
-function mayHavePerfMarkup(root: string): boolean {
+function mayHavePerfMarkup(root: string, gitEntries?: GitEntrySource): boolean {
   try {
-    const { files, skippedFiles } = listFrontendCandidateFiles(root);
+    const { files, skippedFiles } = listFrontendCandidateFiles(root, gitEntries);
     return skippedFiles.length > 0 || files.some((file) => isPerfMarkupFile(path.resolve(root, file)));
   } catch {
     // The markup pass reports incomplete inventory coverage if listing still fails.

@@ -4,17 +4,17 @@ package coreboundary
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/jsnum"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/queryloopsguard"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coreuncaught"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource2"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreuncaught"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/jsnum"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Normalized ports normalized: `text.replaceAll(/\s+/g, ”).replaceAll('?.', '.')`.

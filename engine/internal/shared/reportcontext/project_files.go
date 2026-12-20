@@ -5,11 +5,9 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/internal/vfs/osvfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // projectFiles answers the questions the TypeScript engine asks the disk about where a file lives: the nearest
@@ -82,23 +80,6 @@ func projectFilesOf(context *rule.Context) *projectFiles {
 		return create()
 	}
 	return projectFilesKey.InProgram(context.Program, create)
-}
-
-// Callers that have no context (IsTestSource) share one cache over the operating system's file system. Its reads are
-// not recorded for any job, so callers should prefer the context variants.
-var (
-	fallbackMutex sync.Mutex
-	fallbackFiles *projectFiles
-)
-
-func withFallbackFiles(use func(files *projectFiles)) {
-	fallbackMutex.Lock()
-	defer fallbackMutex.Unlock()
-	if fallbackFiles == nil {
-		workingDirectory, _ := os.Getwd()
-		fallbackFiles = newProjectFiles(osvfs.FS(), normalizeSlashes(workingDirectory))
-	}
-	use(fallbackFiles)
 }
 
 var (

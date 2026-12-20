@@ -3,12 +3,13 @@
 package exposureprototype
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secexposure"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // TemplateAutoescapeNamespace is the `import * as` namespace of template-autoescape.ts (its `checks` export). The
@@ -25,6 +26,12 @@ const toolingReason = "Runs in CLI or test tooling rather than a server request 
 // code, config files), where no HTML escaping is wanted.
 const identityEscapeReason = "Contextual: an escape function that returns its input is also used to render plain text such as emails or config files; confirm this engine never renders HTML."
 const liquidReason = "Contextual: liquidjs leaves output unescaped by default, which is right when it renders text such as emails or config files; confirm this engine never renders HTML."
+
+// Handlebars also renders SQL, CQL, JSON and webhook bodies, where `noEscape` is required; only a file that
+// visibly renders HTML keeps the finding at default level.
+const plainTextHandlebarsReason = "Contextual: Handlebars with noEscape also renders plain text such as SQL statements, JSON or webhook bodies, and this file shows no HTML rendering; confirm this template never produces HTML."
+
+var htmlRenderingContext = jsre.MustCompile(`\bres\.(?:send|write|end|render)\s*\(|\.(?:inner|outer)HTML\b|dangerouslySetInnerHTML|text\/html|\.(?:html?|hbs|handlebars)['"\x60]|\bhtml\s*:|\bapp\.engine\s*\(|view engine`, "")
 
 // escapeSetting is [index of the options argument, option name, value that disables escaping].
 type escapeSetting struct {
@@ -181,9 +188,14 @@ func checkSetting(call *ast.Node, info *model.LibraryCall, name string, context 
 		return
 	}
 	option := secexposure.LiteralsFindProperty(options, setting.optionName)
-	if option != nil && setting.disables(option.Value) {
-		templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, "")
+	if option == nil || !setting.disables(option.Value) {
+		return
 	}
+	reason := ""
+	if *info.Module == "handlebars" && !htmlRenderingContext.Test(context.File.Text()) {
+		reason = plainTextHandlebarsReason
+	}
+	templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, reason)
 }
 
 func templateAutoescapeCheck(call *ast.Node, context *model.SecurityRuleContext) {

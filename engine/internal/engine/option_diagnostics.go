@@ -7,15 +7,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/collections"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/diagnosticwriter"
-	"github.com/microsoft/typescript-go/internal/locale"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/diagnosticwriter"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/locale"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Port of the option-diagnostic part of scanProgram (lib/performance/program-scan.ts), of diagnosticText,
@@ -66,11 +66,12 @@ func withoutEmitOptions(options *core.CompilerOptions) {
 // withoutBaseUrl is withoutBaseUrl of lib/performance/engine/native-config.ts: typescript-go no longer resolves
 // through `baseUrl`, so the option becomes the `paths` entries TypeScript 6 resolves it as. A pattern of the config
 // replaces the catch-all, and a pattern that matches never falls back to it, as in TypeScript 6.
-func withoutBaseUrl(options *core.CompilerOptions) {
-	if options.BaseUrl == "" {
+func (host *programHost) withoutBaseUrl(options *core.CompilerOptions) {
+	host.configuredPaths = options.Paths
+	baseURL := options.BaseUrl
+	if baseURL == "" {
 		return
 	}
-	baseURL := options.BaseUrl
 	fromBaseURL := func(target string) string {
 		return tspath.ResolvePath(baseURL, target)
 	}
@@ -139,6 +140,9 @@ func checkOptions(program *rule.Program) error {
 			names = append(names, match[1])
 		}
 	}
-	program.Note("Note: type libraries not installed (" + strings.Join(names, ", ") + "); analysis continued without them.")
+	// reportMissingTypeLibraries of lib/performance/project-host.ts: noteOnce(note, note), so every program of a
+	// monorepo that names the same missing libraries prints the note once.
+	note := "Note: type libraries not installed (" + strings.Join(names, ", ") + "); analysis continued without them."
+	program.NoteOnce(note, note)
 	return nil
 }

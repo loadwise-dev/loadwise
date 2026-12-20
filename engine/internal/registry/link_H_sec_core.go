@@ -3,9 +3,9 @@
 package registry
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/sec"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/seccore"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
 )
 
 // H-sec-core registers no rule; this file hands the security analyzer the part of its report function that lives in

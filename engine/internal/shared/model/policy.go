@@ -1,7 +1,7 @@
 // Port of lib/maintainability/types/policy.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // SizeLimits are the thresholds for the size rules; the "maintainability" config section can override each one under
 // "limits".

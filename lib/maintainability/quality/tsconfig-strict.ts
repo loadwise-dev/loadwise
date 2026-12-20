@@ -335,6 +335,35 @@ function parentReportsOptOut(context: ScanContext, configFile: string, config: C
   });
 }
 
+// An empty solution does not report its own opt-outs. Only skip past it when the whole
+// chain passes a scanned base's explicit strict:false through unchanged.
+function inheritsReportedSolutionOptOut(
+  context: ScanContext,
+  configFile: string,
+  config: ConfigSource,
+  depth = 0,
+): boolean {
+  if (depth >= MAX_EXTENDS_DEPTH) return false;
+  const parent = objectProperty(config.root, 'extends')?.initializer;
+  if (!parent || !ts.isStringLiteral(parent)) return false;
+  const { options } = config;
+  if (
+    options &&
+    ['strict', ...LOOSENED_CHECKS, ...Object.keys(STRICT_FAMILY_EFFECTS)].some((name) => objectProperty(options, name))
+  )
+    return false;
+  const target = extendedConfigPath(context, configFile, parent.text);
+  if (!target || !context.checkedConfigs.has(caseKey(target))) return false;
+  const base = readConfig(context, target);
+  if (!base) return false;
+  if (selectsNoFiles(base)) return inheritsReportedSolutionOptOut(context, target, base, depth + 1);
+  return (
+    depth > 0 &&
+    !objectProperty(base.root, 'extends') &&
+    isFalse(base.options && objectProperty(base.options, 'strict'))
+  );
+}
+
 function strictFamilyProblem(
   context: ScanContext,
   configFile: string,
@@ -403,7 +432,9 @@ function strictnessProblem(context: ScanContext, configFile: string): Strictness
         resolvedOption(context, configFile, name) === false && !parentReportsOptOut(context, configFile, config, name),
     )
   )
-    return disabledProblem(context, configFile, inherited);
+    return inheritsReportedSolutionOptOut(context, configFile, config)
+      ? undefined
+      : disabledProblem(context, configFile, inherited);
   return strictFamilyProblem(context, configFile, config) || missingStrictProblem(context, configFile, config);
 }
 

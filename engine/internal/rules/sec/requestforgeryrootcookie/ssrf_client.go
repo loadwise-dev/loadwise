@@ -2,10 +2,10 @@
 package requestforgeryrootcookie
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // clientStyle is how a client's calls take a URL: see `clients`.

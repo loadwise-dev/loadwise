@@ -107,6 +107,45 @@ test('inherited primary strictness opt-outs are reported once in the selected sc
   ]);
 });
 
+test('an empty solution passes a reported strictness opt-out through to its production children', (context) => {
+  const configs = {
+    'tsconfig.base.json': '{"compilerOptions":{"strict":false,"strictNullChecks":true,"noImplicitAny":false}}',
+    'app/tsconfig.json':
+      '{"extends":"../tsconfig.base.json","files":[],"include":[],"compilerOptions":{"module":"preserve"}}',
+    'app/tsconfig.lib.json': '{\n "extends":"./tsconfig.json","include":["src"]}',
+    'app/tsconfig.shared.json': '{"extends":"./tsconfig.json","files":[]}',
+    'app/tsconfig.build.json': '{"extends":"./tsconfig.shared.json","include":["build"]}',
+    'app/tsconfig.local.json': '{"extends":"./tsconfig.json",\n "compilerOptions":{"strict":false}}',
+  };
+  assert.deepEqual(findings(context, configs).sort(), ['app/tsconfig.local.json:2', 'tsconfig.base.json:1']);
+  assert.deepEqual(findings(context, configs, 'app').sort(), [
+    'tsconfig.build.json:1',
+    'tsconfig.lib.json:2',
+    'tsconfig.local.json:2',
+  ]);
+});
+
+test('solution opt-outs, changed effects, multiple parents and cycles keep their own warnings', (context) => {
+  const configs = {
+    'tsconfig.base.json': '{"compilerOptions":{"strict":false}}',
+    'tsconfig.solution.json': '{"extends":"./tsconfig.base.json","files":[]}',
+    'tsconfig.override.json': '{"extends":"./tsconfig.base.json","files":[],"compilerOptions":{"strict":false}}',
+    'tsconfig.guarded.json': '{"extends":"./tsconfig.override.json"}',
+    'tsconfig.changed.json': '{"extends":"./tsconfig.solution.json","compilerOptions":{"strictNullChecks":true}}',
+    'tsconfig.multiple.json': '{"extends":["./tsconfig.solution.json","./tsconfig.override.json"]}',
+    'tsconfig.cycle-a.json': '{"extends":"./tsconfig.cycle-b.json","files":[]}',
+    'tsconfig.cycle-b.json': '{"extends":"./tsconfig.cycle-a.json","files":[],"compilerOptions":{"strict":false}}',
+    'tsconfig.circular.json': '{"extends":"./tsconfig.cycle-a.json"}',
+  };
+  assert.deepEqual(findings(context, configs).sort(), [
+    'tsconfig.base.json:1',
+    'tsconfig.changed.json:1',
+    'tsconfig.circular.json:1',
+    'tsconfig.guarded.json:1',
+    'tsconfig.multiple.json:1',
+  ]);
+});
+
 test('tsconfig-strict-disabled flags a missing strict when the project uses TypeScript before 6.0', (context) => {
   const found = findings(context, {
     'package.json': TYPESCRIPT_5,

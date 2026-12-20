@@ -1,8 +1,11 @@
 package coresuspicious
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"encoding/json"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
 const unitID = "R-rel-core-suspicious"
@@ -32,8 +35,23 @@ func init() {
 			}
 		},
 	})
-	register("suspicious-logic#checkSuspiciousLogic", CheckSuspiciousLogic,
-		"assignment-in-condition", "loop-index-past-length", "nan-comparison", "invalid-typeof-comparison", "unreachable-code")
+	rule.Register(rule.Entry{
+		Hook: rel.HookFile, Name: "suspicious-logic#checkSuspiciousLogic", Unit: unitID,
+		Rules: []string{"assignment-in-condition", "loop-index-past-length", "nan-comparison", "invalid-typeof-comparison", "unreachable-code"},
+		File: func(context *rule.Context) {
+			for _, finding := range CheckSuspiciousLogic(context, rel.RelativeFile(context)) {
+				context.Emit(finding)
+			}
+		},
+		Direct: func(context *rule.Context, arguments map[string]json.RawMessage) {
+			var options core.CompilerOptions
+			_ = json.Unmarshal(arguments["options"], &options)
+			file := rel.RelativeFile(context)
+			for _, finding := range checkSuspiciousLogic(context, file, &options) {
+				context.Emit(finding)
+			}
+		},
+	})
 	register("test-cleanup-after-await#checkTestCleanupAfterAwait", CheckTestCleanupAfterAwait, "test-cleanup-after-await")
 	register("switch-exhaustive#checkSwitchExhaustive", CheckSwitchExhaustive, "switch-not-exhaustive")
 }

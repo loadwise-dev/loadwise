@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { filterToChangedLines, readChangedRanges } from '../../../lib/maintainability/cli/changed-lines.js';
 import { parseChangedRanges } from '../../../lib/shared/changed-lines.js';
+import { packagePath } from '../../../lib/shared/package-root.js';
 import type { TestContext } from 'node:test';
 import type { AstGrepPostinstall } from '../../types/polyglot-report.js';
 import { parseReport } from '../../types/cli-report.js';
@@ -202,6 +203,22 @@ test('printed fix commands retain the scan directory, custom config and changed 
   const applied = run(root, ...inputs, '--changed-since', 'HEAD', '--fix', '--only', fix[1], '--json');
   assert.equal(applied.status, 0, applied.stderr);
   assert.deepEqual(JSON.parse(applied.stdout).applied, [fix[1]]);
+});
+
+test('full and changed maintainability fixes retain an explicit Go engine', (context) => {
+  const binary = packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
+  if (!process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync(binary)) return context.skip('Go engine is not built');
+  const root = tempRepo(context);
+  fs.writeFileSync(path.join(root, 'app.js'), deepFunction.replace('"none"', '"empty"') + '\n');
+  const full = run(root, '--engine', 'go', '--fail-on', 'all');
+  assert.equal(full.status, 1, full.stderr);
+  assert.match(full.stdout, /^Fix all: npx loadwise maint --engine go --fix --only [0-9a-f]+$/m);
+  const changed = run(root, '--engine=go', '--changed-since', 'HEAD');
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(
+    changed.stdout,
+    /^ {2}fix: {5}npx loadwise maint --engine go --changed-since HEAD --fix --only [0-9a-f]+$/m,
+  );
 });
 
 test('--changed-since compares the working tree with a ref and supports --json', (context) => {

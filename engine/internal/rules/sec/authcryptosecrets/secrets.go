@@ -7,19 +7,19 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreproject"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/exposuremass"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secexposure"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposuremass"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -162,6 +162,9 @@ const (
 // Every string inside an object asks about it, so the scan runs once per object, not once per
 // string. The answer depends only on the object's own syntax, so a reused node keeps it.
 var sampleObjectLiterals = rule.NewKey[map[*ast.Node]bool]("authcryptosecrets.sampleObjectLiterals")
+
+// Whether the file's own name marks it as a sample, asked for every string literal of the file.
+var sampleFiles = rule.NewKey[bool]("authcryptosecrets.sampleFiles")
 
 // Repository roots found during one program's analysis, so a scan neither repeats the lookup nor sees an older scan's.
 var repositoryRootsByProgram = rule.NewKey[coreproject.RepositoryRootCache]("authcryptosecrets.repositoryRoots")
@@ -682,9 +685,11 @@ func isSampleObjectLiteral(node *ast.Node, context *model.SecurityRuleContext) b
 // `REGISTRATION_EXAMPLE = {...}`, or template previews with placeholder personas like 'John Doe')
 // are not credentials.
 func isDocumentationSample(literal *ast.Node, context *model.SecurityRuleContext) bool {
-	fileName := context.File.FileName()
-	segments := pathSegmentSeparator.Split(fileName)
-	if sampleFileName.Test(segments[len(segments)-1]) {
+	isSampleFile := sampleFiles.InFile(context.Context, func() bool {
+		segments := pathSegmentSeparator.Split(context.File.FileName())
+		return sampleFileName.Test(segments[len(segments)-1])
+	})
+	if isSampleFile {
 		return true
 	}
 	return tsx.FindAncestor(literal, func(node *ast.Node) bool {

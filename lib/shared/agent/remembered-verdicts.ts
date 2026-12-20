@@ -5,8 +5,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { findProjectRoot, readableHistory, reviewFile, storedRecords } from '../fix/history-store.js';
 import { relativePosix } from '../system/posix-path.js';
-import { createContextFingerprintReader } from '../analysis/context-fingerprint.js';
-import { withoutSourceObservation } from '../analysis/scan-cache-sources.js';
+import { createContextFingerprintReader, createVerdictContextReader } from '../analysis/context-fingerprint.js';
+import { inheritedSourceWatch, withoutSourceObservation } from '../analysis/scan-cache-sources.js';
+import { isPathInsideOrEqual } from '../system/path-inside.js';
 import type { Finding } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 
@@ -32,9 +33,9 @@ function hashLine(text: string): string {
   return createHash('sha1').update(text.replaceAll(/\s+/g, ' ').trim()).digest('hex').slice(0, lineHashLength);
 }
 
-function readLine(file: string, line: number): string | undefined {
+function readSource(file: string): string | undefined {
   try {
-    return fs.readFileSync(file, 'utf8').split(/\r\n|\n|\r/)[line - 1];
+    return fs.readFileSync(file, 'utf8');
   } catch {
     return undefined;
   }
@@ -48,19 +49,43 @@ function realFile(file: string): string | undefined {
   }
 }
 
+interface VerdictSource {
+  real: string;
+  text: string;
+  lines: string[];
+  context: ReturnType<typeof createVerdictContextReader>;
+}
+
+// Adjacent decisions often refer to one large file. Keep only its last parse
+// for this save, and verify the full text again even when timestamps match.
+function createVerdictSourceReader() {
+  let previous: VerdictSource | undefined;
+  return (real: string, line: number, column?: number) => {
+    const text = readSource(real);
+    if (text === undefined) return;
+    const matching = previous?.real === real && previous.text === text ? previous : undefined;
+    const lines = matching?.lines ?? text.split(/\r\n|\n|\r/);
+    const flagged = lines[line - 1];
+    if (flagged === undefined) return;
+    previous = matching ?? { real, text, lines, context: createVerdictContextReader(real, text) };
+    const contextHash = previous.context?.(line, column);
+    return { lineHash: hashLine(flagged), ...(contextHash && { contextHash }) };
+  };
+}
+
 /** Anchors a saved decision to its line, or undefined when the file or line cannot be read. */
 function verdictAnchor(
   historyRoot: string,
   absoluteFile: string,
   line: number | undefined,
   column?: number,
+  read = createVerdictSourceReader(),
 ): VerdictAnchor | undefined {
   if (!line) return;
   const real = realFile(absoluteFile);
-  const text = real === undefined ? undefined : readLine(real, line);
-  if (real === undefined || text === undefined) return;
-  const contextHash = contextHashOf(real, line, column);
-  return { rootFile: relativePosix(historyRoot, real), lineHash: hashLine(text), ...(contextHash && { contextHash }) };
+  if (real === undefined) return;
+  const hashes = read(real, line, column);
+  if (hashes) return { rootFile: relativePosix(historyRoot, real), ...hashes };
 }
 
 function contextHashOf(realFilePath: string, line: number, column: number | undefined): string | undefined {
@@ -74,7 +99,7 @@ function sourceFingerprint(
   column: number | undefined,
 ): Pick<VerdictAnchor, 'lineHash' | 'contextHash'> | undefined {
   const real = realFile(absoluteFile);
-  const text = real === undefined ? undefined : readLine(real, line);
+  const text = real === undefined ? undefined : readSource(real)?.split(/\r\n|\n|\r/)[line - 1];
   if (real === undefined || text === undefined) return;
   const contextHash = contextHashOf(real, line, column);
   return { lineHash: hashLine(text), ...(contextHash && { contextHash }) };
@@ -152,8 +177,7 @@ interface VerdictStore {
 }
 
 // All stores of one project share its root, so they form one merged index.
-function loadVerdicts(project: string): VerdictStore[] {
-  const histories = readHistories(project);
+function loadVerdicts(histories: readonly HistoryStorage[]): VerdictStore[] {
   if (!histories.length) return [];
   const { byLine, byContext } = verdictsIn(mergedReviewOutcomes(histories));
   const byFile = new Map<string, ReviewOutcome[]>();
@@ -220,6 +244,7 @@ function rememberedVerdicts(
   const { announce = true } = options;
   const storesByProject = new Map<string, VerdictStore[]>();
   const projectByDirectory = new Map<string, string>();
+  let keyedDirectories: ReadonlySet<string> | undefined;
   const storesFor = (directory: string) => {
     let project = projectByDirectory.get(directory);
     if (project === undefined) {
@@ -228,11 +253,11 @@ function rememberedVerdicts(
     }
     let stores = storesByProject.get(project);
     if (!stores) {
-      const loadProject = project;
-      // The scan cache keys the history of the project it scans (verdictsFingerprint), so reading that history need
-      // not count as an outside input; another project's history is not keyed and stays observed.
-      stores =
-        project === keyedProject() ? withoutSourceObservation(() => loadVerdicts(loadProject)) : loadVerdicts(project);
+      const histories = readHistories(project);
+      // Nested packages often share the repository's store. An additional package-local store is not in the key.
+      const directories = (keyedDirectories ??= keyedHistoryDirectories());
+      const load = () => loadVerdicts(histories);
+      stores = histories.every(({ directory }) => directories.has(directory)) ? withoutSourceObservation(load) : load();
       storesByProject.set(project, stores);
     }
     return stores;
@@ -373,27 +398,29 @@ function verdictStats(project: string): RuleVerdictStats[] {
   );
 }
 
-// The project whose review history verdictsFingerprint reads for the scan cache key.
-function keyedProject(): string {
-  return findProjectRoot(path.resolve(process.cwd()));
+function keyedHistoryDirectories(): ReadonlySet<string> {
+  const watch = inheritedSourceWatch();
+  if (!watch) return new Set();
+  // For a launch outside Git the cache fingerprints the scanned project, which includes its repository's stores.
+  const base = isPathInsideOrEqual(watch.topLevel, process.cwd()) ? process.cwd() : watch.topLevel;
+  return withoutSourceObservation(() => new Set(readHistories(base).map(({ directory }) => directory)));
 }
 
 /** Changes whenever saved review decisions change, so a cached report is not replayed across a new verdict. */
 function verdictsFingerprint(fileBase: string): string {
   const hash = createHash('sha256');
-  for (const { directory } of readHistories(fileBase)) {
-    for (const name of fs
-      .readdirSync(directory)
-      .filter((entry) => reviewFile.test(entry))
-      .sort()) {
-      const { size, mtimeMs } = fs.statSync(path.join(directory, name));
-      hash.update(`${name}\0${size}\0${mtimeMs}\n`);
+  for (const history of readHistories(fileBase)) {
+    hash.update(`${history.directory}\0`);
+    // A restored review can have the same name, size and timestamps but a different decision.
+    for (const { name, receipt } of storedRecords([history], reviewFile)) {
+      hash.update(JSON.stringify([name, receipt.outcomes])).update('\0');
     }
   }
   return hash.digest('hex').slice(0, lineHashLength);
 }
 
 export {
+  createVerdictSourceReader,
   hashLine,
   isRemembered,
   listVerdicts,

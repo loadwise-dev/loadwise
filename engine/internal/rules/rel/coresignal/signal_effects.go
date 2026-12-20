@@ -4,19 +4,20 @@ package coresignal
 import (
 	"math"
 	"slices"
+	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreboundary"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintpath"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Signal effects that silently stop reacting or never settle: an async effect whose reactive reads come after its
@@ -681,6 +682,15 @@ func checkSelfTriggeringEffect(current *effect, context *rule.Context, file stri
 
 var frameworkMarkers = jsre.MustCompile(`solid-js|@angular\/core|vue|#imports|#app|watch(?:Post|Sync)?Effect|\$effect`, "")
 
+func hasEffectFrameworkMarker(text string) bool {
+	for _, marker := range []string{"solid-js", "@angular/core", "vue", "#imports", "#app", "watch", "$effect"} {
+		if strings.Contains(text, marker) {
+			return frameworkMarkers.Test(text)
+		}
+	}
+	return false
+}
+
 func reassignedFunctions(sourceFile *ast.SourceFile, typeChecker *checker.Checker) map[*ast.Node]bool {
 	reassigned := make(map[*ast.Node]bool)
 	tsx.ForEachDescendant(sourceFile.AsNode(), func(node *ast.Node) {
@@ -695,7 +705,7 @@ func reassignedFunctions(sourceFile *ast.SourceFile, typeChecker *checker.Checke
 }
 
 func CheckSignalEffects(context *rule.Context, file string) []*rule.Finding {
-	if !frameworkMarkers.Test(context.File.Text()) {
+	if !hasEffectFrameworkMarker(context.File.Text()) {
 		return nil
 	}
 	runes := coreboundary.IsRuneFile(file)

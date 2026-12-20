@@ -5,17 +5,17 @@
 package exposureprototype
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/request"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secexposure"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/request"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // PasswordResponseNamespace is the `import * as` namespace of password-response.ts (its `checks` export). The brief

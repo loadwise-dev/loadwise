@@ -1,0 +1,398 @@
+package jsre
+
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// prefilter is a necessary condition for a match: every match of the pattern contains one of the literals, so a text
+// that contains none of them has no match and the regexp2 engine need not run. With the i flag the literals are lower
+// case and are compared ASCII-case-insensitively; because the regexp2 engine folds a few non-ASCII letters onto
+// ASCII ones (see the package comment), a literal with letters is then only trusted on ASCII text.
+type prefilter struct {
+	literals   []string
+	ignoreCase bool
+	hasLetters bool
+	// exact: the pattern is that one literal and nothing else, so containing it is the match.
+	exact bool
+}
+
+// minimumPrefilterLength keeps out literals that almost every text contains.
+const minimumPrefilterLength = 2
+
+// newPrefilter derives the literals from the pattern source; nil when the pattern has no usable set.
+func newPrefilter(pattern string, flags string) *prefilter {
+	if strings.Contains(flags, "v") {
+		return nil
+	}
+	parser := &literalParser{pattern: pattern}
+	result, ok := parser.alternation()
+	if !ok || parser.position != len(pattern) || result.literals == nil {
+		return nil
+	}
+	ignoreCase := strings.Contains(flags, "i")
+	filter := &prefilter{ignoreCase: ignoreCase, exact: result.exact}
+	for _, literal := range result.literals {
+		// The regexp2 engine reads invalid UTF-8 in the text as U+FFFD, which a byte search would not find.
+		if len(literal) < minimumPrefilterLength || strings.ContainsRune(literal, utf8.RuneError) {
+			return nil
+		}
+		if ignoreCase {
+			if !isASCII(literal) {
+				return nil
+			}
+			literal = strings.ToLower(literal)
+		}
+		if hasASCIILetter(literal) {
+			filter.hasLetters = true
+		}
+		filter.literals = append(filter.literals, literal)
+	}
+	if filter.exact && (len(filter.literals) != 1 || !isASCII(filter.literals[0])) {
+		filter.exact = false
+	}
+	return filter
+}
+
+// verdict says whether the text can match: false means it cannot. decided is true when the answer is the match
+// itself (an exact literal pattern).
+func (f *prefilter) verdict(text string) (possible bool, decided bool) {
+	if f.ignoreCase && f.hasLetters && !isASCII(text) {
+		return true, false
+	}
+	for _, literal := range f.literals {
+		if f.ignoreCase && containsFoldASCII(text, literal) || !f.ignoreCase && strings.Contains(text, literal) {
+			return true, f.exact
+		}
+	}
+	return false, true
+}
+
+func isASCII(text string) bool {
+	for index := 0; index < len(text); index++ {
+		if text[index] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func hasASCIILetter(text string) bool {
+	for index := 0; index < len(text); index++ {
+		if lowerASCII(text[index]) >= 'a' && lowerASCII(text[index]) <= 'z' {
+			return true
+		}
+	}
+	return false
+}
+
+func lowerASCII(character byte) byte {
+	if character >= 'A' && character <= 'Z' {
+		return character + ('a' - 'A')
+	}
+	return character
+}
+
+// containsFoldASCII reports whether text contains literal (lower case) ignoring ASCII case.
+func containsFoldASCII(text string, literal string) bool {
+	first := literal[0]
+	upperFirst := first
+	if first >= 'a' && first <= 'z' {
+		upperFirst = first - ('a' - 'A')
+	}
+	for start := 0; start+len(literal) <= len(text); start++ {
+		if text[start] != first && text[start] != upperFirst {
+			continue
+		}
+		matched := true
+		for offset := 1; offset < len(literal); offset++ {
+			if lowerASCII(text[start+offset]) != literal[offset] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
+// literalSet is what a piece of a pattern guarantees: every match of the piece contains one of literals. A nil
+// literals guarantees nothing. exact marks a piece that is a single literal run with nothing else.
+type literalSet struct {
+	literals []string
+	exact    bool
+}
+
+func (s literalSet) shortest() int {
+	shortest := -1
+	for _, literal := range s.literals {
+		if shortest < 0 || len(literal) < shortest {
+			shortest = len(literal)
+		}
+	}
+	return shortest
+}
+
+// literalParser walks a JavaScript pattern. Whatever it does not understand it treats as an atom that guarantees
+// nothing, consuming at least as much as JavaScript would, so the derived literals are always required; a structure
+// it cannot follow (an unknown group) makes the parse fail.
+type literalParser struct {
+	pattern  string
+	position int
+}
+
+func (p *literalParser) more() bool { return p.position < len(p.pattern) }
+
+func (p *literalParser) peek() byte { return p.pattern[p.position] }
+
+// alternation is `branch (| branch)*`, up to an unmatched `)` or the end.
+func (p *literalParser) alternation() (literalSet, bool) {
+	var union []string
+	guaranteed := true
+	branches := 0
+	exact := false
+	for {
+		branch, ok := p.sequence()
+		if !ok {
+			return literalSet{}, false
+		}
+		branches++
+		exact = branch.exact
+		if branch.literals == nil {
+			guaranteed = false
+		}
+		union = append(union, branch.literals...)
+		if !p.more() || p.peek() != '|' {
+			break
+		}
+		p.position++
+	}
+	if !guaranteed {
+		return literalSet{}, true
+	}
+	return literalSet{literals: union, exact: exact && branches == 1}, true
+}
+
+// sequence is a concatenation of quantified atoms; its guarantee is the factor with the longest shortest literal.
+func (p *literalParser) sequence() (literalSet, bool) {
+	var best literalSet
+	var run []byte
+	atoms := 0
+	onlyRun := true
+	consider := func(candidate literalSet) {
+		if candidate.literals != nil && candidate.shortest() > best.shortest() {
+			best = candidate
+		}
+	}
+	flush := func() {
+		if len(run) > 0 {
+			consider(literalSet{literals: []string{string(run)}})
+		}
+		run = nil
+	}
+	for p.more() && p.peek() != '|' && p.peek() != ')' {
+		atoms++
+		literal, group, isLiteral, ok := p.atom()
+		if !ok {
+			return literalSet{}, false
+		}
+		minimum, quantified, ok := p.quantifier()
+		if !ok {
+			return literalSet{}, false
+		}
+		if quantified {
+			onlyRun = false
+		}
+		switch {
+		case isLiteral && !quantified:
+			run = append(run, literal...)
+		case isLiteral:
+			// The quantifier repeats only this character, so the run ends before it.
+			flush()
+		default:
+			onlyRun = false
+			flush()
+			if minimum > 0 && group.literals != nil {
+				consider(group)
+			}
+		}
+	}
+	exact := onlyRun && atoms > 0 && best.literals == nil && len(run) > 0
+	flush()
+	best.exact = exact
+	return best, true
+}
+
+// atom reads one atom. A literal character comes back as its UTF-8 bytes; a group comes back with its guarantee;
+// anything else guarantees nothing.
+func (p *literalParser) atom() (literal string, group literalSet, isLiteral bool, ok bool) {
+	character := p.peek()
+	switch character {
+	case '\\':
+		return p.escape()
+	case '[':
+		return "", literalSet{}, false, p.skipClass()
+	case '(':
+		group, ok := p.group()
+		return "", group, false, ok
+	case '.', '^', '$':
+		p.position++
+		return "", literalSet{}, false, true
+	case '*', '+', '?', '{', '}', ']':
+		// A quantifier with nothing to repeat, or a brace JavaScript reads as a literal: guarantee nothing.
+		p.position++
+		return "", literalSet{}, false, true
+	}
+	_, size := utf8.DecodeRuneInString(p.pattern[p.position:])
+	literal = p.pattern[p.position : p.position+size]
+	p.position += size
+	return literal, literalSet{}, true, true
+}
+
+// escape reads `\x`: an escaped ASCII punctuation character is that character; every other escape guarantees nothing
+// and consumes its payload.
+func (p *literalParser) escape() (string, literalSet, bool, bool) {
+	p.position++
+	if !p.more() {
+		return "", literalSet{}, false, false
+	}
+	character := p.peek()
+	p.position++
+	switch {
+	case strings.IndexByte(`^$\.*+?()[]{}|/-,:;=!<>#&~@%'"`+"`", character) >= 0:
+		return string(character), literalSet{}, true, true
+	case character >= '0' && character <= '9':
+		for p.more() && p.peek() >= '0' && p.peek() <= '9' {
+			p.position++
+		}
+	case character == 'x':
+		p.skipHex(2)
+	case character == 'u':
+		if p.more() && p.peek() == '{' {
+			p.skipPast('}')
+		} else {
+			p.skipHex(4)
+		}
+	case character == 'c':
+		if p.more() {
+			p.position++
+		}
+	case character == 'p' || character == 'P':
+		if p.more() && p.peek() == '{' {
+			p.skipPast('}')
+		}
+	case character == 'k':
+		if p.more() && p.peek() == '<' {
+			p.skipPast('>')
+		}
+	case character >= utf8.RuneSelf:
+		_, size := utf8.DecodeRuneInString(p.pattern[p.position-1:])
+		p.position += size - 1
+	}
+	return "", literalSet{}, false, true
+}
+
+func (p *literalParser) skipHex(count int) {
+	for range count {
+		if !p.more() || !strings.ContainsRune("0123456789abcdefABCDEF", rune(p.peek())) {
+			return
+		}
+		p.position++
+	}
+}
+
+func (p *literalParser) skipPast(end byte) {
+	if index := strings.IndexByte(p.pattern[p.position:], end); index >= 0 {
+		p.position += index + 1
+	}
+}
+
+// skipClass skips `[...]`. In JavaScript the first `]` closes the class, even right after `[` or `[^`.
+func (p *literalParser) skipClass() bool {
+	p.position++
+	for p.more() {
+		switch p.peek() {
+		case '\\':
+			p.position += 2
+			continue
+		case ']':
+			p.position++
+			return true
+		}
+		p.position++
+	}
+	return false
+}
+
+// group reads `(...)`: a capturing or non-capturing group keeps its guarantee, a lookaround guarantees nothing about
+// the match, any other `(?` form (modifiers such as `(?i:`) fails the parse.
+func (p *literalParser) group() (literalSet, bool) {
+	p.position++
+	lookaround := false
+	rest := p.pattern[p.position:]
+	switch {
+	case strings.HasPrefix(rest, "?:"):
+		p.position += 2
+	case strings.HasPrefix(rest, "?=") || strings.HasPrefix(rest, "?!"):
+		p.position += 2
+		lookaround = true
+	case strings.HasPrefix(rest, "?<=") || strings.HasPrefix(rest, "?<!"):
+		p.position += 3
+		lookaround = true
+	case strings.HasPrefix(rest, "?<"):
+		end := strings.IndexByte(rest, '>')
+		if end < 0 {
+			return literalSet{}, false
+		}
+		p.position += end + 1
+	case strings.HasPrefix(rest, "?"):
+		return literalSet{}, false
+	}
+	inner, ok := p.alternation()
+	if !ok || !p.more() || p.peek() != ')' {
+		return literalSet{}, false
+	}
+	p.position++
+	if lookaround {
+		return literalSet{}, true
+	}
+	inner.exact = false
+	return inner, true
+}
+
+// quantifier reads an optional quantifier and its lazy `?`; minimum is how often the atom must occur.
+func (p *literalParser) quantifier() (minimum int, quantified bool, ok bool) {
+	if !p.more() {
+		return 1, false, true
+	}
+	switch p.peek() {
+	case '*', '?':
+		minimum = 0
+	case '+':
+		minimum = 1
+	case '{':
+		end := strings.IndexByte(p.pattern[p.position:], '}')
+		if end < 0 {
+			return 1, false, true
+		}
+		body := p.pattern[p.position+1 : p.position+end]
+		low, _, _ := strings.Cut(body, ",")
+		count, err := strconv.Atoi(low)
+		if err != nil || low == "" || strings.Trim(body, "0123456789,") != "" || strings.Count(body, ",") > 1 {
+			// Not a quantifier: JavaScript reads the brace as a literal, which the next atom guarantees nothing about.
+			return 1, false, true
+		}
+		p.position += end
+		minimum = count
+	default:
+		return 1, false, true
+	}
+	p.position++
+	if p.more() && p.peek() == '?' {
+		p.position++
+	}
+	return minimum, true, true
+}

@@ -2,23 +2,23 @@
 package architecture
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/module"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/module"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var sourceExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
@@ -72,10 +72,10 @@ var packageGraphCaches = rule.NewKey[*rule.Memo[string, *packageImportGraph]]("a
 
 // `relativeFile` is the path the scan reports, so removing its segments leaves the scan root.
 func scanRootOf(fileName string, relativeFile string) string {
-	root := nativeResolve(fileName)
-	for _, segment := range strings.Split(system.NormalizeSlashes(relativeFile), "/") {
+	root := tspath.ResolvePath(fileName)
+	for segment := range strings.SplitSeq(system.NormalizeSlashes(relativeFile), "/") {
 		if segment != "" {
-			root = filepath.Dir(root)
+			root = tspath.GetDirectoryPath(root)
 		}
 	}
 	return root
@@ -84,12 +84,12 @@ func scanRootOf(fileName string, relativeFile string) string {
 // The climb stops at the scan root: a package.json above the project, such as a stray one in the
 // home folder, would otherwise make the graph below read every file under it.
 func findPackageRoot(fileSystem vfs.FS, fileName string, scanRoot string) string {
-	current := filepath.Dir(nativeResolve(fileName))
+	current := tspath.GetDirectoryPath(tspath.ResolvePath(fileName))
 	for current != scanRoot && strings.HasPrefix(current, scanRoot) {
-		if fileSystem.FileExists(fileSystemPath(filepath.Join(current, "package.json"))) {
+		if fileSystem.FileExists(fileSystemPath(tspath.CombinePaths(current, "package.json"))) {
 			return current
 		}
-		current = filepath.Dir(current)
+		current = tspath.GetDirectoryPath(current)
 	}
 	return scanRoot
 }
@@ -113,14 +113,14 @@ func scanPackageDir(fileSystem vfs.FS, directory string, root string, stack *[]s
 			continue
 		}
 		if !skippedDirectories[name] {
-			*stack = append(*stack, filepath.Join(directory, name))
+			*stack = append(*stack, tspath.CombinePaths(directory, name))
 		}
 	}
 	for _, name := range entries.Files {
 		if _, linked := entries.Symlinks[name]; linked || !isSourceFile(name) {
 			continue
 		}
-		fullPath := filepath.Join(directory, name)
+		fullPath := tspath.CombinePaths(directory, name)
 		relative := system.NormalizeSlashes(system.RelativePosix(root, fullPath))
 		if sharedmisc.TestPathKindInProject(fileSystem, fullPath, func(file string) string { return relative }) == sharedmisc.TestPathNone {
 			*files = append(*files, fullPath)
@@ -166,7 +166,7 @@ func resolveRelativeImport(fromFile string, specifier string, knownFiles map[str
 	if !strings.HasPrefix(specifier, ".") {
 		return "", false
 	}
-	base := nativeResolve(filepath.Dir(fromFile), specifier)
+	base := tspath.ResolvePath(tspath.GetDirectoryPath(fromFile), specifier)
 	for _, suffix := range resolutionSuffixes() {
 		candidate := system.FileKey(base + suffix)
 		if knownFiles[candidate] {
@@ -202,7 +202,7 @@ type aliasResolver struct {
 
 // loadAliasCompilerOptions returns nil when the TS returns undefined.
 func loadAliasCompilerOptions(fileSystem vfs.FS, root string) *aliasResolver {
-	configPath := filepath.Join(root, "tsconfig.json")
+	configPath := tspath.CombinePaths(root, "tsconfig.json")
 	if !fileSystem.FileExists(fileSystemPath(configPath)) {
 		return nil
 	}
@@ -217,8 +217,8 @@ func loadAliasCompilerOptions(fileSystem vfs.FS, root string) *aliasResolver {
 	}
 	host := moduleResolutionHost{fileSystem: fileSystem, currentDirectory: tspath.NormalizePath(root)}
 	parsed := tsoptions.ParseJsonConfigFileContent(config, host, tspath.NormalizePath(root), nil, "", nil, nil, nil)
-	options := parsed.CompilerOptions()
-	if options.Paths == nil && options.BaseUrl == "" {
+	options := maintinputs.ResolverOptions(parsed.CompilerOptions())
+	if options.Paths == nil {
 		return nil
 	}
 	return &aliasResolver{resolver: module.NewResolver(host, options, "", "")}

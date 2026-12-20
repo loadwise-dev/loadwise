@@ -1,108 +1,66 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <title>t</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1; maximum-scale=1.5" />
-  </head>
-  <body>
-    <div aria-hidden="true"><button>Go</button><a href="/inside">inside</a></div>
-    <form id="f1">
-      <button onclick="go()">Send</button><button onclick="go()" disabled>Off</button
-      ><button type="button" onclick="go()">Ok</button>
-    </form>
-    <button onclick="go()" form="f1" id="submit-btn">Ext</button>
-    <form formgroup="x"><button onclick="go()" id="submit-button">Group</button></form>
-    <table>
-      <caption>
-        Prices
-      </caption>
-      <tr>
-        <td>a</td>
-        <td>b</td>
-      </tr>
-      <tr>
-        <td>c</td>
-        <td>d</td>
-      </tr>
-    </table>
-    <table aria-label="  ">
-      <tr>
-        <td>a</td>
-        <td>b</td>
-      </tr>
-      <tr>
-        <td>c</td>
-        <td>d</td>
-      </tr>
-    </table>
-    <table aria-label="&nbsp;">
-      <tr>
-        <td>a</td>
-        <td>b</td>
-      </tr>
-      <tr>
-        <td>c</td>
-        <td>d</td>
-      </tr>
-    </table>
-    <table aria-label="Named">
-      <thead>
-        <tr>
-          <td>a</td>
-          <td>b</td>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>c</td>
-          <td>d</td>
-        </tr>
-      </tbody>
-    </table>
-    <div aria-foo="1" aria-labelledbyy="x" role="bogus" aria-hidden="false"></div>
-    <div role="button navigation"></div>
-    <div role="Buton"></div>
-    <div role="  "></div>
-    <a href="/x">Click here!</a>
-    <a href="/x"> Read More? </a>
-    <a href="/x">Learn more</a>
-    <a href="/x" aria-label="Pricing">here</a>
-    <a href="/x" hidden>here</a>
-    <a name="x">here</a>
-    <input type="email" name="contact" />
-    <input type="text" name="first_name" />
-    <input type="text" id="lastName" />
-    <input type="text" name="cc-number" />
-    <input type="text" id="emailControl" formcontrolname="email" />
-    <input type="text" name="email" value="a@b.c" />
-    <input type="text" name="email" autocomplete="off" />
-    <input type="tel" disabled />
-    <input type="email" name="to" id="recipient" />
-    <input type="text" id="x1" />
-    <label for="x2">L</label><input type="text" id="x2" />
-    <input type="text" placeholder="Name" id="x3" />
-    <input type="text" aria-label=" " id="x4" />
-    <select id="s1"></select>
-    <textarea></textarea>
-    <input type="file" hidden />
-    <input type="checkbox" id="c1" style="display:none" />
-    <div tabindex="3">a</div>
-    <div tabindex=" +2 ">b</div>
-    <div tabindex="0">c</div>
-    <div tabindex="-1">d</div>
-    <div tabindex="05">e</div>
-    <iframe src="x"></iframe>
-    <iframe src="x" title="T"></iframe>
-    <iframe src="x" hidden></iframe>
-    <iframe src="x" aria-hidden="true"></iframe>
-    <noscript><iframe src="x" style="display:none"></iframe></noscript>
-    <img src="a.png" />
-    <img src="a.png" alt="" />
-    <img src="a.png" title="t" />
-    <img src="a.png" role="presentation" />
-    <input type="image" src="a.png" />
-    <input type="image" src="a.png" alt=" " />
-    <area href="/x" shape="rect" />
-    <map name="m"><area href="/y" /></map>
-  </body>
+<head><title>t</title><meta name="viewport" content="width=device-width, initial-scale=1; maximum-scale=1.5"></head>
+<body>
+<div aria-hidden="true"><button>Go</button><a href="/inside">inside</a></div>
+<form id="f1"><button onclick="go()">Send</button><button onclick="go()" disabled>Off</button><button type="button" onclick="go()">Ok</button></form>
+<button onclick="go()" form="f1" id="submit-btn">Ext</button>
+<form formgroup="x"><button onclick="go()" id="submit-button">Group</button></form>
+<table>
+<caption>Prices</caption>
+<tr><td>a</td><td>b</td></tr>
+<tr><td>c</td><td>d</td></tr>
+</table>
+<table aria-label="  ">
+<tr><td>a</td><td>b</td></tr>
+<tr><td>c</td><td>d</td></tr>
+</table>
+<table aria-label="&nbsp;"><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>
+<table aria-label="Named"><thead><tr><td>a</td><td>b</td></tr></thead><tbody><tr><td>c</td><td>d</td></tr></tbody></table>
+<div aria-foo="1" aria-labelledbyy="x" role="bogus" aria-hidden="false"></div>
+<div role="button navigation"></div>
+<div role="Buton"></div>
+<div role="  "></div>
+<a href="/x">Click here!</a>
+<a href="/x">  Read   More?  </a>
+<a href="/x">Learn more</a>
+<a href="/x" aria-label="Pricing">here</a>
+<a href="/x" hidden>here</a>
+<a name="x">here</a>
+<input type="email" name="contact">
+<input type="text" name="first_name">
+<input type="text" id="lastName">
+<input type="text" name="cc-number">
+<input type="text" id="emailControl" formcontrolname="email">
+<input type="text" name="email" value="a@b.c">
+<input type="text" name="email" autocomplete="off">
+<input type="tel" disabled>
+<input type="email" name="to" id="recipient">
+<input type="text" id="x1">
+<label for="x2">L</label><input type="text" id="x2">
+<input type="text" placeholder="Name" id="x3">
+<input type="text" aria-label=" " id="x4">
+<select id="s1"></select>
+<textarea></textarea>
+<input type="file" hidden>
+<input type="checkbox" id="c1" style="display:none">
+<div tabindex="3">a</div>
+<div tabindex=" +2 ">b</div>
+<div tabindex="0">c</div>
+<div tabindex="-1">d</div>
+<div tabindex="05">e</div>
+<iframe src="x"></iframe>
+<iframe src="x" title="T"></iframe>
+<iframe src="x" hidden></iframe>
+<iframe src="x" aria-hidden="true"></iframe>
+<noscript><iframe src="x" style="display:none"></iframe></noscript>
+<img src="a.png">
+<img src="a.png" alt="">
+<img src="a.png" title="t">
+<img src="a.png" role="presentation">
+<input type="image" src="a.png">
+<input type="image" src="a.png" alt=" ">
+<area href="/x" shape="rect">
+<map name="m"><area href="/y"></map>
+</body>
 </html>

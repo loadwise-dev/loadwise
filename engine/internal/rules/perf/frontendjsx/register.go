@@ -1,8 +1,8 @@
 package frontendjsx
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 const unitID = "R-perf-frontend-jsx"

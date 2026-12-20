@@ -1,7 +1,7 @@
 // Port of lib/performance/types/otlp-trace.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // OtlpRecord is a JSON object as read from an OTLP export, before any member is validated.
 type OtlpRecord = *jskit.Map[string, any]

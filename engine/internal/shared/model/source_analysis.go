@@ -1,7 +1,7 @@
 // Port of lib/maintainability/types/source-analysis.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 // DiskFacts is a file's size on disk and whether it was UTF-16, which later steps need to treat it as the disk does.
 type DiskFacts struct {

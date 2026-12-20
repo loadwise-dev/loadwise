@@ -5,17 +5,17 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	sharedcoreresource "github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	sharedcoreresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // The compiler only reports comparison mistakes in JavaScript when checking is switched on for the file.
@@ -788,10 +788,13 @@ var fixtureFolder = jsre.MustCompile(`(?:^|\/)(?:__fixtures__|fixtures?)\/`, "i"
 
 // CheckSuspiciousLogic is checkSuspiciousLogic; sourceFile, the compiler options and the checker come from context.
 func CheckSuspiciousLogic(context *rule.Context, file string) []*rule.Finding {
+	return checkSuspiciousLogic(context, file, context.Program.Options)
+}
+
+func checkSuspiciousLogic(context *rule.Context, file string, options *core.CompilerOptions) []*rule.Finding {
 	if sharedcoreresource.IsIgnoredSource(context.FS(), context.File, file) {
 		return []*rule.Finding{}
 	}
-	options := context.Program.Options
 	detectors := []func(node *ast.Node) *hit{
 		assignmentInCondition,
 		func(node *ast.Node) *hit { return loopIndexPastLength(context, node) },

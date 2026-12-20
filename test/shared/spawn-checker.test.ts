@@ -13,6 +13,7 @@ import {
   trackCheckerChild,
   timeoutMessage,
 } from '../../lib/shared/reporting/spawn-checker.js';
+import path from 'node:path';
 import { until } from '../editor/lsp-client.js';
 import { tempProject } from './temp-project.js';
 import {
@@ -216,6 +217,79 @@ test('aborting spawnChecker stops the child and settles once with exit code 2', 
   assert.equal(settlements, 1);
   const alreadyAborted = await spawnChecker(['maint', '.'], process.cwd(), undefined, undefined, AbortSignal.abort());
   assert.match(alreadyAborted.stderr, /aborted/);
+});
+
+test('a same-cwd listing is sent only after the child ready signal on an existing IPC channel', async (context) => {
+  const { EventEmitter } = await import('node:events');
+  const sent: unknown[] = [];
+  const child = Object.assign(new EventEmitter(), {
+    pid: 1,
+    exitCode: null,
+    signalCode: null,
+    connected: true,
+    kill: () => true,
+    send: (message: unknown) => {
+      sent.push(message);
+      return true;
+    },
+    stdout: Object.assign(new EventEmitter(), {
+      setEncoding() {
+        return this;
+      },
+    }),
+    stderr: Object.assign(new EventEmitter(), {
+      setEncoding() {
+        return this;
+      },
+    }),
+  });
+  const launch = context.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  const listing = { directory: path.resolve(process.cwd()), stdout: '? untracked.ts\0' };
+  try {
+    const running = spawnChecker(['maint', '.'], process.cwd(), undefined, undefined, undefined, listing);
+    assert.equal(launch.mock.calls[0].arguments[2]?.stdio?.[3], 'ipc');
+    assert.equal(launch.mock.calls[0].arguments[2]?.env?.LOADWISE_INTERNAL_WORKING_TREE_HANDOFF, '1');
+    child.emit('message', { kind: 'loadwise:working-tree-ready' });
+    child.emit('close', 0, null);
+    await running;
+    assert.deepEqual(sent, [{ kind: 'loadwise:working-tree-listing', ...listing }]);
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('JSON children without a listing still run without an IPC channel', async (context) => {
+  const { EventEmitter } = await import('node:events');
+  const child = Object.assign(new EventEmitter(), {
+    pid: 1,
+    exitCode: null,
+    signalCode: null,
+    kill: () => true,
+    stdout: Object.assign(new EventEmitter(), {
+      setEncoding() {
+        return this;
+      },
+    }),
+    stderr: Object.assign(new EventEmitter(), {
+      setEncoding() {
+        return this;
+      },
+    }),
+  });
+  const launch = context.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  try {
+    const running = spawnChecker(['maint', '--json', '.'], process.cwd());
+    assert.equal(launch.mock.calls[0].arguments[2]?.stdio?.[3], 'ignore');
+    assert.equal(launch.mock.calls[0].arguments[2]?.env?.LOADWISE_INTERNAL_WORKING_TREE_HANDOFF, undefined);
+    child.emit('close', 0, null);
+    await running;
+  } finally {
+    launch.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('every child gets the machine-derived heap, a cap rather than a share', () => {

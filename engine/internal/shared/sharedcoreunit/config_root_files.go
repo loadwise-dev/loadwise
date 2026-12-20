@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // escapeLineBreak: the note is one line, so a break in either path is shown as an escape; `terminalSafe` alone keeps

@@ -3,8 +3,8 @@ package frontendseo
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func TestPageRoutePath(t *testing.T) {

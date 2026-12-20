@@ -4,11 +4,22 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestJSONSourceGuard(t *testing.T) {
+	for _, text := range []string{
+		"", "JSON.parse(value)", "notJSON.parse", "JSON.parser", "json.parse", "response.json()",
+		"response.json( )", "req.body", "req.bodyText", "éJSON.parse", "\xff.body", ".json(\xff)",
+	} {
+		if got, want := hasJSONSource(text), jsonSourcePattern.Test(text); got != want {
+			t.Errorf("hasJSONSource(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
 
 func parseJSONSource(source string) *ast.SourceFile {
 	const filename = "/src/json.ts"

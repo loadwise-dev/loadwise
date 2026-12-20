@@ -1,7 +1,7 @@
 // Port of lib/performance/types/query-site.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // A read query recognised in source, with the filters and ordering the index rules compare against a table model.
 // Kinds: eq, in, range, null (IS NULL), other (cannot narrow by itself), pattern, expression.

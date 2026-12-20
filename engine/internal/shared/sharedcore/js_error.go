@@ -1,6 +1,6 @@
 package sharedcore
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 // jsError is an `Error` the TypeScript throws. It travels as a panic, as a throw in a rule does (see the playbook),
 // and `caught` is the `catch` of the functions that catch.

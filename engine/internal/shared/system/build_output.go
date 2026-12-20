@@ -4,7 +4,7 @@ package system
 import (
 	pathpkg "path"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Folder names that hold generated output, vendored dependencies or coverage, but only where a build puts them: at

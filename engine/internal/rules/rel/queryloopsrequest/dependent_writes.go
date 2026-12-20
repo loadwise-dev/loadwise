@@ -4,15 +4,15 @@ package queryloopsrequest
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/ormpool"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/ormpool"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // A value of a created row that points at an earlier creation, and the relation field when it is a connect.

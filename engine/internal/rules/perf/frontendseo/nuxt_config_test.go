@@ -3,8 +3,8 @@ package frontendseo
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 func TestNuxtTomlValues(t *testing.T) {
@@ -45,6 +45,14 @@ func TestNuxtTomlMultiline(t *testing.T) {
 	}
 }
 
+func TestInvalidNuxtYAML(t *testing.T) {
+	for _, text := range []string{"ssr: [", "ssr: true\nssr: false", "- ssr: true", "cycle: &self {value: *self}", "cycle: &self [*self]"} {
+		if parsed := parseConfigObject("/project/nuxt.config.yaml", text); parsed != nil {
+			t.Errorf("accepted invalid Nuxt config %q", text)
+		}
+	}
+}
+
 func TestNuxtConfigLayers(t *testing.T) {
 	for _, test := range []struct {
 		ext, text string
@@ -56,6 +64,8 @@ func TestNuxtConfigLayers(t *testing.T) {
 		{"jsonc", "{\n// comment\n\"ssr\":false,}", ast.KindFalseKeyword, false},
 		{"json5", `{ssr:true, $production:{ssr:false}}`, ast.KindFalseKeyword, false},
 		{"toml", "ssr = false", ast.KindFalseKeyword, false},
+		{"yaml", "ssr: true\nsettings: &options {ssr: false}\n$production: *options", ast.KindFalseKeyword, false},
+		{"yml", "modules: [one, {two: 2}]\nssr: false", ast.KindFalseKeyword, false},
 		{"toml", "numbers = [1e900]\nssr = false", ast.KindFalseKeyword, false},
 		{"cjs", `module.exports={ssr:true}; module.exports.ssr=false; exports.default={ssr:true}`, ast.KindFalseKeyword, false},
 		{"cjs", `module.exports={ssr:true}; module.exports.ssr=false; module.exports[key]=value`, ast.KindUnknown, true},

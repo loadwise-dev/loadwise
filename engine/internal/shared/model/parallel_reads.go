@@ -1,7 +1,7 @@
 // Port of lib/performance/types/parallel-reads.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // ParallelReadGroup is one `parallelReads` policy group: a module and the named exports of it that may be started
 // together.

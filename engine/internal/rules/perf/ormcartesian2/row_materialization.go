@@ -2,20 +2,20 @@
 package ormcartesian2
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormtypeorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/ormresolverslibrary"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/ormresolverssql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schemadrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverssql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schemadrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func init() {

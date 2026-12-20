@@ -162,6 +162,7 @@ function stripsPathPrefix(pattern: string) {
   return members.has('\\s') || ['\\t', '\\r', '\\n'].every((member) => members.has(member));
 }
 const dependencyPath = /[\\/]node_modules[\\/]/;
+const maxPathHelperDepth = 4;
 
 function stripsLeadingSlashes(node: Expression) {
   const call = strip(node);
@@ -173,17 +174,23 @@ function stripsLeadingSlashes(node: Expression) {
   return pattern !== undefined && ts.isRegularExpressionLiteral(pattern) && stripsPathPrefix(pattern.text);
 }
 
-// A fixed path segment or a slash followed by a path with all leading separators removed.
-function startsWithFixedPath(node: Expression, context: SecurityRuleContext): boolean {
+// A fixed path segment or a slash followed by a path with all leading separators removed. A value that
+// begins with a call to a fixed-path helper (`${environmentPath(env)}/runs`) starts with that helper's path.
+function startsWithFixedPath(node: Expression, context: SecurityRuleContext, depth = 0): boolean {
   const value = strip(node);
   if (ts.isStringLiteralLike(value)) return fixesUrlHost(value.text);
   if (ts.isTemplateExpression(value)) {
-    return fixesUrlHost(value.head.text) || startsWithFixedConstant(value, context);
+    return (
+      fixesUrlHost(value.head.text) ||
+      startsWithFixedConstant(value, context) ||
+      (value.head.text === '' && isFixedPathHelperCall(value.templateSpans[0].expression, context, depth + 1))
+    );
   }
+  if (ts.isCallExpression(value)) return isFixedPathHelperCall(value, context, depth + 1);
   if (!ts.isBinaryExpression(value) || value.operatorToken.kind !== ts.SyntaxKind.PlusToken) return false;
   const left = strip(value.left);
   const isBareSlash = ts.isStringLiteralLike(left) && left.text === '/';
-  return startsWithFixedPath(left, context) || (isBareSlash && stripsLeadingSlashes(value.right));
+  return startsWithFixedPath(left, context, depth) || (isBareSlash && stripsLeadingSlashes(value.right));
 }
 
 // A literal base and the fixed text before the next substitution must reach a path, query or
@@ -224,17 +231,19 @@ function returnedExpressions(declaration: SignatureDeclaration): (Expression | u
   return found;
 }
 
-// `res.redirect(formatPath(next))`: a same-project helper whose every return is a fixed-prefix path
-// (one hop).
-function isFixedPathHelperCall(target: Expression, context: SecurityRuleContext) {
+// `res.redirect(formatPath(next))`: a same-project helper whose every return is a fixed-prefix path,
+// followed through at most `maxPathHelperDepth` nested helpers.
+function isFixedPathHelperCall(target: Expression, context: SecurityRuleContext, depth = 0) {
   const call = strip(target);
-  if (!ts.isCallExpression(call)) return false;
+  if (!ts.isCallExpression(call) || depth > maxPathHelperDepth) return false;
   const declaration = context.checker.getResolvedSignature(call)?.declaration;
   if (!declaration || !ts.isFunctionLike(declaration)) return false;
   const file = declaration.getSourceFile();
   if (file.isDeclarationFile || dependencyPath.test(file.fileName)) return false;
   const returned = returnedExpressions(declaration);
-  return returned.length > 0 && returned.every((expression) => expression && startsWithFixedPath(expression, context));
+  return (
+    returned.length > 0 && returned.every((expression) => expression && startsWithFixedPath(expression, context, depth))
+  );
 }
 
 function identifierSymbols(expression: Expression, checker: CheckerAdapter): Set<SymbolAdapter> {

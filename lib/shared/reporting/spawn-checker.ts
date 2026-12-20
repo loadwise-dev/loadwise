@@ -12,6 +12,12 @@ import type { ChildRun } from '../types/checker-run.js';
 import { isRecord } from '../system/is-record.js';
 import { pillarNames, titleList } from './checker-names.js';
 import { childBudgetEnvironment } from '../../performance/parallel/concurrency.js';
+import {
+  shareableWorkingTree,
+  workingTreeHandoffVariable,
+  workingTreeListingKind,
+  workingTreeReadyKind,
+} from '../system/git-inventory.js';
 
 const invalidInputCode = 2;
 const timeoutVariable = 'LOADWISE_CHECKER_TIMEOUT_MS';
@@ -166,6 +172,7 @@ export function spawnChecker(
   receiveFingerprint?: (fingerprint: string) => void,
   sourceWatch?: SourceWatch,
   signal?: AbortSignal,
+  workingTreeListing?: { directory: string; stdout: string },
 ): Promise<ChildRun> {
   return new Promise<ChildRun>((resolve) => {
     if (signal?.aborted) {
@@ -178,12 +185,14 @@ export function spawnChecker(
     const isPillarChild = pillarNames.includes(args[0]);
     const collect = isPillarChild && !args.includes('--json');
     const watching = sourceWatch && sourceWatchSpawn(sourceWatch);
+    const handoff = shareableWorkingTree(args[0], cwd, workingTreeListing);
+    const ipc = Boolean(collect || receiveFingerprint || watching || handoff);
     const detached = process.platform !== 'win32' && process.env[checkerGroupVariable] !== '1';
     const child = spawn(process.execPath, [...heapFlags, ...(watching?.execArgv ?? []), cliEntryPath, ...args], {
       cwd,
       detached,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe', collect || receiveFingerprint || watching ? 'ipc' : 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe', ipc ? 'ipc' : 'ignore'],
       env: childEnvironment({
         ...watching?.env,
         [checkerGroupVariable]: '1',
@@ -193,6 +202,7 @@ export function spawnChecker(
         // Only checker children carry the variable; a `check` run started here is a parent that reports notes.
         [collectFixSignals]: isPillarChild ? (collect ? '1' : '0') : undefined,
         [collectRulePackFingerprint]: receiveFingerprint ? '1' : '0',
+        [workingTreeHandoffVariable]: handoff ? '1' : undefined,
         // Checkers started side by side split the cores and memory their worker threads may use.
         ...childBudgetEnvironment(),
       }),
@@ -225,6 +235,24 @@ export function spawnChecker(
       if (fingerprint !== undefined) receiveFingerprint?.(fingerprint);
       if (isOutsideSourceSignal(message)) sourceWatch?.onOutsideSource();
       sourceWatch?.onMessage?.(message);
+      if (
+        handoff &&
+        workingTreeListing &&
+        isRecord(message) &&
+        message.kind === workingTreeReadyKind &&
+        child.connected
+      ) {
+        child.send(
+          {
+            kind: workingTreeListingKind,
+            directory: workingTreeListing.directory,
+            stdout: workingTreeListing.stdout,
+          },
+          undefined,
+          undefined,
+          () => undefined,
+        );
+      }
     });
     child.stdout?.setEncoding('utf8').on('data', (text: string) => {
       if (!stopReason && output.append(text)) stop(overflowMessage(args));

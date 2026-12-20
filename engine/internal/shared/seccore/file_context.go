@@ -5,14 +5,14 @@ import (
 	pathpkg "path"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	requestnodeshared "github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/callsyntax"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	requestnodeshared "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Fixtures, mocks, examples and stories hold sample values on purpose, so security findings there

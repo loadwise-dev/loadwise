@@ -2,20 +2,26 @@
 package queryloopsguard
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopstransaction"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"slices"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const queueLoopsRuleID = "queue-add-in-loop"
 
-var queuePackageType = rule.NewKey[func(*ast.Node, []string, []string) bool]("R-perf-query-loops-guard.queuePackageType")
+var (
+	queuePackageType     = rule.NewKey[func(*ast.Node, []string, []string) bool]("R-perf-query-loops-guard.queuePackageType")
+	queuePackagePresence = rule.NewKey[bool](unitID + ".queuePackagePresence")
+	queuePackages        = []string{"bullmq", "bull", "@types/bull"}
+)
 
 // What the addBulk fix may call on the collection a for-of walks: `.map` exists only on arrays, any
 // other iterable goes through Array.from, and a collection typed any or unknown gets no rewrite.
@@ -60,7 +66,23 @@ func isQueueAdd(call *ast.Node, context *model.PerformanceRuleContext) bool {
 	isPackageType := queuePackageType.InFile(context.Context, func() func(*ast.Node, []string, []string) bool {
 		return perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)
 	})
-	return isPackageType(tsx.Unreparse(callee.Expression()), []string{"bullmq", "bull", "@types/bull"}, []string{"Queue"})
+	return isPackageType(tsx.Unreparse(callee.Expression()), queuePackages, []string{"Queue"})
+}
+
+// Bull has no unresolved-client fallback in perfanalysis. A wrapper can only
+// match if this program includes a declaration from one of the queue packages.
+func programHasQueuePackage(program *rule.Program) bool {
+	if program == nil || program.TS == nil {
+		return true
+	}
+	return queuePackagePresence.InProgram(program, func() bool {
+		for _, source := range program.TS.SourceFiles() {
+			if name, ok := perfanalysis.PackageOf(source.AsNode()); ok && slices.Contains(queuePackages, name) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // Per declaration: the queue `add` call a project wrapper makes once per call, if any.
@@ -69,6 +91,9 @@ var wrappedAdds = rule.NewKey[map[*ast.Node]*ast.Node]("R-perf-query-loops-guard
 // A project function such as `private add(job) { return this.queue.add(job.name, job) }` that
 // enqueues one job.
 func wrappedQueueAdd(call *ast.Node, context *model.PerformanceRuleContext) *ast.Node {
+	if !programHasQueuePackage(context.Program) {
+		return nil
+	}
 	signature := context.Checker.GetResolvedSignature(call)
 	if signature == nil {
 		return nil

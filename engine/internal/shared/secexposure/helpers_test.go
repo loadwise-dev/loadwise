@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // Expected values come from running the TypeScript functions in Node.

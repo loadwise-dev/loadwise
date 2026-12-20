@@ -5,17 +5,17 @@ package coreautofocustemplate
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/a11y/coreautofocus"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/a11y/corerules"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const unitID = "R-a11y-core-autofocus-template"
@@ -118,8 +118,11 @@ func siblingTemplateUrls(fileSystem vfs.FS, directory string) siblingTemplates {
 	return siblingTemplates{stylesByTemplate: stylesByTemplate, incomplete: incomplete}
 }
 
-// resolveFile is path.resolve(file) for the absolute paths a scan hands over: slashes normalised, "." and ".." folded.
-func resolveFile(file string) string {
+// Direct template calls report relative names, but sibling lookup always requires an absolute path.
+func resolveFile(fileSystem vfs.FS, file string) string {
+	if !tspath.IsRootedDiskPath(file) {
+		file = tspath.CombinePaths(system.CurrentDirectory(fileSystem), file)
+	}
 	return tspath.NormalizePath(file)
 }
 
@@ -139,7 +142,7 @@ func isAngularTemplate(fileSystem vfs.FS, file string) bool {
 	if angularComponentTemplatePattern.Test(file) {
 		return true
 	}
-	resolved := resolveFile(file)
+	resolved := resolveFile(fileSystem, file)
 	return siblingTemplateUrls(fileSystem, tspath.GetDirectoryPath(resolved)).stylesByTemplate.Has(tspath.GetBaseFileName(resolved))
 }
 
@@ -301,7 +304,7 @@ func MarkupDocument(fileSystem vfs.FS, file string, text string, observers *temp
 		return ReadVueTemplate(file, text, &VueTemplateOptions{Observers: observers})
 	}
 	if extension == ".html" || extension == ".htm" {
-		sibling := siblingTemplateUrls(fileSystem, tspath.GetDirectoryPath(resolveFile(file)))
+		sibling := siblingTemplateUrls(fileSystem, tspath.GetDirectoryPath(resolveFile(fileSystem, file)))
 		styles, hasStyles := sibling.stylesByTemplate.Get(tspath.GetBaseFileName(file))
 		angular := hasStyles || angularComponentTemplatePattern.Test(file)
 		dialect := template.DialectHTML
@@ -473,7 +476,7 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 		return templateAnalysis{findings: WithReviewedReasons(text, corerules.CheckMarkupInFileSystem(fileSystem, &document))}
 	}
 	if jskit.ToLowerCase(extname(file)) == ".astro" {
-		astro := template.AstroDocument(file, text)
+		astro := template.AstroDocument(fileSystem, file, text)
 		if astro == nil {
 			return templateAnalysis{findings: []*rule.Finding{}, skipReason: "Astro compiler could not parse the static template"}
 		}
@@ -567,4 +570,13 @@ func ReadComponentBindings(file string, text string) (result ComponentBindings) 
 		}
 	}
 	return ComponentBindings{Bindings: bindings, Scripts: scripts}
+}
+
+// AnalyzeTemplateFile reuses a performance document unless Angular requires its own dialect.
+func AnalyzeTemplateFile(fileSystem vfs.FS, file, text string, parsed *template.MarkupDocument) ([]*rule.Finding, string) {
+	if parsed != nil && jskit.ToLowerCase(extname(file)) == ".html" && isAngularTemplate(fileSystem, file) {
+		parsed = nil
+	}
+	result := analyzeTemplateFile(fileSystem, file, text, parsed)
+	return result.findings, result.skipReason
 }

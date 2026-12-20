@@ -2,12 +2,12 @@
 package indexrules
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 )
 
 // jsUndefinedText is how a TypeScript template literal spells an undefined value.
@@ -55,11 +55,11 @@ func indexNameIn(sql string) string {
 	return name
 }
 
-func trigramFix(info *perfmisc.TableInfo, column string, orm model.SchemaOrm) perfmisc.IndexFixText {
+func trigramFix(currentDirectory string, info *perfmisc.TableInfo, column string, orm model.SchemaOrm) perfmisc.IndexFixText {
 	table := info.Table
 	sql := variantSql(info, column, stringPointer("trgm"), "gin", func(list string) string { return list + " gin_trgm_ops" })
 	name := indexNameIn(sql)
-	where := perfmisc.Place(table)
+	where := perfmisc.PlaceIn(currentDirectory, table)
 	var snippet *[2]string
 	switch orm {
 	case model.SchemaOrmPrisma:
@@ -133,7 +133,7 @@ func ReportPattern(site *model.QuerySite, info *perfmisc.TableInfo, condition mo
 			"case-sensitive, or match a lower-cased copy of the field that is indexed." +
 			perfmisc.SizeCaveat(info)
 	} else {
-		fix := trigramFix(info, condition.Column, site.Orm)
+		fix := trigramFix(context.Scan.CurrentDirectory, info, condition.Column, site.Orm)
 		suggestion = fix.Suggestion
 		alternative := ""
 		if site.Orm == model.SchemaOrmPrisma && !condition.Insensitive && condition.Operator == "contains" {
@@ -149,7 +149,7 @@ func ReportPattern(site *model.QuerySite, info *perfmisc.TableInfo, condition mo
 	}
 	contextualReason, _ := perfmisc.ContextFor(context.FS(), info, condition.Node)
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion)
-	setRelated(details, table)
+	setRelated(context.Scan.CurrentDirectory, details, table)
 	context.Report(condition.Node, "index-unusable-pattern", message, contextualReason, details)
 }
 
@@ -202,7 +202,7 @@ func expressionParts(info *perfmisc.TableInfo, column string, expression string)
 }
 
 // expressionFix: Suggestion is "" when undefined.
-func expressionFix(info *perfmisc.TableInfo, column string, expression string, orm model.SchemaOrm) perfmisc.IndexFixText {
+func expressionFix(currentDirectory string, info *perfmisc.TableInfo, column string, expression string, orm model.SchemaOrm) perfmisc.IndexFixText {
 	table := info.Table
 	parts := expressionParts(info, column, expression)
 	sql := variantSql(info, column, parts.Suffix, "", parts.SqlKey)
@@ -213,7 +213,7 @@ func expressionFix(info *perfmisc.TableInfo, column string, expression string, o
 	suggestion := "index('" + name + "').on(sql`" + parts.Template + "`)"
 	return perfmisc.IndexFixText{
 		Suggestion: suggestion,
-		Text: "Add `" + suggestion + "` to the indexes of table `" + table.Name + "` (" + perfmisc.Place(table) + "); " +
+		Text: "Add `" + suggestion + "` to the indexes of table `" + table.Name + "` (" + perfmisc.PlaceIn(currentDirectory, table) + "); " +
 			"on a live database build it with `" + sql + "`",
 	}
 }
@@ -227,7 +227,7 @@ func ReportExpression(site *model.QuerySite, info *perfmisc.TableInfo, condition
 		if perfmisc.HasPatternIndex(info, condition.Column) {
 			return
 		}
-		fix := trigramFix(info, condition.Column, site.Orm)
+		fix := trigramFix(context.Scan.CurrentDirectory, info, condition.Column, site.Orm)
 		suggestion = fix.Suggestion
 		message = "`mode: 'insensitive'` compiles to `ILIKE`, which a btree index on " + label + " cannot serve. " + fix.Text + " " +
 			"(requires `pg_trgm`), or store the value lower-cased and match it with `equals`."
@@ -236,7 +236,7 @@ func ReportExpression(site *model.QuerySite, info *perfmisc.TableInfo, condition
 		if expression == "" || perfmisc.HasExpressionIndex(info, probeOf(condition)) {
 			return
 		}
-		fix := expressionFix(info, condition.Column, expression, site.Orm)
+		fix := expressionFix(context.Scan.CurrentDirectory, info, condition.Column, expression, site.Orm)
 		suggestion = fix.Suggestion
 		effect := "keeps PostgreSQL from using a plain index on " + label
 		if schema.Coverage(table, condition.Column) == schema.IndexCoverageLeading {
@@ -250,6 +250,6 @@ func ReportExpression(site *model.QuerySite, info *perfmisc.TableInfo, condition
 	}
 	contextualReason, _ := perfmisc.ContextFor(context.FS(), info, condition.Node)
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion)
-	setRelated(details, table)
+	setRelated(context.Scan.CurrentDirectory, details, table)
 	context.Report(condition.Node, "index-unusable-expression", message+perfmisc.SizeCaveat(info), contextualReason, details)
 }

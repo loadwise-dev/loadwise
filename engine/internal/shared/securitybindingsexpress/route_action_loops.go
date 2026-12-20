@@ -3,7 +3,7 @@
 // condition guard only on the paths that actually reach the condition.
 package securitybindingsexpress
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // walkBranch is WalkBranch of route-action-loops.ts.
 type walkBranch struct {

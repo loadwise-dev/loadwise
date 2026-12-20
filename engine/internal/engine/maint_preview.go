@@ -1,0 +1,110 @@
+package engine
+
+import (
+	"bytes"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+)
+
+func canPreviewIdentifiers(request *protocol.MaintRequest) bool {
+	return request.Options.IndexIdentifiers && request.Options.PreviewIdentifiers &&
+		request.Inventory != nil && len(request.InventorySkips) == 0 &&
+		request.ChangedFiles == nil && request.Options.InScope == nil &&
+		len(request.Policy.Exclude) == 0 && request.Policy.Ignored == nil && request.Policy.IgnoredSubtrees == nil
+}
+
+// Limit repeated searches of the project text on unusually large reports. The caller
+// uses its ordinary disk lookup for any name that has no entry in the reply.
+const maxPreviewAnchors = 64
+
+const maxWitnessesPerName = 2
+
+// Long-parameter-list findings point at the method name. Extra plain names are harmless:
+// Node only asks about private methods and still guards any unfamiliar or escaped spelling.
+func previewName(text string, finding *rule.Finding) string {
+	if !strings.Contains(text, "private") || finding.Line() < 1 || finding.Column() < 1 {
+		return ""
+	}
+	lines := core.ComputeECMALineStarts(text)
+	start := scanner.ComputePositionOfLineAndUTF16Character(lines, finding.Line()-1, core.UTF16Offset(finding.Column()-1), text, true)
+	suffix := text[start:]
+	for offset, character := range suffix {
+		if !scanner.IsIdentifierPart(character) {
+			return suffix[:offset]
+		}
+	}
+	return suffix
+}
+
+// Read only the already analyzed snapshot. Missing entries and unsupported encodings
+// cannot prove that a name was absent, including in declaration files.
+func previewText(files *kindFS, root, file string) (string, bool) {
+	entry, found := files.contents.Load(filepath.ToSlash(filepath.Join(root, file)))
+	if !found {
+		return "", false
+	}
+	content := entry.(*fileContent)
+	if !content.ok || bytes.HasPrefix(content.raw, []byte("\xff\xfe")) || bytes.HasPrefix(content.raw, []byte("\xfe\xff")) {
+		return "", false
+	}
+	return content.text, utf8.ValidString(content.text)
+}
+
+// identifierWitnesses returns [name, inventory files] pairs. The owner can be one
+// of the matches. Two distinct files suffice to prove a use outside any one owner.
+// For a plain name, substring search is identical to searching the identifier index.
+func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings []*rule.Finding) [][2]any {
+	manifest := filepath.ToSlash(filepath.Join(request.Root, "package.json"))
+	if !maintanalysis.IsPrivateManifest(files, manifest) {
+		return nil
+	}
+	var names []string
+	anchors := 0
+	for _, finding := range findings {
+		if finding.RuleID() != "long-parameter-list" || !isSourceInput(finding.File()) {
+			continue
+		}
+		anchors++
+		if anchors > maxPreviewAnchors {
+			return nil
+		}
+		text, covered := previewText(files, request.Root, finding.File())
+		if !covered {
+			return nil
+		}
+		if name := previewName(text, finding); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	matches := make([][]string, len(names))
+	for _, file := range request.Inventory {
+		if !sourceInputPattern.MatchString(filepath.Ext(file)) {
+			continue
+		}
+		text, covered := previewText(files, request.Root, file)
+		if !covered {
+			return nil
+		}
+		for index, name := range names {
+			if len(matches[index]) < maxWitnessesPerName && strings.Contains(text, name) && !slices.Contains(matches[index], file) {
+				matches[index] = append(matches[index], file)
+			}
+		}
+	}
+	entries := make([][2]any, len(names))
+	for index, name := range names {
+		entries[index] = [2]any{name, matches[index]}
+	}
+	return entries
+}

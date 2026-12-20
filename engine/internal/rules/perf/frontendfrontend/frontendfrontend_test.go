@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/frontendjsx"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendjsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parse(t *testing.T, fileName string, text string) *ast.SourceFile {
@@ -290,10 +290,7 @@ func TestEffectiveRuntimeExport(t *testing.T) {
 export { default as throttle } from './throttle.js';
 export * from './all.js';
 `)
-	var reexports []*ast.Node
-	for _, statement := range tsx.Statements(barrel.AsNode()) {
-		reexports = append(reexports, statement)
-	}
+	reexports := tsx.Statements(barrel.AsNode())
 	if entry := effectiveRuntimeExport(reexports, "debounce", "debounce"); entry != reexports[0] {
 		t.Error("a direct named export wins")
 	}

@@ -11,7 +11,7 @@ import type {
   SourceFile,
   StringLiteralLike,
 } from 'typescript';
-import type { ModuleResolver, UnscannedLocation } from '../types/module-resolver.js';
+import type { MissingBaseNote, ModuleResolver, UnscannedLocation } from '../types/module-resolver.js';
 import { coveringConfig, generatedConfigHint, missingPackageBase } from '../../shared/workspaces.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
@@ -52,20 +52,28 @@ function namesExistingNonModule(root: string, specifier: string, containingFile:
   return false;
 }
 
-// Projects usually share their bases, so each missing base is noted once.
-function noteMissingBase(diagnostic: Diagnostic, notedBases: Set<string | undefined>): void {
-  const base = missingPackageBase(diagnostic);
-  if (notedBases.has(base)) return;
-  notedBases.add(base);
+// Workers and declarations can encounter the same base, so report it once per scan.
+function createMissingBaseReporter() {
+  const notedBases = new Set<string>();
+  return ({ base, message }: MissingBaseNote): void => {
+    if (notedBases.has(base)) return;
+    notedBases.add(base);
+    console.error(message);
+  };
+}
+
+function missingBaseNote(diagnostic: Diagnostic, base: string): MissingBaseNote {
   const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
   let location = '';
   if (diagnostic.file && diagnostic.start !== undefined) {
     const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
     location = diagnostic.file.fileName + '(' + (line + 1) + ',' + (character + 1) + ') ';
   }
-  console.error(
-    `Note: ${location}${message} Checked with this config's own settings until it is installed. ${generatedConfigHint(base)}`.trimEnd(),
-  );
+  return {
+    base,
+    message:
+      `Note: ${location}${message} Checked with this config's own settings until it is installed. ${generatedConfigHint(base)}`.trimEnd(),
+  };
 }
 
 // `declarationFiles` are .d.ts files that are never import targets but still resolve their own
@@ -74,6 +82,7 @@ function createResolver(
   root: string,
   fileSet: Iterable<string>,
   declarationFiles: readonly string[] = [],
+  reportMissingBase = createMissingBaseReporter(),
 ): ModuleResolver {
   const directory = path.resolve(root);
   const canonical = ts.sys.useCaseSensitiveFileNames
@@ -90,7 +99,6 @@ function createResolver(
   }
   const containers = new Set(declarationFiles.map((file) => canonical(path.resolve(directory, file))));
   const settingsByFolder = new Map<string, ResolutionSettings>();
-  const notedBases = new Set<string | undefined>();
   const extendedConfigs = new Map<string, ExtendedConfigCacheEntry>();
   // Many files probe the same candidate paths, such as one package.json per dependency lookup.
   function memoized<Result>(probe: (value: string) => Result): (value: string) => Result {
@@ -192,11 +200,12 @@ function createResolver(
         // A base config from a package is missing until dependencies are installed; its workspace
         // imports would not resolve either, so scan with the local settings instead of failing.
         const configErrors = parsed ? parsed.errors : loaded.error ? [loaded.error] : [];
-        const missingBases = configErrors.filter((item) => missingPackageBase(item) !== undefined);
-        for (const item of missingBases) noteMissingBase(item, notedBases);
-        const error = configErrors.find(
-          (item) => item.code !== 18002 && item.code !== 18003 && !missingBases.includes(item),
-        );
+        let error: Diagnostic | undefined;
+        for (const diagnostic of configErrors) {
+          const base = missingPackageBase(diagnostic);
+          if (base !== undefined) reportMissingBase(missingBaseNote(diagnostic, base));
+          else if (diagnostic.code !== 18002 && diagnostic.code !== 18003) error ??= diagnostic;
+        }
         if (error)
           throw new Error(
             'Invalid compiler configuration ' + config + ': ' + ts.flattenDiagnosticMessageText(error.messageText, ' '),
@@ -263,4 +272,4 @@ function createResolver(
 }
 
 export { listFiles } from '../../shared/system/project-files.js';
-export { createResolver };
+export { createMissingBaseReporter, createResolver };

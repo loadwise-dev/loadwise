@@ -1,7 +1,7 @@
 // Port of lib/performance/types/schema-model.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // The table model the schema readers (Prisma, Drizzle, TypeORM, Sequelize, Mongoose, snapshots) build for the index
 // rules.

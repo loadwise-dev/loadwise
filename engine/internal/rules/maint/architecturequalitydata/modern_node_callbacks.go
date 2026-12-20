@@ -2,17 +2,19 @@
 package architecturequalitydata
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Callback APIs with a promise form, keyed by module. `fs.exists` is left to deprecated-node-api.
@@ -198,12 +200,16 @@ func isCallbackCandidate(node *ast.Node) bool {
 	return len(arguments) >= 2 && isFunctionLiteral(arguments[len(arguments)-1])
 }
 
+func hasWatchedModuleLiteral(text string) bool {
+	return (strings.Contains(text, "fs") || strings.Contains(text, "dns") ||
+		strings.Contains(text, "crypto") || strings.Contains(text, "zlib")) && watchedModuleLiteral.Test(text)
+}
+
 // checkNodeCallbackApis takes isolatedChecker for `originalProgram(sourceFile).getTypeChecker()` (isolated-program.ts
 // stays in Node): it is called at most once, on the first candidate, as the TS builds its checker lazily. A nil
 // isolatedChecker, or one that returns nil, skips the rule: ImportedMember needs a checker.
-// TODO(F-scan-program): the isolated single-file program's checker must come from the scan.
 func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	if !watchedModuleLiteral.Test(sourceFile.Text()) {
+	if !hasWatchedModuleLiteral(sourceFile.Text()) {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}

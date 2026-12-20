@@ -7,17 +7,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/pgquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// The TypeScript parses each statement with libpg-query (WASM). There is no Go counterpart in the engine: the parser
-// is never loaded here, so IsLoaded is false and ParseStatements fails as the TypeScript does before ensureLoaded.
-// Everything around the parser (statement splitting, positions, the statement and explain-candidate builders) is
-// ported. Offsets are UTF-8 byte offsets.
-// TODO(F-scan-program): Node owns libpg-query; a job that needs parsed Postgres statements must receive them (or
-// the parsed nodes of its chunks) from Node.
+// The TypeScript parses each statement with libpg-query (WASM); package pgquery runs the same WASM, loaded on the
+// first parse instead of by an awaited ensureLoaded. Offsets are UTF-8 byte offsets.
 
 // Namespace is `import * as parser from '../sql/pg-parser.js'`: the module's functions as one value.
 type Namespace struct {
@@ -44,9 +41,9 @@ type blockTracker struct {
 	insideBlock func() bool
 }
 
-// chunkParse is `{ result?, failure? }`. The parse result is the statements of the chunk, nil when it failed.
+// chunkParse is `{ result?, failure? }`: result is the parse result as JSON.parse gives it, nil when it failed.
 type chunkParse struct {
-	result  []model.PgStatementNode
+	result  map[string]any
 	failure error
 }
 
@@ -66,17 +63,22 @@ type cursorPositionError interface {
 
 // Worker threads load the parser only when the thread that started them had it, so both parse alike.
 func IsLoaded() bool {
-	return false
+	return pgquery.IsLoaded()
 }
 
 func ensureLoaded() error {
-	return errors.New("libpg-query is not available in the Go engine")
+	return pgquery.Load()
 }
 
+// requireLoaded loads the parser on first use; a module that cannot load fails like an unloaded one in the TypeScript.
 func requireLoaded() {
-	if !IsLoaded() {
-		panic(errors.New("pg-parser is not loaded: await ensureLoaded() before calling parse functions."))
+	if ensureLoaded() != nil {
+		panicNotLoaded()
 	}
+}
+
+func panicNotLoaded() {
+	panic(errors.New("pg-parser is not loaded: await ensureLoaded() before calling parse functions."))
 }
 
 const dollarTagMaxLength = 80
@@ -338,10 +340,14 @@ func stripLeadingByteOrderMark(text string) string {
 }
 
 // parseChunk is the cached `parser.parseSync(chunk)` of the TypeScript. The parse cache is a per-process speed-up
-// without observable effect and the parser is not loaded, so neither is ported.
+// without observable effect, so it is not ported.
 func parseChunk(chunk string) chunkParse {
 	requireLoaded()
-	return chunkParse{failure: errors.New("libpg-query is not available in the Go engine")}
+	result, err := pgquery.Parse(chunk)
+	if err != nil {
+		return chunkParse{failure: err}
+	}
+	return chunkParse{result: result}
 }
 
 func readCursorPosition(failure error) (int, bool) {
@@ -402,6 +408,15 @@ func buildStatement(parts statementParts) model.PgStatement {
 	return statement
 }
 
+// ParseStatementsFor is parseStatements in a scan whose Node side did (sqlParser true) or did not load the parser:
+// without it the TypeScript throws before parsing.
+func ParseStatementsFor(sqlParser bool, rawText string) []model.PgStatement {
+	if !sqlParser {
+		panicNotLoaded()
+	}
+	return ParseStatements(rawText)
+}
+
 // ParseStatements is parseStatements.
 func ParseStatements(rawText string) []model.PgStatement {
 	requireLoaded()
@@ -411,20 +426,23 @@ func ParseStatements(rawText string) []model.PgStatement {
 	for _, statementRange := range splitStatements(text) {
 		chunk := text[statementRange.Start:statementRange.End]
 		parsed := parseChunk(chunk)
+		stmts, _ := parsed.result["stmts"].([]any)
 		// A splitter disagreement must never authorize the whole chunk based on its first statement.
-		if parsed.result != nil && len(parsed.result) != 1 {
+		if parsed.result != nil && len(stmts) != 1 {
 			statements = append(statements, buildStatement(statementParts{
 				statementRange: statementRange,
 				fileIndex:      fileIndex,
 				chunk:          chunk,
 				node:           nil,
-				failure:        errors.New("Expected one statement, found " + jskit.NumberToString(float64(len(parsed.result))) + "."),
+				failure:        errors.New("Expected one statement, found " + jskit.NumberToString(float64(len(stmts))) + "."),
 			}))
 			continue
 		}
 		var node model.PgStatementNode
-		if len(parsed.result) > 0 {
-			node = parsed.result[0]
+		if len(stmts) > 0 {
+			if first, ok := stmts[0].(map[string]any); ok {
+				node, _ = first["stmt"].(map[string]any)
+			}
 		}
 		statements = append(statements, buildStatement(statementParts{
 			statementRange: statementRange, fileIndex: fileIndex, chunk: chunk, node: node, failure: parsed.failure,

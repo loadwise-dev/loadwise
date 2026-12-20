@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // namedWorkspace is `NamedWorkspace`; WorkspaceDirectory and everything embedding it qualify.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // Hook names one dispatch point of one analyzer, such as "perf.call" (every call expression of the performance
@@ -53,6 +53,10 @@ type Analyzer struct {
 	// Accepts reports whether the analyzer's walk calls the entries of a node hook on the node. The fixture runner
 	// replays a test that calls one rule function on every such node with it. Nil when the analyzer has no node hooks.
 	Accepts func(hook Hook, node *ast.Node) bool
+	// TakeModelUsage is the `modelUsage: takeModelUsage()` of a program job's outcome: what the analyzer recorded
+	// about `security.models` declarations since the last call, as ModelUsage entries. Nil for analyzers that record
+	// none.
+	TakeModelUsage func() []json.RawMessage
 }
 
 var (
@@ -119,6 +123,10 @@ func AnalyzerFor(pillar string) *Analyzer {
 func Verify() error {
 	registryMutex.Lock()
 	defer registryMutex.Unlock()
+	// Concurrent scans may already be reading this table without the lock.
+	if ordered != nil {
+		return nil
+	}
 	result := map[Hook][]*Entry{}
 	listed := map[Hook]map[string]bool{}
 	for _, analyzer := range analyzers {
@@ -164,6 +172,13 @@ func PortedRules() []string {
 			}
 		}
 	}
+	directMutex.Lock()
+	for _, direct := range directs {
+		for _, ruleID := range direct.Rules {
+			seen[ruleID] = true
+		}
+	}
+	directMutex.Unlock()
 	rules := make([]string, 0, len(seen))
 	for ruleID := range seen {
 		rules = append(rules, ruleID)
@@ -187,6 +202,19 @@ func PortedUnits() map[string][]string {
 			}
 		}
 	}
+	directMutex.Lock()
+	for _, direct := range directs {
+		if len(direct.Rules) == 0 {
+			continue
+		}
+		if units[direct.Unit] == nil {
+			units[direct.Unit] = map[string]bool{}
+		}
+		for _, ruleID := range direct.Rules {
+			units[direct.Unit][ruleID] = true
+		}
+	}
+	directMutex.Unlock()
 	result := map[string][]string{}
 	for unit, rules := range units {
 		for ruleID := range rules {

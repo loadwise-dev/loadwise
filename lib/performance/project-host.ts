@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { isSourceInput, scanEntries } from './analysis/source-inputs.js';
-import { canonicalFileName, maximumCachedCharacters } from './probe-caches.js';
+import { canonicalFileName, configDirectoryReader, maximumCachedCharacters } from './probe-caches.js';
 import { generatedConfigHint, missingPackageBase } from '../shared/workspaces.js';
 import * as components from '../shared/analysis/component-scripts.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
@@ -155,6 +155,7 @@ function parseProjectConfig(filename: string, probes: HostProbes): ParsedCommand
     {},
     {
       ...ts.sys,
+      readDirectory: configDirectoryReader(),
       ...probes,
       onUnRecoverableConfigFileDiagnostic(diagnostic) {
         throw new Error(diagnosticText(diagnostic));

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isBuildOutputFolder } from './build-output.js';
 import { errorCode } from './error-code.js';
 import { listWorkingTree, parsedWorkingTree } from './git-inventory.js';
+import { snapshotEntries, snapshotExists, snapshotLstat, snapshotSiblings } from './probe-snapshot.js';
 import { noteUnreadable, recordSkippedFile } from '../reporting/coverage-notes.js';
 import type { SkippedFile } from '../types.js';
 import type { GitEntries, GitEntrySource } from '../types/git-entry-source.js';
@@ -28,7 +29,7 @@ const ignoredFolders = new Set([
 // A child can vanish after its parent was listed. Unreadable subtrees must not hide readable siblings.
 export function readChildDirectory(directory: string, skippedFiles?: SkippedFile[]): fs.Dirent[] {
   try {
-    return fs.readdirSync(directory, { withFileTypes: true });
+    return snapshotEntries(directory);
   } catch (error) {
     const code = errorCode(error);
     if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EACCES' && code !== 'EPERM') throw error;
@@ -127,7 +128,7 @@ function visitFiles(
     const known = folders.get(relative);
     if (known !== undefined) return known;
     const visible = !ignoredFolder(relative) && !exclusions.has(relative) && safeFolder(path.posix.dirname(relative));
-    const stat = visible ? fs.lstatSync(path.join(directory, relative), { throwIfNoEntry: false }) : undefined;
+    const stat = visible ? snapshotLstat(path.join(directory, relative)) : undefined;
     noteLink(stat);
     const permitted = stat?.isDirectory() === true;
     folders.set(relative, permitted);
@@ -162,7 +163,7 @@ function visitFiles(
         const next = entries[index + 1];
         siblings =
           next && path.posix.dirname(next) === path.posix.dirname(name)
-            ? regularSiblings(path.join(directory, parent))
+            ? snapshotSiblings(path.join(directory, parent), regularSiblings)
             : undefined;
       }
       // Keep the per-path lookup for links, directories and case mismatches.
@@ -171,10 +172,10 @@ function visitFiles(
         continue;
       }
       const absolute = path.join(directory, file);
-      const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
+      const stat = snapshotLstat(absolute);
       noteLink(stat);
       if (stat?.isFile() && !ignored && stopAt(file)) return true;
-      if (stat?.isDirectory() && safeFolder(file) && fs.existsSync(path.join(absolute, '.git')) && scan(file, true))
+      if (stat?.isDirectory() && safeFolder(file) && snapshotExists(path.join(absolute, '.git')) && scan(file, true))
         return true;
     }
     return false;
@@ -191,17 +192,14 @@ function visitFiles(
         throw result.error || new Error('Cannot inventory Git working tree ' + absolute + ': ' + result.stderr.trim());
       }
     }
-    const entries =
-      relative === '.'
-        ? fs.readdirSync(absolute, { withFileTypes: true })
-        : readChildDirectory(absolute, coverage?.skippedFiles);
+    const entries = relative === '.' ? snapshotEntries(absolute) : readChildDirectory(absolute, coverage?.skippedFiles);
     for (const entry of entries) {
       const file = path.posix.join(relative, entry.name);
       if (ignoredPath(file, entry.isDirectory())) continue;
       if (entry.isSymbolicLink() && !ignoredFolder(file)) noteLink(entry);
       if (entry.isFile() && stopAt(file)) return true;
       if (entry.isDirectory() && !ignoredFolder(file)) {
-        if (scan(file, fs.existsSync(path.join(directory, file, '.git')))) return true;
+        if (scan(file, snapshotExists(path.join(directory, file, '.git')))) return true;
       }
     }
     return false;

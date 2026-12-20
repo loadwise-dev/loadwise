@@ -2,28 +2,28 @@
 17:27:command-injection: `req.query.c` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
 18:12:request-selected-executable: Request data selects the executable for a process launch. Resolve external choices to an explicit mapping of approved executables. [Review the executable selection boundary and any approved mapping not visible at this call.]
 21:16:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-36:16:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-40:40:command-injection: `req.query.ps` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-41:44:command-injection: `req.query.ps2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-42:33:command-injection: `req.query.z` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-43:52:command-injection: `req.query.k1` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-43:66:command-injection: `req.query.k2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-44:26:command-injection: `req.query.n` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-47:27:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-47:42:command-injection: `req.query.b` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-48:25:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-50:19:command-injection: `req.query.s1` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-51:33:command-injection: `req.query.p1` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-51:49:command-injection: `req.query.p2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
-59:31:ldap-filter-injection: LDAP search filter includes request data (`req.query.a`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
-66:20:ldap-filter-injection: LDAP search filter includes request data (`req.query.f`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
-70:7:code-injection: `req.query.alias` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-73:22:code-injection: `req.query.t` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-74:22:code-injection: `req.query.t2` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-75:19:code-injection: `req.query.rc` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-76:16:code-injection: `req.query.fn` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-78:12:code-injection: `req.query.y` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-79:8:code-injection: `req.query.z` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-80:8:code-injection: `req.query.q` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-81:8:code-injection: `req.query.q2` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
-82:10:code-injection: `req.query.opt` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+38:16:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+42:40:command-injection: `req.query.ps` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+43:44:command-injection: `req.query.ps2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+44:33:command-injection: `req.query.z` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+45:52:command-injection: `req.query.k1` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+45:66:command-injection: `req.query.k2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+46:26:command-injection: `req.query.n` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+49:27:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+49:42:command-injection: `req.query.b` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+50:25:command-injection: `req.query.a` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+52:19:command-injection: `req.query.s1` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+53:33:command-injection: `req.query.p1` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+53:49:command-injection: `req.query.p2` reaches a shell command line, so shell metacharacters in it run as commands. Call `execFile`/`spawn` without `shell` and pass the value as an array element.
+61:31:ldap-filter-injection: LDAP search filter includes request data (`req.query.a`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+68:20:ldap-filter-injection: LDAP search filter includes request data (`req.query.f`), risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.
+72:7:code-injection: `req.query.alias` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+75:22:code-injection: `req.query.t` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+76:22:code-injection: `req.query.t2` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+77:19:code-injection: `req.query.rc` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+78:16:code-injection: `req.query.fn` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+80:12:code-injection: `req.query.y` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+81:8:code-injection: `req.query.z` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+82:8:code-injection: `req.query.q` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+83:8:code-injection: `req.query.q2` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.
+84:10:code-injection: `req.query.opt` is evaluated as code here. Parse the input as data (`JSON.parse`, a schema) or map it to a fixed set of functions.

@@ -241,9 +241,10 @@ test('a token only in a dynamic segment and two-factor management routes are con
     'app/api/uploads/[token]/route.ts',
     'app/api/2fa/setup/cancel/route.ts',
     'app/api/teams/[teamId]/2fa/route.ts',
+    // A token exchange takes a credential the application issued.
+    'app/api/auth/token/route.ts',
   ])
     assert.deepEqual(findingsIn(file, { [file]: plainPost }), [[4, true]], file);
-  assertReported('app/api/auth/token/route.ts', { 'app/api/auth/token/route.ts': plainPost }, 4);
   assertReported('app/api/2fa/verify/route.ts', { 'app/api/2fa/verify/route.ts': plainPost }, 4);
   assertReported(nextLogin, { [nextLogin]: plainPost }, 4);
 });

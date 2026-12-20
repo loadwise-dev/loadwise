@@ -66,33 +66,43 @@ function hashIgnoredPackageInputs(
 }
 
 const projectMarkers = new Set(['package.json', ...projectConfigNames].map((name) => name.toLowerCase()));
+const markerListingConcurrency = 32;
 
 // Most source directories contain no configuration. One listing avoids probing
 // every possible marker individually. Keep the original lookups for ambiguous
 // names and for directories that allow traversal but cannot be listed.
-function mayHaveProjectMarkers(directory: string): boolean {
+async function mayHaveProjectMarkers(directory: string): Promise<boolean> {
   try {
-    return fs.readdirSync(directory).some((name) => /\P{ASCII}/u.test(name) || projectMarkers.has(name.toLowerCase()));
+    const names = await fs.promises.readdir(directory);
+    return names.some((name) => /\P{ASCII}/u.test(name) || projectMarkers.has(name.toLowerCase()));
   } catch {
     return true;
   }
 }
 
 // Configless and workspace discovery check source ancestors on disk, including markers Git ignores.
-export function hashIgnoredProjectConfigs(
+export async function hashIgnoredProjectConfigs(
   hash: Hash,
   topLevel: string,
   relativeCwd: string,
   names: ReadonlySet<string>,
   fileHash: FileHash,
-): void {
+): Promise<void> {
   const directories = new Set(['.']);
   addAncestorDirectories(directories, relativeCwd || '.');
   for (const name of names) {
     if (projectInputs.test(name)) addAncestorDirectories(directories, path.posix.dirname(name));
   }
+  // Each snapshot owns its iterator. Removing definite negatives leaves the hash order independent
+  // of which listings finish first.
+  const pending = directories.values();
+  async function filterDirectories() {
+    for (const directory of pending) {
+      if (!(await mayHaveProjectMarkers(path.join(topLevel, directory)))) directories.delete(directory);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(markerListingConcurrency, directories.size) }, filterDirectories));
   for (const directory of directories) {
-    if (!mayHaveProjectMarkers(path.join(topLevel, directory))) continue;
     hashIgnoredPackageInputs(hash, topLevel, directory, names, fileHash);
     for (const configName of projectConfigNames) {
       const name = path.posix.join(directory, configName);

@@ -1,7 +1,7 @@
 // Port of lib/performance/types/project-indexes.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // The indexes a project's migration files create, read from their text.
 

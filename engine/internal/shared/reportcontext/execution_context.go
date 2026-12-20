@@ -4,8 +4,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // Patterns of lib/shared/analysis/execution-context.ts. `\s` never appears in them, so the RE2 spelling is the same.

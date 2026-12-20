@@ -6,11 +6,12 @@ import (
 	pathpkg "path"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 var ignoredFolders = map[string]bool{
@@ -81,37 +82,69 @@ func recordSkippedFile(fileSystem vfs.FS, skippedFiles *[]model.SkippedFile, ski
 	}
 }
 
-// noteUnreadable is noteUnreadable of lib/shared/reporting/coverage-notes.ts: a path that is simply absent (ENOENT,
-// ENOTDIR) is expected and says nothing. The virtual file system reports no other failure to list a directory, so
-// there is never a note to print here.
-func noteUnreadable(code string, location string, consequence string) {}
-
-// listingError is what `fs.readdirSync` throws for a path that is not a readable directory: the code and the error.
-func listingError(fileSystem vfs.FS, directory string) (string, error) {
-	if fileSystem.DirectoryExists(directory) {
-		return "", nil
+func listDirectory(fileSystem vfs.FS, directory string) ([]DirEntry, error) {
+	if !fileSystem.DirectoryExists(directory) {
+		code := rule.FailureNoEntry
+		if fileSystem.FileExists(directory) {
+			code = rule.FailureNotDirectory
+		}
+		return nil, newNodeError(code, "scandir", directory)
 	}
-	if fileSystem.FileExists(directory) {
-		return "ENOTDIR", newNodeError("ENOTDIR", "scandir", directory)
+	entries := direntsOf(fileSystem.GetAccessibleEntries(directory))
+	if len(entries) != 0 {
+		return entries, nil
 	}
-	return "ENOENT", newNodeError("ENOENT", "scandir", directory)
+	// GetAccessibleEntries hides ReadDir failures. Only probe an apparently empty
+	// directory, stopping before descending into any child.
+	visitedRoot := false
+	err := fileSystem.WalkDir(directory, func(_ string, _ vfs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if visitedRoot {
+			return vfs.SkipAll
+		}
+		visitedRoot = true
+		return nil
+	})
+	return entries, err
 }
 
 // ReadChildDirectory: a child can vanish after its parent was listed. Unreadable subtrees must not hide readable
 // siblings.
 func ReadChildDirectory(fileSystem vfs.FS, directory string, skippedFiles *[]model.SkippedFile) []DirEntry {
-	code, listFailure := listingError(fileSystem, directory)
-	if listFailure != nil {
-		location := jskit.JSONStringify(directory)
-		if skippedFiles != nil {
-			reason := fmt.Sprintf("Could not list directory (%s)", code)
-			recordSkippedFile(fileSystem, skippedFiles, model.SkippedFile{File: directory, Reason: reason}, reason+": "+location)
-		} else {
-			noteUnreadable(code, location, "skipped this directory")
-		}
-		return []DirEntry{}
+	entries, err := readChildDirectory(fileSystem, directory, skippedFiles)
+	if err != nil {
+		panic(err)
 	}
-	return direntsOf(fileSystem.GetAccessibleEntries(directory))
+	return entries
+}
+
+func readChildDirectory(fileSystem vfs.FS, directory string, skippedFiles *[]model.SkippedFile) ([]DirEntry, error) {
+	entries, err := listDirectory(fileSystem, directory)
+	if err == nil {
+		return entries, nil
+	}
+	code := rule.FailureCode(err)
+	if coded, ok := err.(codedError); ok {
+		code = coded.Code()
+	}
+	switch code {
+	case rule.FailureNoEntry, rule.FailureNotDirectory, rule.FailureAccessDenied, rule.FailureNotPermitted:
+	default:
+		return nil, err
+	}
+	directory = nativeNormalize(directory)
+	location := jskit.JSONStringify(directory)
+	if skippedFiles != nil {
+		reason := fmt.Sprintf("Could not list directory (%s)", code)
+		recordSkippedFile(fileSystem, skippedFiles, model.SkippedFile{File: directory, Reason: reason}, reason+": "+location)
+	} else if program := rule.ProgramOfFS(fileSystem); program != nil {
+		coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
+			Code: code, Location: location, Consequence: "skipped this directory",
+		})
+	}
+	return []DirEntry{}, nil
 }
 
 // InventoryCoverage is `InventoryOptions['coverage']`.
@@ -140,9 +173,28 @@ func ListFiles(
 	gitEntries model.GitEntrySource,
 	coverage *InventoryCoverage,
 ) ([]string, error) {
+	return listInventory(fileSystem, root, InventoryOptions{Exclude: exclude, IsIgnored: isIgnored, GitEntries: gitEntries, Coverage: coverage})
+}
+
+// ListFilesWithoutGit replays fixture inventories without consulting the host checkout.
+func ListFilesWithoutGit(
+	fileSystem vfs.FS,
+	root string,
+	exclude []string,
+	isIgnored func(file string, subtree bool) bool,
+	gitEntries model.GitEntrySource,
+	coverage *InventoryCoverage,
+) ([]string, error) {
+	return listInventory(fileSystem, root, InventoryOptions{
+		Exclude: exclude, IsIgnored: isIgnored, GitEntries: gitEntries, Coverage: coverage,
+		listWorkingTree: func(string) GitResult { return missingGit() },
+	})
+}
+
+func listInventory(fileSystem vfs.FS, root string, options InventoryOptions) ([]string, error) {
 	seen := map[string]bool{}
 	files := []string{}
-	_, err := visitFiles(fileSystem, root, InventoryOptions{Exclude: exclude, IsIgnored: isIgnored, GitEntries: gitEntries, Coverage: coverage},
+	_, err := visitFiles(fileSystem, root, options,
 		func(file string) bool {
 			if !seen[file] {
 				seen[file] = true
@@ -320,17 +372,18 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 			}
 		}
 		var entries []DirEntry
+		var err error
 		if relative == "." {
-			if _, listFailure := listingError(fileSystem, absolute); listFailure != nil {
-				return false, listFailure
-			}
-			entries = direntsOf(fileSystem.GetAccessibleEntries(absolute))
+			entries, err = listDirectory(fileSystem, absolute)
 		} else {
 			var skippedFiles *[]model.SkippedFile
 			if coverage != nil {
 				skippedFiles = coverage.SkippedFiles
 			}
-			entries = ReadChildDirectory(fileSystem, absolute, skippedFiles)
+			entries, err = readChildDirectory(fileSystem, absolute, skippedFiles)
+		}
+		if err != nil {
+			return false, err
 		}
 		for _, entry := range entries {
 			file := pathpkg.Join(relative, entry.Name)

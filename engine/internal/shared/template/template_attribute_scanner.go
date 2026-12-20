@@ -6,7 +6,7 @@ package template
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // sliceText is `text.slice(start, end)` for byte offsets: an empty string when the range is empty or reversed.
@@ -289,6 +289,7 @@ func (s *attributeScanner) record(parsed *parsedAttributes, nameOffset int, norm
 				Name:            normalized.name,
 				Value:           normalized.value,
 				NonActivating:   normalized.nonActivating,
+				CapturePhase:    normalized.capturePhase,
 				PreventsDefault: normalized.preventsDefault,
 				TwoWayBinding:   normalized.twoWayBinding,
 				Line:            position.Line,

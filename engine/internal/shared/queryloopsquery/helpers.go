@@ -4,8 +4,8 @@ package queryloopsquery
 // TypeScript API call or a single-use import that Go spells differently.
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // skipOuterExpressions is ts.skipOuterExpressions(node): parentheses, assertions, non-null operators and satisfies.

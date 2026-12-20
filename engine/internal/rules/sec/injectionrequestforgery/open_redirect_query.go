@@ -8,16 +8,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taint"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintpath"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taint"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // OriginProof is how the origin of a query-only redirect is proven.
@@ -387,7 +387,7 @@ func configuredProvider(receiver *ast.Node, getter string, typeChecker *checker.
 	module := defaultImportSource(receiver, typeChecker)
 	var source *ast.SourceFile
 	if module != nil {
-		if symbol := typeChecker.GetSymbolAtLocation(module); symbol != nil {
+		if symbol := coresyntaxast.ModuleSymbolAtLocation(module, typeChecker); symbol != nil {
 			for _, declaration := range symbol.Declarations {
 				if ast.IsSourceFile(declaration) {
 					source = declaration.AsSourceFile()

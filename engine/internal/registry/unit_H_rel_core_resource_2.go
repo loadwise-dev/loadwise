@@ -2,4 +2,4 @@
 
 package registry
 
-import _ "github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource2"
+import _ "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"

@@ -96,21 +96,25 @@ export class QueueController {
 }`;
   assert.equal(reported(controller('queue-token', '')).all.length, 0);
   assert.equal(reported(controller('csrf-token', '')).all.length, 0);
-  const compound = reported(controller('queue-token', '@Body() body: unknown')).defaults;
-  assert.equal(compound.length, 1);
-  assert.deepEqual([compound[0].line, compound[0].column], [4, 4]);
-  const standalone = reported(controller('token', '')).defaults;
-  assert.equal(standalone.length, 1);
-  assert.deepEqual([standalone[0].line, standalone[0].column], [4, 4]);
-  const oauth = `import { Controller, Post } from '@nestjs/common';
+  // A token endpoint exchanges a credential the application issued, unless the handler reads a password.
+  const compound = reported(controller('queue-token', '@Body() body: unknown'));
+  assert.equal(compound.defaults.length, 0);
+  assert.deepEqual([compound.all[0].line, compound.all[0].column], [4, 4]);
+  const standalone = reported(controller('token', ''));
+  assert.equal(standalone.defaults.length, 0);
+  assert.deepEqual([standalone.all[0].line, standalone.all[0].column], [4, 4]);
+  assert.match(standalone.all[0].contextualReason ?? '', /single-use or high-entropy/);
+  const oauth = (body: string) => `import { Controller, Post, Body } from '@nestjs/common';
 @Controller('oauth')
 export class OAuthController {
   @Post('token')
-  exchange() {}
+  exchange(${body}) {}
 }`;
-  const oauthFindings = reported(oauth).defaults;
-  assert.equal(oauthFindings.length, 1);
-  assert.deepEqual([oauthFindings[0].line, oauthFindings[0].column], [4, 4]);
+  assert.equal(reported(oauth('')).defaults.length, 0);
+  assert.equal(reported(oauth('')).all.length, 1);
+  const passwordGrant = reported(oauth('@Body() body: { username: string; password: string }')).defaults;
+  assert.equal(passwordGrant.length, 1);
+  assert.deepEqual([passwordGrant[0].line, passwordGrant[0].column], [4, 4]);
 });
 
 test('a limiter in the same registration is accepted', () => {

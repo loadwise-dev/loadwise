@@ -3,12 +3,23 @@ package coresignal
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestMutationFrameworkGuard(t *testing.T) {
+	for _, text := range []string{
+		"", "literal", "split", "'lit'", "\"lit-element\"", "'@lit/reactive-element/decorators/state.js'",
+		"\"lit/decorators/\"", "'literal'", "'Lit'", "'@lit/'", "solid-js", "@angular/core", "é'lit'", "\xff\"lit\"",
+	} {
+		if got, want := hasMutationFrameworkMarker(text), signalMutationFrameworkMarkers.Test(text); got != want {
+			t.Errorf("hasMutationFrameworkMarker(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
 
 func TestSignalMutationMarkers(t *testing.T) {
 	for _, sample := range []struct {

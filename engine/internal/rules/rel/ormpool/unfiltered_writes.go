@@ -8,20 +8,20 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/ormresolverslibrary"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/ormresolverssql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverssql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // unfilteredWrite is UnfilteredWrite: what an unfiltered statement is reported as, the library, the operation
@@ -495,7 +495,7 @@ func unfilteredSqlOperation(text string, mysql bool) string {
 	if sqlDollarQuote.Test(text) || sqlBackslashQuote.Test(text) {
 		return ""
 	}
-	for _, statement := range strings.Split(requestsql.StripSqlCommentsAndLiterals(text, mysql, false, mysql), ";") {
+	for statement := range strings.SplitSeq(requestsql.StripSqlCommentsAndLiterals(text, mysql, false, mysql), ";") {
 		trimmed, ok := ormresolverssql.MainStatement(statement, false)
 		if !ok || sqlFilter.Test(trimmed) {
 			continue

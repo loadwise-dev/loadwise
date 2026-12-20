@@ -7,28 +7,26 @@ package orm
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coresuspicious"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coresuspicious"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // reliabilityPillar is the analyzer the standalone sweep runs under.
@@ -36,34 +34,8 @@ const reliabilityPillar = "reliability"
 
 var implementationFile = jsre.MustCompile(`(?<!\.d)\.[cm]?[jt]sx?$`, "i")
 
-// resolvePath is path.resolve(segments...) with forward slashes: a later absolute segment replaces what came before.
-func resolvePath(segments ...string) string {
-	resolved := ""
-	for _, segment := range segments {
-		if resolved == "" || filepath.IsAbs(segment) {
-			resolved = segment
-		} else {
-			resolved = filepath.Join(resolved, segment)
-		}
-	}
-	absolute, err := filepath.Abs(resolved)
-	if err != nil {
-		absolute = filepath.Clean(resolved)
-	}
-	return filepath.ToSlash(absolute)
-}
-
-// currentDirectory is process.cwd() with forward slashes.
-func currentDirectory() string {
-	directory, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	return filepath.ToSlash(directory)
-}
-
 func standaloneKey(fileSystem vfs.FS, file string) string {
-	key := system.FileKey(file)
+	key := system.FileKey(tspath.ResolvePath(system.CurrentDirectory(fileSystem), file))
 	if fileSystem.UseCaseSensitiveFileNames() {
 		return key
 	}
@@ -92,7 +64,7 @@ func repositoryRoot(fileSystem vfs.FS, configFolder string) string {
 func holdingFolders(fileSystem vfs.FS, files []string) []string {
 	unique := jskit.NewSet[string]()
 	for _, file := range files {
-		unique.Add(tspath.GetDirectoryPath(resolvePath(file)))
+		unique.Add(tspath.GetDirectoryPath(tspath.ResolvePath(system.CurrentDirectory(fileSystem), file)))
 	}
 	folders := unique.Values()
 	jskit.SortStable(folders, func(left string, right string) int {
@@ -147,7 +119,7 @@ func SweptFolders(fileSystem vfs.FS, visited VisitedConfig) []string {
 	if visited.Scope != "" {
 		return []string{visited.Scope}
 	}
-	return []string{repositoryRoot(fileSystem, tspath.GetDirectoryPath(resolvePath(visited.Config)))}
+	return []string{repositoryRoot(fileSystem, tspath.GetDirectoryPath(tspath.ResolvePath(system.CurrentDirectory(fileSystem), visited.Config)))}
 }
 
 // recordSkippedFile is recordSkippedFile of shared/reporting/coverage-notes.ts: a skipped file is coverage the report
@@ -257,7 +229,7 @@ func parseStandaloneSource(fileName string, text string) *ast.SourceFile {
 func checkStandaloneFile(scan *rule.Scan, absolute string, skippedFiles *[]model.SkippedFile) []*rule.Finding {
 	contents, err := system.ReadBoundedSourceBytes(scan.FS, absolute, "Standalone", compactInlineImages)
 	if err != nil {
-		file := system.RelativePosix(currentDirectory(), absolute)
+		file := scan.RelativeToWorkingDirectory(absolute)
 		code := system.ErrorCode(err)
 		reason := "Could not read standalone source"
 		if code != "" {
@@ -279,7 +251,7 @@ func checkStandaloneFile(scan *rule.Scan, absolute string, skippedFiles *[]model
 		if !coresuspicious.SwallowedErrorApplies(context, relative, nil) {
 			return []*rule.Finding{}
 		}
-		file := system.RelativePosix(currentDirectory(), absolute)
+		file := scan.RelativeToWorkingDirectory(absolute)
 		recordUnparsedFile(skippedFiles, func(index int) unparsedNote {
 			diagnostic := diagnostics[index]
 			line, character := tsx.ECMALineAndCharacter(sourceFile, diagnostic.Pos())
@@ -349,7 +321,7 @@ func CountsWithStandalone(scannedFiles int, standaloneCoverage *model.Standalone
 // TODO(F-scan-program): the TypeScript hands the files to the Go engine in one call when the planned engine is Go; this
 // port is the engine's side, so it always checks the files itself. The scan, with its policy, comes from Node.
 func StandaloneFindings(fileSystem vfs.FS, options StandaloneOptions) []*rule.Finding {
-	scan := &rule.Scan{CurrentDirectory: currentDirectory(), FS: fileSystem}
+	scan := rule.ScanOf(fileSystem)
 	skippedFiles := options.SkippedFiles
 	if skippedFiles == nil {
 		skippedFiles = &[]model.SkippedFile{}
@@ -381,7 +353,7 @@ func StandaloneFindings(fileSystem vfs.FS, options StandaloneOptions) []*rule.Fi
 			if !implementationFile.Test(relative) {
 				continue
 			}
-			absolute := resolvePath(root, relative)
+			absolute := tspath.ResolvePath(scan.CurrentDirectory, root, relative)
 			key := standaloneKey(fileSystem, absolute)
 			if checked[key] || options.IsScanned(absolute) || sharedmisc.IsVendoredMinified(absolute) {
 				continue

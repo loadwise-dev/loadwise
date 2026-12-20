@@ -1,20 +1,25 @@
 // Replays the JavaScript engine's recorded rule tests ("goldens") through the Go engine and compares the findings.
 //
 //   node scripts/go-engine/fixtures.mjs [--unit <id>]... [--rule <id>]... [--limit <n>] [--show <n>] [--json <file>]
-//                                      [--goldens <folder>]
+//                                      [--goldens <folder>] [--maint] [--strict] [--coverage <file>]
 //
 // Selects the goldens that involve a rule the engine reports as ported (`loadwise-engine hello`), restricted by
 // --unit (porting unit) and --rule, at most --limit per rule. They go to one `loadwise-engine fixture` process, which
-// answers one line each. A golden passes when the Go findings of the ported rules equal the golden's findings of those
-// rules as JSON text, finding by finding in order, key order included. The table has one row per rule; --show (default
+// answers one line each. A golden passes when the Go findings of the selected rules (the ported ones, or what --unit and
+// --rule name) equal the golden's findings of those rules as JSON text, finding by finding in order, key order included,
+// so a unit is judged by its own rules only. The `fix` key Node attaches after the scan is left out on both sides. The table has one row per rule; --show (default
 // 5) lists that many differences per rule, with the engine's note when its replay departs from the recorded test. A
-// golden the Go runner cannot reproduce is "unsupported" with a reason and never counts as a pass. Exit code 1 when any golden fails or the engine errors, else 0.
+// golden the Go runner cannot reproduce is "unsupported" with a reason and never counts as a pass. Exit code 1 when
+// any golden fails. For perf, rel, maint and a11y, --strict also fails on unexpected omissions and unsupported cases.
+// --json keeps the selected replay array. --coverage writes the four checkers' totals, exclusions and replay notes.
 //
 // LOADWISE_ENGINE_BINARY selects the binary, else engine/bin/loadwise-engine[.exe].
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import { binaryPath } from './common.mjs';
 
 const defaultGoldens = path.join(
@@ -27,6 +32,7 @@ const defaultGoldens = path.join(
 );
 const defaultShown = 5;
 const exampleWidth = 140;
+const require = createRequire(import.meta.url);
 
 function parseArguments(argv) {
   const options = { units: [], rules: [], show: defaultShown };
@@ -41,7 +47,10 @@ function parseArguments(argv) {
     else if (name === '--limit') options.limit = Number(valueOf(index++, name));
     else if (name === '--show') options.show = Number(valueOf(index++, name));
     else if (name === '--json') options.json = valueOf(index++, name);
+    else if (name === '--coverage') options.coverage = valueOf(index++, name);
+    else if (name === '--strict') options.strict = true;
     else if (name === '--goldens') options.goldens = valueOf(index++, name);
+    else if (name === '--maint') options.maint = true;
     else throw new Error(`Unknown option ${name}`);
   }
   if ([options.limit, options.show].some((count) => count !== undefined && !(count >= 0)))
@@ -63,6 +72,13 @@ function hello(binary) {
 
 function selectedRules(ported, options) {
   const wanted = new Set(options.rules);
+  // Markup scans run outside the source rule registry.
+  const available = new Set(ported.rules);
+  if (ported.scanKinds?.includes('markup')) {
+    available.add('a11y-competing-autofocus');
+    for (const id of ['svelte-each-missing-key', 'svelte-index-as-key', 'vue-index-as-key', 'vue-v-if-with-v-for'])
+      available.add(id);
+  }
   for (const unit of options.units) {
     // hello leaves `units` out when no entry is registered, and lists only units that register one.
     if (!ported.units?.[unit])
@@ -71,17 +87,58 @@ function selectedRules(ported, options) {
       );
     for (const ruleId of ported.units[unit]) wanted.add(ruleId);
   }
-  const rules = options.rules.length || options.units.length ? [...wanted] : ported.rules;
-  const unknown = rules.filter((ruleId) => !ported.rules.includes(ruleId));
+  const rules = options.rules.length || options.units.length ? [...wanted] : [...available];
+  const unknown = rules.filter((ruleId) => !available.has(ruleId));
   if (unknown.length) throw new Error(`Not ported rules: ${unknown.join(', ')}`);
   return rules.sort();
 }
 
+const inCoverage = (file) => /^goldens\/(a11y|rel|perf|maint)\//.test(file);
+
+// Only these explicit JavaScript entry points are outside the Go analysis boundary.
+// A missing rule registration or an unfamiliar unsupported reason alone is never evidence of a Node-only call.
+function nodeOnlyCategory({ checker, entry, config }, reason) {
+  const custom = config?.customAnalyzers;
+  if (
+    entry === 'analyzeSources' &&
+    Array.isArray(custom) &&
+    custom.length &&
+    reason === `the test injects JavaScript analyzer callbacks for ${custom.join(', ')}`
+  )
+    return 'custom analyzer callbacks';
+  if (checker === 'perf') {
+    if (entry === 'inspectTraces') return 'traces';
+    if (
+      ['postgresCatalogFindings', 'mysqlCatalogFindings', 'inspectMongo', 'planFinding', 'inspectPlan'].includes(entry)
+    )
+      return 'database';
+  }
+  if (checker === 'rel') {
+    if (['compareOpenApi', 'compareGraphql'].includes(entry)) return 'contracts';
+    if (['checkPostgresUnit', 'checkMysqlUnit', 'checkSqliteUnit'].includes(entry)) return 'migrations';
+    if (entry === 'verifyFix.scanProject' && config?.migrations === true) return 'migrations';
+  }
+  if (checker === 'maint') {
+    if (entry === 'validateDataAccess') return 'configuration';
+    if (entry === 'attachVerifiedPrivateTypes') return 'fix attachment';
+  }
+  return undefined;
+}
+
 /** Golden files per selected rule, from the index, which lists every rule a golden involves. */
-function selectGoldens(root, rules, limit) {
-  const index = JSON.parse(fs.readFileSync(path.join(root, 'index.json'), 'utf8'));
+export function selectGoldens(index, rules, options) {
+  const { limit } = options;
   const byRule = new Map(rules.map((ruleId) => [ruleId, []]));
-  for (const { file, ruleIds } of index.files) for (const ruleId of ruleIds) byRule.get(ruleId)?.push(file);
+  const includeHelpers = !options.rules.length && !options.units.length;
+  for (const { file, ruleIds } of index.files) {
+    if (includeHelpers && file.startsWith('goldens/maint/')) {
+      byRule.get('maint')?.push(file);
+    } else if (includeHelpers && !ruleIds.length && /^goldens\/(a11y|rel|perf)\//.test(file)) {
+      byRule.get('unattributed')?.push(file);
+    } else {
+      for (const ruleId of ruleIds) byRule.get(ruleId)?.push(file);
+    }
+  }
   const files = new Map();
   for (const [ruleId, list] of byRule) {
     for (const file of list.slice(0, limit ?? list.length)) {
@@ -89,49 +146,114 @@ function selectGoldens(root, rules, limit) {
       files.get(file).add(ruleId);
     }
   }
-  return files;
+  // A file can be selected by several rules or fall past one limit but inside another.
+  const eligible = new Set([...byRule.values()].flat());
+  const skipped = [];
+  for (const { file, ruleIds } of index.files) {
+    if (files.has(file) || !inCoverage(file)) continue;
+    const limited = eligible.has(file);
+    if (limited || (includeHelpers && !options.maint)) skipped.push({ path: file, rules: ruleIds, limited });
+  }
+  return { files, skipped };
 }
 
 /**
  * What the Go runner needs of a golden: no library lists, and of each expected finding only what decides support and
  * the pillar Node's rule registry files its rule under.
  */
-function runnerInput(golden) {
+function runnerInput(golden, disk) {
   const { config } = golden;
   return {
     // The analyzer that ran: the performance analyzer also reports rules filed under reliability.
     checker: golden.analyzerChecker ?? golden.checker,
+    storedChecker: golden.checker,
     entry: golden.entry,
     compiler: golden.compiler,
-    policy: golden.policy,
+    policy: fixturePolicy(golden),
+    maintConfig: maintainabilityInputs(golden),
     config: {
       comments: config.comments,
+      migrations: config.migrations,
+      analyzers: config.analyzers,
+      customAnalyzers: config.customAnalyzers,
+      files: config.files,
+      snapshot: config.snapshot,
+      programView: config.programView,
       programs: config.programs?.map(({ compiler, rootNames, targets, analyzers }) => ({
         compiler,
         rootNames,
         targets,
         analyzers,
       })),
+      checks: config.checks,
     },
+    ruleIds: golden.ruleIds,
     root: golden.root,
+    // process.cwd() of the exporting worker and the real-disk files below the golden's root that its `files` lack.
+    cwd: disk.cwd,
+    diskFiles: diskFilesOf(golden.root, disk),
     rootNames: golden.rootNames,
     target: golden.target,
     reportedAs: golden.reportedAs,
     files: golden.files,
     virtualFiles: golden.virtualFiles,
     scriptKind: golden.scriptKind,
-    expected: golden.expected.map(({ ruleId, file, pillar, ...rest }) => ({
-      ruleId,
-      file,
-      pillar,
-      ...('fix' in rest && { fix: true }),
-    })),
+    expected: golden.expected.map(({ ruleId, file, pillar }) => ({ ruleId, file, pillar })),
   };
 }
 
-function replayAll(binary, lines) {
+function maintainabilityInputs(golden) {
+  if (golden.checker !== 'maint') return undefined;
+  const { threw: _threw, ...inputs } = golden.config;
+  if (golden.entry === 'createResolver')
+    inputs.calls = golden.result.calls.map(({ method, args }) => ({ method, args }));
+  return inputs;
+}
+
+function fixturePolicy(golden) {
+  if (golden.entry === 'checkRedundantSchemaIndexes') return { ...golden.policy, options: golden.config.options };
+  if (golden.entry !== 'analyzeTemplateFile' || !golden.target?.endsWith('.astro')) return golden.policy;
+  const { parse } = require('@astrojs/compiler/sync');
+  let astroDocument;
+  try {
+    astroDocument = parse(golden.files[golden.target], { position: true });
+  } catch {
+    astroDocument = null;
+  }
+  return { ...golden.policy, astroDocument };
+}
+
+const normalizeRoot = (root) => String(root).replaceAll('\\', '/').toLowerCase();
+
+/** The `disk-inputs.json` the exporter writes beside the goldens (disk-inputs.mjs); without it a replay has no cwd. */
+function readDiskInputs(root) {
+  const file = path.join(root, 'disk-inputs.json');
+  if (!fs.existsSync(file)) return { cwd: undefined, roots: new Map(), goldens: {} };
+  const { cwd, roots, goldens } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return {
+    cwd,
+    roots: new Map(Object.entries(roots).map(([name, files]) => [normalizeRoot(name), files])),
+    // Goldens whose project root the exporter recorded wrongly, re-captured by reexport-roots.mjs.
+    goldens: goldens ?? {},
+  };
+}
+
+function diskFilesOf(root, disk) {
+  return root === undefined ? undefined : disk.roots.get(normalizeRoot(root));
+}
+
+/** A finding as the scan reports it: the `fix` Node attaches from the plans is not the engine's to produce. */
+function withoutFix({ fix: _fix, ...finding }) {
+  return finding;
+}
+
+function replayAll(binary, lines, temporaryDirectory) {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, ['fixture'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    // The exporter mounts a virtual temp directory. Parent searches must stop there, just as in the JS tests.
+    const env = temporaryDirectory
+      ? { ...process.env, TEMP: temporaryDirectory, TMP: temporaryDirectory, TMPDIR: temporaryDirectory }
+      : process.env;
+    const child = spawn(binary, ['fixture'], { stdio: ['pipe', 'pipe', 'inherit'], env });
     const replies = new Map();
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       const reply = JSON.parse(line);
@@ -197,16 +319,93 @@ function compare(expected, actual) {
   return undefined;
 }
 
-function judge(golden, reply, portedRules) {
+function judge(golden, reply, selectedRuleIds) {
   if (!reply) return { status: 'fail', kind: 'no reply', detail: 'the engine did not answer' };
   if (reply.status === 'unsupported') return { status: 'unsupported', reason: reply.reason };
+  if (golden.checker === 'maint' && golden.config.threw) {
+    const message = golden.config.threw.message;
+    if (reply.status === 'error' && reply.reason === message) return { status: 'pass' };
+    return {
+      status: 'fail',
+      kind: 'expected error',
+      detail: `expected ${message}, got ${reply.reason ?? reply.status}`,
+    };
+  }
   if (reply.status === 'error') return { status: 'fail', kind: 'engine error', detail: reply.reason.split('\n')[0] };
-  const expected = golden.expected.filter((finding) => portedRules.has(finding.ruleId));
-  const difference = compare(expected, reply.findings);
+  if (golden.kind === 'data') {
+    const actual = reply.findings;
+    if (JSON.stringify([golden.result]) === JSON.stringify(actual)) return { status: 'pass' };
+    return { status: 'fail', kind: 'data', detail: `expected ${short(golden.result)} got ${short(actual)}` };
+  }
+  // Quiet helper calls have no rule ids. Any unexpected finding still fails the replay.
+  const wholeCall =
+    (golden.checker === 'maint' && selectedRuleIds.has('maint')) ||
+    (!golden.ruleIds.length && selectedRuleIds.has('unattributed'));
+  const selected = (finding) => wholeCall || selectedRuleIds.has(finding.ruleId);
+  const expected = golden.expected.filter(selected).map(withoutFix);
+  const actual = (reply.findings ?? []).filter(selected).map(withoutFix);
+  const difference = compare(expected, actual);
+  if (!difference && golden.checker === 'maint' && ['scan', 'scanChangedFiles'].includes(golden.entry)) {
+    if (JSON.stringify(golden.result) !== JSON.stringify(reply.result)) {
+      return { status: 'fail', ...firstDifference(golden.result, reply.result ?? {}) };
+    }
+  }
   if (!difference) return { status: 'pass' };
   // The engine's note says where its replay departs from the recorded test, which can be the whole difference.
   const detail = reply.note ? `${difference.detail}\n    note: ${reply.note}` : difference.detail;
   return { status: 'fail', ...difference, detail };
+}
+
+export function replayResult(file, golden, ruleIds, reply, selectedRuleIds) {
+  const result = {
+    path: file,
+    entry: golden.entry,
+    rules: [...ruleIds].sort(),
+    ...judge(golden, reply, selectedRuleIds),
+  };
+  if (inCoverage(file)) {
+    if (reply?.note) result.note = reply.note;
+    if (result.status === 'unsupported') result.nodeOnly = nodeOnlyCategory(golden, result.reason);
+  }
+  return result;
+}
+
+export function fixtureCoverage(results, skipped, readGolden) {
+  const selected = results.filter((result) => inCoverage(result.path));
+  const unsupported = selected.filter((result) => result.status === 'unsupported');
+  const notes = selected.filter((result) => result.note).map(({ path, entry, note }) => ({ path, entry, note }));
+  const limited = skipped.filter((row) => row.limited).map((row) => row.path);
+  const omitted = skipped
+    .filter((row) => !row.limited)
+    .map(({ path, rules }) => {
+      let golden;
+      try {
+        golden = readGolden(path);
+      } catch (error) {
+        // A partial export can omit files that the selected replay never needed.
+        return { path, rules, reason: `cannot classify omitted fixture: ${error.message}` };
+      }
+      return { path, entry: golden.entry, rules, nodeOnly: nodeOnlyCategory(golden) };
+    });
+  const nodeOnly = {};
+  let unexpected = 0;
+  for (const row of [...unsupported, ...omitted]) {
+    if (row.nodeOnly) nodeOnly[row.nodeOnly] = (nodeOnly[row.nodeOnly] ?? 0) + 1;
+    else unexpected++;
+  }
+  const totals = {
+    inScope: selected.length + skipped.length,
+    selected: selected.length,
+    pass: selected.filter((result) => result.status === 'pass').length,
+    fail: selected.filter((result) => result.status === 'fail').length,
+    unsupported: unsupported.length,
+    omitted: omitted.length,
+    limited: limited.length,
+    nodeOnly: unsupported.length + omitted.length - unexpected,
+    unexpected,
+    notes: notes.length,
+  };
+  return { totals, nodeOnly, unsupported, omitted, limited, notes };
 }
 
 function tally(results, rules) {
@@ -256,27 +455,58 @@ function printGroups(title, groups) {
     console.log(`  ${String(count).padStart(5)}  ${key}\n         e.g. ${example}`);
 }
 
+export function replayFailed(results, coverage, strict) {
+  return results.some((result) => result.status === 'fail') || Boolean(strict && coverage.totals.unexpected);
+}
+
+function printCoverage({ totals, nodeOnly, omitted, unsupported }, show) {
+  if (!totals.inScope) return;
+  console.log(
+    `\nperf/rel/maint/a11y: ${totals.inScope} in scope, ${totals.selected} selected, ${totals.omitted} omitted, ${totals.limited} limited`,
+    `\n  selected: ${totals.pass} pass, ${totals.fail} fail, ${totals.unsupported} unsupported, ${totals.notes} with replay notes`,
+    `\n  omitted or unsupported: ${totals.nodeOnly} Node-only ${JSON.stringify(nodeOnly)}, ${totals.unexpected} unexpected`,
+  );
+  if (totals.unexpected) {
+    for (const row of [...omitted, ...unsupported].filter((result) => !result.nodeOnly).slice(0, show))
+      console.log(`  ${row.path} (${row.entry ?? 'unknown entry'}): ${row.reason ?? 'no matching rule or scan kind'}`);
+  }
+}
+
 async function main() {
   const options = parseArguments(process.argv.slice(2));
+  if (options.maint && (options.units.length || options.rules.length))
+    throw new Error('Use --maint alone or select individual rules.');
   const binary = engineBinary();
   const ported = hello(binary);
-  const rules = selectedRules(ported, options);
+  const rules = options.maint ? ['maint'] : selectedRules(ported, options);
+  if (!options.maint && !options.rules.length && !options.units.length) {
+    if (ported.scanKinds?.includes('maint')) rules.push('maint');
+    if (ported.scanKinds?.includes('markup')) rules.push('unattributed');
+  }
   const root = path.resolve(options.goldens ?? defaultGoldens);
-  const files = selectGoldens(root, rules, options.limit);
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'index.json'), 'utf8'));
+  const { files, skipped } = selectGoldens(index, rules, options);
+  const disk = readDiskInputs(root);
+  const readGolden = (file) => ({
+    ...JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')),
+    ...disk.goldens[file],
+  });
   const goldens = new Map();
   const lines = [];
   for (const file of files.keys()) {
-    const golden = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+    const golden = readGolden(file);
     goldens.set(file, golden);
-    lines.push(JSON.stringify({ path: file, golden: runnerInput(golden) }));
+    lines.push(JSON.stringify({ path: file, golden: runnerInput(golden, disk) }));
   }
-  const replies = await replayAll(binary, lines);
-  const portedRules = new Set(ported.rules);
-  const results = [...files].map(([file, ruleIds]) => ({
-    path: file,
-    rules: [...ruleIds].sort(),
-    ...judge(goldens.get(file), replies.get(file), portedRules),
-  }));
+  const temporaryDirectory = [...goldens.values()]
+    .map(({ root }) => normalizeRoot(root).match(/^\/\/\.\/nul(\/vfs\/\d+)(?:\/|$)/)?.[1])
+    .find(Boolean);
+  const replies = await replayAll(binary, lines, temporaryDirectory);
+  const selectedRuleIds = new Set(rules);
+  const results = [...files].map(([file, ruleIds]) =>
+    replayResult(file, goldens.get(file), ruleIds, replies.get(file), selectedRuleIds),
+  );
+  const coverage = fixtureCoverage(results, skipped, readGolden);
   console.log(`${results.length} goldens, engine ${binary}\n`);
   printTable(tally(results, rules), options.show);
   printGroups(
@@ -284,14 +514,22 @@ async function main() {
     groupBy(results, 'unsupported', (result) => result.reason),
   );
   printGroups(
+    'unsupported by entry',
+    groupBy(results, 'unsupported', (result) => result.entry),
+  );
+  printGroups(
     'failures by cause',
     groupBy(results, 'fail', (result) => result.kind),
   );
+  printCoverage(coverage, options.show);
   if (options.json) fs.writeFileSync(options.json, JSON.stringify(results, null, 2));
-  if (results.some((result) => result.status === 'fail')) process.exitCode = 1;
+  if (options.coverage) fs.writeFileSync(options.coverage, JSON.stringify(coverage, null, 2));
+  if (replayFailed(results, coverage, options.strict)) process.exitCode = 1;
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 2;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 2;
+  });
+}

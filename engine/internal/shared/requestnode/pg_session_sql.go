@@ -5,10 +5,10 @@ import (
 	"math"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sql"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
 )
 
 // SavepointSubscriptions is one entry of SessionEffects.savepoints.
@@ -278,7 +278,7 @@ func applyNode(node map[string]any, effects *SessionEffects) {
 
 // RecordSessionEffects is recordSessionEffects: the main scanner initializes the parser before scanning source files.
 // Callers that skip that preparation cannot establish a session effect for SQL that needs parsing.
-func RecordSessionEffects(text string, effects *SessionEffects) (recorded bool) {
+func RecordSessionEffects(sqlParser bool, text string, effects *SessionEffects) (recorded bool) {
 	if !SessionSqlCandidate.Test(text) && !transactionCandidate.Test(text) {
 		return true
 	}
@@ -291,7 +291,7 @@ func RecordSessionEffects(text string, effects *SessionEffects) (recorded bool) 
 			recorded = false
 		}
 	}()
-	statements := sql.ParseStatements(text)
+	statements := sql.ParseStatementsFor(sqlParser, text)
 	for _, statement := range statements {
 		if statement.Error != nil {
 			return false

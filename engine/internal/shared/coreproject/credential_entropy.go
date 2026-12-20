@@ -4,7 +4,7 @@ package coreproject
 import (
 	"math"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // ShannonEntropy is shannonEntropy.

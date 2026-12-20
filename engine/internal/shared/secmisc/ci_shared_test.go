@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // testdata/quote_expected.json is what the compiled lib/security/files/ci-shared.ts quoteStates and isUnquoted answer for

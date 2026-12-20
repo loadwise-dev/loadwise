@@ -1,0 +1,137 @@
+package lintcheck
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// During the migration only the remaining NotPorted calls are advisory.
+const strictEnvironment = "LOADWISE_LINT_STRICT"
+
+const sampleSource = `package sample
+
+import (
+	"os"
+	fp "path/filepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+)
+
+func use() {
+	_, _ = os.Getwd()
+	_ = fp.Abs
+	panic(rule.NotPorted("U", "F"))
+	getwd := os.Getwd
+	_ = getwd
+}
+`
+
+func TestScanSourceFindsForbiddenAndNotPortedCalls(t *testing.T) {
+	violations, err := ScanSource("sample.go", []byte(sampleSource), ModulePath+"/internal/rules/perf/sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, violation := range violations {
+		got = append(got, violation.Symbol)
+	}
+	want := "os.Getwd fp.Abs rule.NotPorted os.Getwd"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("got %v, want %s", got, want)
+	}
+}
+
+func TestScanSourceAllowsTheEngineAndTheRulePackage(t *testing.T) {
+	engine, err := ScanSource("fs.go", []byte(sampleSource), ModulePath+"/internal/engine/scanservice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, violation := range engine {
+		if violation.Symbol != notPortedCall {
+			t.Fatalf("the engine may use %s", violation.Symbol)
+		}
+	}
+	lookalike, err := ScanSource("fs.go", []byte(sampleSource), ModulePath+"/internal/enginehelpers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lookalike) != len(violationsOf(t, ModulePath+"/internal/rules/perf/sample")) {
+		t.Fatalf("only the engine package and its subpackages may use the forbidden calls")
+	}
+	definition, err := ScanSource("notported.go", []byte(sampleSource), ModulePath+"/internal/rule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, violation := range definition {
+		if violation.Symbol == notPortedCall {
+			t.Fatalf("the rule package defines NotPorted")
+		}
+	}
+	git, err := ScanSource("git_runner.go", []byte(sampleSource), ModulePath+"/internal/shared/system")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, violation := range git {
+		if violation.Symbol != notPortedCall {
+			t.Fatalf("system/git*.go may use %s", violation.Symbol)
+		}
+	}
+}
+
+func violationsOf(t *testing.T, importPath string) []Violation {
+	t.Helper()
+	violations, err := ScanSource("sample.go", []byte(sampleSource), importPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return violations
+}
+
+func binaryViolations(t *testing.T) (forbidden []Violation, notPorted []Violation) {
+	t.Helper()
+	packages, err := Dependencies(os.Getenv("LOADWISE_GO"), "../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packages) < 10 {
+		t.Fatalf("the binary's dependency list holds only %d packages of the module", len(packages))
+	}
+	for _, dependency := range packages {
+		if strings.HasPrefix(dependency.ImportPath, ModulePath+"/internal/tsgo/") {
+			t.Fatalf("lint scope includes the private compiler dependency %s", dependency.ImportPath)
+		}
+	}
+	forbidden, notPorted, err = Check(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return forbidden, notPorted
+}
+
+func report(t *testing.T, title string, violations []Violation) {
+	t.Helper()
+	if len(violations) == 0 {
+		return
+	}
+	lines := make([]string, len(violations))
+	for index, violation := range violations {
+		lines[index] = violation.String()
+	}
+	t.Logf("%s: %d\n%s", title, len(violations), strings.Join(lines, "\n"))
+}
+
+func TestBinaryUsesNoForbiddenFileSystemCalls(t *testing.T) {
+	forbidden, _ := binaryViolations(t)
+	report(t, "forbidden file system and working directory calls in packages the binary links", forbidden)
+	if len(forbidden) > 0 {
+		t.Fail()
+	}
+}
+
+func TestBinaryHasNoNotPortedCalls(t *testing.T) {
+	_, notPorted := binaryViolations(t)
+	report(t, "rule.NotPorted calls in packages the binary links", notPorted)
+	if len(notPorted) > 0 && os.Getenv(strictEnvironment) == "1" {
+		t.Fail()
+	}
+}

@@ -2,15 +2,13 @@
 package frontendlifecycle
 
 import (
-	"os"
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 var dependencyFields = []string{"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
@@ -38,22 +36,12 @@ func MemoizeForScan[Value any](memo *ScanMemo[Value], key string, compute func()
 	return compute()
 }
 
-// currentDirectory is process.cwd(): the directory of the scan the file system belongs to.
-func currentDirectory(fileSystem vfs.FS) (directory string) {
-	defer func() {
-		if recover() != nil {
-			directory, _ = os.Getwd()
-		}
-	}()
-	return rule.ScanOf(fileSystem).CurrentDirectory
-}
-
 // resolvePath is `path.resolve(fileName)` on the slash-separated names the compiler uses.
 func resolvePath(fileSystem vfs.FS, fileName string) string {
 	normalized := system.NormalizeSlashes(fileName)
 	base := ""
 	if !tspath.IsRootedDiskPath(normalized) {
-		base = system.NormalizeSlashes(currentDirectory(fileSystem))
+		base = system.NormalizeSlashes(system.CurrentDirectory(fileSystem))
 	}
 	return tspath.GetNormalizedAbsolutePath(normalized, base)
 }

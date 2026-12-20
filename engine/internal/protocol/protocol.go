@@ -10,14 +10,25 @@ package protocol
 import (
 	"encoding/json"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // Version changes whenever a request or reply changes shape. Node refuses a binary that speaks another version.
 //
 // Version 2: a file that does not parse travels as a SkippedFile with Unparsed set, and Node decides how it is listed
 // and noted (Flow-typed files, test locations).
-const Version = 2
+//
+// Version 3: a generic scan envelope (Request.Scans, answered by "scan" replies), notes that carry a dedupe key
+// (Reply.Notes in place of Reply.Stderr), the package root and the parsed documents Node hands over.
+//
+// Version 4: Request.SkipRules, the rules a request leaves unrun.
+const Version = 4
+
+// NotesVersion is the first version whose replies carry Notes. Older requests get every note as a plain stderr line.
+const NotesVersion = 3
+
+// ScansVersion is the first version whose requests can name scans.
+const ScansVersion = 3
 
 // OldestVersion is the oldest request version the engine still answers, in that version's reply shape, so a CLI
 // built before a protocol change keeps working with a newer binary while both are being developed.
@@ -41,12 +52,43 @@ type Request struct {
 	SQLParser bool `json:"sqlParser"`
 	// Only limits the run to some porting units or rule ids; the parity harness uses it. Empty means everything.
 	Only *Only `json:"only,omitempty"`
+	// SkipRules are rules whose findings the CLI would only count as hidden, so the engine need not run them: their
+	// findings are dropped and the entries that can report nothing else do not run. Node decides which rules may be
+	// skipped (lib/shared/review-first-rules.ts); empty runs every rule. Version 4.
+	SkipRules []string `json:"skipRules,omitempty"`
 	// Concurrency is how many programs load and scan at once; 0 lets the engine choose.
-	Concurrency int   `json:"concurrency,omitempty"`
+	Concurrency int `json:"concurrency,omitempty"`
+	// OmitInputs skips the per-job input digests used for replaying individual outcomes.
+	OmitInputs bool `json:"omitInputs,omitempty"`
+	// WatchInputs lists observed paths once for the entire request, independently of OmitInputs.
+	WatchInputs bool  `json:"watchInputs,omitempty"`
 	Jobs        []Job `json:"jobs"`
 	// Standalone lists source files no program holds, by absolute name, for the reliability entries that read syntax
 	// only (lib/reliability/standalone-sources.ts). The engine answers them in one standalone reply.
 	Standalone []string `json:"standalone,omitempty"`
+	// Scans are the scans of the request that are not program jobs: one entry per scan kind the engine has a handler
+	// for (maint, files, markup), each answered by one "scan" reply, in order, after the jobs. Version 3.
+	Scans []ScanRequest `json:"scans,omitempty"`
+	// PackageRoot is the folder of the loadwise package that runs the CLI: the Go engine has no import.meta.dirname,
+	// and its own binary may sit inside an @loadwise/engine-* package. Version 3.
+	PackageRoot string `json:"packageRoot,omitempty"`
+	// Documents are the parsed documents Node hands over for files the engine does not parse itself (Astro). Version 3.
+	Documents []ParsedDocument `json:"documents,omitempty"`
+}
+
+// ScanRequest is one scan of a kind: Kind picks the engine's handler, Payload is that handler's own request.
+type ScanRequest struct {
+	Kind    string          `json:"kind"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// ParsedDocument is a file that Node parsed with a parser the engine does not have. A null Document says the parser
+// threw on the file, which a rule reads differently from a file that was never sent.
+type ParsedDocument struct {
+	// Kind names the parser: "astro" is the output of @astrojs/compiler/sync, {ast, diagnostics}.
+	Kind     string          `json:"kind"`
+	File     string          `json:"file"`
+	Document json.RawMessage `json:"document"`
 }
 
 // Policy is PortablePolicy of lib/performance/parallel/worker-policy.ts.
@@ -105,7 +147,28 @@ type Job struct {
 	SourceBytes               int                        `json:"sourceBytes"`
 }
 
-// Reply is one line of the engine's output. Kind is "hello", "outcome", "error" or "done".
+// Note is one line of stderr. A note with a Key is printed once per key in the whole run, whichever job or scan
+// produced it (noteOnce of lib/shared/reporting/coverage-notes.ts); one without is printed as it is. It travels as
+// [key, line], with an empty key for a plain line.
+type Note struct {
+	Key  string
+	Line string
+}
+
+func (n Note) MarshalJSON() ([]byte, error) {
+	return json.Marshal([2]string{n.Key, n.Line})
+}
+
+func (n *Note) UnmarshalJSON(data []byte) error {
+	var pair [2]string
+	if err := json.Unmarshal(data, &pair); err != nil {
+		return err
+	}
+	n.Key, n.Line = pair[0], pair[1]
+	return nil
+}
+
+// Reply is one line of the engine's output. Kind is "hello", "outcome", "error", "standalone", "scan" or "done".
 type Reply struct {
 	Kind string `json:"kind"`
 
@@ -114,6 +177,8 @@ type Reply struct {
 	TypeScript string              `json:"typescript,omitempty"`
 	Rules      []string            `json:"rules,omitempty"`
 	Units      map[string][]string `json:"units,omitempty"`
+	// ScanKinds are the scan kinds the binary has a handler for (version 3).
+	ScanKinds []string `json:"scanKinds,omitempty"`
 
 	// outcome
 	Outcome *Outcome `json:"outcome,omitempty"`
@@ -121,8 +186,11 @@ type Reply struct {
 	Plans  []Plan  `json:"plans,omitempty"`
 	Inputs *Inputs `json:"inputs,omitempty"`
 
-	// outcome and error: lines for stderr, which Node prints once each in job order.
+	// outcome and error: lines for stderr, which Node prints once each in job order. From version 3 only an error
+	// carries them: a panic's stack, which has no key.
 	Stderr []string `json:"stderr,omitempty"`
+	// Notes are the stderr lines of an outcome or a scan with their dedupe keys (version 3).
+	Notes []Note `json:"notes,omitempty"`
 
 	// error
 	Index   *int   `json:"index,omitempty"`
@@ -131,8 +199,16 @@ type Reply struct {
 	// outcome and done
 	Timings *Timings `json:"timings,omitempty"`
 
+	// done: present only when the caller asked to watch the inputs of the whole request.
+	ObservedInputs *ObservedInputs `json:"observedInputs,omitempty"`
+
 	// standalone: one entry per file of the request, in its order.
 	Standalone []StandaloneFile `json:"standalone,omitempty"`
+
+	// scan: Scan is the kind of the ScanRequest answered and Result is its handler's reply, an opaque value to this
+	// package. A failed scan is an "error" reply with Scan set.
+	Scan   string          `json:"scan,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
 }
 
 // StandaloneFile is what checkStandaloneFile of lib/reliability/standalone-sources.ts found in one file.
@@ -206,6 +282,15 @@ type SyntaxFailure struct {
 type Plan struct {
 	Finding int          `json:"finding"`
 	Plans   *rule.Object `json:"plans"`
+}
+
+// ObservedInputs names paths to watch, including missing paths and both ends of a resolved link.
+type ObservedInputs struct {
+	// Files include file existence checks, even for missing files with nonstandard extensions.
+	Files    []string `json:"files"`
+	Listings []string `json:"listings"`
+	// Probes are directory checks and realpaths not already covered by Files or Listings.
+	Probes []string `json:"probes"`
 }
 
 // Inputs is everything on disk the job's outcome depended on, so a cache can replay the outcome while none of it

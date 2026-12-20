@@ -4,11 +4,21 @@ package maintanalysis
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 var fileReaders = jsre.MustCompile(`\b(?:readFile(?:Sync)?|readdir(?:Sync)?|existsSync|createReadStream|sendFile|static)\b`, "")
+
+// Most files never use a runtime file reader. Avoid converting their entire text to runes.
+func hasFileReader(text string) bool {
+	for _, name := range [...]string{"readFile", "readdir", "existsSync", "createReadStream", "sendFile", "static"} {
+		if strings.Contains(text, name) {
+			return fileReaders.Test(text)
+		}
+	}
+	return false
+}
 
 // `'./data/static/codefixes/' + key` names a folder whose files are read by a computed name.
 var folderPrefix = jsre.MustCompile("['\"`](?:\\.\\/)?((?:[\\w.-]+\\/){2,})['\"`]", "g")
@@ -24,7 +34,7 @@ var plainFolder = jsre.MustCompile(`^[\w-][\w./-]*$`, "")
 // RuntimeDirectories: folders that a source file reads from or serves at runtime, so their files need no import.
 func RuntimeDirectories(text string) *jskit.Set[string] {
 	directories := jskit.NewSet[string]()
-	if !fileReaders.Test(text) {
+	if !hasFileReader(text) {
 		return directories
 	}
 	var folders []string

@@ -3,8 +3,9 @@
 package rel
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 )
 
 const pillar = "reliability"
@@ -47,7 +48,10 @@ func init() {
 
 // RelativeFile is `file` of analyzeFile: normalizeSlashes(relativeToProject(sourceFile.fileName)).
 func RelativeFile(context *rule.Context) string {
-	return reportcontext.RelativeToProject(context)
+	if context.ReportedAs != "" {
+		return context.ReportedAs
+	}
+	return analyzers.RelativeToProject(context)
 }
 
 // analyzeFile is analyzeFile of lib/reliability/analyze.ts.
@@ -67,7 +71,7 @@ func analyzeFile(context *rule.Context) {
 		if _, hasLine := finding.Get("line"); !hasLine {
 			line = 1
 		}
-		if reason := reportcontext.ReviewedReason(context, line-1, finding.RuleID()); reason != "" {
+		if reason := analyzers.ReviewedReason(context, line-1, finding.RuleID()); reason != "" {
 			finding.Set("contextualReason", reason)
 		}
 	}

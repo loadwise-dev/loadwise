@@ -1,7 +1,7 @@
 // Port of lib/performance/types/db-snapshot.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // Version 1 of the schema snapshot `db --schema-snapshot` writes. It holds no URL, host, user, query text or row data.
 

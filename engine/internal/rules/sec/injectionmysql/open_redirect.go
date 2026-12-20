@@ -6,20 +6,20 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/queryloopsguard"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/injectionrequestforgery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestforgeryupload"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintpath"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // ruleId of open-redirect.ts.
@@ -219,6 +219,8 @@ func stripsPathPrefix(pattern string) bool {
 
 var dependencyPath = jsre.MustCompile(`[\\/]node_modules[\\/]`, "")
 
+const maxPathHelperDepth = 4
+
 func stripsLeadingSlashes(node *ast.Node) bool {
 	call := strip(node)
 	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression())) {
@@ -241,14 +243,22 @@ func stripsLeadingSlashes(node *ast.Node) bool {
 	return pattern != nil && ast.IsRegularExpressionLiteral(pattern) && stripsPathPrefix(pattern.Text())
 }
 
-// A fixed path segment or a slash followed by a path with all leading separators removed.
-func startsWithFixedPath(node *ast.Node, context *model.SecurityRuleContext) bool {
+// A fixed path segment or a slash followed by a path with all leading separators removed. A value that
+// begins with a call to a fixed-path helper (`${environmentPath(env)}/runs`) starts with that helper's path.
+func startsWithFixedPath(node *ast.Node, context *model.SecurityRuleContext, depth int) bool {
 	value := strip(node)
 	if ast.IsStringLiteralLike(value) {
 		return taintpath.FixesUrlHost(value.Text())
 	}
 	if ast.IsTemplateExpression(value) {
-		return taintpath.FixesUrlHost(value.AsTemplateExpression().Head.Text()) || startsWithFixedConstant(value, context)
+		template := value.AsTemplateExpression()
+		return taintpath.FixesUrlHost(template.Head.Text()) ||
+			startsWithFixedConstant(value, context) ||
+			(template.Head.Text() == "" &&
+				isFixedPathHelperCall(tsx.Unreparse(template.TemplateSpans.Nodes[0].AsTemplateSpan().Expression), context, depth+1))
+	}
+	if ast.IsCallExpression(value) {
+		return isFixedPathHelperCall(value, context, depth+1)
 	}
 	if !ast.IsBinaryExpression(value) || value.AsBinaryExpression().OperatorToken.Kind != ast.KindPlusToken {
 		return false
@@ -256,7 +266,7 @@ func startsWithFixedPath(node *ast.Node, context *model.SecurityRuleContext) boo
 	binary := value.AsBinaryExpression()
 	left := strip(tsx.Unreparse(binary.Left))
 	isBareSlash := ast.IsStringLiteralLike(left) && left.Text() == "/"
-	return startsWithFixedPath(left, context) || (isBareSlash && stripsLeadingSlashes(tsx.Unreparse(binary.Right)))
+	return startsWithFixedPath(left, context, depth) || (isBareSlash && stripsLeadingSlashes(tsx.Unreparse(binary.Right)))
 }
 
 var schemeSinglePathPattern = jsre.MustCompile(`^[a-z][a-z\d+.-]*:\/[^/\\\s]`, "i")
@@ -346,11 +356,11 @@ func returnedExpressions(declaration *ast.Node) []*ast.Node {
 	return found
 }
 
-// `res.redirect(formatPath(next))`: a same-project helper whose every return is a fixed-prefix path
-// (one hop).
-func isFixedPathHelperCall(target *ast.Node, context *model.SecurityRuleContext) bool {
+// `res.redirect(formatPath(next))`: a same-project helper whose every return is a fixed-prefix path,
+// followed through at most `maxPathHelperDepth` nested helpers.
+func isFixedPathHelperCall(target *ast.Node, context *model.SecurityRuleContext, depth int) bool {
 	call := strip(target)
-	if !ast.IsCallExpression(call) {
+	if !ast.IsCallExpression(call) || depth > maxPathHelperDepth {
 		return false
 	}
 	var declaration *ast.Node
@@ -369,7 +379,7 @@ func isFixedPathHelperCall(target *ast.Node, context *model.SecurityRuleContext)
 		return false
 	}
 	for _, expression := range returned {
-		if expression == nil || !startsWithFixedPath(expression, context) {
+		if expression == nil || !startsWithFixedPath(expression, context, depth) {
 			return false
 		}
 	}
@@ -719,7 +729,7 @@ func conditionalBranches(target *ast.Node, typeChecker *checker.Checker, visited
 }
 
 func wholeTargetTrace(site *ast.Node, target *ast.Node, context *model.SecurityRuleContext) *model.Trace {
-	if startsWithFixedPath(target, context) || isFixedPathHelperCall(target, context) {
+	if startsWithFixedPath(target, context, 0) || isFixedPathHelperCall(target, context, 0) {
 		return nil
 	}
 	control := context.Taint.UrlControl(target)

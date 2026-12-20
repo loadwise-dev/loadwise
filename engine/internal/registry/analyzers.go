@@ -5,8 +5,8 @@
 package registry
 
 import (
-	_ "github.com/microsoft/typescript-go/loadwise/internal/analyzers/a11y"
-	_ "github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	_ "github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	_ "github.com/microsoft/typescript-go/loadwise/internal/analyzers/sec"
+	_ "github.com/loadwise-dev/loadwise/engine/internal/analyzers/a11y"
+	_ "github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	_ "github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	_ "github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
 )

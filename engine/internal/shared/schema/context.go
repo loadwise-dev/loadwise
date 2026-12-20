@@ -6,18 +6,19 @@ import (
 	"errors"
 	"math"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const supportedVersion = 1
@@ -417,7 +418,7 @@ func ValidateSnapshot(data []byte) (*model.SchemaSnapshot, error) {
 // LoadSnapshot is loadSnapshot. An unreadable file is an error here where the TypeScript throws what readFileSync
 // throws.
 func LoadSnapshot(fileSystem vfs.FS, filename string) (*model.SchemaSnapshot, error) {
-	raw, readable := fileSystem.ReadFile(filename)
+	raw, readable := system.ReadRawText(fileSystem, filename)
 	if !readable {
 		return nil, errors.New("Cannot read schema snapshot " + jskit.JSONStringify(filename) + ".")
 	}
@@ -527,16 +528,20 @@ func pathExists(fileSystem vfs.FS, target string) bool {
 
 // dirname is path.dirname, with forward slashes in the result.
 func dirname(target string) string {
-	return filepath.ToSlash(filepath.Dir(filepath.FromSlash(target)))
+	parent := tspath.GetDirectoryPath(target)
+	if parent == "" {
+		return "."
+	}
+	return parent
 }
 
 // joinPath is path.join, with forward slashes in the result.
 func joinPath(parts ...string) string {
-	native := make([]string, len(parts))
-	for index, part := range parts {
-		native[index] = filepath.FromSlash(part)
+	joined := ""
+	for _, part := range parts {
+		joined = tspath.CombinePaths(joined, part)
 	}
-	return filepath.ToSlash(filepath.Join(native...))
+	return tspath.NormalizePath(joined)
 }
 
 func isGitWorkTreeRoot(fileSystem vfs.FS, directory string) bool {
@@ -575,11 +580,7 @@ func nearestProjectRoot(fileSystem vfs.FS, directory string) (string, bool) {
 // FindProjectRoot is findProjectRoot: the nearest package.json inside the Git repository marks the project whose
 // schema files and drivers belong to the scanned code.
 func FindProjectRoot(fileSystem vfs.FS, start string) string {
-	absolute, err := filepath.Abs(filepath.FromSlash(start))
-	if err != nil {
-		absolute = filepath.FromSlash(start)
-	}
-	directory := filepath.ToSlash(absolute)
+	directory := tspath.ResolvePath(system.CurrentDirectory(fileSystem), start)
 	if fileSystem.FileExists(directory) {
 		directory = dirname(directory)
 	}

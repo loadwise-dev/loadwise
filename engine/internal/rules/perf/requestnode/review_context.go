@@ -2,23 +2,24 @@
 package requestnode
 
 import (
+	"reflect"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/astnav"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	requesthelpers "github.com/microsoft/typescript-go/loadwise/internal/shared/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const unitID = "R-perf-request-node"
@@ -338,7 +339,18 @@ func reviewWorkingDirectory(fileSystem vfs.FS) (directory string) {
 }
 
 func RelativeToProject(fileSystem vfs.FS, file string, fromWorkingDirectoryWhenMarkerless bool) string {
-	return createProjectRelativizer(fileSystem, reviewWorkingDirectory(fileSystem))(file, fromWorkingDirectoryWhenMarkerless)
+	workingDirectory := reviewWorkingDirectory(fileSystem)
+	// Only the job's own filesystem can share its probe cache. Wrappers may expose a different project tree
+	// or use a non-comparable value type.
+	if program := rule.ProgramOfFS(fileSystem); program != nil && program.Scan != nil &&
+		reflect.TypeOf(fileSystem).Kind() == reflect.Pointer && program.FS == fileSystem &&
+		program.Scan.CurrentDirectory == workingDirectory {
+		paths := reviewPathsKey.InProgram(program, func() projectRelativizer {
+			return createProjectRelativizer(fileSystem, workingDirectory)
+		})
+		return paths(file, fromWorkingDirectoryWhenMarkerless)
+	}
+	return createProjectRelativizer(fileSystem, workingDirectory)(file, fromWorkingDirectoryWhenMarkerless)
 }
 
 func IsTestSource(fileSystem vfs.FS, file string) bool {

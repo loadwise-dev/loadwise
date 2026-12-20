@@ -10,6 +10,7 @@ import {
   reportUnlimited,
   scopedPath,
   standaloneTokenPath,
+  tokenExchangeReasonFor,
 } from './rate-limits.js';
 import type { Node, SourceFile, Statement, SyntaxKind } from 'typescript';
 import type { SecurityRuleContext } from '../../shared/types.js';
@@ -225,12 +226,17 @@ function checkFileRoutes(source: Node, context: SecurityRuleContext) {
   const handlers = routeHandlers(source, scopedPath(source));
   if (!handlers.length || importsAuthLibrary(source)) return;
   for (const { at, handler, routePath } of handlers) {
-    if (!isLimited(handler, context))
-      reportUnlimited(at, context, {
-        frameworkRoute: true,
-        pathReason: routePath && pathContextReason(routePath),
-        handlers: [handler, referencedHandler(handler, context)].filter((node): node is Node => node !== undefined),
-      });
+    if (isLimited(handler, context)) continue;
+    const routeNodes = [handler, referencedHandler(handler, context)].filter(
+      (node): node is Node => node !== undefined,
+    );
+    reportUnlimited(at, context, {
+      frameworkRoute: true,
+      pathReason:
+        routePath &&
+        (pathContextReason(routePath) ?? tokenExchangeReasonFor(replaceDynamicSegments(routePath), routeNodes)),
+      handlers: routeNodes,
+    });
   }
 }
 

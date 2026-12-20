@@ -3,9 +3,9 @@ package sharedcoreunit
 import (
 	"encoding/json"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // The TS keeps the validated config as the JSON object it parsed. The Go side reads the typed model.LoadwiseConfig, so

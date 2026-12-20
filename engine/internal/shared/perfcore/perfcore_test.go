@@ -5,10 +5,21 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
+
+func TestRelativeRelatedUsesProgramDirectory(t *testing.T) {
+	const location = "/work/shared/handler.ts"
+	original := rule.NewObject().Set("file", location)
+	relative := rule.NewObject().Set("file", "local.ts")
+	got := relativeRelated("/work/project", []*rule.Object{original, relative}).([]*rule.Object)
+	if got[0].String("file") != "../shared/handler.ts" || original.String("file") != location || got[1] != relative {
+		t.Fatalf("related = %v, original = %v", got, original)
+	}
+}
 
 func TestCachePathTestProbesOnce(t *testing.T) {
 	calls := 0
@@ -16,8 +27,10 @@ func TestCachePathTestProbesOnce(t *testing.T) {
 		calls++
 		return filename == "a"
 	})
-	if !cached("a") || !cached("a") || cached("b") || cached("b") {
-		t.Fatal("cached results differ from the probe")
+	for range 2 {
+		if !cached("a") || cached("b") {
+			t.Fatal("cached results differ from the probe")
+		}
 	}
 	if calls != 2 {
 		t.Fatalf("probe ran %d times, want 2", calls)

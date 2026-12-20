@@ -1,7 +1,7 @@
 // Port of lib/maintainability/types/duplicates.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // Implementation is one function body reduced to its comparison key and where it is declared.
 type Implementation struct {

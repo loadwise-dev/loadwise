@@ -13,11 +13,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 var expectedCliErrorPattern = jsre.MustCompile(`^(?:Usage:|Unknown (?:option|.*rule|--)|Choose (?:either |one of )|Option '[^']+' argument|Pass one checker name|Expected (?:an existing|a project directory|a project-relative path|a nonempty)|--[a-z][a-z-]* (?:must be|is only valid|cannot be combined|supports|accepts|is read-only|apply to)|Invalid |Cannot (?:combine|load) |Cannot find (?:tsconfig|jsconfig|config|project|file|directory)\b|No (?:tsconfig|inputs were found|supported source files|package-lock\.json|such project directory:)|Baseline not found:|ENOENT:|error TS\d+:|Option '[^']+' must be|Unsupported |.* must be an array\.|check never changes (?:source )?files\.|--uncommitted requires a Git repository|fix accepts at most one project directory\.|Project directory ".*" (?:does not exist|is not a directory)\.|Workspace packages are missing|Trace file contains invalid JSON|The Sublime package link at .* has a missing target.|Initialize local review history|The (?:Performance|Reliability|Maintainability|Security|Accessibility) scan did not complete|.*\.findings contains a finding)`, "")
@@ -67,7 +67,7 @@ func parseSentryDsn(fileSystem vfs.FS, dsn string) *parsedDsn {
 		return nil
 	}
 	var segments []string
-	for _, segment := range strings.Split(parsed.EscapedPath(), "/") {
+	for segment := range strings.SplitSeq(parsed.EscapedPath(), "/") {
 		if segment != "" {
 			segments = append(segments, segment)
 		}
@@ -92,8 +92,7 @@ func parseSentryDsn(fileSystem vfs.FS, dsn string) *parsedDsn {
 
 // isExpectedCliError is true for expected CLI usage, flag, or input validation errors that should not page Sentry.
 func isExpectedCliError(err error) bool {
-	var usageError *CliUsageError
-	if errors.As(err, &usageError) {
+	if _, ok := errors.AsType[*CliUsageError](err); ok {
 		return true
 	}
 	if system.ErrorCode(err) == "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" {

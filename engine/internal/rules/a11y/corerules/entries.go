@@ -1,9 +1,9 @@
 package corerules
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/a11y"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/a11y"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
 // The rule ids checkMarkup can report: the elements rules of rules.ts and table-headers.ts, and the ones of the

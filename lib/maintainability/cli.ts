@@ -12,6 +12,8 @@ import {
 import { fixLines } from './cli/fix-text.js';
 import { loadSettings } from '../shared/config.js';
 import { parseMaintainabilityArguments } from './cli/scan-arguments.js';
+import { selectGoEngine } from '../performance/engine/go-binary.js';
+import { withProbeSnapshot } from '../shared/system/probe-snapshot.js';
 import { resolveFormat, renderReports } from '../shared/formats/index.js';
 import { reportTextFindings } from '../shared/reporting/automatic-fix-signal.js';
 import { reportRulePackFingerprint } from '../shared/reporting/rule-pack-fingerprint.js';
@@ -27,7 +29,7 @@ import { hiddenFindingsLine, printFindingSections } from '../shared/reporting/ne
 import type { ChangedRanges } from '../shared/types/changed-lines.js';
 import type { SourceLocation } from './types/polyglot-scan.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
-import type { GraphScan, MaintainabilityReport, SourceScan } from './types/scan-report.js';
+import type { GraphScan, MaintainabilityReport, PreviewInputs, PreviewScan } from './types/scan-report.js';
 import { readChangedRanges, filterToChangedLines } from './cli/changed-lines.js';
 import { enableCompileCache } from 'node:module';
 import { assignFindingIds } from './cli/finding-ids.js';
@@ -45,6 +47,7 @@ interface ScanValues {
   'loadwise-config'?: string;
   ignore: string[];
   graph?: string;
+  engine?: string;
   'include-contextual'?: boolean;
   'fail-on'?: string;
   'min-impact'?: string;
@@ -77,11 +80,10 @@ interface ParsedScanOptions {
 
 type InScope = (file: string) => boolean;
 
-interface ScanProjectResult {
+interface ScanProjectResult extends PreviewInputs {
   report: MaintainabilityReport;
   policy: MaintainabilityPolicy;
   settings: LoadwiseSettings;
-  identifierIndex: Map<string, string> | undefined;
 }
 
 interface TextReportContext {
@@ -155,6 +157,7 @@ function fixAllCommand(directory: string | undefined, values: ScanValues): strin
     ...(values['loadwise-config'] === undefined ? [] : ['--loadwise-config', values['loadwise-config']]),
     ...values.workspace.flatMap((workspace: string) => ['--workspace', workspace]),
     ...values.ignore.flatMap((rule: string) => ['--ignore', rule]),
+    ...(values.engine === 'go' ? ['--engine', 'go'] : []),
     ...(values.staged ? ['--staged'] : []),
     ...(values['changed-since'] === undefined ? [] : ['--changed-since', values['changed-since']]),
   ];
@@ -192,6 +195,8 @@ function parseScanOptions(args: string[]): HelpRequest | ParsedScanOptions {
     return { help: true };
   }
   const changedMode = Boolean(values.staged) || values['changed-since'] !== undefined;
+  if (values.engine !== undefined && !['go', 'js', 'auto'].includes(values.engine))
+    throw new Error('--engine must be auto, js or go.');
   // A hook should stop on any new finding it reports, not only on declared contracts.
   const failOn = values['fail-on'] ?? (changedMode ? 'all' : 'contract');
   if (positionals.length > 1 || !['all', 'contract'].includes(failOn)) {
@@ -235,7 +240,15 @@ async function reportEmptyChanges(root: string, format: OutputFormat, onlyIds: s
 async function scanProject(
   root: string,
   values: ScanValues,
-  { changes, inScope }: { changes: ChangedRanges | undefined; inScope: InScope | undefined },
+  {
+    changes,
+    inScope,
+    previewIdentifiers,
+  }: {
+    changes: ChangedRanges | undefined;
+    inScope: InScope | undefined;
+    previewIdentifiers: boolean;
+  },
 ): Promise<ScanProjectResult> {
   enableCompileCache?.();
   const { loadPolicy, checkImportedGraph } = await import('./project.js');
@@ -246,7 +259,7 @@ async function scanProject(
   // Ignored files leave file discovery, so duplicates, cycles and boundaries never see them.
   const { isIgnored } = settings;
   if (isIgnored) policy.isIgnored = (file, subtree) => isIgnored(root, file, subtree);
-  const scanResult: SourceScan | GraphScan = changes
+  const scanResult: PreviewScan | GraphScan = changes
     ? await (
         await import('./scan-changed.js')
       ).scanChangedFiles(root, policy, [...changes.keys()], {
@@ -258,11 +271,8 @@ async function scanProject(
       ? checkImportedGraph(values.graph, policy)
       : await (
           await import('./scan.js')
-        ).scan(root, policy, {
-          inScope,
-          indexIdentifiers: true,
-        });
-  const { report, ignoredAllSources, identifierIndex } = withoutSourceDetails(scanResult);
+        ).scanSources(root, policy, { inScope, indexIdentifiers: true }, previewIdentifiers);
+  const { report, ignoredAllSources, ...previewInputs } = withoutSourceDetails(scanResult);
   if (ignoredAllSources && !changes) {
     console.error(`Note: every source file matches "ignore" in ${settings.filename}; no files were left to check.`);
   }
@@ -283,7 +293,7 @@ async function scanProject(
   // Ids are assigned first, so collision suffixes do not depend on which findings the config drops.
   report.findings = settings.apply(report.findings, root);
   if (changes) report.findings = filterToChangedLines(report.findings, changes);
-  return { report, policy, settings, identifierIndex };
+  return { report, policy, settings, ...previewInputs };
 }
 
 function filterAdvisories(
@@ -346,14 +356,13 @@ async function processBaseline(
 
 // The scan's own details, such as the identifier index, are for the fixes and stay out of the
 // printed report.
-function withoutSourceDetails(result: SourceScan | GraphScan): {
+function withoutSourceDetails(result: PreviewScan | GraphScan): PreviewInputs & {
   report: MaintainabilityReport;
   ignoredAllSources?: boolean;
-  identifierIndex?: Map<string, string>;
 } {
   if (result.mode === 'graph') return { report: result };
-  const { ignoredAllSources, identifierIndex, ...report } = result;
-  return { report, ignoredAllSources, identifierIndex };
+  const { ignoredAllSources, identifierIndex, identifierWitnesses, projectFiles, ...report } = result;
+  return { report, ignoredAllSources, identifierIndex, identifierWitnesses, projectFiles };
 }
 
 function relatedSites(finding: Finding): readonly SourceLocation[] {
@@ -474,7 +483,7 @@ function fixCandidates(findings: Finding[], onlyIds: string[], scoped: boolean):
 }
 
 async function prepareScanFixes(
-  { report, policy, identifierIndex }: ScanProjectResult,
+  { report, policy, identifierIndex, identifierWitnesses, projectFiles }: ScanProjectResult,
   root: string,
   values: ScanValues,
 ): Promise<void> {
@@ -483,12 +492,16 @@ async function prepareScanFixes(
     fixSelection === undefined || fixSelection === 'all' ? undefined : new Set(fixSelection.split(','));
   if (report.mode === 'source') {
     const { attachSiteFixes } = await import('./cli/site-fix.js');
+    const requestedFix = Boolean(values.fix) || fixSelection !== undefined;
     attachSiteFixes(report.findings, root, {
       identifierIndex,
+      identifierWitnesses,
+      // Re-list before a requested edit so new files can still veto a private-method rewrite.
+      projectFiles: requestedFix ? undefined : projectFiles,
       boundaries: policy.boundaries,
       importSelection: values.yes || fixSelection === 'all' ? 'all' : selectedIds,
       // The preview typechecks the project twice, so only a requested fix pays for it; `--only <id>` builds it above.
-      strictnessPreview: Boolean(values.fix) || fixSelection !== undefined,
+      strictnessPreview: requestedFix,
     });
   }
   // `--fix` asks before each list entry, so a shared edit would also remove names the user declined.
@@ -506,6 +519,7 @@ async function main(args: string[]): Promise<number> {
     return 0;
   }
   const { values, directory, format, minImpact, failOn, baselineOptions, onlyIds } = parsed;
+  if (values.engine !== undefined) selectGoEngine(values.engine === 'go');
   const root = path.resolve(directory ?? '.');
   if (!(await fs.promises.stat(root).catch(() => undefined))?.isDirectory())
     throw new Error('Expected a project directory.');
@@ -514,7 +528,9 @@ async function main(args: string[]): Promise<number> {
     workspaceFolders && ((file: string) => workspaceFolders.some((folder) => file.startsWith(folder + '/')));
   const changes = readChanges(root, values);
   if (changes && !changes.size) return await reportEmptyChanges(root, format, onlyIds);
-  const scan = await scanProject(root, values, { changes, inScope });
+  const previewIdentifiers =
+    !values.fix && values['fix-selection'] === undefined && !baselineOptions.writeBaseline && !values.ignore.length;
+  const scan = await withProbeSnapshot(() => scanProject(root, values, { changes, inScope, previewIdentifiers }));
   const { report, policy, settings, identifierIndex } = scan;
   // Named ids are explicit, so they reach contextual findings too.
   if (onlyIds.length) {

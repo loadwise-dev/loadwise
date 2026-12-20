@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
+import { engineBinary, goEngineName, goEngineSelected } from '../../performance/engine/go-binary.js';
 import { isGeneratedCacheFile, trustedCacheDirectory, writeCacheEntry } from './scan-cache-storage.js';
 import { packageManifest, packagePath, packageRoot } from '../package-root.js';
 import { defaultCacheDirectory } from '../../security/deps/osv.js';
@@ -12,6 +13,7 @@ import type { ChildRun } from '../types/checker-run.js';
 import { declaredWorkspaceDirectories } from '../workspaces.js';
 import { conventionalProjectGroups, conventionalProjects } from '../conventional-projects.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
+import { peekLaunchWorkingTree, withSharedWorkingTree } from '../system/git-inventory.js';
 import { git, gitFileListing, unmodifiedBlobIds } from './scan-cache-git.js';
 import { loadConfig } from '../config.js';
 import { noteOnce } from '../reporting/coverage-notes.js';
@@ -44,7 +46,7 @@ import {
 } from './scan-cache-project-inputs.js';
 import { loadwisePackageVersions } from './scan-cache-loadwise-packages.js';
 import { inheritedSourceWatch, reportOutsideSource, type SourceWatch } from './scan-cache-sources.js';
-import { collectObservations, extraInputs, fileSystemNow, readObservedRun } from './scan-cache-observations.js';
+import { collectObservations, createObservedRunReader, extraInputs, fileSystemNow } from './scan-cache-observations.js';
 
 // Earlier builds can share a package version but lack engine and coverage evidence.
 const formatVersion = 6;
@@ -84,22 +86,31 @@ const stats = { hits: 0, misses: 0, bypasses: 0 };
 let toolFingerprint: string | undefined;
 type InputSnapshot = {
   topLevel: string;
+  readReport: ReturnType<typeof createObservedRunReader>;
   listed: ReadonlySet<string>;
   fingerprint: string;
   workspaceInstallFingerprint(directory: string): string | undefined;
   readProjectConfig: ProjectConfigReader;
   configFiles: ReadonlySet<string>;
 };
-let launchFingerprints: Map<string, InputSnapshot | undefined> | undefined;
+type LaunchInputs = {
+  snapshots: Map<string, Promise<InputSnapshot | undefined>>;
+  startedAt?: number;
+  workingTree?: { directory: string; stdout: string };
+};
+let launchInputs: LaunchInputs | undefined;
 
 export function withSharedInputFingerprint<Result>(launch: () => Result): Result {
-  const previous = launchFingerprints;
-  launchFingerprints = new Map();
+  const previous = launchInputs;
+  // A frontend preflight can supply the same full Git listing later used in the cache key.
+  // Check for edits from before that first listing, even when another checker launches last.
+  const startedAt = process.env.LOADWISE_NO_CACHE === '1' ? undefined : fileSystemNow();
+  launchInputs = { snapshots: new Map(), startedAt };
   try {
-    return launch();
+    return withSharedWorkingTree(launch);
   } finally {
     // Only the synchronous launch shares a snapshot. Later checkers should observe newer edits.
-    launchFingerprints = previous;
+    launchInputs = previous;
   }
 }
 
@@ -144,8 +155,30 @@ function isCacheable(args: readonly string[]): boolean {
   return !args.some((arg) => uncachedFlags.has(arg.split('=')[0]));
 }
 
+// The child resolves --engine before scanning. A rebuilt binary can keep its path, size and timestamp.
+function goBinaryFingerprint(args: readonly string[], cwd: string): string | undefined {
+  let selected = goEngineSelected();
+  for (const [index, arg] of args.entries()) {
+    if (arg === '--') break;
+    if (arg === '--native') selected = false;
+    else if (arg === '--engine') selected = args[index + 1] === goEngineName;
+    else if (arg.startsWith('--engine=')) selected = arg === `--engine=${goEngineName}`;
+  }
+  if (!selected) return '';
+  try {
+    const binary = engineBinary(cwd);
+    if (!fs.statSync(binary).isFile()) return undefined;
+    fs.accessSync(binary, fs.constants.X_OK);
+    return crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+  } catch {
+    // Let the checker report an unavailable engine instead of replaying an older successful run.
+    return undefined;
+  }
+}
+
 // The dependency checks look for a lockfile in every folder up from the project, so each name counts there too.
 const ancestorManifests = [
+  '.git',
   'package.json',
   'lerna.json',
   'pnpm-workspace.yaml',
@@ -175,6 +208,12 @@ function hashAncestorInputs(hash: crypto.Hash, topLevel: string, configFiles: Se
     for (const name of ancestorManifests) {
       const manifest = path.join(directory, name);
       const stat = fs.statSync(manifest, { throwIfNoEntry: false });
+      // Upward configuration searches stop at a repository boundary. A directory's presence
+      // matters here, but its contents are not keyed, so a listing still vetoes the cache.
+      if (name === '.git' && stat?.isDirectory()) {
+        hash.update('\0.git\0directory');
+        continue;
+      }
       if (stat?.isFile()) hash.update(`\0${name}\0${fileHash(manifest, stat)}`);
       configFiles.add(manifest);
     }
@@ -259,7 +298,7 @@ function hashUnindexedDirectoryInputs(hash: crypto.Hash, directories: Iterable<s
   return true;
 }
 
-function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | undefined {
+async function inputFingerprint(cwd: string, cacheDirectory: string): Promise<InputSnapshot | undefined> {
   const topLevel = git(cwd, ['rev-parse', '--show-toplevel'])?.trim();
   if (!topLevel) return undefined;
   const listing = gitFileListing(topLevel);
@@ -277,7 +316,7 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
   const readProjectConfig = projectConfigReader();
   const configFiles = new Set<string>();
   const readKeyedConfig = recordingReader(readProjectConfig, configFiles);
-  const blobIds = unmodifiedBlobIds(topLevel, listing.indexed);
+  const blobIds = await unmodifiedBlobIds(topLevel, listing.indexed);
   let realTopLevel: string | undefined;
   const resolveTopLevel = () => (realTopLevel ??= fs.realpathSync.native(topLevel));
   for (const name of names) {
@@ -292,7 +331,7 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
     hash.update(`\0${name}\0${tracked.has(name) ? 'tracked' : 'untracked'}\0${digest}`);
   }
   try {
-    hashIgnoredProjectConfigs(hash, topLevel, toPosixPath(relativeCwd), names, (filename, stat) =>
+    await hashIgnoredProjectConfigs(hash, topLevel, toPosixPath(relativeCwd), names, (filename, stat) =>
       fileHash(filename, stat, false, readKeyedConfig),
     );
     hashAncestorInputs(hash, topLevel, configFiles);
@@ -307,6 +346,9 @@ function inputFingerprint(cwd: string, cacheDirectory: string): InputSnapshot | 
   return {
     topLevel,
     listed: names,
+    // Different workspaces can finish hashing at different times even in one
+    // repository. Only consumers of this exact snapshot may share their probes.
+    readReport: createObservedRunReader(),
     fingerprint: hash.digest('hex'),
     workspaceInstallFingerprint: workspaceInstalls(topLevel, names),
     readProjectConfig,
@@ -356,19 +398,19 @@ function namedArgumentEntries(
   return fingerprint === undefined ? undefined : [...entries, fingerprint];
 }
 
-function cacheKey(
+type CacheKey = Pick<InputSnapshot, 'topLevel' | 'listed' | 'readReport'> & {
+  key: string;
+  goBinary: string;
+  packFingerprint: string | undefined;
+  keyedFiles: string[];
+};
+
+async function cacheKey(
   args: readonly string[],
   cwd: string,
   cacheDirectory: string,
-):
-  | {
-      key: string;
-      packFingerprint: string | undefined;
-      topLevel: string;
-      keyedFiles: string[];
-      listed: ReadonlySet<string>;
-    }
-  | undefined {
+  launch: LaunchInputs | undefined,
+): Promise<CacheKey | undefined> {
   const directory = path.resolve(cwd);
   let packFingerprint: string | undefined;
   if (args[0] === 'maint') {
@@ -384,24 +426,26 @@ function cacheKey(
       return;
     }
   }
-  const snapshotOf = (root: string): InputSnapshot | undefined => {
+  const snapshotOf = (root: string) => {
+    if (!launch) return inputFingerprint(root, cacheDirectory);
     const lookupKey = root + '\0' + cacheDirectory;
-    if (launchFingerprints && !launchFingerprints.has(lookupKey)) {
-      launchFingerprints.set(lookupKey, inputFingerprint(root, cacheDirectory));
-    }
-    return launchFingerprints ? launchFingerprints.get(lookupKey) : inputFingerprint(root, cacheDirectory);
+    const existing = launch.snapshots.get(lookupKey);
+    if (existing) return existing;
+    const pending = inputFingerprint(root, cacheDirectory);
+    launch.snapshots.set(lookupKey, pending);
+    return pending;
   };
   // Scanning a repository from a folder outside any repository (`loadwise check path/to/app`) snapshots the scanned
   // one. The launch folder's own configs still count, and finding paths stay relative to it through `directory`.
   let inputRoot = directory;
-  let inputs = snapshotOf(directory);
+  let inputs = await snapshotOf(directory);
   let launchConfigs = '';
   if (!inputs && !insideGitRepository(directory)) {
     const project = scannedProject(args, directory);
     const launch = project && directoryConfigFingerprint(directory, directory);
     if (project && launch !== undefined) {
       inputRoot = project;
-      inputs = snapshotOf(project);
+      inputs = await snapshotOf(project);
       launchConfigs = launch;
     }
   }
@@ -425,6 +469,8 @@ function cacheKey(
     namedFiles.push(...entries);
   }
   const topLevel = inputs.topLevel;
+  const goBinary = goBinaryFingerprint(args, directory);
+  if (goBinary === undefined) return undefined;
   const parts = [
     formatVersion,
     loadwiseFingerprint(),
@@ -438,16 +484,19 @@ function cacheKey(
     launchConfigs,
     registryConfig.fingerprint,
   ];
+  if (goBinary) parts.push(goBinary);
   // Outside files are allowed only when the key already covers them.
   const keyedFiles = [...configFiles].filter((file) => !isPathInsideOrEqual(topLevel, file) || isLink(file));
   // Too many to hand to the checker: scanning uncached beats failing to start it.
   if (!fitsKeyedFiles(keyedFiles)) return undefined;
   return {
     key: crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex'),
+    goBinary,
     packFingerprint,
     topLevel,
     keyedFiles,
     listed: inputs.listed,
+    readReport: inputs.readReport,
   };
 }
 
@@ -499,10 +548,22 @@ function trackedCacheEntries(directory: string): ReadonlySet<string> | undefined
 
 // Replays a stored { code, stdout, stderr } for identical inputs, otherwise runs and stores reports
 // that completed.
+function launchWorkingTree(launch: LaunchInputs | undefined): { directory: string; stdout: string } | undefined {
+  if (launch && !launch.workingTree) {
+    const listing = peekLaunchWorkingTree();
+    if (listing) launch.workingTree = listing;
+  }
+  return launch?.workingTree;
+}
+
 async function cachedRun(
   args: readonly string[],
   cwd: string,
-  run: (receiveFingerprint?: (fingerprint: string) => void, sourceWatch?: SourceWatch) => Promise<ChildRun>,
+  run: (
+    receiveFingerprint?: (fingerprint: string) => void,
+    sourceWatch?: SourceWatch,
+    workingTreeListing?: { directory: string; stdout: string },
+  ) => Promise<ChildRun>,
 ): Promise<ChildRun> {
   // One outer check owns the dependency inventory for all its children, including cache hits.
   const inherited = inheritedSourceWatch();
@@ -510,15 +571,18 @@ async function cachedRun(
   const cacheable = isCacheable(args);
   const directory = cacheable ? trustedCacheDirectory(cacheDirectory(), false, noteUntrustedCache(args[0])) : undefined;
   // A listed file the child saw change after this moment may differ from the contents the key hashed.
-  const keyStartedAt = directory ? fileSystemNow() : undefined;
-  const cache = directory && cacheKey(args, cwd, directory);
+  // Capture the launch before hashing yields. A later launch must see fresh inputs.
+  const launch = launchInputs;
+  launchWorkingTree(launch);
+  const keyStartedAt = directory ? (launch ? launch.startedAt : fileSystemNow()) : undefined;
+  const cache = directory && (await cacheKey(args, cwd, directory, launch));
   if (!directory || !cache || keyStartedAt === undefined) {
     stats.bypasses++;
     cacheDiagnostic('bypass', args[0], cacheable && !directory);
-    return run();
+    return run(undefined, undefined, launchWorkingTree(launch));
   }
   const name = `${cache.key}.json`;
-  const stored = readObservedRun(path.join(directory, name), cache.topLevel);
+  const stored = cache.readReport(path.join(directory, name), cache.topLevel);
   if (stored) {
     stats.hits++;
     cacheDiagnostic('hit', args[0]);
@@ -548,9 +612,10 @@ async function cachedRun(
       reportOutsideSource();
     },
   };
-  const result = await run(receiveFingerprint, sourceWatch);
+  const result = await run(receiveFingerprint, sourceWatch, launchWorkingTree(launch));
   if (cacheableExitCodes.has(result.code) && cache.packFingerprint === usedPackFingerprint && !readOutsideSource) {
     if (unkeyedInstall(cache.listed, seen)) return result;
+    if (cache.goBinary && cache.goBinary !== goBinaryFingerprint(args, cwd)) return result;
     const inputs = extraInputs(cache.topLevel, cache.listed, seen, keyStartedAt);
     if (inputs) writeCacheEntry(directory, name, { ...result, inputs }, maxCacheEntries(), trackedCacheEntries);
   }

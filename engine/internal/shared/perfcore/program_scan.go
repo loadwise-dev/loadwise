@@ -12,19 +12,20 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/architecturequalitydata"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // pillarAnalyzer is `{ pillar, analyzeFile }` for the analyzer the foundation registered under the pillar name
@@ -170,6 +171,7 @@ func analyzeSource(analyzer model.SourceAnalyzer, run analyzerRun) (findings []*
 
 func runAnalyzers(run analyzerRun) []*rule.Finding {
 	findings := []*rule.Finding{}
+	directory := run.program.GetCurrentDirectory()
 	for _, analyzer := range run.analyzers {
 		// One failing analyzer must not hide the findings of the other files or analyzers.
 		analyzerFindings, failure := analyzeSource(analyzer, run)
@@ -196,9 +198,9 @@ func runAnalyzers(run analyzerRun) []*rule.Finding {
 					file = text
 				}
 			}
-			finding.Set("file", system.RelativeToWorkingDirectory(file))
+			finding.Set("file", system.RelativeToCurrentDirectory(directory, file))
 			if related, ok := finding.Get("related"); ok {
-				finding.Set("related", relativeRelated(related))
+				finding.Set("related", relativeRelated(directory, related))
 			}
 			if len(run.analyzers) > 1 {
 				finding.Set("pillar", string(architecturequalitydata.SourcePillarOf(finding.RuleID(), analyzer.Pillar)))
@@ -211,11 +213,11 @@ func runAnalyzers(run analyzerRun) []*rule.Finding {
 
 // relativeRelated maps the locations of `finding.related`: an absolute `file` becomes relative to the working
 // directory, in place (`{ ...location, file }`). Anything else stays as it is.
-func relativeRelated(related any) any {
+func relativeRelated(directory string, related any) any {
 	moveLocation := func(location *rule.Object) *rule.Object {
 		file, ok := location.Get("file")
 		if text, isText := file.(string); ok && isText && isAbsolutePath(text) {
-			return location.Clone().Set("file", system.RelativeToWorkingDirectory(text))
+			return location.Clone().Set("file", system.RelativeToCurrentDirectory(directory, text))
 		}
 		return location
 	}
@@ -342,7 +344,7 @@ func ScanProgram(options model.ProgramScanOptions) model.ScanResult {
 		}
 		text := source.Text()
 		syntaxErrors := coresyntaxast.RemainingSyntaxFailures(fileSystem, source.FileName(), program.GetSyntacticDiagnostics(context.Background(), source), coresyntaxast.LocateDiagnostic, &text)
-		file := system.RelativeToWorkingDirectory(source.FileName())
+		file := system.RelativeToCurrentDirectory(directory, source.FileName())
 		// Without a list to record skips in (watch mode), invalid input still surfaces as an error.
 		if len(syntaxErrors) > 0 {
 			describe := func(syntaxError *ast.Diagnostic) string {
@@ -369,15 +371,8 @@ func ScanProgram(options model.ProgramScanOptions) model.ScanResult {
 			findings = append(findings, sharedmisc.ToComponentFinding(finding, source.FileName()))
 		}
 		// Symlinked entry paths can resolve their relative imports differently.
-		resolved := source.FileName()
-		if !isAbsolutePath(resolved) {
-			resolved = filepath.Join(directory, resolved)
-		}
-		resolved, err := filepath.Abs(resolved)
-		if err != nil {
-			resolved = filepath.Clean(resolved)
-		}
-		scanned.Add(CanonicalFileName(resolved))
+		resolved := tspath.ResolvePath(directory, source.FileName())
+		scanned.Add(CanonicalFileName(filepath.FromSlash(resolved)))
 		localFiles[source] = true
 	}
 	jskit.SortStable(findings, coresyntaxast.CompareFindings)

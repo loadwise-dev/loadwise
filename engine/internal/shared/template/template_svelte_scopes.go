@@ -4,7 +4,7 @@
 package template
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // svelteScope is a scope opened by a block tag: the names it binds and the element depth it was opened at.

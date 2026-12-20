@@ -5,17 +5,18 @@ package orminstance
 // $match stages. mongoose-hydrate-for-to-object: Hydrating a Mongoose Document only to immediately
 // convert it via .toObject()/.toJSON().
 import (
+	"encoding/json"
 	"slices"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -372,9 +373,17 @@ func isPresenceCheck(reference *ast.Node) bool {
 	return false
 }
 
+type resultReferences func(identifier, scope *ast.Node) []*ast.Node
+
+func resultReferencesOf(typeChecker *checker.Checker) resultReferences {
+	return func(identifier, scope *ast.Node) []*ast.Node {
+		return coresyntaxast.ReferencesOf(identifier, scope, typeChecker)
+	}
+}
+
 // True when the stored result is only null-checked and converted: any other use (save, instance
 // methods, virtuals, passing it on) needs the hydrated Document.
-func variableOnlyConvertedToPlain(declaration *ast.Node, typeChecker *checker.Checker) bool {
+func variableOnlyConvertedToPlain(declaration *ast.Node, referencesOf resultReferences) bool {
 	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 		return false
 	}
@@ -382,13 +391,13 @@ func variableOnlyConvertedToPlain(declaration *ast.Node, typeChecker *checker.Ch
 	if scope == nil {
 		return false
 	}
-	references := coresyntaxast.ReferencesOf(declaration.Name(), scope, typeChecker)
+	references := referencesOf(declaration.Name(), scope)
 	return slices.ContainsFunc(references, convertsToPlain) && !slices.ContainsFunc(references, func(reference *ast.Node) bool {
 		return !convertsToPlain(reference) && !isPresenceCheck(reference)
 	})
 }
 
-func hydratesOnlyToConvert(call *ast.Node, typeChecker *checker.Checker) bool {
+func hydratesOnlyToConvert(call *ast.Node, referencesOf resultReferences) bool {
 	chainEnd := queryChainEnd(call)
 	if chainEnd == nil {
 		return false
@@ -403,11 +412,11 @@ func hydratesOnlyToConvert(call *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	declaration := tsx.Parent(result)
 	return ast.IsVariableDeclaration(declaration) && tsx.Unreparse(declaration.Initializer()) == result &&
-		variableOnlyConvertedToPlain(declaration, typeChecker)
+		variableOnlyConvertedToPlain(declaration, referencesOf)
 }
 
-func checkHydrateForToObject(call *ast.Node, context *rule.Context) {
-	if !hydratesOnlyToConvert(call, context.Checker) || modelSchemaMatches(call, context.Checker, plainOutputCustomization) {
+func checkHydrateForToObject(call *ast.Node, context *rule.Context, referencesOf resultReferences) {
+	if !hydratesOnlyToConvert(call, referencesOf) || modelSchemaMatches(call, context.Checker, plainOutputCustomization) {
 		return
 	}
 	context.Report(call, hydrateRule,
@@ -416,6 +425,37 @@ func checkHydrateForToObject(call *ast.Node, context *rule.Context) {
 
 // MongoosePatternsCheck is check of mongoose-patterns.ts (mongoose-aggregate-uncast-id, mongoose-hydrate-for-to-object).
 func MongoosePatternsCheck(call *ast.Node, context *rule.Context) {
+	checkMongoosePatterns(call, context, resultReferencesOf(context.Checker))
+}
+
+// The direct test masks getSymbolAtLocation for one identifier. ReferencesOf cannot
+// establish any uses when that declaration's symbol is missing.
+func replayResultReferences(typeChecker *checker.Checker, unresolved string) resultReferences {
+	resolve := resultReferencesOf(typeChecker)
+	return func(identifier, scope *ast.Node) []*ast.Node {
+		if identifier.Text() == unresolved {
+			return nil
+		}
+		return resolve(identifier, scope)
+	}
+}
+
+func replayMongoosePatterns(context *rule.Context, arguments map[string]json.RawMessage) {
+	var unresolved string
+	if raw := arguments["unresolvedIdentifier"]; raw != nil {
+		if err := json.Unmarshal(raw, &unresolved); err != nil {
+			panic(err)
+		}
+	}
+	referencesOf := replayResultReferences(context.Checker, unresolved)
+	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
+		if ast.IsCallExpression(node) {
+			checkMongoosePatterns(node, context, referencesOf)
+		}
+	})
+}
+
+func checkMongoosePatterns(call *ast.Node, context *rule.Context, referencesOf resultReferences) {
 	callee := sharedmisc.UnwrapExpression(call.Expression())
 	if !ast.IsPropertyAccessExpression(callee) {
 		return
@@ -424,6 +464,6 @@ func MongoosePatternsCheck(call *ast.Node, context *rule.Context) {
 	if method == "aggregate" && isMongooseCall(call, context) {
 		checkAggregateUncastId(call, context)
 	} else if slices.Contains([]string{"find", "findOne", "findById"}, method) && isMongooseCall(call, context) {
-		checkHydrateForToObject(call, context)
+		checkHydrateForToObject(call, context, referencesOf)
 	}
 }

@@ -177,4 +177,4 @@ function planConfigBatches({
   return { batches, retainedFacts, notes };
 }
 
-export { batchRoots, packageDirectoryFinder, planConfigBatches };
+export { batchRoots, batchSourceBytes, packageDirectoryFinder, planConfigBatches };

@@ -1,7 +1,7 @@
 // Port of lib/performance/types/drizzle-query.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // DrizzleRoot is the `select` in `db.select()...`: the name at the start of a builder chain, inside the call that makes
 // the builder. Its parent is a PropertyAccessExpression whose parent is a CallExpression.

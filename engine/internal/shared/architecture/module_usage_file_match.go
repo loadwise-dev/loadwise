@@ -4,19 +4,19 @@
 package architecture
 
 import (
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // FileMatch is hoisted into model (H-model owns it).
@@ -196,23 +196,6 @@ func nativeIsAbsolute(file string) bool {
 	return win32IsAbsolute(file)
 }
 
-// nativeResolve is path.resolve(...parts): the last absolute part wins, the rest are joined below it, and a result
-// that is still relative is taken from the working directory.
-func nativeResolve(parts ...string) string {
-	start := 0
-	for index := len(parts) - 1; index >= 0; index-- {
-		if nativeIsAbsolute(parts[index]) {
-			start = index
-			break
-		}
-	}
-	resolved, err := filepath.Abs(filepath.Join(parts[start:]...))
-	if err != nil {
-		return filepath.Clean(filepath.Join(parts[start:]...))
-	}
-	return resolved
-}
-
 // TsconfigAliasPaths returns nil when the TS returns undefined. resolve.OptionsFor may be nil.
 // Follows specifiers through the `paths` aliases of the file's tsconfig, such as `@modules/*.ts` to
 // `src/modules/*.ts` for `"@modules/*": ["./src/modules/*"]`. Only a resolver that knows compiler options can.
@@ -238,10 +221,10 @@ func TsconfigAliasPaths(resolve model.ModuleResolver, fileAbsolute string, file 
 	}
 	// `file` is the project-relative form of `fileAbsolute`, so stepping up once per segment reaches the root.
 	steps := []string{fileAbsolute}
-	for range strings.Split(file, "/") {
+	for range strings.SplitSeq(file, "/") {
 		steps = append(steps, "..")
 	}
-	root := nativeResolve(steps...)
+	root := tspath.ResolvePath(steps[0], steps[1:]...)
 	return func(specifier string) ([]string, bool) {
 		match := longestPathsMatch(specifier, paths)
 		if match == nil {
@@ -255,7 +238,7 @@ func TsconfigAliasPaths(resolve model.ModuleResolver, fileAbsolute string, file 
 		mapped := []string{}
 		for _, target := range match.targets {
 			replaced := strings.ReplaceAll(target, "*", match.captured)
-			mapped = append(mapped, system.RelativePosix(root, nativeResolve(base, replaced)))
+			mapped = append(mapped, system.RelativePosix(root, tspath.ResolvePath(base, replaced)))
 		}
 		for _, target := range mapped {
 			if target == ".." || strings.HasPrefix(target, "../") || nativeIsAbsolute(target) {

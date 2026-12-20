@@ -1140,8 +1140,9 @@ test('fixed request destinations distinguish query data, first-hop authorization
       [5, true],
       [6, true],
       [7, false],
-      [8, false],
-      [9, false],
+      // Unencoded values after a fixed host can add path or query but cannot change the host.
+      [8, true],
+      [9, true],
       [13, false],
       [17, false],
     ],

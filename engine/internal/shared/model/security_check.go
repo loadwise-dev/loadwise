@@ -2,8 +2,8 @@
 package model
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // SecurityCheck is one security check. The analyzer only hands it nodes of the syntax kind it is registered under.

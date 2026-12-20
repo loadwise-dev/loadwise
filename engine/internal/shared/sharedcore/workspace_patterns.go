@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 var (
@@ -122,7 +122,7 @@ func pnpmPatterns(text string, filename string) []string {
 	}
 	patterns := []string{}
 	inPackages := false
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		content := jskit.TrimEnd(strings.TrimSuffix(line, "\r"))
 		if jskit.Trim(content) == "" || strings.HasPrefix(jskit.Trim(content), "#") {
 			continue

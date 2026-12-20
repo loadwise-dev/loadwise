@@ -23,13 +23,13 @@ function handler(req: any, res: any) {
   c.redirect(target);
   foo().redirect('/');
   fetchUrl({ url: target, method: 'GET' });
-  fetchUrl({ url, host: h, ['computed']: 1, ...spread });
-  fetchUrl({ url: target as string, frozen: target satisfies string });
-  fetchUrl({ url: 1 });
+  fetchUrl({ url, 'host': h, ['computed']: 1, ...spread });
+  fetchUrl({ url: (target as string), frozen: target satisfies string });
+  fetchUrl(({ url: 1 }));
   fetchUrl(123);
   promise.then(handlerFn).catch(onError);
   repo.find({ organizationId: orgId });
-  repo.find({ organizationId: 1, organizationId2: 2 });
+  repo.find({ 'organizationId': 1, organizationId2: 2 });
   repo.find({ organizationId: 1, organizationId: 2 });
   repo.find({ ...filters });
   repo.find({ __proto__: {}, a: 1 });
@@ -49,7 +49,7 @@ function handler(req: any, res: any) {
   repo[`find`]({ a: 1 });
   repo[method]({ a: 1 });
   repo.a.b.c.populate('x').lean().exec();
-  Model.find({}).populate('a')['lean']().exec();
+  (Model.find({})).populate('a')['lean']().exec();
   (Model.find({}) as any)!.sort('x').limit(1);
   Model.find({}).count;
   Model.find({})[key]();

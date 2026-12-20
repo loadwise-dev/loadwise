@@ -352,6 +352,38 @@ test('a test env file is contextual', () => {
   assert.equal(finding.contextualReason, 'Test environment file.');
 });
 
+test('template samples are contextual; a third-party client secret in a template stays default', () => {
+  const secret = randomBody(40);
+  const text = [
+    '# THIS IS A SAMPLE KEY AND SHOULD NEVER BE USED FOR PRODUCTION',
+    'SIGNING_SECRET=' + secret,
+    '',
+    'ENCRYPTION_SECRET=' + secret,
+    '',
+    '# Optional OAuth app',
+    'GITHUB_CLIENT_ID=' + randomBody(20),
+    '',
+    'GITHUB_CLIENT_SECRET=' + secret,
+  ].join('\n');
+  for (const name of ['.env.example', '.env.example.development']) {
+    const reasons = checkSecrets(name, text).map(({ line, contextualReason }) => [line, contextualReason ? 'C' : 'D']);
+    assert.deepEqual(reasons, [
+      [2, 'C'],
+      [4, 'C'],
+      [9, 'D'],
+    ]);
+  }
+});
+
+test('a localhost development certificate key is contextual and not confirmed', () => {
+  const [local] = checkSecrets('localhost.pem', rsaPkcs8);
+  assert.equal(local.contextualReason, 'Private key of a localhost development certificate.');
+  assert.equal(local.confidence, undefined);
+  const [server] = checkSecrets('server.key', rsaPkcs8);
+  assert.equal(server.contextualReason, undefined);
+  assert.equal(server.confidence, 'confirmed');
+});
+
 test('high-confidence token formats are reported anywhere, never with the full value', () => {
   const text = [awsKey, githubToken, stripeKey].map((token, index) => `const key${index} = '${token}';`).join('\n');
   const findings = checkSecrets('src/config.ts', text);
@@ -556,7 +588,7 @@ test('in a git repository only tracked env files are read; the output never hold
     files: {
       '.env': `JWT_SECRET=${realPassword}\n`,
       '.env.production': `API_KEY=${realPassword}\n`,
-      '.env.example': 'AUTH_SECRET=' + randomBody(36),
+      '.env.example': 'STRIPE_SECRET_KEY=' + randomBody(36),
     },
     track: ['.env.production', '.env.example', 'a.ts', 'tsconfig.json'],
     ignore: '.env\n',

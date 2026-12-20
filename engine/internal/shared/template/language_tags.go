@@ -6,8 +6,8 @@ package template
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 var irregularGrandfathered = jsre.MustCompile(`^(?:en-gb-oed|i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)|sgn-(?:be-fr|be-nl|ch-de))$`, "i")
@@ -35,7 +35,7 @@ func WellFormedLanguageTag(tag string) bool {
 	variants, _ := match.Named("variants")
 	extensions, _ := match.Named("extensions")
 	var singletons []string
-	for _, part := range strings.Split(extensions, "-") {
+	for part := range strings.SplitSeq(extensions, "-") {
 		if len(part) == 1 {
 			singletons = append(singletons, part)
 		}

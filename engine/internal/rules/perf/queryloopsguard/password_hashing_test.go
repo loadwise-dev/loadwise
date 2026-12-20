@@ -1,13 +1,23 @@
 package queryloopsguard
 
 import (
+	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func BenchmarkMentionsSyncHash(b *testing.B) {
+	source := strings.Repeat("export const read = () => fs.readFileSync(file);\n", 256)
+	b.SetBytes(int64(len(source)))
+	b.ReportAllocs()
+	for b.Loop() {
+		mentionsSyncHash("/handlers/server.ts", source)
+	}
+}
 
 func passwordHashTestCall(t *testing.T, text string) *ast.Node {
 	t.Helper()
@@ -70,14 +80,17 @@ func TestPasswordHashPresence(t *testing.T) {
 	}{
 		{"bcrypt.hashSync(value)", true}, {"compareSync2", false}, {"myverifySync", false},
 		{"genSaltSync", true}, {"$verifySync", true}, {"hashRawSync", false},
+		{"readFileSync(path)", false}, {"hashsync()", false}, {"_genSaltSync(); verifySync_()", false},
+		{"readFileSync(path); compareSync()", true}, {"prehashSync(); hashSync()", true},
+		{"éhashSync界", true}, {"📁$genSaltSync()", true},
 	} {
-		if syncHashPattern.Test(example.text) != example.want {
+		if mentionsSyncHash("/handlers/server.ts", example.text) != example.want {
 			t.Errorf("unexpected sync hash match for %q", example.text)
 		}
 	}
-	for _, filename := range []string{"/project/node_modules/lib/index.ts", `C:\project\node_modules\lib\index.ts`} {
-		if !passwordHashModulePath.Test(filename) {
-			t.Errorf("missed package path %q", filename)
+	for _, filename := range []string{"/project/node_modules/lib/index.ts", `C:\project\node_modules\lib\index.ts`, "/repo/types.d.ts", "/repo/data.json"} {
+		if mentionsSyncHash(filename, "hashSync()") {
+			t.Errorf("expected to ignore %q", filename)
 		}
 	}
 }

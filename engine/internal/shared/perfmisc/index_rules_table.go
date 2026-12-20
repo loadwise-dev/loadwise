@@ -3,20 +3,19 @@ package perfmisc
 
 import (
 	"errors"
-	"os"
 	"strconv"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // smallTableRows: below this many rows a scan is cheap; the snapshot's estimate turns a finding contextual.
@@ -389,9 +388,6 @@ func isToolingSource(fileSystem vfs.FS, source *ast.SourceFile) bool {
 	scan := &rule.Scan{FS: fileSystem}
 	if known := scanOfFileSystem(fileSystem); known != nil {
 		scan.CurrentDirectory, scan.Policy = known.CurrentDirectory, known.Policy
-	} else {
-		workingDirectory, _ := os.Getwd()
-		scan.CurrentDirectory = system.NormalizeSlashes(workingDirectory)
 	}
 	return requestnode.IsToolingSource(rule.NewContext(scan, nil, source, "performance"), source)
 }
@@ -425,7 +421,8 @@ func ContextForFile(fileSystem vfs.FS, info *TableInfo, filename string, subject
 	return "", false
 }
 
-func Place(table *model.SchemaTable) string {
+// PlaceIn is place of index-rules-table.ts; `currentDirectory` is process.cwd() of the scan.
+func PlaceIn(currentDirectory string, table *model.SchemaTable) string {
 	if table.File == "" {
 		return ""
 	}
@@ -433,19 +430,20 @@ func Place(table *model.SchemaTable) string {
 	if table.Line != nil {
 		line = strconv.Itoa(*table.Line)
 	}
-	return system.RelativeToWorkingDirectory(table.File) + ":" + line
+	return system.RelativeToCurrentDirectory(currentDirectory, table.File) + ":" + line
 }
 
-// RelatedTo is `{ related?: DeclarationLink[] }`: nil means the object is empty and the key is absent.
+// RelatedToIn is `{ related?: DeclarationLink[] }`: nil means the object is empty and the key is absent.
 // Raw SQL tables known only from a snapshot or by name have no declaration to link.
-func RelatedTo(table *model.SchemaTable) []model.DeclarationLink {
+func RelatedToIn(currentDirectory string, table *model.SchemaTable) []model.DeclarationLink {
 	if table.File == "" {
 		return nil
 	}
-	return []model.DeclarationLink{DeclarationLink(table)}
+	return []model.DeclarationLink{DeclarationLinkIn(currentDirectory, table)}
 }
 
-func DeclarationLink(table *model.SchemaTable) model.DeclarationLink {
+// DeclarationLinkIn is declarationLink of index-rules-table.ts; `currentDirectory` is process.cwd() of the scan.
+func DeclarationLinkIn(currentDirectory string, table *model.SchemaTable) model.DeclarationLink {
 	kind := "Table"
 	switch table.Orm {
 	case model.SchemaOrmPrisma, model.SchemaOrmSequelize:
@@ -463,7 +461,7 @@ func DeclarationLink(table *model.SchemaTable) model.DeclarationLink {
 		column = *table.Column
 	}
 	return model.DeclarationLink{
-		File:    system.RelativeToWorkingDirectory(table.File),
+		File:    system.RelativeToCurrentDirectory(currentDirectory, table.File),
 		Line:    line,
 		Column:  column,
 		Message: kind + " `" + table.Name + "` is declared here.",
@@ -486,9 +484,9 @@ func knownOrm(orm model.SchemaOrm) model.SchemaOrm {
 	return orm
 }
 
-// IndexFix panics (TypeScript throws) when schemaSource is empty. It holds the code to add, where to add it, and the
-// DDL a live database needs.
-func IndexFix(info *TableInfo, columns []string, schemaSource model.SchemaOrm) IndexFixText {
+// IndexFixIn panics (TypeScript throws) when schemaSource is empty. It holds the code to add, where to add it, and the
+// DDL a live database needs. `currentDirectory` is process.cwd() of the scan.
+func IndexFixIn(currentDirectory string, info *TableInfo, columns []string, schemaSource model.SchemaOrm) IndexFixText {
 	orm := knownOrm(schemaSource)
 	table := info.Table
 	generatedOrm := model.SchemaOrmPrisma
@@ -527,7 +525,7 @@ func IndexFix(info *TableInfo, columns []string, schemaSource model.SchemaOrm) I
 	default:
 		panic(errors.New("snippets[orm] is not a function"))
 	}
-	where := Place(table)
+	where := PlaceIn(currentDirectory, table)
 	var target string
 	switch orm {
 	case model.SchemaOrmPrisma:

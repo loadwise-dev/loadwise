@@ -2,9 +2,10 @@
 package relmisc
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
+	"slices"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // withSharedWalk of walk.ts keeps one traversal order only while the checks on a file run. The cached order is the
@@ -19,6 +20,7 @@ func WithSharedWalk[Result any](sourceFile *ast.SourceFile, run func() Result) R
 // A nil skipChildren is the TS call without the third argument.
 func WalkNodes(root *ast.Node, visit func(node *ast.Node) bool, skipChildren func(node *ast.Node) bool) {
 	pending := []*ast.Node{root}
+	push := func(child *ast.Node) { pending = append(pending, child) }
 	for len(pending) > 0 {
 		node := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -28,12 +30,9 @@ func WalkNodes(root *ast.Node, visit func(node *ast.Node) bool, skipChildren fun
 		if skipChildren != nil && skipChildren(node) {
 			continue
 		}
-		children := []*ast.Node{}
-		tsx.ForEachChild(node, func(child *ast.Node) {
-			children = append(children, child)
-		})
-		for index := len(children) - 1; index >= 0; index-- {
-			pending = append(pending, children[index])
-		}
+		// Put the first child on top without allocating a slice for every node.
+		firstChild := len(pending)
+		tsx.ForEachChild(node, push)
+		slices.Reverse(pending[firstChild:])
 	}
 }

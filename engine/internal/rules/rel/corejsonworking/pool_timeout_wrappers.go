@@ -6,14 +6,16 @@
 package corejsonworking
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	ruleresource "github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	ruleresource "github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 const pgTimeout = "connectionTimeoutMillis"
@@ -24,6 +26,12 @@ var (
 	typeormPackages  = []string{"typeorm"}
 	drizzlePackages  = []string{"drizzle-orm/node-postgres"}
 )
+
+func poolWrapperMentions(text string) (typeorm, drizzle bool) {
+	typeorm = (strings.Contains(text, "typeorm") || strings.Contains(text, "DataSource")) && typeormMentioned.Test(text)
+	drizzle = strings.Contains(text, "drizzle") && drizzleMentioned.Test(text)
+	return typeorm, drizzle
+}
 
 func literalOptions(argument *ast.Node) *ast.Node {
 	var options *ast.Node
@@ -125,8 +133,7 @@ const drizzleMessage = "This drizzle() call builds a pg pool without connectionT
 func checkWrappedPoolTimeouts(context *rule.Context, file string) []*rule.Finding {
 	sourceFile := context.File
 	typeChecker := context.Checker
-	typeorm := typeormMentioned.Test(sourceFile.Text())
-	drizzle := drizzleMentioned.Test(sourceFile.Text())
+	typeorm, drizzle := poolWrapperMentions(sourceFile.Text())
 	if !typeorm && !drizzle {
 		return []*rule.Finding{}
 	}

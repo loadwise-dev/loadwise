@@ -9,8 +9,8 @@ import (
 	"sync"
 	"unicode/utf16"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // One glob dialect for every loadwise pattern (config ignore and overrides, workspace package lists, entry-point
@@ -468,7 +468,7 @@ type IgnorePattern = model.IgnorePattern
 // anchoredSegments: double stars and brace alternatives spanning a slash can consume multiple segments.
 func anchoredSegments(pattern string) []*GlobPattern {
 	segments := []*GlobPattern{}
-	for _, segment := range strings.Split(pattern, "/") {
+	for segment := range strings.SplitSeq(pattern, "/") {
 		if strings.Contains(segment, "**") || len(pairBraces(utf16.Encode([]rune(segment)), GlobOptions{})) < strings.Count(segment, "{") {
 			break
 		}

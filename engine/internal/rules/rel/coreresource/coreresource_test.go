@@ -1,6 +1,24 @@
 package coreresource
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+)
+
+func TestAcquisitionWordGuard(t *testing.T) {
+	acquisitionWords := jsre.MustCompile(`open|launch|connect|getConnection|createQueryRunner|[tT]ransaction|reserve|startSession`, "")
+	for _, text := range []string{
+		"", "export const example = 42", "OPEN", "xransaction", "transaction", "Transaction",
+		"fs.open()", "launchPersistentContext", "db.connect()", "getConnection", "createQueryRunner",
+		"reserve", "startSession", "éopen", "\xffTransaction", "start\xffSession",
+		"ransaction", "TRANSACTION", "xransaction\x00db.$transaction()", "𝛕ransaction", "t\xffransaction",
+	} {
+		if got, want := hasAcquisitionWords(text), acquisitionWords.Test(text); got != want {
+			t.Errorf("hasAcquisitionWords(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
 
 func TestSingleStatement(t *testing.T) {
 	cases := []struct {

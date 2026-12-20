@@ -1,6 +1,6 @@
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // WorkflowRepository is WorkflowRepository of lib/security/files/workflow-repository.ts: what the GitHub Actions
 // checks know about the file's repository.

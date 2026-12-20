@@ -1,9 +1,11 @@
 package reportcontext
 
 import (
+	"fmt"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 )
 
 // IsLoopRule is isLoopRule of lib/performance/cli/impact.ts.
@@ -14,10 +16,24 @@ func IsLoopRule(ruleID string) bool {
 }
 
 // LoopImpact is loopImpact(currentSnapshot()) of lib/performance/cli/impact.ts.
-// TODO(H-perf-schema): the schema snapshot is not available in Go yet. With a measured round trip the TypeScript
-// returns a millisecond impact (`measured: ['after']`, the median times 1,000 illustrative items); this returns the
-// result for no snapshot, which is what a scan without a database snapshot gets.
 func LoopImpact(context *rule.Context) any {
+	const illustrativeItems = 1000
+	snapshot := schema.CurrentSnapshot(context.Scan)
+	if snapshot != nil && snapshot.RoundTrip != nil {
+		probe := "SELECT 1"
+		if snapshot.Dialect == "mongo" {
+			probe = "ping"
+		}
+		capturedOn := ""
+		if snapshot.CapturedAt != "" {
+			const dateLength = len("2006-01-02")
+			capturedOn = " on " + snapshot.CapturedAt[:min(len(snapshot.CapturedAt), dateLength)]
+		}
+		trip := snapshot.RoundTrip
+		method := fmt.Sprintf("round trip measured (median of %d %s from the CLI host%s) x 1,000 illustrative items; excludes query execution", trip.Runs, probe, capturedOn)
+		return rule.NewObject().Set("kind", "estimated").Set("measured", []string{"after"}).
+			Set("before", illustrativeItems*trip.MedianMs).Set("after", trip.MedianMs).Set("unit", "ms").Set("method", method)
+	}
 	return rule.NewObject().
 		Set("kind", "estimated").
 		Set("before", "N").

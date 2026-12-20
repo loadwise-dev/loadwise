@@ -838,6 +838,35 @@ test('a remote on a host that only ends in github.com gives no owner', (context)
   }
 });
 
+test("the owner's own action or reusable workflow on a branch is a normal finding", (context) => {
+  const root = tempProject(context, {
+    '.git/config': '[core]\n\tbare = false\n[remote "origin"]\n\turl = git@github.com:changesets/changesets.git\n',
+    '.github/workflows/ci.yml': [
+      'on: pull_request',
+      'jobs:',
+      '  title:',
+      '    uses: changesets/devtools/.github/workflows/title.yml@main',
+      '  test:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - uses: changesets/action@master',
+      '      - uses: changesets/action@v1',
+      '',
+    ].join('\n'),
+  });
+  const findings = scanProjectFiles([root]).findings.filter(
+    ({ ruleId }) => ruleId === 'github-actions-unpinned-action',
+  );
+  assert.deepEqual(
+    findings.map(({ line, contextualReason }) => [line, contextualReason ? 'C' : 'D']),
+    [
+      [4, 'D'],
+      [8, 'D'],
+      [9, 'C'],
+    ],
+  );
+});
+
 test('a lock file pins only a well-formed entry of a valid document', (context) => {
   const cases = {
     duplicateKey: lockDocument(lockEntry('pnpm/action-setup@v4', 'v4'), "  'pnpm/action-setup@v4':\n    ref: 'v4'"),

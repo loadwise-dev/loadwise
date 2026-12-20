@@ -117,6 +117,83 @@ function callerSuppliedParameters(node: SignatureDeclaration): ParameterDeclarat
   );
 }
 
+// A spread or computed key can replace any of the fields that identify a provider.
+function nestFields(object: Node): Map<string, ts.Expression> | undefined {
+  if (!ts.isObjectLiteralExpression(object)) return;
+  const fields = new Map<string, ts.Expression>();
+  for (const property of object.properties) {
+    if (!ts.isPropertyAssignment(property)) return;
+    const { name, initializer } = property;
+    if (!(ts.isIdentifier(name) || ts.isStringLiteral(name)) || fields.has(name.text)) return;
+    fields.set(name.text, initializer);
+  }
+  return fields;
+}
+
+function isNestModuleMetadata(source: SourceFile, metadata: Node): boolean {
+  const call = metadata.parent;
+  if (
+    !ts.isCallExpression(call) ||
+    call.questionDotToken ||
+    call.arguments.length !== 1 ||
+    call.arguments[0] !== metadata
+  )
+    return false;
+  if (!ts.isIdentifier(call.expression) || !ts.isDecorator(call.parent)) return false;
+  // A nested class could see a local binding shadowing the imported decorator.
+  const declaration = call.parent.parent;
+  const local = call.expression.text;
+  if (!ts.isClassDeclaration(declaration) || declaration.parent !== source || declaration.name?.text === local)
+    return false;
+  return source.statements.some((statement) => {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return false;
+    const clause = statement.importClause;
+    if (statement.moduleSpecifier.text !== '@nestjs/common' || !clause?.namedBindings || clause.isTypeOnly)
+      return false;
+    return (
+      ts.isNamedImports(clause.namedBindings) &&
+      clause.namedBindings.elements.some(
+        (item) => !item.isTypeOnly && item.name.text === local && (item.propertyName ?? item.name).text === 'Module',
+      )
+    );
+  });
+}
+
+function isNestToken(token: ts.Expression | undefined): boolean {
+  return !!token && (ts.isStringLiteral(token) || (ts.isIdentifier(token) && token.text !== 'undefined'));
+}
+
+// Nest calls a factory with one positional argument for each entry in its inject array.
+function isInjectedFactory(source: SourceFile, node: SignatureDeclaration): boolean {
+  if (!(ts.isArrowFunction(node) || ts.isFunctionExpression(node)) || !ts.isPropertyAssignment(node.parent))
+    return false;
+  const provider = node.parent.parent;
+  const providers = provider.parent;
+  if (!ts.isArrayLiteralExpression(providers) || !ts.isPropertyAssignment(providers.parent)) return false;
+  const fields = nestFields(provider);
+  if (fields?.get('useFactory') !== node || !isNestToken(fields.get('provide'))) return false;
+  if (fields.has('useClass') || fields.has('useValue') || fields.has('useExisting')) return false;
+  if (providers.elements.some((entry) => ts.isSpreadElement(entry) || ts.isOmittedExpression(entry))) return false;
+  const inject = fields.get('inject');
+  if (!inject || !ts.isArrayLiteralExpression(inject) || inject.elements.length !== node.parameters.length)
+    return false;
+  if (
+    !inject.elements.every(isNestToken) ||
+    !node.parameters.every(
+      (parameter) =>
+        ts.isIdentifier(parameter.name) &&
+        parameter.name.text !== 'this' &&
+        !parameter.initializer &&
+        !parameter.dotDotDotToken &&
+        !parameter.questionToken &&
+        !parameter.modifiers?.length,
+    )
+  )
+    return false;
+  const metadata = providers.parent.parent;
+  return nestFields(metadata)?.get('providers') === providers && isNestModuleMetadata(source, metadata);
+}
+
 // False when a parameter is not a plain injected property, so the class keeps other state.
 function collectInjectedNames(constructor: ConstructorDeclaration, injected: Set<string>): boolean {
   for (const parameter of constructor.parameters) {
@@ -217,7 +294,7 @@ function checkSizeLimits(
     }
     if (!ts.isFunctionLike(node) || !('body' in node) || !node.body || isInjectionConstructor(node)) return;
     const count = callerSuppliedParameters(node).length;
-    if (count > limits.longParameterCount) {
+    if (count > limits.longParameterCount && !isInjectedFactory(sourceFile, node)) {
       report(
         functionAnchor(node, node.parent),
         'long-parameter-list',

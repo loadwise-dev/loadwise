@@ -1,18 +1,19 @@
 package sharedmisc
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func TestCallerNames(t *testing.T) {
@@ -21,6 +22,21 @@ func TestCallerNames(t *testing.T) {
 	want := []string{"foo", "bar", "baz", "qux", "abc", "x1y2", "fooBar", "if"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("CallerNames = %v, want %v", got, want)
+	}
+}
+
+func TestCallerNameBoundaries(t *testing.T) {
+	for _, example := range []struct {
+		text string
+		want []string
+	}{
+		{"longRejectedName; $first(); 123abc(); 456(); thing_2?. (1); q.$last<T>(); $first();", []string{"$first", "abc", "thing_2", "$last"}},
+		{"αfoo(); helloβ(); 日本語$bar\u00a0<Thing>(); föö(); x😀tail?.\u2028(1); Aé9inner();", []string{"foo", "$bar", "tail", "inner"}},
+		{"123456; 12$_(x); foo?.not(x); wordwith$inner; more? .(); before after();", []string{"$_", "not", "after"}},
+	} {
+		if got := CallerNames("caller.ts", example.text).Values(); !slices.Equal(got, example.want) {
+			t.Errorf("caller names in %q = %q, want %q", example.text, got, example.want)
+		}
 	}
 }
 

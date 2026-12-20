@@ -1,4 +1,5 @@
 import type { AnalysisLimits } from './policy.js';
+import type { MissingBaseNote } from './module-resolver.js';
 import type { AnalysisOptions, CachedFileFacts, SourceAnalysis } from './source-analysis.js';
 
 /** What the scan hands each worker thread when it starts it. */
@@ -20,4 +21,5 @@ export interface BatchRequest {
 export interface BatchReply {
   batch: number;
   results: SourceAnalysis[];
+  missingBases?: MissingBaseNote[];
 }

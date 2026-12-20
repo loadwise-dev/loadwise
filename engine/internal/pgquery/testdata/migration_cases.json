@@ -1,0 +1,2200 @@
+[
+ {
+  "query": "-- café ☕\nALTER TABLE \"café\" ADD COLUMN \"naïve\" text NOT NULL DEFAULT now()",
+  "offsets": "differ",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"café\",\"inh\":true,\"relpersistence\":\"p\",\"location\":25},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"naïve\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":53},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":58}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":75}},\"location\":67}}],\"location\":44}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}},\"stmt_location\":13}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER INDEX i RENAME TO j",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_INDEX\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"i\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"j\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"Order\" ADD COLUMN \"publicId\" uuid NOT NULL DEFAULT gen_random_uuid()",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"publicId\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":42},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":47}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_uuid\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":64}},\"location\":56}}],\"location\":31}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_uuid\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":64}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE \"Order\" ADD COLUMN \"state\" text NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"state\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":39},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":44}}],\"location\":31}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"Order\" ADD CONSTRAINT \"Order_storeId_fkey\" FOREIGN KEY (\"storeId\") REFERENCES \"Store\"(\"id\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"Order_storeId_fkey\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"Store\",\"inh\":true,\"relpersistence\":\"p\",\"location\":91},\"fk_attrs\":[{\"String\":{\"sval\":\"storeId\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":24}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"Order\" ALTER COLUMN \"state\" SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"state\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"Order\" DROP COLUMN \"legacy\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"legacy\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"UploadedObject\" ADD COLUMN \"deletedAt\" TIMESTAMP(3)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"UploadedObject\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"deletedAt\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"timestamp\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":3},\"location\":62}}],\"typemod\":-1,\"location\":52},\"is_local\":true,\"location\":40}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"__bpc_dynamic_0\" ALTER COLUMN \"owner_id\" SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"__bpc_dynamic_0\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"owner_id\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"admissions\" DROP COLUMN \"__bpc_dynamic_0\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"admissions\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"__bpc_dynamic_0\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"café\" ADD COLUMN \"naïve\" timestamptz NOT NULL DEFAULT now()",
+  "offsets": "differ",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"café\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"naïve\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"timestamptz\"}}],\"typemod\":-1,\"location\":40},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":52}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":69}},\"location\":61}}],\"location\":31}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"course_units\" ADD COLUMN \"subject_id\" uuid NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"course_units\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"subject_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":51},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":56}}],\"location\":38}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"guardian_links\" ADD COLUMN \"note\" text NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"guardian_links\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"note\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":47},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":52}}],\"location\":40}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"guardian_links\" ADD CONSTRAINT \"FK_guardian_links_school\" FOREIGN KEY (\"school_id\") REFERENCES \"schools\"(\"id\") ON DELETE CASCADE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"guardian_links\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"FK_guardian_links_school\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"schools\",\"inh\":true,\"relpersistence\":\"p\",\"location\":108},\"fk_attrs\":[{\"String\":{\"sval\":\"school_id\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"c\",\"location\":33}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"invoices\" ALTER COLUMN \"account_id\" SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"invoices\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"account_id\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"invoices\" DROP COLUMN \"user_id\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"invoices\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"user_id\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"lessons\" ADD COLUMN \"course_id\" uuid NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"lessons\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"course_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":45},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":50}}],\"location\":33}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"orders\" ADD COLUMN \"note\" text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"note\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":39},\"is_local\":true,\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"orders\" ADD COLUMN \"x\" int",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"x\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"refunds\" ALTER COLUMN \"account_id\" SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"refunds\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"account_id\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"refunds\" DROP COLUMN \"user_id\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"refunds\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"user_id\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"sales.eu\".\"Order\" ADD CONSTRAINT uq UNIQUE (id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"sales.eu\",\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"conname\":\"uq\",\"keys\":[{\"String\":{\"sval\":\"id\"}}],\"location\":35}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"sales.eu\".orders DROP COLUMN old_val",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"sales.eu\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"old_val\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"users\" DROP COLUMN \"legacy\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"legacy\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE \"😀\" DROP COLUMN \"ü\", ALTER COLUMN \"ß\" SET NOT NULL",
+  "offsets": "differ",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"😀\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"ü\",\"behavior\":\"DROP_RESTRICT\"}},{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"ß\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE app.child INHERIT app.parent",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddInherit\",\"def\":{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE app.existing INHERIT app.child",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"existing\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddInherit\",\"def\":{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":33}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE app.orders ADD CONSTRAINT positive CHECK (total > 0) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"positive\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"total\"}}],\"location\":54}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":62}},\"location\":60}},\"location\":27}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE app.parent ATTACH PARTITION app.child FOR VALUES FROM (0) TO (100)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AttachPartition\",\"def\":{\"PartitionCmd\":{\"name\":{\"schemaname\":\"app\",\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":40},\"bound\":{\"strategy\":\"r\",\"lowerdatums\":[{\"A_Const\":{\"ival\":{},\"location\":67}}],\"upperdatums\":[{\"A_Const\":{\"ival\":{\"ival\":100},\"location\":74}}],\"location\":61}}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE archive.orders ALTER COLUMN code TYPE varchar(100)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"archive\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":100},\"location\":58}}],\"typemod\":-1,\"location\":50},\"location\":40}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE child INHERIT parent",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddInherit\",\"def\":{\"RangeVar\":{\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":26}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE events RENAME TO events_old",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"events\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"events_old\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh ADD COLUMN note text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"note\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":34},\"is_local\":true,\"location\":29}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh ADD COLUMN reference text UNIQUE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"reference\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":39},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"location\":44}}],\"location\":29}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh ADD COLUMN state text NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"state\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":35},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":40}}],\"location\":29}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh ADD CONSTRAINT fk2 FOREIGN KEY (a) REFERENCES u(id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"fk2\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"u\",\"inh\":true,\"relpersistence\":\"p\",\"location\":64},\"fk_attrs\":[{\"String\":{\"sval\":\"a\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":22}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh ADD CONSTRAINT u UNIQUE (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"conname\":\"u\",\"keys\":[{\"String\":{\"sval\":\"a\"}}],\"location\":22}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh RENAME TO former",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"former\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE fresh RENAME TO pending",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"pending\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE grandchild INHERIT child",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"grandchild\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddInherit\",\"def\":{\"RangeVar\":{\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":31}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CHECK (state IS NOT NULL)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"state\"}}],\"location\":30}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":36}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN c text DEFAULT custom_fn()",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"c\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":32},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"custom_fn\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":45}},\"location\":37}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"custom_fn\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":45}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN created timestamptz NOT NULL DEFAULT now()",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"created\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"timestamptz\"}}],\"typemod\":-1,\"location\":38},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":50}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":67}},\"location\":59}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":67}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN customer_id bigint DEFAULT 1 REFERENCES customers(id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"customer_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int8\"}}],\"typemod\":-1,\"location\":42},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":57}},\"location\":49}},{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"customers\",\"inh\":true,\"relpersistence\":\"p\",\"location\":70},\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":59}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":57}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN customer_id integer DEFAULT 1 REFERENCES customers(id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"customer_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":42},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":58}},\"location\":50}},{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"customers\",\"inh\":true,\"relpersistence\":\"p\",\"location\":71},\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":60}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":58}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN customer_id integer REFERENCES customers(id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"customer_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":42},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"customers\",\"inh\":true,\"relpersistence\":\"p\",\"location\":61},\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":50}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN n int GENERATED ALWAYS AS IDENTITY",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"n\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":32},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_IDENTITY\",\"generated_when\":\"a\",\"location\":36}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN note text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"note\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":35},\"is_local\":true,\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN note text NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"note\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":35},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":40}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN position serial",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"position\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"serial\"}}],\"typemod\":-1,\"location\":39},\"is_local\":true,\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN qty int DEFAULT 1 CHECK (qty > 0)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"qty\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":34},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":46}},\"location\":38}},{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"qty\"}}],\"location\":55}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":61}},\"location\":59}},\"location\":48}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":46}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN r float8 DEFAULT random() * 10",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"r\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"float8\"}}],\"typemod\":-1,\"location\":32},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"*\"}}],\"lexpr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"random\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":47}},\"rexpr\":{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":58}},\"location\":56}},\"location\":39}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"*\"}}],\"lexpr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"random\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":47}},\"rexpr\":{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":58}},\"location\":56}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN reference text CONSTRAINT orders_reference_key UNIQUE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"reference\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":40},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"conname\":\"orders_reference_key\",\"location\":45}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN reference text PRIMARY KEY",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"reference\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":40},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_PRIMARY\",\"location\":45}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN seq bigserial",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"seq\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"bigserial\"}}],\"typemod\":-1,\"location\":34},\"is_local\":true,\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN stamp timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"stamp\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"timestamptz\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":48}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"SQLValueFunction\":{\"op\":\"SVFOP_CURRENT_TIMESTAMP\",\"typmod\":-1,\"location\":65}},\"location\":57}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"SQLValueFunction\":{\"op\":\"SVFOP_CURRENT_TIMESTAMP\",\"typmod\":-1,\"location\":65}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN state text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"state\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN state text NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"state\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":41}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN state text NOT NULL DEFAULT 'new'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"state\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":41}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"A_Const\":{\"sval\":{\"sval\":\"new\"},\"location\":58}},\"location\":50}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"A_Const\":{\"sval\":{\"sval\":\"new\"},\"location\":58}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN status text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"status\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":37},\"is_local\":true,\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN tags text[] NOT NULL DEFAULT '{}'::text[]",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"tags\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"arrayBounds\":[{\"Integer\":{\"ival\":-1}}],\"location\":35},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":42}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"TypeCast\":{\"arg\":{\"A_Const\":{\"sval\":{\"sval\":\"{}\"},\"location\":59}},\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"arrayBounds\":[{\"Integer\":{\"ival\":-1}}],\"location\":65},\"location\":63}},\"location\":51}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"TypeCast\":{\"arg\":{\"A_Const\":{\"sval\":{\"sval\":\"{}\"},\"location\":59}},\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"arrayBounds\":[{\"Integer\":{\"ival\":-1}}],\"location\":65},\"location\":63}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN token bytea DEFAULT gen_random_bytes(16)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"token\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"bytea\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_bytes\"}}],\"args\":[{\"A_Const\":{\"ival\":{\"ival\":16},\"location\":67}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":50}},\"location\":42}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_bytes\"}}],\"args\":[{\"A_Const\":{\"ival\":{\"ival\":16},\"location\":67}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":50}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN token uuid",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"token\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN token uuid NOT NULL DEFAULT gen_random_uuid()",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"token\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":41}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_uuid\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":58}},\"location\":50}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_uuid\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":58}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN value integer CHECK (value > 0)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"value\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"value\"}}],\"location\":51}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":59}},\"location\":57}},\"location\":44}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN value integer CHECK (value > 0) NOT ENFORCED",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"value\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"value\"}}],\"location\":51}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":59}},\"location\":57}},\"location\":44}},{\"Constraint\":{\"contype\":\"CONSTR_ATTR_NOT_ENFORCED\",\"location\":62}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN value numeric DEFAULT date_part('year', '2024-01-01'::date)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"value\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"numeric\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"date_part\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"year\"},\"location\":62}},{\"TypeCast\":{\"arg\":{\"A_Const\":{\"sval\":{\"sval\":\"2024-01-01\"},\"location\":70}},\"typeName\":{\"names\":[{\"String\":{\"sval\":\"date\"}}],\"typemod\":-1,\"location\":84},\"location\":82}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":52}},\"location\":44}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"date_part\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"year\"},\"location\":62}},{\"TypeCast\":{\"arg\":{\"A_Const\":{\"sval\":{\"sval\":\"2024-01-01\"},\"location\":70}},\"typeName\":{\"names\":[{\"String\":{\"sval\":\"date\"}}],\"typemod\":-1,\"location\":84},\"location\":82}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":52}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN value numeric DEFAULT extract(epoch from now())",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"value\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"numeric\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"extract\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"epoch\"},\"location\":60}},{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":71}}],\"funcformat\":\"COERCE_SQL_SYNTAX\",\"location\":52}},\"location\":44}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"extract\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"epoch\"},\"location\":60}},{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"now\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":71}}],\"funcformat\":\"COERCE_SQL_SYNTAX\",\"location\":52}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD COLUMN value numeric DEFAULT left('abcdef', 3)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"value\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"numeric\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"left\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"abcdef\"},\"location\":57}},{\"A_Const\":{\"ival\":{\"ival\":3},\"location\":67}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":52}},\"location\":44}}],\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"left\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"abcdef\"},\"location\":57}},{\"A_Const\":{\"ival\":{\"ival\":3},\"location\":67}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":52}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT another_nn CHECK (state IS NOT NULL)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"another_nn\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"state\"}}],\"location\":52}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":58}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"fk\",\"is_enforced\":true,\"skip_validation\":true,\"pktable\":{\"relname\":\"u\",\"inh\":true,\"relpersistence\":\"p\",\"location\":64},\"fk_attrs\":[{\"String\":{\"sval\":\"a\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT nn CHECK (code IS NOT NULL)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"nn\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"code\"}}],\"location\":44}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":49}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT nn CHECK (state IS NOT NULL)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"nn\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"state\"}}],\"location\":44}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":50}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT nn CHECK (state IS NOT NULL) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"nn\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"state\"}}],\"location\":44}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":50}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_code_key UNIQUE (code)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"conname\":\"orders_code_key\",\"keys\":[{\"String\":{\"sval\":\"code\"}}],\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_id CHECK (id > 0)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"orders_id\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"id\"}}],\"location\":51}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":56}},\"location\":54}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_note_not_null CHECK (note IS NOT NULL) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"orders_note_not_null\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"note\"}}],\"location\":62}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":67}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_ref_key UNIQUE USING INDEX orders_ref_idx",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"conname\":\"orders_ref_key\",\"indexname\":\"orders_ref_idx\",\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_state_nn CHECK (state IS NOT NULL) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"orders_state_nn\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"state\"}}],\"location\":57}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":63}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"orders_store_fk\",\"is_enforced\":true,\"skip_validation\":true,\"pktable\":{\"relname\":\"stores\",\"inh\":true,\"relpersistence\":\"p\",\"location\":84},\"fk_attrs\":[{\"String\":{\"sval\":\"store_id\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"a\",\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"orders_store_fk\",\"is_enforced\":true,\"initially_valid\":true,\"pktable\":{\"relname\":\"stores\",\"inh\":true,\"relpersistence\":\"p\",\"location\":84},\"fk_attrs\":[{\"String\":{\"sval\":\"store_id\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"c\",\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT orders_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_FOREIGN\",\"conname\":\"orders_store_fk\",\"is_enforced\":true,\"skip_validation\":true,\"pktable\":{\"relname\":\"stores\",\"inh\":true,\"relpersistence\":\"p\",\"location\":84},\"fk_attrs\":[{\"String\":{\"sval\":\"store_id\"}}],\"pk_attrs\":[{\"String\":{\"sval\":\"id\"}}],\"fk_matchtype\":\"s\",\"fk_upd_action\":\"a\",\"fk_del_action\":\"c\",\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT positive CHECK (total > 0)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"positive\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"total\"}}],\"location\":50}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":58}},\"location\":56}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD CONSTRAINT positive CHECK (total > 0) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"positive\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"total\"}}],\"location\":50}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":58}},\"location\":56}},\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ADD PRIMARY KEY (id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_PRIMARY\",\"keys\":[{\"String\":{\"sval\":\"id\"}}],\"location\":23}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN code SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"code\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN code TYPE text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":42},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN code TYPE varchar(100)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":100},\"location\":50}}],\"typemod\":-1,\"location\":42},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN code TYPE varchar(40)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":40},\"location\":50}}],\"typemod\":-1,\"location\":42},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN code TYPE varchar(50)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":50},\"location\":50}}],\"typemod\":-1,\"location\":42},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN code TYPE varchar(64)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":64},\"location\":50}}],\"typemod\":-1,\"location\":42},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN label TYPE varchar(10)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"label\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":51}}],\"typemod\":-1,\"location\":43},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN name TYPE varchar",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"name\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typemod\":-1,\"location\":42},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN note SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"note\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN qty TYPE bigint",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"qty\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int8\"}}],\"typemod\":-1,\"location\":41},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN state DROP NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropNotNull\",\"name\":\"state\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN state SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"state\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN status SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"status\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN token SET DEFAULT gen_random_uuid()",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ColumnDefault\",\"name\":\"token\",\"def\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"gen_random_uuid\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":50}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN total TYPE bigint USING total::bigint",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"total\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int8\"}}],\"typemod\":-1,\"location\":43},\"raw_default\":{\"TypeCast\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"total\"}}],\"location\":56}},\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int8\"}}],\"typemod\":-1,\"location\":63},\"location\":61}},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders ALTER COLUMN total TYPE numeric(12,2)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"total\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"numeric\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":12},\"location\":51}},{\"A_Const\":{\"ival\":{\"ival\":2},\"location\":54}}],\"typemod\":-1,\"location\":43},\"location\":32}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP COLUMN legacy",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"legacy\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP COLUMN old_val",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"old_val\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP COLUMN status",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"status\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP CONSTRAINT another_nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropConstraint\",\"name\":\"another_nn\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP CONSTRAINT nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropConstraint\",\"name\":\"nn\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP CONSTRAINT orders_state_check",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropConstraint\",\"name\":\"orders_state_check\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders DROP CONSTRAINT renamed_nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropConstraint\",\"name\":\"renamed_nn\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders RENAME COLUMN state TO status",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_COLUMN\",\"relationType\":\"OBJECT_TABLE\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"subname\":\"state\",\"newname\":\"status\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders RENAME COLUMN total TO amount",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_COLUMN\",\"relationType\":\"OBJECT_TABLE\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"subname\":\"total\",\"newname\":\"amount\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders RENAME CONSTRAINT nn TO renamed_nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABCONSTRAINT\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"subname\":\"nn\",\"newname\":\"renamed_nn\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders RENAME TO archived",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"archived\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders RENAME TO purchases",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"purchases\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders VALIDATE CONSTRAINT fk",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"fk\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders VALIDATE CONSTRAINT orders_state_nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"orders_state_nn\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders VALIDATE CONSTRAINT orders_store_fk",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"orders_store_fk\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE orders VALIDATE CONSTRAINT renamed_nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"renamed_nn\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE other RENAME TO another",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"other\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"another\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE other RENAME TO purchases",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"other\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"purchases\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.archived_orders VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"archived_orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders ADD COLUMN email text NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"email\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":43},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":48}}],\"location\":37}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders ADD CONSTRAINT nn CHECK (code IS NOT NULL)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"nn\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"code\"}}],\"location\":51}},\"nulltesttype\":\"IS_NOT_NULL\",\"location\":56}},\"location\":30}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders ALTER COLUMN code SET NOT NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_SetNotNull\",\"name\":\"code\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders ALTER COLUMN code TYPE varchar(100)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":100},\"location\":57}}],\"typemod\":-1,\"location\":49},\"location\":39}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders ALTER COLUMN code TYPE varchar(50)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":50},\"location\":57}}],\"typemod\":-1,\"location\":49},\"location\":39}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders DROP COLUMN old_val",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"old_val\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders DROP CONSTRAINT nn",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropConstraint\",\"name\":\"nn\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders RENAME TO archive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"archive\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders SET SCHEMA staging",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterObjectSchemaStmt\":{\"objectType\":\"OBJECT_TABLE\",\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newschema\":\"staging\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE public.orders VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE purchases ALTER COLUMN code TYPE bigint",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"purchases\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int8\"}}],\"typemod\":-1,\"location\":45},\"location\":35}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE sales.\"eu.orders\" DROP COLUMN old_val",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"sales\",\"relname\":\"eu.orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"old_val\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE sales.orders ALTER COLUMN code TYPE varchar(50)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"sales\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"code\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":50},\"location\":56}}],\"typemod\":-1,\"location\":48},\"location\":38}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.archive DROP COLUMN old_val",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"archive\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"old_val\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.archived_orders RENAME TO completed_orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"schemaname\":\"staging\",\"relname\":\"archived_orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"completed_orders\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.archived_orders VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"archived_orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.completed_orders VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"completed_orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.fresh SET SCHEMA archive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterObjectSchemaStmt\":{\"objectType\":\"OBJECT_TABLE\",\"relation\":{\"schemaname\":\"staging\",\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newschema\":\"archive\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.invoices VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"invoices\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.orders ADD CONSTRAINT positive CHECK (total > 0) NOT VALID",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"positive\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"total\"}}],\"location\":58}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":66}},\"location\":64}},\"location\":31}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.orders DROP COLUMN old_val",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"old_val\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.orders RENAME TO archive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"archive\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.orders RENAME TO archived_orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"archived_orders\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.orders SET SCHEMA archive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterObjectSchemaStmt\":{\"objectType\":\"OBJECT_TABLE\",\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newschema\":\"archive\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE staging.orders VALIDATE CONSTRAINT positive",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_ValidateConstraint\",\"name\":\"positive\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE t ADD COLUMN a text DEFAULT __bpc_dynamic_0",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"a\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":27},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"__bpc_dynamic_0\"}}],\"location\":40}},\"location\":32}}],\"location\":25}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [
+   "{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"__bpc_dynamic_0\"}}],\"location\":40}}"
+  ],
+  "defaultsInTree": 1
+ },
+ {
+  "query": "ALTER TABLE t ADD CONSTRAINT \"ç_check\" CHECK (note <> 'é😀') NOT VALID",
+  "offsets": "differ",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"ç_check\",\"is_enforced\":true,\"skip_validation\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"<>\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"note\"}}],\"location\":47}},\"rexpr\":{\"A_Const\":{\"sval\":{\"sval\":\"é😀\"},\"location\":55}},\"location\":52}},\"location\":18}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE t ALTER COLUMN a TYPE bigint",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AlterColumnType\",\"name\":\"a\",\"def\":{\"ColumnDef\":{\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int8\"}}],\"typemod\":-1,\"location\":34},\"location\":27}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users ADD COLUMN nickname text",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"nickname\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":38},\"is_local\":true,\"location\":29}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users ADD COLUMN nickname text, DROP COLUMN legacy",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddColumn\",\"def\":{\"ColumnDef\":{\"colname\":\"nickname\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":38},\"is_local\":true,\"location\":29}},\"behavior\":\"DROP_RESTRICT\"}},{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"legacy\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE USING INDEX users_email_key",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"conname\":\"users_email_key\",\"indexname\":\"users_email_key\",\"location\":22}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users ADD UNIQUE (email)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_AddConstraint\",\"def\":{\"Constraint\":{\"contype\":\"CONSTR_UNIQUE\",\"keys\":[{\"String\":{\"sval\":\"email\"}}],\"location\":22}},\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users DROP COLUMN legacy",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropColumn\",\"name\":\"legacy\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users DROP CONSTRAINT users_old",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"AlterTableStmt\":{\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"cmds\":[{\"AlterTableCmd\":{\"subtype\":\"AT_DropConstraint\",\"name\":\"users_old\",\"behavior\":\"DROP_RESTRICT\"}}],\"objtype\":\"OBJECT_TABLE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users RENAME COLUMN name TO full_name",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_COLUMN\",\"relationType\":\"OBJECT_TABLE\",\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"subname\":\"name\",\"newname\":\"full_name\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ALTER TABLE users RENAME TO accounts",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"RenameStmt\":{\"renameType\":\"OBJECT_TABLE\",\"relationType\":\"OBJECT_ACCESS_METHOD\",\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"newname\":\"accounts\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "BEGIN",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_BEGIN\",\"location\":-1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CLUSTER orders USING i",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"ClusterStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":8},\"indexname\":\"i\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "COMMENT ON INDEX \"orders_store_idx\" IS 'by store'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CommentStmt\":{\"objtype\":\"OBJECT_INDEX\",\"object\":{\"List\":{\"items\":[{\"String\":{\"sval\":\"orders_store_idx\"}}]}},\"comment\":\"by store\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "COMMIT",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_COMMIT\",\"location\":-1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "COMMIT AND CHAIN",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_COMMIT\",\"chain\":true,\"location\":-1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"UploadedObject_deletedAt_idx\" ON \"UploadedObject\"(\"deletedAt\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"UploadedObject_deletedAt_idx\",\"relation\":{\"relname\":\"UploadedObject\",\"inh\":true,\"relpersistence\":\"p\",\"location\":47},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"deletedAt\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"idx_é\" ON \"ünïcödé\" (a)",
+  "offsets": "differ",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"idx_é\",\"relation\":{\"relname\":\"ünïcödé\",\"inh\":true,\"relpersistence\":\"p\",\"location\":25},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"idx_😀\" ON \"ünïcödé\" (\"é\", lower(\"ß\"))",
+  "offsets": "differ",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"idx_😀\",\"relation\":{\"relname\":\"ünïcödé\",\"inh\":true,\"relpersistence\":\"p\",\"location\":27},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"é\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}},{\"IndexElem\":{\"expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"lower\"}}],\"args\":[{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"ß\"}}],\"location\":54}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":48}},\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"order_created_idx\" ON \"Order\" (\"createdAt\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"order_created_idx\",\"relation\":{\"relname\":\"Order\",\"inh\":true,\"relpersistence\":\"p\",\"location\":36},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"createdAt\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"orders_note_idx\" ON \"__bpc_dynamic_0\" (\"note\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_note_idx\",\"relation\":{\"relname\":\"__bpc_dynamic_0\",\"inh\":true,\"relpersistence\":\"p\",\"location\":34},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"note\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"orders_note_idx\" ON \"orders\" (\"note\") WHERE \"note\" <> '${draft}'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_note_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":34},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"note\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"whereClause\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"<>\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"note\"}}],\"location\":58}},\"rexpr\":{\"A_Const\":{\"sval\":{\"sval\":\"${draft}\"},\"location\":68}},\"location\":65}}}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"orders_store_idx\" ON \"orders\" (\"store_id\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_store_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":35},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"store_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX \"unit_subject_idx\" ON \"course_units\" (\"subject_id\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"unit_subject_idx\",\"relation\":{\"relname\":\"course_units\",\"inh\":true,\"relpersistence\":\"p\",\"location\":35},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"subject_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX CONCURRENTLY \"i\" ON \"orders\" (\"a\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"i\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":33},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX CONCURRENTLY \"orders_store_idx\" ON \"orders\" (\"store_id\")",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_store_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":48},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"store_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX CONCURRENTLY i ON orders (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"i\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":31},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX CONCURRENTLY idx ON orders (code)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":33},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"code\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX CONCURRENTLY orders_store_idx ON orders (store_id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_store_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":46},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"store_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX fresh_a ON fresh (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"fresh_a\",\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":24},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX i ON ONLY measurements (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"i\",\"relation\":{\"relname\":\"measurements\",\"relpersistence\":\"p\",\"location\":23},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX i ON fresh (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"i\",\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":18},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX i ON public.fresh (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"i\",\"relation\":{\"schemaname\":\"public\",\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":18},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX i ON t (__bpc_dynamic_0) WHERE",
+  "offsets": "same",
+  "error": "syntax error at end of input",
+  "cursor": 43,
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX j ON public.fresh (a)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"j\",\"relation\":{\"schemaname\":\"public\",\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":18},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"a\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX orders_code ON orders (code)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_code\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":28},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"code\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX orders_note_idx ON orders (note)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_note_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":32},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"note\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX orders_status_idx ON orders (status)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_status_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":34},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"status\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDEX orders_store_idx ON orders (store_id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"orders_store_idx\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":33},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"store_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE INDX i ON t (a)",
+  "offsets": "same",
+  "error": "syntax error at or near \"INDX\"",
+  "cursor": 7,
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE \"guardian_links\" (\n        \"id\" uuid NOT NULL DEFAULT uuid_generate_v4(),\n        \"school_id\" uuid NOT NULL,\n        \"guardian_id\" uuid NOT NULL,\n        \"student_id\" uuid NOT NULL,\n        \"deleted_at\" TIMESTAMP WITH TIME ZONE,\n        CONSTRAINT \"PK_guardian_links\" PRIMARY KEY (\"id\")\n      )\n    ",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"guardian_links\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":45},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":50}},{\"Constraint\":{\"contype\":\"CONSTR_DEFAULT\",\"raw_expr\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"uuid_generate_v4\"}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":67}},\"location\":59}}],\"location\":40}},{\"ColumnDef\":{\"colname\":\"school_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":107},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":112}}],\"location\":95}},{\"ColumnDef\":{\"colname\":\"guardian_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":144},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":149}}],\"location\":130}},{\"ColumnDef\":{\"colname\":\"student_id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"uuid\"}}],\"typemod\":-1,\"location\":180},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_NOTNULL\",\"is_enforced\":true,\"initially_valid\":true,\"location\":185}}],\"location\":167}},{\"ColumnDef\":{\"colname\":\"deleted_at\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"timestamptz\"}}],\"typemod\":-1,\"location\":216},\"is_local\":true,\"location\":203}},{\"Constraint\":{\"contype\":\"CONSTR_PRIMARY\",\"conname\":\"PK_guardian_links\",\"keys\":[{\"String\":{\"sval\":\"id\"}}],\"location\":250}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE \"sales.eu\".orders (old_val int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"sales.eu\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"old_val\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":40},\"is_local\":true,\"location\":32}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE IF NOT EXISTS fresh (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":27},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":37},\"is_local\":true,\"location\":34}}],\"oncommit\":\"ONCOMMIT_NOOP\",\"if_not_exists\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE app.child (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":27},\"is_local\":true,\"location\":24}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE app.parent (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":28},\"is_local\":true,\"location\":25}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE app.parent (id int) PARTITION BY RANGE (id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"app\",\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":28},\"is_local\":true,\"location\":25}}],\"partspec\":{\"strategy\":\"PARTITION_STRATEGY_RANGE\",\"partParams\":[{\"PartitionElem\":{\"name\":\"id\",\"location\":53}}],\"location\":33},\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE child (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"child\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":23},\"is_local\":true,\"location\":20}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE events (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"events\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":24},\"is_local\":true,\"location\":21}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE events (id int) PARTITION BY RANGE (id)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"events\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":24},\"is_local\":true,\"location\":21}}],\"partspec\":{\"strategy\":\"PARTITION_STRATEGY_RANGE\",\"partParams\":[{\"PartitionElem\":{\"name\":\"id\",\"location\":49}}],\"location\":29},\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE fresh (a int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"a\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":22},\"is_local\":true,\"location\":20}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE fresh (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":23},\"is_local\":true,\"location\":20}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE fresh (id integer)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":23},\"is_local\":true,\"location\":20}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE grandchild (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"grandchild\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":28},\"is_local\":true,\"location\":25}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE intermediate (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"intermediate\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":30},\"is_local\":true,\"location\":27}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE orders (code varchar(10))",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"code\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":34}}],\"typemod\":-1,\"location\":26},\"is_local\":true,\"location\":21}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE orders (code varchar(20), total numeric(10,2), qty int, name text, label varchar(50))",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"code\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":20},\"location\":34}}],\"typemod\":-1,\"location\":26},\"is_local\":true,\"location\":21}},{\"ColumnDef\":{\"colname\":\"total\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"numeric\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":53}},{\"A_Const\":{\"ival\":{\"ival\":2},\"location\":56}}],\"typemod\":-1,\"location\":45},\"is_local\":true,\"location\":39}},{\"ColumnDef\":{\"colname\":\"qty\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":64},\"is_local\":true,\"location\":60}},{\"ColumnDef\":{\"colname\":\"name\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":74},\"is_local\":true,\"location\":69}},{\"ColumnDef\":{\"colname\":\"label\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":50},\"location\":94}}],\"typemod\":-1,\"location\":86},\"is_local\":true,\"location\":80}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE orders (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":24},\"is_local\":true,\"location\":21}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE orders (id int, status text)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":24},\"is_local\":true,\"location\":21}},{\"ColumnDef\":{\"colname\":\"status\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"text\"}}],\"typemod\":-1,\"location\":36},\"is_local\":true,\"location\":29}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE orders (old_val int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"old_val\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":29},\"is_local\":true,\"location\":21}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE parent (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":24},\"is_local\":true,\"location\":21}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE public.fresh (a int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"a\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":29},\"is_local\":true,\"location\":27}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE public.orders (code varchar(10))",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"code\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":41}}],\"typemod\":-1,\"location\":33},\"is_local\":true,\"location\":28}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE published (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"published\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":27},\"is_local\":true,\"location\":24}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE sales.orders (code varchar(10))",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"sales\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"code\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"varchar\"}}],\"typmods\":[{\"A_Const\":{\"ival\":{\"ival\":10},\"location\":40}}],\"typemod\":-1,\"location\":32},\"is_local\":true,\"location\":27}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE staging.fresh (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":31},\"is_local\":true,\"location\":28}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE staging.orders (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":32},\"is_local\":true,\"location\":29}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE staging.orders (old_val int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"old_val\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":37},\"is_local\":true,\"location\":29}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE staging.orders (total int CONSTRAINT positive CHECK (total > 0))",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"total\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":35},\"is_local\":true,\"constraints\":[{\"Constraint\":{\"contype\":\"CONSTR_CHECK\",\"conname\":\"positive\",\"is_enforced\":true,\"initially_valid\":true,\"raw_expr\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\">\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"total\"}}],\"location\":66}},\"rexpr\":{\"A_Const\":{\"ival\":{},\"location\":74}},\"location\":72}},\"location\":39}}],\"location\":29}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE t (a int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"a\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":18},\"is_local\":true,\"location\":16}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE tmp (a int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"tmp\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"a\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":20},\"is_local\":true,\"location\":18}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE TABLE unrelated (id int)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"CreateStmt\":{\"relation\":{\"relname\":\"unrelated\",\"inh\":true,\"relpersistence\":\"p\",\"location\":13},\"tableElts\":[{\"ColumnDef\":{\"colname\":\"id\",\"typeName\":{\"names\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"int4\"}}],\"typemod\":-1,\"location\":27},\"is_local\":true,\"location\":24}}],\"oncommit\":\"ONCOMMIT_NOOP\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE UNIQUE INDEX \"UQ_guardian_links_pair\" ON \"guardian_links\" (\"guardian_id\", \"student_id\") WHERE \"deleted_at\" IS NULL",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"UQ_guardian_links_pair\",\"relation\":{\"relname\":\"guardian_links\",\"inh\":true,\"relpersistence\":\"p\",\"location\":48},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"guardian_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}},{\"IndexElem\":{\"name\":\"student_id\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"whereClause\":{\"NullTest\":{\"arg\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"deleted_at\"}}],\"location\":101}},\"nulltesttype\":\"IS_NULL\",\"location\":114}},\"unique\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE UNIQUE INDEX CONCURRENTLY users_email_idx ON users (email)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"users_email_idx\",\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":52},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"email\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"unique\":true,\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE UNIQUE INDEX CONCURRENTLY users_email_key ON users (email)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"users_email_key\",\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":52},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"email\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"unique\":true,\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "CREATE UNIQUE INDEX users_email_idx ON users (email)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"IndexStmt\":{\"idxname\":\"users_email_idx\",\"relation\":{\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":39},\"accessMethod\":\"btree\",\"indexParams\":[{\"IndexElem\":{\"name\":\"email\",\"ordering\":\"SORTBY_DEFAULT\",\"nulls_ordering\":\"SORTBY_NULLS_DEFAULT\"}}],\"unique\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DELETE FROM t WHERE a = 3",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DeleteStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"whereClause\":{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"=\"}}],\"lexpr\":{\"ColumnRef\":{\"fields\":[{\"String\":{\"sval\":\"a\"}}],\"location\":20}},\"rexpr\":{\"A_Const\":{\"ival\":{\"ival\":3},\"location\":24}},\"location\":22}}}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX \"orders_status_idx\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"orders_status_idx\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX CONCURRENTLY i",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"i\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\",\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX CONCURRENTLY j",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"j\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\",\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX CONCURRENTLY other_idx",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"other_idx\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\",\"concurrent\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX IF EXISTS \"sales.eu\".\"first.idx\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"sales.eu\"}},{\"String\":{\"sval\":\"first.idx\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\",\"missing_ok\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX IF EXISTS \"sales.eu\".\"first.idx\", sales.\"second idx\"",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"sales.eu\"}},{\"String\":{\"sval\":\"first.idx\"}}]}},{\"List\":{\"items\":[{\"String\":{\"sval\":\"sales\"}},{\"String\":{\"sval\":\"second idx\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\",\"missing_ok\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX IF EXISTS legacy_idx",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"legacy_idx\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\",\"missing_ok\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX IF EXISTS sales.\"first.idx\" CASCADE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"sales\"}},{\"String\":{\"sval\":\"first.idx\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_CASCADE\",\"missing_ok\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX fresh_a",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"fresh_a\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX i",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"i\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX j",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"j\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX orders_code",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"orders_code\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX public.i, old.j",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"public\"}},{\"String\":{\"sval\":\"i\"}}]}},{\"List\":{\"items\":[{\"String\":{\"sval\":\"old\"}},{\"String\":{\"sval\":\"j\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP INDEX public.i, public.j",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"public\"}},{\"String\":{\"sval\":\"i\"}}]}},{\"List\":{\"items\":[{\"String\":{\"sval\":\"public\"}},{\"String\":{\"sval\":\"j\"}}]}}],\"removeType\":\"OBJECT_INDEX\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP TABLE IF EXISTS old_audit",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"old_audit\"}}]}}],\"removeType\":\"OBJECT_TABLE\",\"behavior\":\"DROP_RESTRICT\",\"missing_ok\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP TABLE events_old",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"events_old\"}}]}}],\"removeType\":\"OBJECT_TABLE\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP TABLE staging.orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"staging\"}},{\"String\":{\"sval\":\"orders\"}}]}}],\"removeType\":\"OBJECT_TABLE\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "DROP TABLE tmp",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"DropStmt\":{\"objects\":[{\"List\":{\"items\":[{\"String\":{\"sval\":\"tmp\"}}]}}],\"removeType\":\"OBJECT_TABLE\",\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "INSERT INTO events SELECT * FROM events_old",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"InsertStmt\":{\"relation\":{\"relname\":\"events\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"selectStmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"ColumnRef\":{\"fields\":[{\"A_Star\":{}}],\"location\":26}},\"location\":26}}],\"fromClause\":[{\"RangeVar\":{\"relname\":\"events_old\",\"inh\":true,\"relpersistence\":\"p\",\"location\":33}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}},\"override\":\"OVERRIDING_NOT_SET\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "INSERT INTO t VALUES (1)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"InsertStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12},\"selectStmt\":{\"SelectStmt\":{\"valuesLists\":[{\"List\":{\"items\":[{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":22}}]}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}},\"override\":\"OVERRIDING_NOT_SET\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE ONLY app.parent",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"parent\",\"relpersistence\":\"p\",\"location\":16}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE app.orders IN ACCESS SHARE MODE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE app.parent",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE app.users",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"users\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE archive.fresh",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"archive\",\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE fresh",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE fresh, app.orders IN ACCESS EXCLUSIVE MODE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"fresh\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}},{\"RangeVar\":{\"schemaname\":\"app\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":18}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE intermediate",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"intermediate\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE parent",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"parent\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE pending IN ACCESS EXCLUSIVE MODE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"pending\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE public.customers IN ACCESS EXCLUSIVE MODE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"public\",\"relname\":\"customers\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE published IN ACCESS EXCLUSIVE MODE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"published\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "LOCK TABLE staging.orders IN ACCESS EXCLUSIVE MODE NOWAIT",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"LockStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":11}}],\"mode\":8,\"nowait\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "REINDEX INDEX orders_store_idx",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"ReindexStmt\":{\"kind\":\"REINDEX_OBJECT_INDEX\",\"relation\":{\"relname\":\"orders_store_idx\",\"inh\":true,\"relpersistence\":\"p\",\"location\":14}}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "REINDEX TABLE CONCURRENTLY orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"ReindexStmt\":{\"kind\":\"REINDEX_OBJECT_TABLE\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":27},\"params\":[{\"DefElem\":{\"defname\":\"concurrently\",\"defaction\":\"DEFELEM_UNSPEC\",\"location\":14,\"arg_location\":-1}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "REINDEX TABLE orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"ReindexStmt\":{\"kind\":\"REINDEX_OBJECT_TABLE\",\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":14}}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "RELEASE before_add",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_RELEASE\",\"savepoint_name\":\"before_add\",\"location\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "RELEASE before_child",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_RELEASE\",\"savepoint_name\":\"before_child\",\"location\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "RELEASE before_drop",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_RELEASE\",\"savepoint_name\":\"before_drop\",\"location\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "RELEASE before_setting",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_RELEASE\",\"savepoint_name\":\"before_setting\",\"location\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "RELEASE s",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_RELEASE\",\"savepoint_name\":\"s\",\"location\":8}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "RESET lock_timeout",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_RESET\",\"name\":\"lock_timeout\",\"location\":-1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK\",\"location\":-1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO after_add",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"after_add\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO before_add",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"before_add\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO before_child",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"before_child\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO before_drop",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"before_drop\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO before_rename",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"before_rename\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO before_setting",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"before_setting\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO s",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"s\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "ROLLBACK TO saved",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_ROLLBACK_TO\",\"savepoint_name\":\"saved\",\"location\":12}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT after_add",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"after_add\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT before_add",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"before_add\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT before_child",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"before_child\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT before_drop",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"before_drop\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT before_rename",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"before_rename\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT before_setting",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"before_setting\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT s",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"s\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SAVEPOINT saved",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TransactionStmt\":{\"kind\":\"TRANS_STMT_SAVEPOINT\",\"savepoint_name\":\"saved\",\"location\":10}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SELEC 'é😀' FROM x",
+  "offsets": "differ",
+  "error": "syntax error at or near \"SELEC\"",
+  "cursor": 0,
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SELECT 'set_config(''lock_timeout'', ''5s'', false)'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"A_Const\":{\"sval\":{\"sval\":\"set_config('lock_timeout', '5s', false)\"},\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SELECT pg_catalog.set_config('lock_timeout', '0 min', false)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"set_config\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"lock_timeout\"},\"location\":29}},{\"A_Const\":{\"sval\":{\"sval\":\"0 min\"},\"location\":45}},{\"A_Const\":{\"boolval\":{},\"location\":54}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SELECT pg_catalog.set_config('lock_timeout', '5s', false)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"pg_catalog\"}},{\"String\":{\"sval\":\"set_config\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"lock_timeout\"},\"location\":29}},{\"A_Const\":{\"sval\":{\"sval\":\"5s\"},\"location\":45}},{\"A_Const\":{\"boolval\":{},\"location\":51}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SELECT set_config('lock_timeout', '0', false)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"set_config\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"lock_timeout\"},\"location\":18}},{\"A_Const\":{\"sval\":{\"sval\":\"0\"},\"location\":34}},{\"A_Const\":{\"boolval\":{},\"location\":39}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SELECT set_config('lock_timeout', '2s', 1 = 1)",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"SelectStmt\":{\"targetList\":[{\"ResTarget\":{\"val\":{\"FuncCall\":{\"funcname\":[{\"String\":{\"sval\":\"set_config\"}}],\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"lock_timeout\"},\"location\":18}},{\"A_Const\":{\"sval\":{\"sval\":\"2s\"},\"location\":34}},{\"A_Expr\":{\"kind\":\"AEXPR_OP\",\"name\":[{\"String\":{\"sval\":\"=\"}}],\"lexpr\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":40}},\"rexpr\":{\"A_Const\":{\"ival\":{\"ival\":1},\"location\":44}},\"location\":42}}],\"funcformat\":\"COERCE_EXPLICIT_CALL\",\"location\":7}},\"location\":7}}],\"limitOption\":\"LIMIT_OPTION_DEFAULT\",\"op\":\"SETOP_NONE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET LOCAL lock_timeout = '0'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"0\"},\"location\":25}}],\"is_local\":true,\"location\":25}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET LOCAL lock_timeout = '2s'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"2s\"},\"location\":25}}],\"is_local\":true,\"location\":25}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET LOCAL lock_timeout = '5s'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"5s\"},\"location\":25}}],\"is_local\":true,\"location\":25}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET LOCAL lock_timeout = 0",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"ival\":{},\"location\":25}}],\"is_local\":true,\"location\":25}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET LOCAL search_path = staging",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"search_path\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"staging\"},\"location\":24}}],\"is_local\":true,\"location\":24}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET LOCAL search_path = staging, public",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"search_path\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"staging\"},\"location\":24}},{\"A_Const\":{\"sval\":{\"sval\":\"public\"},\"location\":33}}],\"is_local\":true,\"location\":24}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET lock_timeout = '500us'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"500us\"},\"location\":19}}],\"location\":19}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET lock_timeout = '5s'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"5s\"},\"location\":19}}],\"location\":19}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET lock_timeout = '900us'",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"lock_timeout\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"900us\"},\"location\":19}}],\"location\":19}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET lock_timeout TO DEFAULT",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_DEFAULT\",\"name\":\"lock_timeout\",\"location\":-1}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET search_path = other",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"search_path\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"other\"},\"location\":18}}],\"location\":18}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "SET search_path TO public",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VariableSetStmt\":{\"kind\":\"VAR_SET_VALUE\",\"name\":\"search_path\",\"args\":[{\"A_Const\":{\"sval\":{\"sval\":\"public\"},\"location\":19}}],\"location\":19}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "TRUNCATE TABLE \"lesson_progress\", \"course_units\" CASCADE",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TruncateStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"lesson_progress\",\"inh\":true,\"relpersistence\":\"p\",\"location\":15}},{\"RangeVar\":{\"relname\":\"course_units\",\"inh\":true,\"relpersistence\":\"p\",\"location\":34}}],\"behavior\":\"DROP_CASCADE\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "TRUNCATE archived",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TruncateStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"archived\",\"inh\":true,\"relpersistence\":\"p\",\"location\":9}}],\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "TRUNCATE orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TruncateStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":9}}],\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "TRUNCATE other",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TruncateStmt\":{\"relations\":[{\"RangeVar\":{\"relname\":\"other\",\"inh\":true,\"relpersistence\":\"p\",\"location\":9}}],\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "TRUNCATE public.orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TruncateStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"public\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":9}}],\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "TRUNCATE staging.orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"TruncateStmt\":{\"relations\":[{\"RangeVar\":{\"schemaname\":\"staging\",\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":9}}],\"behavior\":\"DROP_RESTRICT\"}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "UPDATE t SET a = 2",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"UpdateStmt\":{\"relation\":{\"relname\":\"t\",\"inh\":true,\"relpersistence\":\"p\",\"location\":7},\"targetList\":[{\"ResTarget\":{\"name\":\"a\",\"val\":{\"A_Const\":{\"ival\":{\"ival\":2},\"location\":17}},\"location\":13}}]}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "VACUUM FULL orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VacuumStmt\":{\"options\":[{\"DefElem\":{\"defname\":\"full\",\"defaction\":\"DEFELEM_UNSPEC\",\"location\":7,\"arg_location\":-1}}],\"rels\":[{\"VacuumRelation\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":12}}}],\"is_vacuumcmd\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ },
+ {
+  "query": "VACUUM orders",
+  "offsets": "same",
+  "tree": "{\"version\":180006,\"stmts\":[{\"stmt\":{\"VacuumStmt\":{\"rels\":[{\"VacuumRelation\":{\"relation\":{\"relname\":\"orders\",\"inh\":true,\"relpersistence\":\"p\",\"location\":7}}}],\"is_vacuumcmd\":true}}}]}",
+  "defaults": [],
+  "defaultsInTree": 0
+ }
+]

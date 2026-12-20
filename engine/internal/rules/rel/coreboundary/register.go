@@ -3,11 +3,11 @@ package coreboundary
 import (
 	"encoding/json"
 
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
 const unitID = "R-rel-core-boundary"
@@ -18,10 +18,6 @@ func init() {
 			context.Emit(finding)
 		}
 	}
-	// A test that calls the TypeScript function itself passes the file name below its project root.
-	directFile := func(context *rule.Context) string {
-		return context.Scan.RelativeToWorkingDirectory(context.FileName())
-	}
 	register := func(name string, check func(*rule.Context, string) []*rule.Finding, rules ...string) {
 		rule.Register(rule.Entry{
 			Hook: rel.HookFile, Name: name, Unit: unitID, Rules: rules,
@@ -29,7 +25,7 @@ func init() {
 				emit(context, check(context, rel.RelativeFile(context)))
 			},
 			Direct: func(context *rule.Context, _ map[string]json.RawMessage) {
-				emit(context, check(context, directFile(context)))
+				emit(context, check(context, rel.RelativeFile(context)))
 			},
 		})
 	}
@@ -46,7 +42,7 @@ func init() {
 			var supportsOptions, hasProgram bool
 			_ = json.Unmarshal(arguments["supportsErrorOptions"], &supportsOptions)
 			_ = json.Unmarshal(arguments["hasProgram"], &hasProgram)
-			emit(context, CheckErrorValues(context, directFile(context), supportsOptions, hasProgram))
+			emit(context, CheckErrorValues(context, rel.RelativeFile(context), supportsOptions, hasProgram))
 		},
 	})
 	register("crlf-line-split#checkCrlfLineSplit", CheckCrlfLineSplit, "crlf-unsafe-line-split")

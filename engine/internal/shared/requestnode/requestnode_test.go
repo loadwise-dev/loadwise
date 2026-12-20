@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 func TestSliceToFollowsJavaScriptSlice(t *testing.T) {
@@ -220,7 +220,10 @@ func TestSessionSqlCandidates(t *testing.T) {
 		t.Error("plain select is no candidate")
 	}
 	effects := NewSessionEffects()
-	if !RecordSessionEffects("select 1", &effects) {
+	if RecordSessionEffects(false, "LISTEN x", &effects) {
+		t.Error("session effects must remain unknown when the scan disabled the parser")
+	}
+	if !RecordSessionEffects(false, "select 1", &effects) {
 		t.Error("SQL that cannot affect the session is recorded as known")
 	}
 }

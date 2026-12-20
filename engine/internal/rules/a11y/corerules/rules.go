@@ -5,18 +5,17 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/a11y/coreautofocus"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const unitID = "R-a11y-core-rules"
 
-// RuleContext is declared in coreautofocus: model cannot name the template package's MarkupElement.
 type RuleContext = coreautofocus.RuleContext
 
 // ElementRule is declared in coreautofocus: func(element, context) []Finding.
@@ -497,6 +496,9 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 				"The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang=\"en\".",
 			)
 			markHtmlFixture(fileSystem, document, result)
+			if result.String("contextualReason") == "" && inlineScriptSetsDocumentLanguage(document, element) {
+				result.Set("contextualReason", inlineScriptLanguageReason)
+			}
 			return []*rule.Finding{result}
 		}
 		return nil

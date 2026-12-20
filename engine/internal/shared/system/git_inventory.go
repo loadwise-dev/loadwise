@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // repositoryInventory is RepositoryInventory: the sorted entries and links of one listing, and the spelling of each
@@ -46,7 +46,7 @@ func ListWorkingTree(directory string) GitResult {
 // holding its target, so the recorded mode is what keeps it out of the scan just as a real link is.
 func workingTreeEntries(stdout string) (entries []string, links []string) {
 	entries, links = []string{}, []string{}
-	for _, record := range strings.Split(stdout, "\x00") {
+	for record := range strings.SplitSeq(stdout, "\x00") {
 		if record == "" {
 			continue
 		}

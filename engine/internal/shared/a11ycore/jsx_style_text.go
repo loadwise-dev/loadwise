@@ -4,7 +4,7 @@ package a11ycore
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // React ignores a style value with a priority or a second declaration in it, so such an object stays unread.

@@ -3,7 +3,9 @@ package frontendlifecycle
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func projectFiles() map[string]string {
@@ -27,6 +29,23 @@ func TestPackagePathIsRelativeToNearestPackage(t *testing.T) {
 		if got := PackagePath(fileSystem, fileName); got != want {
 			t.Errorf("PackagePath(%q) = %q, want %q", fileName, got, want)
 		}
+	}
+}
+
+type packageInventoryFS struct {
+	vfs.FS
+	scan *rule.Scan
+}
+
+func (files packageInventoryFS) LoadwiseScan() *rule.Scan { return files.scan }
+
+func TestRelativeRouteUsesTheScanDirectory(t *testing.T) {
+	files := packageInventoryFS{
+		FS:   vfstest.FromMap(projectFiles(), true),
+		scan: &rule.Scan{CurrentDirectory: "/work/apps/dashboard"},
+	}
+	if got := PackagePath(files, "app/page.tsx"); got != "app/page.tsx" {
+		t.Errorf("relative page = %q", got)
 	}
 }
 

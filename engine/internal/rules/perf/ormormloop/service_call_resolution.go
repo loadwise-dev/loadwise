@@ -4,24 +4,27 @@ package ormormloop
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 )
 
 // SignatureDeclaration returns nil where the TS returns undefined.
 func SignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if declaration := singleCallDeclaration(call, typeChecker); declaration != nil {
+		return declaration
+	}
 	if signature := typeChecker.GetResolvedSignature(call); signature != nil && signature.Declaration() != nil {
 		return signature.Declaration()
 	}
@@ -36,6 +39,27 @@ func SignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Nod
 	return symbol.Declarations[0]
 }
 
+// With one callable signature, argument checking and generic inference cannot select a different declaration.
+// Look up the callee's type at this call site so aliases and flow narrowing still apply.
+func singleCallDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if !ast.IsCallExpression(call) || len(call.Arguments()) == 0 {
+		return nil
+	}
+	callee := call.Expression()
+	if !ast.IsIdentifier(callee) && !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+		return nil
+	}
+	calleeType := typeChecker.GetTypeAtLocation(callee)
+	if calleeType.Flags()&checker.TypeFlagsObject == 0 {
+		return nil
+	}
+	signatures := typeChecker.GetCallSignatures(typeChecker.GetApparentType(calleeType))
+	if len(signatures) != 1 {
+		return nil
+	}
+	return signatures[0].Declaration()
+}
+
 // IsProjectFunction is the type guard `declaration is FunctionWithBody`.
 func IsProjectFunction(declaration *ast.Node) bool {
 	if declaration == nil || !requestsources.IsFunctionLikeDeclaration(declaration) || declaration.Body() == nil {
@@ -45,12 +69,84 @@ func IsProjectFunction(declaration *ast.Node) bool {
 	return !file.IsDeclarationFile && !strings.Contains(system.NormalizeSlashes(file.FileName()), "/node_modules/")
 }
 
+// canonicalUnionMethod is the first implementation by file and position among
+// the class methods a union receiver can call, or nil when the call is not one.
+// Checkers order union members by lookup history, so their own choice is not stable.
+func canonicalUnionMethod(call, resolved *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	property := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(property) || !ast.IsIdentifier(property.Name()) {
+		return nil
+	}
+	receiver := typeChecker.GetTypeAtLocation(property.Expression())
+	if receiver == nil || receiver.Flags()&checker.TypeFlagsUnion == 0 {
+		return nil
+	}
+	var chosen *ast.Node
+	includesResolved := false
+	for _, member := range receiver.Types() {
+		symbol := typeChecker.GetPropertyOfType(member, property.Name().Text())
+		if symbol == nil {
+			return nil
+		}
+		implementation := classMethodImplementation(symbol)
+		if implementation == nil {
+			return nil
+		}
+		includesResolved = includesResolved || containsNode(symbol.Declarations, resolved)
+		if chosen == nil || precedes(implementation, chosen) {
+			chosen = implementation
+		}
+	}
+	if !includesResolved {
+		return nil
+	}
+	return chosen
+}
+
+// classMethodImplementation is the one project implementation of a method
+// declared, with any overloads, in a single class.
+func classMethodImplementation(symbol *ast.Symbol) *ast.Node {
+	var implementation, owner *ast.Node
+	for _, declaration := range symbol.Declarations {
+		if !ast.IsMethodDeclaration(declaration) || (owner != nil && tsx.Parent(declaration) != owner) {
+			return nil
+		}
+		owner = tsx.Parent(declaration)
+		switch {
+		case IsProjectFunction(declaration) && implementation == nil:
+			implementation = declaration
+		case declaration.Body() != nil:
+			return nil
+		}
+	}
+	if owner == nil || !ast.IsClassDeclaration(owner) {
+		return nil
+	}
+	return implementation
+}
+
+// precedes orders declarations by file name, in UTF-16 order as in JS, then by position.
+func precedes(declaration, other *ast.Node) bool {
+	if order := jskit.CompareStrings(ast.GetSourceFileOfNode(declaration).FileName(), ast.GetSourceFileOfNode(other).FileName()); order != 0 {
+		return order < 0
+	}
+	return declaration.Pos() < other.Pos()
+}
+
 func ServiceSignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	declaration := SignatureDeclaration(call, typeChecker)
 	if declaration == nil || (!ast.IsFunctionDeclaration(declaration) && !ast.IsMethodDeclaration(declaration)) {
 		return declaration
 	}
-	if declaration.Body() != nil || declaration.Name() == nil || ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
+	if ast.IsMethodDeclaration(declaration) && ast.IsCallExpression(call) {
+		if method := canonicalUnionMethod(call, declaration, typeChecker); method != nil {
+			return method
+		}
+	}
+	if declaration.Body() != nil {
+		return declaration
+	}
+	if declaration.Name() == nil || ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
 		return declaration
 	}
 	// The checker resolves the call to the chosen overload signature. Only use the
@@ -209,15 +305,6 @@ func IsSourcePayloadFindByID(fileSystem vfs.FS, declaration *ast.Node) bool {
 		return false
 	}
 	return isPayloadManifest(sourceManifest(fileSystem, ast.GetSourceFileOfNode(declaration)))
-}
-
-// OperationFamily returns ok false where the TS returns undefined.
-//
-// TODO(F-scan-program): the TS reads package.json for the source-workspace Payload branches, which needs the leading
-// fileSystem parameter the skeleton did not give this function; those two branches find no manifest here. Callers
-// that can pass context.FS() use OperationFamilyWithFileSystem.
-func OperationFamily(method string, declaration *ast.Node) (family string, ok bool) {
-	return OperationFamilyWithFileSystem(nil, method, declaration)
 }
 
 // OperationFamilyWithFileSystem is operationFamily with the file system its package.json reads need.

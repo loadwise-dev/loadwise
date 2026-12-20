@@ -44,7 +44,7 @@ func nodeNormalize(file string) string {
 	rest := file[root:]
 	trailing := strings.HasSuffix(rest, "/")
 	parts := []string{}
-	for _, part := range strings.Split(rest, "/") {
+	for part := range strings.SplitSeq(rest, "/") {
 		switch {
 		case part == "" || part == ".":
 		case part == "..":

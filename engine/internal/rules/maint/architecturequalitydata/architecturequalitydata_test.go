@@ -5,19 +5,32 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestNodeCallbackPrefilterMatchesExpression(test *testing.T) {
+	for _, text := range []string{
+		"", "import fs from 'node:fs'", "require(\"dns\")", "const name = `node:zlib`",
+		"/* 'crypto' */", "require(\n\t'fs'\n)", "'fs/promises'", "'node:DNS'", "' fs '",
+		"const π = 'node:crypto'", "日本語", "/* 'dns\" */", "'zlib\u00A0'",
+	} {
+		if hasWatchedModuleLiteral(text) != watchedModuleLiteral.Test(text) {
+			test.Errorf("module hint differs for %q", text)
+		}
+	}
+}
 
 // The expected files hold what the TypeScript functions return for the sources in testdata (generated with the built
 // lib/ of the same revision); each Go result must serialize to the same compact JSON, key order included.
@@ -97,6 +110,44 @@ func TestCheckDeprecatedApis(t *testing.T) {
 	expected := expectedFindings(t, "expected.json")
 	for _, name := range []string{"deprecated", "deprecatedShadowed"} {
 		assertFindings(t, name, expected[name], CheckDeprecatedApis(parseSource(t, name, "/p/src/a.ts"), "src/a.ts"))
+	}
+}
+
+func TestDeprecatedModulePrefilterMatchesOriginal(test *testing.T) {
+	for _, text := range []string{
+		"", "import 'node:domain'", "require(\"punycode\")", "/* `node:punycode` */",
+		"const π = 'domain'", "const domain = 'domains'", "'DOMAIN'", "import 'domain/sub'",
+		"Buffer.from([])", "fs.rmdirSync(path)", "/* not deprecated */",
+	} {
+		want := deprecatedModuleRe.Test(text) || strings.Contains(text, bufferName)
+		for _, deprecated := range deprecatedMembers {
+			want = want || strings.Contains(text, deprecated.member)
+		}
+		if mentionsWatchedName(text) != want {
+			test.Errorf("deprecated API hint differs for %q", text)
+		}
+	}
+}
+
+func TestModernSyntaxPrefilterMatchesFullWalk(test *testing.T) {
+	const filename = "/p/src/example.ts"
+	for _, text := range []string{
+		"", "export const value = 42", "export const π = '你好'", "/* then var arguments */",
+		"export async function load() { return await get().then(use) }",
+		"export function wrap() { return new Promise(resolve => get().then(resolve)); }",
+		"export function wrap() { return arguments[0]; }", "export var count = 1;",
+		"export function wrap() { return argum\\u0065nts[0]; }",
+		"async function load() { return await get().th\\u0065n(use); }",
+		"import {readFile} from 'node:fs'; readFile(path, () => {});",
+		"const broken = ;", "function run() { for (let i = 0; i < 3; i++) {} }",
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: filename, Path: filename}, text, core.ScriptKindTS)
+		for _, file := range []string{"src/example.ts", "src/example.test.ts"} {
+			want := checkModernSyntaxCandidates(nil, nil, source, file, nil)
+			if got := CheckModernSyntaxWith(nil, nil, source, file, nil); !reflect.DeepEqual(got, want) {
+				test.Errorf("%s differs for %q", file, text)
+			}
+		}
 	}
 }
 

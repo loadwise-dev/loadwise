@@ -1,7 +1,7 @@
 // Port of lib/security/exposure/webhook-providers.ts.
 package exposuremass
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // Lower-case signature header -> the provider named in the finding. Each header is sent only by
 // that provider's signed webhooks, so reading it marks the handler as one that must verify.

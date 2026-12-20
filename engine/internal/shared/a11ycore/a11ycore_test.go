@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 func TestCSSPropertyName(t *testing.T) {

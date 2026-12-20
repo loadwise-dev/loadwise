@@ -3,19 +3,20 @@ package coresignal
 
 import (
 	"slices"
+	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreboundary"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintpath"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Signal and reactive-property values mutated in place. Each framework compares the old and
@@ -768,8 +769,14 @@ func (analysis mutationAnalysis) updaterMutations(call *ast.Node, typeChecker *c
 // frameworkMarkers of signal-mutation.ts. A bare lit (split, literal) is not a marker, the import specifier is.
 var signalMutationFrameworkMarkers = jsre.MustCompile(`solid-js|@angular\/core|['"](?:lit|lit-element|@lit\/[\w-]+)(?:\/[\w./-]*)?['"]`, "")
 
+func hasMutationFrameworkMarker(text string) bool {
+	return (strings.Contains(text, "solid-js") || strings.Contains(text, "@angular/core") ||
+		strings.Contains(text, "'lit") || strings.Contains(text, "\"lit") || strings.Contains(text, "@lit/")) &&
+		signalMutationFrameworkMarkers.Test(text)
+}
+
 func CheckSignalMutations(context *rule.Context, file string) []*rule.Finding {
-	if !signalMutationFrameworkMarkers.Test(context.File.Text()) {
+	if !hasMutationFrameworkMarker(context.File.Text()) {
 		return nil
 	}
 	analysis := mutationAnalysis{context: context}

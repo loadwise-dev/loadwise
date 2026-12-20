@@ -6,13 +6,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/a11y/coreautofocustemplate"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/frontendjsx"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendjsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var member = jsre.MustCompile(`^([$\w]+)\.([$A-Z_a-z][$\w]*)$`, "")
@@ -600,4 +600,9 @@ func angularTrackingCandidate(templateText string, expression string) *trackingC
 		return &matches[0]
 	}
 	return nil
+}
+
+func ScanVueTracking(file, text string) ([]*rule.Finding, *template.MarkupDocument) {
+	result := scanVueTracking(file, text)
+	return result.findings, result.document
 }

@@ -5,18 +5,36 @@ package sec
 import (
 	"encoding/json"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontext"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const pillar = "security"
 
 func init() {
-	rule.RegisterAnalyzer(rule.Analyzer{Pillar: pillar, AnalyzeFile: analyzeFile, Order: order, Accepts: accepts})
+	rule.RegisterAnalyzer(rule.Analyzer{
+		Pillar: pillar, AnalyzeFile: analyzeFile, Order: order, Accepts: accepts, TakeModelUsage: takeModelUsage,
+	})
+}
+
+// modelUsageOf is takeModelUsage of project-model-warnings.ts, which O-sec-exposure links; nil records nothing.
+var modelUsageOf func() []json.RawMessage
+
+func takeModelUsage() []json.RawMessage {
+	if modelUsageOf == nil {
+		return nil
+	}
+	return modelUsageOf()
+}
+
+// LinkModelUsage gives the analyzer takeModelUsage of O-sec-exposure, for the modelUsage of each program outcome.
+func LinkModelUsage(take func() []json.RawMessage) {
+	modelUsageOf = take
 }
 
 // movedRuleIDs is `new Set(movedRules)` of lib/security/rule-ids.ts: the moved rules keep the review reasons they had
@@ -70,13 +88,47 @@ var fileTestSourceReason = func(context *rule.Context) string {
 // registry/link_H_sec_core.go makes the call in every build that holds H-sec-core.
 func LinkFileTestSourceReason(reason func(context *rule.Context) string) {
 	fileTestSourceReason = reason
+	linkedTestSourceReason = true
 }
 
-// declaredProtectionReason is declaredProtectionReason of project-models.ts: the reason for a finding that a function
-// declared under `security.models` covers.
-func declaredProtectionReason(context *rule.Context, node *ast.Node, ruleID string, details *rule.Object) string {
-	// TODO(H-sec-core-project): DeclaredProtectionReason, ProjectModels and ObserveTaint.
-	panic(rule.NotPorted("H-sec-core-project", "DeclaredProtectionReason"))
+var linkedTestSourceReason bool
+
+// Linked reports whether the build linked both H-sec-core and O-sec-exposure, so that no file of a security scan can
+// stop on a NotPorted panic of the analyzer itself.
+func Linked() bool {
+	return linkedTestSourceReason && securityContextOf != nil
+}
+
+// securityContextOf is the `context` analyzeFile builds for a file and hands every check: fileContext, libraryCall,
+// the file's taint (observed when `security.models` is declared) and the project models. O-sec-exposure builds it;
+// until LinkSecurityContext is called it is nil.
+var securityContextOf func(context *rule.Context) *model.SecurityRuleContext
+
+// declaredProtectionReason is the `models && declaredProtectionReason(models, ...)` term of report in analyze.ts:
+// the reason for a finding that a function declared under `security.models` covers, "" when none does.
+var declaredProtectionReason = func(context *rule.Context, node *ast.Node, ruleID string, details *rule.Object) string {
+	panic(rule.NotPorted("O-sec-exposure", "DeclaredProtectionReason"))
+}
+
+// LinkSecurityContext gives the analyzer the per-file context of O-sec-exposure (createAnalyzer's `context`, with
+// projectModels and observeTaint) and its declared-protection reason. registry/link_O_sec_exposure.go makes the call in
+// every build that holds O-sec-exposure.
+func LinkSecurityContext(
+	contextOf func(context *rule.Context) *model.SecurityRuleContext,
+	declared func(context *rule.Context, node *ast.Node, ruleID string, details *rule.Object) string,
+) {
+	securityContextOf = contextOf
+	declaredProtectionReason = declared
+}
+
+// SecurityContext is the context analyzeFile hands the checks of the file, when a build links it. A rule unit that
+// builds its own context uses this one when present, so every check of a file shares one fileContext, one
+// libraryCall cache and one taint, as in analyze.ts.
+func SecurityContext(context *rule.Context) (*model.SecurityRuleContext, bool) {
+	if securityContextOf == nil || context.Program == nil {
+		return nil, false
+	}
+	return securityContextOf(context), true
 }
 
 // traceSteps is `traced.steps` of a trace result: a *model.Trace, or an object with a steps key. reported is false
@@ -115,7 +167,7 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	hasReviewComments := reviewComments.InFile(context, func() bool { return reportcontext.HasReviewMarkers(context.Text) })
 	reason := ""
 	if hasReviewComments {
-		reason = reportcontext.ReviewedReason(context, line, ruleID)
+		reason = analyzers.ReviewedReason(context, line, ruleID)
 	}
 	// A declared function that covers the finding is named ahead of the rule's own context.
 	if reason == "" && declaresProjectModels(context.Scan.Policy) {
@@ -126,7 +178,7 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	}
 	if reason == "" {
 		if movedRuleIDs[ruleID] {
-			reason = reportcontext.RepeatedReviewContext(context, node, ruleID)
+			reason = analyzers.RepeatedReviewContext(context, node, ruleID)
 		} else {
 			reason = fileTestSourceReason(context)
 		}
@@ -147,7 +199,7 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	if steps, reported := traceSteps(traced); reported {
 		finding.Set("trace", steps)
 	}
-	finding.Set("hotPath", reportcontext.HotPathOf(context, node))
+	finding.Set("hotPath", analyzers.HotPathOf(context, node))
 	context.Emit(finding)
 }
 
@@ -202,19 +254,66 @@ func accepts(hook rule.Hook, node *ast.Node) bool {
 	return ok && dispatched == hook
 }
 
+// kindHooks maps the ts.SyntaxKind names a security module keys its checks by to their hooks.
+var kindHooks = map[string]rule.Hook{
+	"SourceFile":                    HookSourceFile,
+	"CallExpression":                HookCall,
+	"NewExpression":                 HookNew,
+	"PropertyAssignment":            HookPropertyAssignment,
+	"ShorthandPropertyAssignment":   HookShorthandPropertyAssignment,
+	"TaggedTemplateExpression":      HookTaggedTemplate,
+	"BinaryExpression":              HookBinary,
+	"StringLiteral":                 HookStringLiteral,
+	"NoSubstitutionTemplateLiteral": HookNoSubstitutionTemplate,
+	"TemplateHead":                  HookTemplateHead,
+	"TemplateMiddle":                HookTemplateMiddle,
+	"TemplateTail":                  HookTemplateTail,
+	"PropertyAccessExpression":      HookPropertyAccess,
+	"ElementAccessExpression":       HookElementAccess,
+	"ImportSpecifier":               HookImportSpecifier,
+	"ReturnStatement":               HookReturn,
+	"ArrowFunction":                 HookArrowFunction,
+	"JsxAttribute":                  HookJsxAttribute,
+	"MethodDeclaration":             HookMethodDeclaration,
+}
+
+// HookOfKindName is the hook that holds the checks a security module lists under a ts.SyntaxKind name.
+func HookOfKindName(name string) (rule.Hook, bool) {
+	hook, ok := kindHooks[name]
+	return hook, ok
+}
+
 // analyzeFile is analyzeFile of lib/security/analyze.ts. It has no declaration-file, vendored or test-source guard:
 // every file of the program is walked.
 func analyzeFile(context *rule.Context) {
-	// `projectModels(program, policy)` runs before the walk: it resolves the declarations of `security.models`.
-	if declaresProjectModels(context.Scan.Policy) {
-		// TODO(H-sec-core-project): ProjectModels (CreateProjectModels, RecordModelUsage), built once per program.
-		panic(rule.NotPorted("H-sec-core-project", "ProjectModels"))
+	analyzeWith(context, context.RunNode)
+}
+
+// AnalyzeWith is createAnalyzer(modules) of lib/security/analyze.ts: analyzeFile with only the entries of `checks`,
+// in their order, on each hook.
+func AnalyzeWith(checks map[rule.Hook][]*rule.Entry) func(context *rule.Context) {
+	return func(context *rule.Context) {
+		analyzeWith(context, func(hook rule.Hook, node *ast.Node) {
+			for _, entry := range checks[hook] {
+				if context.Enabled(entry) {
+					entry.Node(context, node)
+				}
+			}
+		})
+	}
+}
+
+func analyzeWith(context *rule.Context, run func(hook rule.Hook, node *ast.Node)) {
+	// The context is built before the walk: createFileContext and `projectModels(program, policy)`, which resolves the
+	// declarations of `security.models`.
+	if _, linked := SecurityContext(context); !linked && declaresProjectModels(context.Scan.Policy) {
+		panic(rule.NotPorted("O-sec-exposure", "ProjectModels"))
 	}
 	context.Reporter = report
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if hook, ok := hookOf(node.Kind); ok {
-			context.RunNode(hook, node)
+			run(hook, node)
 		}
 		tsx.ForEachChild(node, visit)
 	}

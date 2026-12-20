@@ -19,6 +19,12 @@ const identityEscapeReason =
   'Contextual: an escape function that returns its input is also used to render plain text such as emails or config files; confirm this engine never renders HTML.';
 const liquidReason =
   'Contextual: liquidjs leaves output unescaped by default, which is right when it renders text such as emails or config files; confirm this engine never renders HTML.';
+// Handlebars also renders SQL, CQL, JSON and webhook bodies, where `noEscape` is required; only a file that
+// visibly renders HTML keeps the finding at default level.
+const plainTextHandlebarsReason =
+  'Contextual: Handlebars with noEscape also renders plain text such as SQL statements, JSON or webhook bodies, and this file shows no HTML rendering; confirm this template never produces HTML.';
+const htmlRenderingContext =
+  /\bres\.(?:send|write|end|render)\s*\(|\.(?:inner|outer)HTML\b|dangerouslySetInnerHTML|text\/html|\.(?:html?|hbs|handlebars)['"`]|\bhtml\s*:|\bapp\.engine\s*\(|view engine/;
 // Module -> function -> [index of the options argument, option name, value that disables escaping].
 type EscapeSetting = readonly [
   argumentIndex: number,
@@ -124,7 +130,9 @@ function checkSetting(
   // `nunjucks.configure(options)` or `nunjucks.configure(path, options)`: the options come last.
   const options = objectLiteralOf(call.arguments.at(index), context.checker);
   const option = options && findProperty(options, optionName);
-  if (option && disables(option.value)) report(option.property, context);
+  if (!option || !disables(option.value)) return;
+  const plainText = info.module === 'handlebars' && !htmlRenderingContext.test(context.sourceFile.text);
+  report(option.property, context, message, plainText ? plainTextHandlebarsReason : undefined);
 }
 
 function check(call: CallExpression | NewExpression, context: SecurityRuleContext) {

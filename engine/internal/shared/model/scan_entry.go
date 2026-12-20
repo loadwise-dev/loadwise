@@ -1,6 +1,6 @@
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // ScanEntry is ScanEntry of lib/performance/analysis/source-inputs.ts, hoisted here because the report context reads
 // it. Config is the config file; Scope is the folder whose files it reports ("" when undefined); Companion marks a

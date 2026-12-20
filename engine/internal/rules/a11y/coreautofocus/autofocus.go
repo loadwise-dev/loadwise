@@ -2,10 +2,10 @@
 package coreautofocus
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
 var focusControls = map[string]bool{"button": true, "input": true, "select": true, "textarea": true}
@@ -144,7 +144,7 @@ func CompetingAutofocusFindings(document *template.MarkupDocument) []*rule.Findi
 					"More than one visible control requests autofocus in this scope. Choose which should receive focus first.",
 				).
 					Set("contextualReason", "Verify the intended initial focus and whether the controls are available together.").
-					Set("related", []any{related}))
+					Set("related", []*rule.Object{related}))
 				scope.reported = true
 			}
 		}

@@ -2,8 +2,8 @@
 package model
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // RuleOptionValue is a number, boolean, string or list of strings; exactly one member is set, `Kind` says which.

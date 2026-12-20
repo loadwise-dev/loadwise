@@ -2,22 +2,148 @@
 package exposureprototype
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"fmt"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
 )
 
-var circleciPath = jsre.MustCompile(`(?:^|\/)\.circleci\/config\.ya?ml$`, "i")
+var (
+	circleciPath          = jsre.MustCompile(`(?:^|\/)\.circleci\/config\.ya?ml$`, "i")
+	circlePipelineValue   = jsre.MustCompile(`<<\s*(pipeline\.(?:git\.(?:branch|commit\.(?:subject|body|author\.(?:name|email)))|trigger_parameters\.(?:github_app|gitlab)\.(?:branch|commit_message|commit_title|commit_author_name|commit_author_email)))\s*>>`, "g")
+	circleUntrustedVar    = jsre.MustCompile(`\$\{?(CIRCLE_BRANCH)(?!\w)`, "g")
+	circleFirstPartyNS    = "circleci"
+	circleConditionFields = []string{"when", "unless"}
+)
 
-// IsCircleciFile is isCircleciFile of circleci.ts. Outside program jobs: Node runs these; declared because
-// H-sec-files-ci imports them.
+// IsCircleciFile is isCircleciFile of circleci.ts.
 func IsCircleciFile(file string) bool {
 	return circleciPath.Test(system.NormalizeSlashes(file))
 }
 
-// CheckCircleci stays unported: it walks a YAML tree (secmisc.ParseCiDocuments and the other ci-shared helpers, which
-// wait for a Go YAML parser behind the secmisc shapes), and Node runs it outside program jobs.
+func circleRunCommands(root *yamlkit.Map) []*yamlkit.Scalar {
+	var pending []any
+	for _, owner := range append(secmisc.MapValues(root.Get("jobs", true)), secmisc.MapValues(root.Get("commands", true))...) {
+		if m := secmisc.MapNode(owner); m != nil {
+			pending = append(pending, m.Get("steps", true))
+		}
+	}
+	var commands []*yamlkit.Scalar
+	for len(pending) > 0 {
+		steps := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		seq := yamlkit.AsSeq(steps)
+		if seq == nil {
+			continue
+		}
+		for _, item := range seq.Items {
+			step := secmisc.MapNode(item)
+			if step == nil {
+				continue
+			}
+			run := step.Get("run", true)
+			command := secmisc.StringNode(run)
+			if command == nil {
+				if runMap := secmisc.MapNode(run); runMap != nil {
+					command = secmisc.StringNode(runMap.Get("command", true))
+				}
+			}
+			if command != nil {
+				commands = append(commands, command)
+			}
+			for _, cond := range circleConditionFields {
+				if cm := secmisc.MapNode(step.Get(cond, true)); cm != nil {
+					pending = append(pending, cm.Get("steps", true))
+				}
+			}
+		}
+	}
+	return commands
+}
+
+func reportCirclePipelineValues(command *yamlkit.Scalar, text string, report secmisc.Report) {
+	if !command.HasRange {
+		return
+	}
+	start, end := command.Range[0], command.Range[1]
+	source := jskit.Slice(text, start, end)
+	for _, m := range circlePipelineValue.All(source) {
+		full, _ := m.Group(0)
+		expr, _ := m.Group(1)
+		report(
+			"circleci-script-injection",
+			start+jskit.Length(source[:m.Index]),
+			fmt.Sprintf("`%s` pastes %s, text the commit or branch author controls, into the command before it runs, so the author can inject commands. Set it under `environment:` and read the variable instead.", full, expr),
+		)
+	}
+}
+
+func reportCircleOrbs(node any, report secmisc.Report) {
+	for _, value := range secmisc.MapValues(node) {
+		orb := secmisc.StringNode(value)
+		if orb == nil || !orb.HasRange {
+			continue
+		}
+		trimmed := strings.TrimSpace(orb.Value.(string))
+		parts := strings.SplitN(trimmed, "@", 2)
+		name := parts[0]
+		version := ""
+		if len(parts) > 1 {
+			version = parts[1]
+		}
+		namespace := strings.ToLower(strings.Split(name, "/")[0])
+		if namespace == circleFirstPartyNS || (version != "volatile" && !strings.HasPrefix(version, "dev:")) {
+			continue
+		}
+		report(
+			"circleci-unpinned-orb",
+			orb.Range[0],
+			fmt.Sprintf(`Orb "%s" uses the moving version "%s", so whoever publishes %s orbs can change the steps that run with this project's secrets. Pin a full released version such as @1.2.3.`, trimmed, version, namespace),
+		)
+	}
+}
+
+func reportCircleImages(root *yamlkit.Map, report secmisc.Report) {
+	owners := append(secmisc.MapValues(root.Get("jobs", true)), secmisc.MapValues(root.Get("executors", true))...)
+	for _, owner := range owners {
+		m := secmisc.MapNode(owner)
+		if m == nil {
+			continue
+		}
+		docker := yamlkit.AsSeq(m.Get("docker", true))
+		if docker == nil {
+			continue
+		}
+		for _, item := range docker.Items {
+			if im := secmisc.MapNode(item); im != nil {
+				secmisc.ReportMutableImage(im.Get("image", true), "circleci-unpinned-image", "Docker executor", report)
+			}
+		}
+	}
+}
+
+// CheckCircleci is checkCircleci of circleci.ts.
 func CheckCircleci(file string, text string) []model.FileFinding {
-	panic(rule.NotPorted("R-sec-exposure-prototype", "CheckCircleci"))
+	if !IsCircleciFile(file) {
+		return nil
+	}
+	parsed := secmisc.ParseCiDocuments(text)
+	if parsed == nil {
+		return nil
+	}
+	for _, root := range parsed.Roots {
+		commands := circleRunCommands(root)
+		for _, command := range commands {
+			reportCirclePipelineValues(command, text, parsed.Report)
+		}
+		secmisc.ReportShellInjections(commands, text, circleUntrustedVar, "circleci-script-injection", parsed.Report)
+		reportCircleOrbs(root.Get("orbs", true), parsed.Report)
+		reportCircleImages(root, parsed.Report)
+	}
+	return secmisc.SortFindings(*parsed.Findings)
 }

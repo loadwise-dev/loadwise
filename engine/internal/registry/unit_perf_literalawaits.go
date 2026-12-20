@@ -1,5 +1,5 @@
-//go:build !lwonly || lwonly_T_perf_literal_awaits
+//go:build lwonly && lwonly_T_perf_literal_awaits
 
 package registry
 
-import _ "github.com/microsoft/typescript-go/loadwise/internal/rules/perf/literalawaits"
+import _ "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/literalawaits"

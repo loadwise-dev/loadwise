@@ -1,6 +1,6 @@
 package tsx
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 const kindSetWordBits = 64
 

@@ -32,7 +32,7 @@ interface ApplicationFile {
 
 // The source files of one project and the texts already read from disk.
 interface ApplicationSources {
-  files: ApplicationFile[];
+  files?: ApplicationFile[];
   diskTexts: Map<string, string>;
 }
 
@@ -288,10 +288,10 @@ const applicationSources = new WeakMap<ProjectLoad, ApplicationSources>();
 
 // Every source file of a private package, as the files that can be searched and those read only
 // when needed.
-function applicationFiles(projectRoot: string): ApplicationFile[] | undefined {
+function applicationFiles(projectRoot: string, listed: readonly string[] | undefined): ApplicationFile[] | undefined {
   const files: ApplicationFile[] = [];
   const coverage = { skippedLink: false, skippedFiles: [] };
-  for (const file of listFiles(projectRoot, [], undefined, undefined, coverage)) {
+  for (const file of listed ?? listFiles(projectRoot, [], undefined, undefined, coverage)) {
     if (/\.[cm]?[jt]sx?$/i.test(file)) files.push({ file, absolute: path.resolve(projectRoot, file) });
   }
   return coverage.skippedFiles.length ? undefined : files;
@@ -325,13 +325,15 @@ function usedOutsideFile(
   let sources = applicationSources.get(load);
   if (!sources) {
     if (!isPrivateManifest(path.join(projectRoot, 'package.json'))) return true;
-    const files = applicationFiles(projectRoot);
-    if (!files) return true;
-    sources = { files, diskTexts: new Map() };
+    sources = { diskTexts: new Map() };
     applicationSources.set(load, sources);
   }
-  const { files, diskTexts } = sources;
   const currentFile = path.resolve(filename);
+  const witnesses = load.projectFiles && canUseIndex(name) && load.identifierWitnesses?.get(name);
+  if (witnesses) return witnesses.some((file) => path.resolve(projectRoot, file) !== currentFile);
+  sources.files ??= applicationFiles(projectRoot, load.projectFiles);
+  const { files, diskTexts } = sources;
+  if (!files) return true;
   return files.some((entry) => entry.absolute !== currentFile && mentionsName(entry, name, identifierIndex, diskTexts));
 }
 

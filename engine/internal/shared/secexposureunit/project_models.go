@@ -9,14 +9,14 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptosecrets"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreproject"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptosecrets"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 )
 
 // cachedProjectModels is the value of `modelsByProgram`: the declarations a ProjectModels was built for (as the JSON

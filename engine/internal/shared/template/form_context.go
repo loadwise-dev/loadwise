@@ -2,23 +2,12 @@
 package template
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
-// FormContext is the form and label facts of one document.
-type FormContext struct {
-	// FormsByID maps a static form id to its element, or to nil when the id is repeated (the TS `undefined`).
-	FormsByID *jskit.Map[string, *MarkupElement]
-	// Ancestors are the enclosing elements, outermost first.
-	Ancestors []*MarkupElement
-	// LabelledIds are the static ids that a label's `for` points at.
-	LabelledIds *jskit.Set[string]
-	// HasDynamicLabelFor: a label with a computed `for` may point at any control.
-	HasDynamicLabelFor bool
-	// HasOpaqueLabels: an opaque subtree may render a label with an out-of-line target.
-	HasOpaqueLabels bool
-}
+type FormContext = model.FormContext
 
 func isLabelLike(element *MarkupElement) bool {
 	return element.TagName == "label" || !element.IsIntrinsic

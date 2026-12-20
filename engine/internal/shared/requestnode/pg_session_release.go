@@ -4,10 +4,10 @@ package requestnode
 import (
 	"slices"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // SessionReleaseContext is the SessionReleaseContext interface.
@@ -199,7 +199,7 @@ func EffectsAtOrdinaryRelease(call *ast.Node, receiver *ast.Node, probe SessionR
 			continue
 		}
 		sql, known := visibleClientSql(statement, client, probe)
-		if !known || !RecordSessionEffects(sql, &effects) {
+		if !known || !RecordSessionEffects(probe.Context.Scan.SQLParser, sql, &effects) {
 			return nil
 		}
 	}

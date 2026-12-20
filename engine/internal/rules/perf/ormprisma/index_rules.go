@@ -4,13 +4,13 @@ package ormprisma
 import (
 	"slices"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/indexrules"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/indexrules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func reportFilter(site *model.QuerySite, info *perfmisc.TableInfo, candidates []model.QueryCondition, order *indexrules.OrderGap, context *rule.Context) {
@@ -37,7 +37,7 @@ func reportFilter(site *model.QuerySite, info *perfmisc.TableInfo, candidates []
 			}
 		}
 	}
-	fix := perfmisc.IndexFix(info, append(keyed, sortColumns...), site.Orm)
+	fix := perfmisc.IndexFixIn(context.Scan.CurrentDirectory, info, append(keyed, sortColumns...), site.Orm)
 	sortNote := ""
 	if len(sortColumns) != 0 {
 		sortNote = " Ending it with " + perfmisc.LabelList(sortColumns) + " also serves the sort."
@@ -46,7 +46,7 @@ func reportFilter(site *model.QuerySite, info *perfmisc.TableInfo, candidates []
 	node := candidates[0].Node
 	reason, _ := perfmisc.ContextFor(context.FS(), info, node)
 	details := rule.NewObject().Set("suggestion", fix.Suggestion)
-	if related := perfmisc.RelatedTo(info.Table); related != nil {
+	if related := perfmisc.RelatedToIn(context.Scan.CurrentDirectory, info.Table); related != nil {
 		links := make([]*rule.Object, 0, len(related))
 		for _, link := range related {
 			links = append(links, rule.NewObject().Set("file", link.File).Set("line", link.Line).Set("column", link.Column).Set("message", link.Message))

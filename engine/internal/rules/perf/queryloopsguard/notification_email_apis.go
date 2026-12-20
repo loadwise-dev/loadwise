@@ -1,7 +1,7 @@
 // Port of lib/performance/query-loops/notification-email-apis.ts.
 package queryloopsguard
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // Transactional email APIs. Resend and Postmark batch calls take a full payload per message, so
 // they fit any loop. Mailgun batches one message to many recipients and varies it only through

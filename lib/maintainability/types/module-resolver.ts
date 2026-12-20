@@ -1,5 +1,10 @@
 import type { CompilerOptions, StringLiteralLike } from 'typescript';
 
+export interface MissingBaseNote {
+  base: string;
+  message: string;
+}
+
 /**
  * Where an existing file the scan does not include lies: `package` for an installed package outside the project,
  * `project` for a project file the scan leaves out, such as build output, a declaration file or an exclusion.

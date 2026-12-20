@@ -6,12 +6,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Third-party code and sample material that the project does not own, so its style is not the
@@ -135,7 +135,7 @@ func CommentRangesOf(sourceFile *ast.SourceFile) []ast.CommentRange {
 
 func directiveCovers(ruleList string, rules []string) bool {
 	listed := []string{}
-	for _, entry := range strings.Split(strings.SplitN(ruleList, "--", 2)[0], ",") {
+	for entry := range strings.SplitSeq(strings.SplitN(ruleList, "--", 2)[0], ",") {
 		if trimmed := jskit.Trim(entry); trimmed != "" {
 			listed = append(listed, trimmed)
 		}

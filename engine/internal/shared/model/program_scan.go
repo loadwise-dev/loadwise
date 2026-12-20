@@ -2,8 +2,8 @@
 package model
 
 import (
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 )
 
 // AnalyzerSkips are the skipped files by pillar name or "standaloneReliability"; a key is absent when nothing was

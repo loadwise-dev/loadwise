@@ -191,6 +191,27 @@ test('title and textarea bodies are raw text', () => {
   assert.deepEqual(tagNames(document), ['title', 'textarea']);
 });
 
+test('Vue click.capture keeps the capture phase on the click attribute', () => {
+  for (const source of ['<div @click.capture="track">x</div>', '<div v-on:click.capture="track">x</div>']) {
+    const click = only(source, 'vue').attributes.find(({ name }) => name === 'onclick');
+    assert.equal(click?.capturePhase, true, source);
+  }
+  assert.equal(
+    only('<div @click="track">x</div>', 'vue').attributes.find(({ name }) => name === 'onclick')?.capturePhase,
+    undefined,
+  );
+  const capturePrevent = only('<div @click.capture.prevent="track">x</div>', 'vue').attributes.find(
+    ({ name }) => name === 'onclick',
+  );
+  assert.equal(capturePrevent?.capturePhase, true);
+  assert.equal(capturePrevent?.preventsDefault, true);
+  const guardedPrevent = only('<div @click.ctrl.capture.prevent="track">x</div>', 'vue').attributes.find(
+    ({ name }) => name === 'onclick',
+  );
+  assert.equal(guardedPrevent?.capturePhase, true);
+  assert.equal(guardedPrevent?.preventsDefault, undefined);
+});
+
 test('Vue attribute bindings are unwrapped', () => {
   const element = only(
     '<img :alt="a" v-bind:src="b" @click.prevent="f" v-on:keydown.enter="g" v-model="m" v-if="x" class="c" #default>',

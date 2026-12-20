@@ -9,17 +9,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	sharedresource "github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	sharedresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // acquisitionRule is the TS type `AcquisitionRule`.
@@ -152,9 +152,15 @@ var puppeteerModules = map[string]bool{"puppeteer": true, "puppeteer-core": true
 var playwrightEngines = map[string]bool{"chromium": true, "firefox": true, "webkit": true}
 var playwrightLaunchers = map[string]bool{"launch": true, "launchPersistentContext": true}
 
-// The only calls an acquisition rule starts from (`fs.open`, `launch`, `connect`, `createQueryRunner`, transactions and
-// sessions), so a file without these words has nothing to check.
-var acquisitionWords = jsre.MustCompile(`open|launch|connect|getConnection|createQueryRunner|[tT]ransaction|reserve|startSession`, "")
+// The JS pattern has only case-sensitive ASCII literals once [tT]ransaction is expanded.
+func hasAcquisitionWords(text string) bool {
+	for _, word := range []string{"open", "launch", "connect", "getConnection", "createQueryRunner", "transaction", "Transaction", "reserve", "startSession"} {
+		if strings.Contains(text, word) {
+			return true
+		}
+	}
+	return false
+}
 
 func withoutNodePrefix(moduleName string) string {
 	return strings.TrimPrefix(moduleName, "node:")
@@ -903,7 +909,7 @@ func acquisitionMessage(held *acquisition, state leakStateName) string {
 
 // CheckAcquisitions is `checkAcquisitions`; the TS (sourceFile, file, checker, findings) arguments are context.File, rel.RelativeFile(context), context.Checker and context.Emit.
 func CheckAcquisitions(context *rule.Context) {
-	if !acquisitionWords.Test(context.Text) {
+	if !hasAcquisitionWords(context.Text) {
 		return
 	}
 	isPlaywrightTestFile := importsModule(context.File, func(moduleName string) bool { return moduleName == "@playwright/test" })

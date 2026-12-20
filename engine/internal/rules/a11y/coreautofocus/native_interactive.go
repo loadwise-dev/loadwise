@@ -4,10 +4,10 @@ package coreautofocus
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
 func isUncertainInteractiveMarkup(element *template.MarkupElement, allowsRenderedAsWritten bool) bool {
@@ -234,6 +234,6 @@ func NestedInteractive(element *template.MarkupElement, context *RuleContext) []
 		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
 			"a11y-nested-interactive",
 			"A <"+element.TagName+"> is nested inside a <"+outer.TagName+">. Separate the controls so each action has its own focus and activation behavior.",
-		).Set("related", []any{related}),
+		).Set("related", []*rule.Object{related}),
 	}
 }

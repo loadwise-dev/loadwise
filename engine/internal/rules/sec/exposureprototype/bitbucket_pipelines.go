@@ -2,22 +2,47 @@
 package exposureprototype
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
 )
 
-var bitbucketPipelinesPath = jsre.MustCompile(`(?:^|\/)bitbucket-pipelines\.ya?ml$`, "i")
+var (
+	bitbucketPipelinesPath = jsre.MustCompile(`(?:^|\/)bitbucket-pipelines\.ya?ml$`, "i")
+	bitbucketUntrustedVar  = jsre.MustCompile(`\$\{?(BITBUCKET_BRANCH)(?!\w)`, "g")
+	bitbucketScriptKeys    = []string{"script", "after-script"}
+)
 
-// IsBitbucketPipelinesFile is isBitbucketPipelinesFile of bitbucket-pipelines.ts. Outside program jobs: Node runs
-// these; declared because H-sec-files-ci imports them.
+// IsBitbucketPipelinesFile is isBitbucketPipelinesFile of bitbucket-pipelines.ts.
 func IsBitbucketPipelinesFile(file string) bool {
 	return bitbucketPipelinesPath.Test(system.NormalizeSlashes(file))
 }
 
-// CheckBitbucketPipelines stays unported: it walks a YAML tree (secmisc.ParseCiDocuments and the other ci-shared
-// helpers, which wait for a Go YAML parser behind the secmisc shapes), and Node runs it outside program jobs.
+// CheckBitbucketPipelines is checkBitbucketPipelines of bitbucket-pipelines.ts.
 func CheckBitbucketPipelines(file string, text string) []model.FileFinding {
-	panic(rule.NotPorted("R-sec-exposure-prototype", "CheckBitbucketPipelines"))
+	if !IsBitbucketPipelinesFile(file) {
+		return nil
+	}
+	parsed := secmisc.ParseCiDocuments(text)
+	if parsed == nil {
+		return nil
+	}
+	for _, root := range parsed.Roots {
+		secmisc.ReportMutableImage(root.Get("image", true), "bitbucket-pipelines-unpinned-image", "Build", parsed.Report)
+		for _, item := range secmisc.ListItemMaps(root) {
+			step := secmisc.MapNode(item.Get("step", true))
+			if step == nil {
+				continue
+			}
+			var scripts []*yamlkit.Scalar
+			for _, key := range bitbucketScriptKeys {
+				scripts = append(scripts, secmisc.ScriptStrings(step.Get(key, true))...)
+			}
+			secmisc.ReportShellInjections(scripts, text, bitbucketUntrustedVar, "bitbucket-pipelines-script-injection", parsed.Report)
+			secmisc.ReportMutableImage(step.Get("image", true), "bitbucket-pipelines-unpinned-image", "Step", parsed.Report)
+		}
+	}
+	return secmisc.SortFindings(*parsed.Findings)
 }

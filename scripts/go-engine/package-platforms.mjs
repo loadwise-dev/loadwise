@@ -6,14 +6,18 @@
 // Output (default out/go-engine-npm, gitignored): one folder per target holding package.json, the binary, README.md and
 // the licenses, plus engine-pins.json with the `optionalDependencies` and `loadwiseEngine.sha256` entries the parent
 // package.json needs. Run `npm pack --ignore-scripts` in each folder on Linux or macOS so the executable keeps mode 0755.
-// Fails when a target's binary is missing unless --allow-missing is given (then that target is skipped, and listed).
+// --allow-missing skips missing binaries only. Every package must include the Loadwise and compiler attribution files.
 import fs from 'node:fs';
 import path from 'node:path';
-import { engineRoot, releaseBinaryPath, releaseTargets, repositoryRoot } from './common.mjs';
+import { cloneDirectory, releaseBinaryPath, releaseTargets, repositoryRoot } from './common.mjs';
 import { enginePackageName, engineBinaryRelativePath, sha256Of } from './platform-binary.mjs';
 
 const executableMode = 0o755;
-const compilerLicenseFiles = ['LICENSE', 'NOTICE.txt'];
+const licenseFiles = [
+  { from: path.join(repositoryRoot, 'LICENSE'), to: 'LICENSE' },
+  { from: path.join(cloneDirectory, 'LICENSE'), to: 'TYPESCRIPT-GO-LICENSE' },
+  { from: path.join(cloneDirectory, 'NOTICE.txt'), to: 'TYPESCRIPT-GO-NOTICE.txt' },
+];
 
 function option(name) {
   const index = process.argv.indexOf(name);
@@ -37,17 +41,17 @@ function readme(name, platform, arch) {
   ].join('\n');
 }
 
-/** Licenses that must travel with the binary: Loadwise's own and the linked typescript-go compiler's, when fetched. */
-function licenseFiles() {
-  const compiler = path.join(engineRoot, '.typescript-go');
-  const candidates = [
-    { from: path.join(repositoryRoot, 'LICENSE'), to: 'LICENSE' },
-    ...compilerLicenseFiles.map((file) => ({
-      from: path.join(compiler, file),
-      to: file === 'LICENSE' ? 'TYPESCRIPT-GO-LICENSE' : 'TYPESCRIPT-GO-NOTICE.txt',
-    })),
-  ];
-  return candidates.filter(({ from }) => fs.existsSync(from));
+function isFile(file) {
+  return fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+}
+
+function readLicenses() {
+  return licenseFiles.map(({ from, to }) => {
+    const contents = isFile(from) ? fs.readFileSync(from) : undefined;
+    if (!contents?.length)
+      throw new Error(`Missing or empty required attribution file ${from}. Restore it from the matching checkout.`);
+    return { contents, to };
+  });
 }
 
 function writeChild(outRoot, rootManifest, version, target, licenses) {
@@ -61,7 +65,7 @@ function writeChild(outRoot, rootManifest, version, target, licenses) {
   const destination = path.join(folder, binaryRelative);
   fs.copyFileSync(source, destination);
   fs.chmodSync(destination, executableMode);
-  for (const { from, to } of licenses) fs.copyFileSync(from, path.join(folder, to));
+  for (const { contents, to } of licenses) fs.writeFileSync(path.join(folder, to), contents);
   fs.writeFileSync(path.join(folder, 'README.md'), readme(name, platform, arch));
   writeJson(path.join(folder, 'package.json'), {
     name,
@@ -85,25 +89,23 @@ function main() {
   const version = option('--version') ?? rootManifest.version;
   const outRoot = path.resolve(option('--out') ?? path.join(repositoryRoot, 'out', 'go-engine-npm'));
   const allowMissing = process.argv.includes('--allow-missing');
-  const licenses = licenseFiles();
+  const available = [];
+  const missing = [];
+  for (const target of releaseTargets) {
+    if (isFile(releaseBinaryPath(target.platform, target.arch))) available.push(target);
+    else missing.push(`${target.platform}-${target.arch}`);
+  }
+  if (missing.length > 0 && !allowMissing)
+    throw new Error(`No built binary for ${missing.join(', ')}. Run node scripts/go-engine/build.mjs --require --all.`);
+  const licenses = available.length > 0 ? readLicenses() : [];
+
   const isPreviousOutput = fs.existsSync(path.join(outRoot, 'engine-pins.json'));
   if (fs.existsSync(outRoot) && fs.readdirSync(outRoot).length > 0 && !isPreviousOutput)
     throw new Error(`${outRoot} is not empty and is not a previous package-platforms output; refusing to clear it.`);
   fs.rmSync(outRoot, { recursive: true, force: true });
   fs.mkdirSync(outRoot, { recursive: true });
 
-  const written = [];
-  const missing = [];
-  for (const target of releaseTargets) {
-    if (!fs.existsSync(releaseBinaryPath(target.platform, target.arch))) {
-      missing.push(`${target.platform}-${target.arch}`);
-      continue;
-    }
-    written.push(writeChild(outRoot, rootManifest, version, target, licenses));
-  }
-  if (missing.length > 0 && !allowMissing)
-    throw new Error(`No built binary for ${missing.join(', ')}. Run node scripts/go-engine/build.mjs --require --all.`);
-
+  const written = available.map((target) => writeChild(outRoot, rootManifest, version, target, licenses));
   writeJson(path.join(outRoot, 'engine-pins.json'), {
     optionalDependencies: Object.fromEntries(written.map(({ name }) => [name, version])),
     loadwiseEngine: { sha256: Object.fromEntries(written.map(({ key, sha256 }) => [key, sha256])) },

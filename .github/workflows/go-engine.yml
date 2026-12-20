@@ -1,18 +1,24 @@
 name: go-engine
 
 # Builds and tests the Go scan engine (engine/) and proves its six release binaries are byte-reproducible.
-# Also callable from release.yml, which then packages the uploaded go-engine-binaries artifact unchanged.
+# The go-engine-binaries artifact is available to callers of this reusable workflow.
 on:
   pull_request:
     paths:
       - 'engine/**'
       - 'scripts/go-engine/**'
+      - 'LICENSE'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/go-engine.yml'
   push:
     branches: [main]
     paths:
       - 'engine/**'
       - 'scripts/go-engine/**'
+      - 'LICENSE'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/go-engine.yml'
   workflow_call:
   workflow_dispatch:
@@ -46,10 +52,26 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: engine/go.sum
-      - name: Fetch typescript-go at the pinned commit and apply the patches
+      - name: Prepare the pinned PostgreSQL parser for Go tests
+        run: |
+          npm ci --omit=dev --omit=optional --ignore-scripts
+          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
+      - name: Test compiler generation and platform packaging
+        run: node --test scripts/go-engine/compiler-module.test.mjs scripts/go-engine/package-platforms.test.mjs
+      - name: Prepare the pinned compiler and its private module
         run: node scripts/go-engine/pin.mjs
-      - name: Check the typescript-go folder matches the pin
+      - name: Verify the compiler checkout and private module
         run: node scripts/go-engine/pin.mjs --check
+      - name: Verify Go dependencies and formatting
+        working-directory: engine
+        run: |
+          go mod tidy -diff
+          go mod verify
+          unformatted=$(gofmt -s -l cmd internal)
+          if [[ -n "$unformatted" ]]; then
+            printf 'Run gofmt -s -w on these files\n%s\n' "$unformatted"
+            exit 1
+          fi
       - name: go vet
         working-directory: engine
         env:
@@ -80,6 +102,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
+      - name: Install the pinned PostgreSQL parser
+        run: npm ci --omit=dev --omit=optional --ignore-scripts
       - name: Build all six targets (first pass)
         env:
           GOCACHE: ${{ runner.temp }}/gocache-first

@@ -1,7 +1,7 @@
 // Port of lib/performance/types/page-count-pair.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // PageCountKind is how the page and its total are read: a TypeORM query builder, a TypeORM repository, a Prisma
 // delegate, a Sequelize model, a Mongoose model or MongoDB collection, or a MikroORM entity manager or repository.

@@ -3,9 +3,9 @@ package coresignal
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
 
 func TestValuesCapture(test *testing.T) {
@@ -43,5 +43,23 @@ func TestInsertTerminatorOrderAndCapture(test *testing.T) {
 	}
 	if findings[0].Line() != 1 || findings[0].Column() != 19 || findings[1].Line() != 5 {
 		test.Errorf("unexpected positions %d:%d, %d:%d", findings[0].Line(), findings[0].Column(), findings[1].Line(), findings[1].Column())
+	}
+}
+
+func TestInsertTerminatorExecGuard(test *testing.T) {
+	// Both spellings parse as the same access. The JS guard requires the literal ".exec".
+	for _, item := range []struct {
+		access string
+		want   int
+	}{
+		{".exec", 1},
+		{". exec", 0},
+	} {
+		source := `/*🎯*/ const re = /InSeRt INTO t VALUES (.*?);/g;
+ while ((row = re` + item.access + `(input)) !== null) { const value = row[1]; }`
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/load.ts", Path: "/load.ts"}, source, core.ScriptKindTS)
+		if got := len(CheckInsertTerminators(file, "load.ts")); got != item.want {
+			test.Errorf("access %q gave %d findings, want %d", item.access, got, item.want)
+		}
 	}
 }

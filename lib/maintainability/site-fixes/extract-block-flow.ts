@@ -103,11 +103,27 @@ function isLocal(declaration: Node, container: Node): boolean {
   return bindingList(declaration)?.parent !== container;
 }
 
+// Only writes and collection builders need to know where else a variable is used. Resolve
+// all captured variables in one pass on first use, including reads inside nested closures.
+function referencesIn(container: Node, checker: TypeChecker, symbols: Iterable<Symbol>): Map<Symbol, Identifier[]> {
+  const references = new Map<Symbol, Identifier[]>();
+  for (const symbol of symbols) references.set(symbol, []);
+  (function walk(node: Node): void {
+    if (ts.isIdentifier(node)) {
+      const symbol = symbolOf(checker, node);
+      if (symbol) references.get(symbol)?.push(node);
+    }
+    ts.forEachChild(node, walk);
+  })(container);
+  return references;
+}
+
 // Local variables the statement uses, in order of first use, with every reference and write in
 // `container`. Undefined when it uses a local function, class or type, which the new function could
 // not reach.
 function freeVariables(statement: Statement, container: Node, checker: TypeChecker): FreeVariable[] | undefined {
   const found = new Map<Symbol, FreeVariable>();
+  let referencesBySymbol: Map<Symbol, Identifier[]> | undefined;
   let blocked = false;
   function capture(node: Identifier): void {
     const symbol = symbolOf(checker, node);
@@ -117,7 +133,19 @@ function freeVariables(statement: Statement, container: Node, checker: TypeCheck
       if (!(symbol.flags & memberSymbols)) blocked = true;
       return;
     }
-    if (!found.has(symbol)) found.set(symbol, { symbol, declaration, first: node, references: [], writes: [] });
+    if (found.has(symbol)) return;
+    found.set(symbol, {
+      symbol,
+      declaration,
+      first: node,
+      writes: [],
+      get references() {
+        referencesBySymbol ??= referencesIn(container, checker, found.keys());
+        return referencesBySymbol.get(symbol) ?? [];
+      },
+    });
+    // Building a collection inside the extracted function can remove at most one parameter.
+    if (found.size > maxParameters + 1) blocked = true;
   }
   (function walk(node: Node): void {
     if (blocked) return;
@@ -125,18 +153,15 @@ function freeVariables(statement: Statement, container: Node, checker: TypeCheck
     ts.forEachChild(node, walk);
   })(statement);
   if (blocked) return;
-  const variables = [...found.values()];
-  const bySymbol = new Map(variables.map((variable) => [variable.symbol, variable]));
-  const variableOf = (identifier: Identifier): FreeVariable | undefined => {
-    const symbol = symbolOf(checker, identifier);
-    return symbol && bySymbol.get(symbol);
-  };
+  if (!found.size) return [];
   (function walk(node: Node): void {
-    if (ts.isIdentifier(node)) variableOf(node)?.references.push(node);
-    for (const identifier of writtenIdentifiers(node)) variableOf(identifier)?.writes.push(identifier);
+    for (const identifier of writtenIdentifiers(node)) {
+      const symbol = symbolOf(checker, identifier);
+      if (symbol) found.get(symbol)?.writes.push(identifier);
+    }
     ts.forEachChild(node, walk);
   })(container);
-  return variables;
+  return [...found.values()];
 }
 
 function isLetVariable(declaration: Node): boolean {
@@ -153,19 +178,20 @@ function returnedVariable(
 ): FreeVariable | null | undefined {
   let returned: FreeVariable | null = null;
   for (const variable of variables) {
-    const { declaration, references, writes } = variable;
+    const { declaration, writes } = variable;
     // Read before its declaration runs, the copy would throw where the original code did not.
     if (declaration.pos > statement.pos) return;
+    if (!writes.length) continue;
     // A closure that assigns the variable, or that the statement creates and that reads it later,
     // would see the copy and the variable drift apart.
     if (writes.some((write) => insideClosure(write, declaration))) return;
-    const readLater = references.some(
+    const readLater = variable.references.some(
       (reference) => contains(statement, reference) && insideClosure(reference, declaration),
     );
-    if (writes.length && readLater) return;
+    if (readLater) return;
     if (!writes.some((write) => contains(statement, write))) continue;
     if (returned || !isLetVariable(declaration)) return;
-    if (references.some((reference) => insideClosure(reference, declaration))) return;
+    if (variable.references.some((reference) => insideClosure(reference, declaration))) return;
     returned = variable;
   }
   // A throw halfway through would leave the copy's changes behind, where a surrounding try could

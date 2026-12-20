@@ -1,7 +1,7 @@
 // Port of lib/performance/types/http-call.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 type HttpLibrary string
 

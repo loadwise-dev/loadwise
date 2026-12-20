@@ -5,28 +5,28 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormormloop"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormtypeorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopstransaction"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/servicecallsservice"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/servicecallsservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // A database, cache or queue call and any intervening project functions.
@@ -118,11 +118,11 @@ func transactionFamily(target *ast.Node) string {
 }
 
 // tx.$executeRaw and sql tagged templates of an executing client are queries written as templates.
-func taggedQuery(node *ast.Node, typeChecker *checker.Checker) *taggedQuerySite {
+func taggedQuery(fileSystem vfs.FS, node *ast.Node, typeChecker *checker.Checker) *taggedQuerySite {
 	tag := tsx.Unreparse(node.AsTaggedTemplateExpression().Tag)
 	if ast.IsPropertyAccessExpression(tag) && reportcontextunit.PrismaRawTags.Has(tag.Name().Text()) {
 		if symbol := typeChecker.GetSymbolAtLocation(tag.Name()); symbol != nil && len(symbol.Declarations) > 0 {
-			if family, _ := ormormloop.OperationFamily(tag.Name().Text(), symbol.Declarations[0]); family == "prisma" {
+			if family, _ := ormormloop.OperationFamilyWithFileSystem(fileSystem, tag.Name().Text(), symbol.Declarations[0]); family == "prisma" {
 				return &taggedQuerySite{"prisma", receiverLabel(tag.Expression()) + "." + tag.Name().Text(), tag.Name()}
 			}
 		}
@@ -268,7 +268,7 @@ func summarize(declaration *ast.Node, typeChecker *checker.Checker, fileSystem v
 			return
 		}
 		if ast.IsTaggedTemplateExpression(node) {
-			if query := taggedQuery(node, typeChecker); query != nil {
+			if query := taggedQuery(fileSystem, node, typeChecker); query != nil {
 				summary.operations = append(summary.operations, operationAt(file, query.at, query.family, query.label))
 			}
 		}
@@ -646,7 +646,7 @@ func reachedOperations(node, declaration *ast.Node, context *model.PerformanceRu
 
 func isReportedElsewhere(node *ast.Node, call *loopCall, operations []operation, context *model.PerformanceRuleContext) bool {
 	typeChecker := context.Checker
-	if shouldSkipLoop(node, call.owner, typeChecker) || ormormloop.PassesCollection(node, call.declaration, call.owner, typeChecker) {
+	if shouldSkipLoop(node, call.owner, typeChecker) || ormormloop.PassesCollection(context.FS(), node, call.declaration, call.owner, typeChecker) {
 		return true
 	}
 	if queryloopstransaction.IsThrowOnMissValidation(node, call.owner, call.declaration, typeChecker) {
@@ -680,7 +680,7 @@ func reportLegacyMongoLoop(node *ast.Node, context *model.PerformanceRuleContext
 	label := ormormloop.CalleeLabel(node)
 	receiver := receiverLabel(query.Expression())
 	site := operationAt(ast.GetSourceFileOfNode(query), query.Name(), "mongodb", receiver)
-	related := rule.NewObject().Set("file", system.RelativeToWorkingDirectory(site.File)).Set("line", site.Line).Set("column", site.Column).Set("message", "The MongoDB query can run here when the cursor loop calls `"+label+"()`.")
+	related := rule.NewObject().Set("file", context.Scan.RelativeToWorkingDirectory(site.File)).Set("line", site.Line).Set("column", site.Column).Set("message", "The MongoDB query can run here when the cursor loop calls `"+label+"()`.")
 	context.Report(callee.Name(), serviceLoopsRuleID, "`"+label+"()` can run a MongoDB query while processing each cursor row (`"+receiver+".findOne`). Consider fetching matching rows together if the application can preserve error handling and ordering.", "", rule.NewObject().Set("related", []*rule.Object{related}))
 	return true
 }
@@ -770,7 +770,7 @@ func ServiceLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
 	}
 	var related []*rule.Object
 	for _, item := range operations[:min(count, maxListedOperations)] {
-		related = append(related, rule.NewObject().Set("file", system.RelativeToWorkingDirectory(item.File)).Set("line", item.Line).Set("column", item.Column).Set("message", "`"+item.label+"` can run here when the loop calls `"+label+"()`."))
+		related = append(related, rule.NewObject().Set("file", context.Scan.RelativeToWorkingDirectory(item.File)).Set("line", item.Line).Set("column", item.Column).Set("message", "`"+item.label+"` can run here when the loop calls `"+label+"()`."))
 	}
 	context.Report(callee, serviceLoopsRuleID, message, reason, rule.NewObject().Set("related", related))
 }

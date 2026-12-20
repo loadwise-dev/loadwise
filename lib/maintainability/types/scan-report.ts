@@ -44,7 +44,17 @@ export interface SourceScan extends SourceCoverage {
   partialRules?: string[];
   ignoredAllSources?: boolean;
   identifierIndex?: Map<string, string>;
+  /** Complete project listing for private-method previews, when verified by the scan. */
+  projectFiles?: readonly string[];
 }
+
+/** Scan details for site-fix previews only. They never belong in the printed report. */
+export interface PreviewInputs extends Pick<SourceScan, 'identifierIndex' | 'projectFiles'> {
+  /** At most two distinct files per name suffice to prove a use outside the declaring file. */
+  identifierWitnesses?: ReadonlyMap<string, readonly string[]>;
+}
+
+export type PreviewScan = SourceScan & PreviewInputs;
 
 /** The result of reading a module graph another tool exported. */
 export interface GraphScan {

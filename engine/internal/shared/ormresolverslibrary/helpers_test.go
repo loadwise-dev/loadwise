@@ -3,8 +3,8 @@ package ormresolverslibrary
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 func TestFoldedIdentity(t *testing.T) {

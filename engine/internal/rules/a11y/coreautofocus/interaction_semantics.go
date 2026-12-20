@@ -2,14 +2,13 @@
 package coreautofocus
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-// RuleContext is RuleContext of rules.ts, declared here because the rules of this unit take it and model cannot name the
-// template package's MarkupElement. The TS interface extends FormContext and DocumentReferenceContext, which both carry
+// RuleContext extends FormContext and DocumentReferenceContext, which both carry
 // `ancestors`: FormContext is embedded (its Ancestors are the shared field) and the document fields are listed.
 type RuleContext struct {
 	template.FormContext

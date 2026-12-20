@@ -3,20 +3,21 @@ package queryloopsguard
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	perfrequest "github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	perfrequest "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -62,17 +63,32 @@ func cryptoReplacements(name string) string {
 }
 
 var (
-	syncHashPattern        = jsre.MustCompile(`\b(?:hashSync|compareSync|genSaltSync|verifySync)\b`, "")
+	syncHashNames = []string{"hashSync", "compareSync", "genSaltSync", "verifySync"}
+	// The unflagged JavaScript pattern uses ASCII word boundaries, even next to non-ASCII letters.
+	syncHashPattern        = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])(?:` + strings.Join(syncHashNames, "|") + `)(?:$|[^A-Za-z0-9_])`)
 	passwordHashModulePath = jsre.MustCompile(`[\\/]node_modules[\\/]`, "")
 	syncHashPresence       = rule.NewKey[bool]("R-perf-query-loops-guard.syncHashPresence")
 )
+
+func mentionsSyncHash(filename, text string) bool {
+	if !strings.Contains(text, "Sync") {
+		return false
+	}
+	// Avoid scanning the whole file with a regexp for unrelated calls such as readFileSync.
+	for _, name := range syncHashNames {
+		if strings.Contains(text, name) {
+			return coresyntaxast.IsSourceInput(filename) && !passwordHashModulePath.Test(filename) && syncHashPattern.MatchString(text)
+		}
+	}
+	return false
+}
 
 func programHasSyncHash(program *rule.Program) bool {
 	return syncHashPresence.InProgram(program, func() bool {
 		if program.TS != nil {
 			for _, source := range program.TS.SourceFiles() {
 				// The native adapter has no getSourceFiles, so the TypeScript reads getToolingSourceFiles: the source inputs outside node_modules.
-				if coresyntaxast.IsSourceInput(source.FileName()) && !source.IsDeclarationFile && !passwordHashModulePath.Test(source.FileName()) && syncHashPattern.Test(source.Text()) {
+				if !source.IsDeclarationFile && mentionsSyncHash(source.FileName(), source.Text()) {
 					return true
 				}
 			}

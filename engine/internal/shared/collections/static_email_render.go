@@ -4,17 +4,18 @@ package collections
 import (
 	stdcontext "context"
 	"strings"
+	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const StaticEmailContext = "The observed email template registry passes this component to renderToStaticMarkup. Static HTML has no mounted subtree to remount. Check for interactive consumers outside this scan."
@@ -24,8 +25,12 @@ var emailFileName = jsre.MustCompile(`Email\.[jt]sx$`, "i")
 var nodeModulesFolder = jsre.MustCompile(`[/\\]node_modules[/\\]`, "i")
 var loaderCall = jsre.MustCompile(`\bimport\s*[(/]|\brequire\b`, "")
 
+func hasNodeModulesFolder(file string) bool {
+	return strings.Contains(file, "_") && nodeModulesFolder.Test(file)
+}
+
 func emailSource(file string) bool {
-	return emailFileName.Test(file) && !nodeModulesFolder.Test(file)
+	return emailFileName.Test(file) && !hasNodeModulesFolder(file)
 }
 
 func staticRenderer(name *ast.Node, typeChecker *checker.Checker) bool {
@@ -172,7 +177,7 @@ var consumersByProgram = rule.NewKey[*consumerIndex]("collections.consumers-by-p
 func toolingSourceFiles(program *compiler.Program) []*ast.SourceFile {
 	var files []*ast.SourceFile
 	for _, file := range program.GetSourceFiles() {
-		if coresyntaxast.IsSourceInput(file.FileName()) && !nodeModulesFolder.Test(file.FileName()) {
+		if coresyntaxast.IsSourceInput(file.FileName()) && !hasNodeModulesFolder(file.FileName()) {
 			files = append(files, file)
 		}
 	}
@@ -196,8 +201,44 @@ func isLoader(callee *ast.Node) bool {
 		reference.Expression().Text() == "module"
 }
 
+// Each boundary in \brequire\b needs only one adjacent rune. Keep both for regexp2
+// so fields named "required" do not trigger a full-file regexp.
+func hasRequireKeyword(text string) bool {
+	const keyword = "require"
+	for offset := 0; ; {
+		relative := strings.Index(text[offset:], keyword)
+		if relative < 0 {
+			return false
+		}
+		start := offset + relative
+		offset = start + len(keyword)
+		_, before := utf8.DecodeLastRuneInString(text[:start])
+		_, after := utf8.DecodeRuneInString(text[offset:])
+		if loaderCall.Test(text[start-before : offset+after]) {
+			return true
+		}
+	}
+}
+
+// Most files have only static imports. A slash admits comments between import and the opening parenthesis.
+func hasLoaderCall(text string) bool {
+	if hasRequireKeyword(text) {
+		return true
+	}
+	for remaining := text; ; {
+		_, suffix, found := strings.Cut(remaining, "import")
+		if !found {
+			return false
+		}
+		remaining = jskit.TrimStart(suffix)
+		if strings.HasPrefix(remaining, "(") || strings.HasPrefix(remaining, "/") {
+			return loaderCall.Test(text)
+		}
+	}
+}
+
 func unknownConsumer(file *ast.SourceFile, known consumers, typeChecker *checker.Checker) bool {
-	if !loaderCall.Test(file.Text()) {
+	if !hasLoaderCall(file.Text()) {
 		return false
 	}
 	uncertain := false

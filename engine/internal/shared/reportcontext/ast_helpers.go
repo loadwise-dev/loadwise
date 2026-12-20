@@ -1,7 +1,7 @@
 package reportcontext
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // skipOuterExpressions is ts.skipOuterExpressions(node) with every outer expression kind.

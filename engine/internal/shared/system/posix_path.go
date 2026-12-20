@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Two ways to get forward slashes, kept apart on purpose. An OS path such as `path.relative` output only
@@ -35,13 +38,11 @@ func flavorOf(pathFlavor []PathFlavor) PathFlavor {
 	return nativePathFlavor()
 }
 
-// nativeResolve is path.resolve(file) on the platform's own separators.
+// nativeResolve is path.resolve(file) on the platform's own separators, without the process's working directory: the
+// engine's files are absolute, and a relative path stays relative (only cleaned), so two relative paths still compare
+// as they would after resolving both against the same directory.
 func nativeResolve(file string) string {
-	resolved, err := filepath.Abs(file)
-	if err != nil {
-		return filepath.Clean(file)
-	}
-	return resolved
+	return filepath.Clean(file)
 }
 
 // nativeIsAbsolute is path.isAbsolute: on Windows a leading separator or a drive letter followed by one.
@@ -84,14 +85,26 @@ func RelativePosix(from string, to string, pathFlavor ...PathFlavor) string {
 	return ToPosixPath(flavor.Relative(from, to), flavor)
 }
 
-// RelativeToWorkingDirectory is a path relative to the working directory with `/` separators, as findings report
-// files; `”` for the directory itself.
-func RelativeToWorkingDirectory(filename string) string {
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		panic(err)
+// RelativeToCurrentDirectory is relativeToWorkingDirectory with the scan's working directory passed in
+// (rule.Scan.CurrentDirectory, or CurrentDirectory(fileSystem)): a path relative to it with `/` separators, as findings
+// report files; `”` for the directory itself.
+func RelativeToCurrentDirectory(currentDirectory string, filename string) string {
+	if !nativeIsAbsolute(filename) {
+		// path.relative resolves `to` against the working directory first, so "" is the directory itself.
+		filename = filepath.Join(currentDirectory, filename)
 	}
-	return RelativePosix(workingDirectory, filename)
+	return RelativePosix(currentDirectory, filename)
+}
+
+// CurrentDirectory is process.cwd() of the scan a file system of the engine belongs to; "" for any other file system,
+// such as the in-memory ones of a test, where paths are absolute already.
+func CurrentDirectory(fileSystem vfs.FS) (directory string) {
+	defer func() {
+		if recover() != nil {
+			directory = ""
+		}
+	}()
+	return rule.ScanOf(fileSystem).CurrentDirectory
 }
 
 // NormalizeSlashes is the text with every backslash replaced by `/`, whatever the platform.

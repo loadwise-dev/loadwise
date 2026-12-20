@@ -1,6 +1,9 @@
 package rule
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 func fileEntry(hook Hook, name string, unit string) Entry {
 	return Entry{Hook: hook, Name: name, Unit: unit, File: func(context *Context) {}}
@@ -50,6 +53,38 @@ func TestTwoEntriesOfTheSameStandingAreAnError(t *testing.T) {
 		if !registersTwice(fileEntry(testCase.hook, entryName, testCase.first), fileEntry(testCase.hook, entryName, testCase.second)) {
 			t.Errorf("%s: registering the same name twice did not panic", testCase.name)
 		}
+	}
+}
+
+func TestVerifyReusesPublishedDispatchTable(t *testing.T) {
+	// Other registry tests deliberately register entries without an analyzer.
+	previousEntries, previousAnalyzers, previousOrder := entries, analyzers, ordered
+	t.Cleanup(func() {
+		entries, analyzers, ordered = previousEntries, previousAnalyzers, previousOrder
+	})
+	entries = map[Hook]map[string]*Entry{}
+	analyzers = map[string]*Analyzer{}
+	ordered = nil
+	const hook Hook = "test.file"
+	const name = "module#check"
+	RegisterAnalyzer(Analyzer{Pillar: "test", Order: map[Hook][]string{hook: {name}}})
+	Register(fileEntry(hook, name, "R-owner"))
+	if err := Verify(); err != nil {
+		t.Fatal(err)
+	}
+	initial := Entries(hook)
+
+	var scans sync.WaitGroup
+	scans.Go(func() {
+		if err := Verify(); err != nil {
+			t.Error(err)
+		}
+	})
+	active := Entries(hook)
+	scans.Wait()
+	next := Entries(hook)
+	if len(initial) != 1 || len(active) != 1 || len(next) != 1 || &initial[0] != &active[0] || &initial[0] != &next[0] {
+		t.Fatal("verification replaced the dispatch table during a scan")
 	}
 }
 

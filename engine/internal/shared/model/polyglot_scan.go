@@ -1,7 +1,7 @@
 // Port of lib/maintainability/types/polyglot-scan.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 type SourceLocation struct {
 	File   string

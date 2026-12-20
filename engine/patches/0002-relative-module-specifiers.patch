@@ -1,0 +1,31 @@
+Match TypeScript 6's processEnding calls for source-relative and rootDirs
+specifiers and for unvalidated paths candidates. They are not relative to the
+process working directory. Only pass a host when validating a matched alias or
+an absolute target, where checking for a file shadowing an index is meaningful.
+
+diff --git a/internal/modulespecifiers/specifiers.go b/internal/modulespecifiers/specifiers.go
+--- a/internal/modulespecifiers/specifiers.go
++++ b/internal/modulespecifiers/specifiers.go
+@@ -509,5 +509,5 @@
+ 		relativePath = processEnding(ensurePathIsNonModuleName(tspath.GetRelativePathFromDirectory(sourceDirectory, moduleFileName, tspath.ComparePathsOptions{
+ 			UseCaseSensitiveFileNames: host.UseCaseSensitiveFileNames(),
+ 			CurrentDirectory:          host.GetCurrentDirectory(),
+-		})), allowedEndings, compilerOptions, host)
++		})), allowedEndings, compilerOptions, nil)
+ 	}
+@@ -737,5 +737,5 @@
+ 	if len(shortest) == 0 {
+ 		return ""
+ 	}
+-	return processEnding(shortest, allowedEndings, compilerOptions, host)
++	return processEnding(shortest, allowedEndings, compilerOptions, nil)
+ }
+@@ -1147,7 +1147,7 @@
+ 					relativeToBaseUrl,
+ 					[]ModuleSpecifierEnding{ending},
+ 					compilerOptions,
+-					host,
++					nil,
+ 				)
+ 				candidates = append(candidates, specPair{
+ 					ending: ending,

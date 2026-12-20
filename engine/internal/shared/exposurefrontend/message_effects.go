@@ -4,20 +4,41 @@ package exposurefrontend
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/bundled"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secexposure"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const maximumAdvisoryPixels = 4096
 
 var diagnosticMethods = map[string]bool{"debug": true, "info": true, "log": true, "warn": true, "error": true}
+
+// Embedded widgets accept resize, scroll and readiness messages from any host page; these effects reach no
+// privileged action, navigation or HTML sink.
+var styleDimensions = map[string]bool{"height": true, "width": true, "minHeight": true, "maxHeight": true, "minWidth": true, "maxWidth": true}
+var viewportMethods = map[string]bool{"scrollIntoView": true, "scrollTo": true, "scrollBy": true, "focus": true, "blur": true}
+var stateSetter = jsre.MustCompile(`^set[A-Z]`, "")
+var layoutState = jsre.MustCompile(`(?:Height|Width|Size|Dimensions?|Scroll\w*|Loading|Loaded|Ready|Open|Opened|Visible|Visibility)$`, "")
+var pureMethods = map[string]bool{
+	"toISOString": true,
+	"toString":    true,
+	"toFixed":     true,
+	"slice":       true,
+	"trim":        true,
+	"stringify":   true,
+	"round":       true,
+	"floor":       true,
+	"ceil":        true,
+	"min":         true,
+	"max":         true,
+}
+var pureGlobals = map[string]bool{"Number": true, "String": true, "Boolean": true, "Date": true}
 
 var bundledLibraryName = jsre.MustCompile(`^lib\.[^/]*\.d\.ts$`, "")
 
@@ -188,6 +209,7 @@ func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *str
 
 	logs := false
 	resizes := false
+	widget := false
 
 	isEvent := func(node *ast.Node) bool {
 		return event != nil && ast.IsIdentifier(node) && typeChecker.GetSymbolAtLocation(node) == event
@@ -237,6 +259,82 @@ func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *str
 		return input != nil && isReadOnlyValue(input)
 	}
 
+	// No assignment, update or call beyond pure built-ins; an updater callback passed to a setter must be pure too.
+	var isPure func(node *ast.Node) bool
+	isPure = func(node *ast.Node) bool {
+		if ast.IsBinaryExpression(node) {
+			operator := node.AsBinaryExpression().OperatorToken.Kind
+			if operator >= ast.KindFirstAssignment && operator <= ast.KindLastAssignment {
+				return false
+			}
+		}
+		if ast.IsPrefixUnaryExpression(node) {
+			operator := node.AsPrefixUnaryExpression().Operator
+			if operator == ast.KindPlusPlusToken || operator == ast.KindMinusMinusToken {
+				return false
+			}
+		}
+		if ast.IsPostfixUnaryExpression(node) {
+			operator := node.AsPostfixUnaryExpression().Operator
+			if operator == ast.KindPlusPlusToken || operator == ast.KindMinusMinusToken {
+				return false
+			}
+		}
+		if ast.IsDeleteExpression(node) || ast.IsAwaitExpression(node) || ast.IsTaggedTemplateExpression(node) {
+			return false
+		}
+		if ast.IsCallExpression(node) || ast.IsNewExpression(node) {
+			callee := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
+			method := member(callee)
+			var pure bool
+			if method != nil {
+				pure = pureMethods[method.name]
+			} else {
+				pure = ast.IsIdentifier(callee) && pureGlobals[callee.Text()] && defaultGlobal(callee, callee.Text(), typeChecker)
+			}
+			if !pure {
+				return false
+			}
+		}
+		return !tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return !isPure(child) })
+	}
+
+	var readsData func(node *ast.Node) bool
+	readsData = func(node *ast.Node) bool {
+		if ast.IsExpression(node) && isMessageData(node) {
+			return true
+		}
+		return tsx.ForEachChildUntil(node, readsData)
+	}
+
+	// A state setter for layout or loading state, or a scroll or focus call that takes no message data. A setter
+	// that collects messages grows without bound, so it is not a widget effect.
+	widgetCall := func(call *ast.Node) bool {
+		if !ast.IsCallExpression(call) {
+			return false
+		}
+		for _, argument := range tsx.Arguments(call) {
+			if !isPure(argument) {
+				return false
+			}
+		}
+		callee := ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)
+		if ast.IsIdentifier(callee) && stateSetter.Test(callee.Text()) {
+			return layoutState.Test(callee.Text())
+		}
+		method := member(callee)
+		return method != nil && viewportMethods[method.name] && !readsData(call)
+	}
+
+	isStyleDimension := func(node *ast.Node) bool {
+		dimension := member(node)
+		if dimension == nil || !styleDimensions[dimension.name] {
+			return false
+		}
+		style := member(dimension.receiver)
+		return style != nil && style.name == "style"
+	}
+
 	recordDeclaration := func(node *ast.Node) bool {
 		if !ast.IsVariableDeclaration(node) || node.Initializer() == nil {
 			return false
@@ -244,14 +342,24 @@ func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *str
 		if ast.IsObjectBindingPattern(node.Name()) {
 			return isEvent(node.Initializer()) && recordDataBinding(node.Name(), typeChecker, dataBindings)
 		}
-		if !ast.IsIdentifier(node.Name()) || !isBoundedSize(node.Initializer()) {
+		if !ast.IsIdentifier(node.Name()) {
 			return false
 		}
 		symbol := typeChecker.GetSymbolAtLocation(node.Name())
 		if symbol == nil {
 			return false
 		}
-		pixelBindings[symbol] = true
+		if isBoundedSize(node.Initializer()) {
+			pixelBindings[symbol] = true
+			return true
+		}
+		if !isPure(node.Initializer()) {
+			return false
+		}
+		// A value computed from the message is message data for every later check.
+		if readsData(node.Initializer()) {
+			dataBindings[symbol] = true
+		}
 		return true
 	}
 
@@ -259,25 +367,37 @@ func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *str
 		expression := ast.SkipOuterExpressions(node, ast.OEKAll)
 		if ast.IsCallExpression(expression) {
 			method := member(expression.Expression())
-			if method == nil || !diagnosticMethods[method.name] || !defaultGlobal(method.receiver, "console", typeChecker) {
-				return false
-			}
-			for _, argument := range tsx.Arguments(expression) {
-				if !isReadOnlyValue(argument) {
-					return false
+			if method != nil && diagnosticMethods[method.name] && defaultGlobal(method.receiver, "console", typeChecker) {
+				readOnly := true
+				for _, argument := range tsx.Arguments(expression) {
+					if !isReadOnlyValue(argument) {
+						readOnly = false
+						break
+					}
+				}
+				if readOnly {
+					logs = true
+					return true
 				}
 			}
-			logs = true
+			if !widgetCall(expression) {
+				return false
+			}
+			widget = true
 			return true
 		}
-		if !ast.IsBinaryExpression(expression) {
+		if !ast.IsBinaryExpression(expression) || expression.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
 			return false
 		}
 		binary := expression.AsBinaryExpression()
-		if binary.OperatorToken.Kind != ast.KindEqualsToken || !iframeDimension(binary.Left, typeChecker) || !isBoundedSize(binary.Right) {
+		if iframeDimension(binary.Left, typeChecker) && isBoundedSize(binary.Right) {
+			resizes = true
+			return true
+		}
+		if !isStyleDimension(binary.Left) || !isPure(binary.Right) {
 			return false
 		}
-		resizes = true
+		widget = true
 		return true
 	}
 
@@ -324,6 +444,8 @@ func messageEffectAdvisory(handler *ast.Node, typeChecker *checker.Checker) *str
 	}
 	var advisory string
 	switch {
+	case widget:
+		advisory = "This listener only updates widget layout, scroll position or loading state, which reach no privileged action, navigation or HTML sink."
 	case resizes && logs:
 		advisory = "This listener only updates a bounded layout dimension and records diagnostic output."
 	case resizes:

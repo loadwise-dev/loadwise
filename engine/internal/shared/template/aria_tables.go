@@ -5,7 +5,7 @@ package template
 import (
 	"unicode/utf16"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 var ariaAttributeNames = []string{

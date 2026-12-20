@@ -151,6 +151,31 @@ test('switch-not-exhaustive reports a missing literal when the function ends wit
   assert.match(finding.message, /"c"/);
 });
 
+test('switch-not-exhaustive displays missing strings in UTF-16 order before escaping', () => {
+  const [finding] = scan(
+    lines(
+      "type Mode = 'known' | 'z' | '\\uE000' | '\\u{1F600}' | 'a' | '\\n';",
+      "export function label(mode: Mode) { switch (mode) { case 'known': return 1; } }",
+    ),
+  );
+  assert.ok(finding.message.includes('no case for "\\n", "a", "z", "😀", "\uE000" and no default'), finding.message);
+});
+
+test('switch-not-exhaustive displays missing numbers in numeric order', () => {
+  const [finding] = scan('export function label(mode: 11 | 2 | 7 | -3 | 12) { switch (mode) { case 7: return 1; } }');
+  assert.match(finding.message, /no case for -3, 2, 11, 12 and no default/);
+});
+
+test('switch-not-exhaustive preserves the order of named enum members', () => {
+  const [finding] = scan(
+    lines(
+      'enum Stage { Known = 0, Later = 11, Soon = 2 }',
+      'export function label(stage: Stage) { switch (stage) { case Stage.Known: return 1; } }',
+    ),
+  );
+  assert.match(finding.message, /no case for Stage\.Later, Stage\.Soon and no default/);
+});
+
 test('switch-not-exhaustive reports a missing enum member and an unset variable', () => {
   const source = lines(
     'enum Color { Red, Green, Blue }',

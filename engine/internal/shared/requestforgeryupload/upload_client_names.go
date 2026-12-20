@@ -8,17 +8,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/injectionrequestforgery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestforgerycollection"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgerycollection"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 type nameField struct {
@@ -32,10 +32,11 @@ var fileUploadPackages = []string{"express-fileupload", "@types/express-fileuplo
 // Upload objects, recognised by their declaring package, and the property holding the client's
 // file name. h3 2.x types its parts as an anonymous object (`__type`). The Web `File` comes from the
 // DOM lib, @types/node or undici.
+// Go-only: typescript-go names the anonymous type literal symbol ast.InternalSymbolNameType, not `__type`.
 var typedNameFields = []nameField{
 	{field: "filename", packages: []string{"busboy", "@types/busboy"}, typeNames: []string{"FileInfo"}},
 	{field: "filename", packages: []string{"@fastify/multipart"}, typeNames: []string{"MultipartFile", "SavedMultipartFile"}},
-	{field: "filename", packages: []string{"h3"}, typeNames: []string{"MultiPartData", "__type"}},
+	{field: "filename", packages: []string{"h3"}, typeNames: []string{"MultiPartData", ast.InternalSymbolNameType}},
 	{field: "name", packages: fileUploadPackages, typeNames: []string{"UploadedFile"}},
 	{field: "originalFilename", packages: []string{"formidable", "@types/formidable"}, typeNames: []string{"File", "Part"}},
 	{field: "clientName", packages: []string{"@adonisjs/bodyparser"}, typeNames: []string{"MultipartFile"}},

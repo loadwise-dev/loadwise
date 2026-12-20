@@ -2,10 +2,15 @@
 package template
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const astroMaximumMarkupDepth = 500
@@ -51,7 +56,7 @@ type astroDiagnostic struct {
 
 // astroParseResult is ParseResult of @astrojs/compiler/types.
 type astroParseResult struct {
-	Root        *astroNode
+	Root        *astroNode `json:"ast"`
 	Diagnostics []astroDiagnostic
 }
 
@@ -84,17 +89,25 @@ func opaqueMarkup(point *astroPoint) []*MarkupElement {
 	}
 }
 
-// parseTemplate runs `parse(text, { position: true })` of `@astrojs/compiler/sync`, a WebAssembly build of the Astro
-// compiler that only Node can load.
-func parseTemplate(text string) *astroParseResult {
-	// TODO(F-scan-program): Node must hand the Astro compiler's parse result (ast and diagnostics) for the file text,
-	// or the parse failure that makes astroDocument return undefined.
-	panic(rule.NotPorted("H-a11y-template", "AstroDocument"))
+// The Node planner parses Astro with @astrojs/compiler/sync. Only an explicit null represents a parse failure.
+func parseTemplate(fileSystem vfs.FS, file string) *astroParseResult {
+	raw, sent := scanservice.ParsedDocument(rule.ScanOf(fileSystem), "astro", file)
+	if !sent {
+		panic(fmt.Errorf("missing Astro parse result for %s", file))
+	}
+	var parsed *astroParseResult
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		panic(err)
+	}
+	if parsed != nil && parsed.Root == nil {
+		panic(fmt.Errorf("missing Astro root for %s", file))
+	}
+	return parsed
 }
 
 // AstroDocument is astroDocument; nil where the TS returns undefined.
-func AstroDocument(file string, text string) *MarkupDocument {
-	parsed := parseTemplate(text)
+func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument {
+	parsed := parseTemplate(fileSystem, file)
 	if parsed == nil {
 		return nil
 	}
@@ -114,7 +127,7 @@ func AstroDocument(file string, text string) *MarkupDocument {
 			return LineColumn{}, false
 		}
 		start := lineStarts[point.Line-1]
-		if !hasPrefixAt(text, token, start+point.Column-1) {
+		if !hasPrefixAt(text, token, start+tsx.ByteOffset(text[start:], point.Column-1)) {
 			return LineColumn{}, false
 		}
 		return LineColumn{Line: point.Line, Column: point.Column}, true

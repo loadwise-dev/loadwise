@@ -4,11 +4,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/astnav"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // This file is lib/performance/analysis/review-context.ts.
@@ -169,14 +169,6 @@ func ReviewedReason(context *rule.Context, line int, ruleID string) string {
 // RelativeToProject is normalizeSlashes(relativeToProject(fileName)) of review-context.ts.
 func RelativeToProject(context *rule.Context) string {
 	return projectFilesOf(context).relativeToProject(context.FileName(), false)
-}
-
-// IsTestSource is isTestSource of review-context.ts. It reads the disk without recording what it read for the job, so
-// prefer IsTestSourceIn when a context is at hand.
-func IsTestSource(fileName string) bool {
-	known := false
-	withFallbackFiles(func(files *projectFiles) { known = files.testPathKindInProject(fileName) != "" })
-	return known
 }
 
 // IsTestSourceIn is isTestSource of review-context.ts, reading through the context's program.

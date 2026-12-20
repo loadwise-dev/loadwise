@@ -3,9 +3,9 @@
 package coresignal
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 )
 
 // In an isolated unit build the parent checkReactBugs is absent. Replay just its

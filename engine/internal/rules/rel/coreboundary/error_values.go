@@ -5,22 +5,22 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	resourceRules "github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coreresource"
-	boundary "github.com/microsoft/typescript-go/loadwise/internal/shared/coreboundary"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource2"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/loggerconfig"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	resourceRules "github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
+	boundary "github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/loggerconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Rules about what a catch block or a throw does with an error: a replacement error that drops the original, a thrown
@@ -350,7 +350,7 @@ func enclosingFailureLog(reference, block *ast.Node, typeChecker *checker.Checke
 	return nil
 }
 
-func isProcessExit(node *ast.Node, typeChecker *checker.Checker) bool {
+func isProcessExit(node *ast.Node, context *rule.Context) bool {
 	if !ast.IsCallExpression(node) {
 		return false
 	}
@@ -359,7 +359,7 @@ func isProcessExit(node *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	name, _ := coresyntaxast.StaticMemberName(callee)
-	return name == "exit" && boundary.IsProcess(sharedmisc.UnwrapExpression(callee.Expression()), typeChecker, "exit")
+	return name == "exit" && boundary.IsProcess(sharedmisc.UnwrapExpression(callee.Expression()), context, "exit")
 }
 
 func isNonZeroLiteral(expression *ast.Node) bool {
@@ -378,12 +378,12 @@ func isNonZeroLiteral(expression *ast.Node) bool {
 }
 
 // Follow assignments in source order. A conditional write can clear a failure status but cannot establish one.
-func nextExitCodeFailure(node, block *ast.Node, failure bool, typeChecker *checker.Checker) (bool, bool) {
+func nextExitCodeFailure(node, block *ast.Node, failure bool, context *rule.Context) (bool, bool) {
 	if !ast.IsPropertyAccessExpression(node) && !ast.IsElementAccessExpression(node) {
 		return false, false
 	}
 	name, _ := coresyntaxast.StaticMemberName(node)
-	if name != "exitCode" || !boundary.IsProcess(sharedmisc.UnwrapExpression(node.Expression()), typeChecker, "exitCode") {
+	if name != "exitCode" || !boundary.IsProcess(sharedmisc.UnwrapExpression(node.Expression()), context, "exitCode") {
 		return false, false
 	}
 	target := sharedmisc.OutermostExpression(node)
@@ -413,29 +413,29 @@ func nextExitCodeFailure(node, block *ast.Node, failure bool, typeChecker *check
 	}
 }
 
-func alwaysExits(statement *ast.Node, typeChecker *checker.Checker) bool {
+func alwaysExits(statement *ast.Node, context *rule.Context) bool {
 	if ast.IsThrowStatement(statement) {
 		return true
 	}
 	if ast.IsBlock(statement) {
 		return slices.ContainsFunc(tsx.Statements(statement), func(child *ast.Node) bool {
-			return alwaysExits(child, typeChecker)
+			return alwaysExits(child, context)
 		})
 	}
 	if ast.IsIfStatement(statement) {
 		branch := statement.AsIfStatement()
-		return branch.ElseStatement != nil && alwaysExits(branch.ThenStatement, typeChecker) && alwaysExits(branch.ElseStatement, typeChecker)
+		return branch.ElseStatement != nil && alwaysExits(branch.ThenStatement, context) && alwaysExits(branch.ElseStatement, context)
 	}
 	if !ast.IsExpressionStatement(statement) && !ast.IsReturnStatement(statement) {
 		return false
 	}
-	return statement.Expression() != nil && isProcessExit(sharedmisc.UnwrapExpression(statement.Expression()), typeChecker)
+	return statement.Expression() != nil && isProcessExit(sharedmisc.UnwrapExpression(statement.Expression()), context)
 }
 
-func leavesFailureStatus(block *ast.Node, typeChecker *checker.Checker) bool {
+func leavesFailureStatus(block *ast.Node, context *rule.Context) bool {
 	exitCodeFailure := false
 	ownNodes(block, func(node *ast.Node) {
-		if next, found := nextExitCodeFailure(node, block, exitCodeFailure, typeChecker); found {
+		if next, found := nextExitCodeFailure(node, block, exitCodeFailure, context); found {
 			exitCodeFailure = next
 		}
 	})
@@ -444,12 +444,12 @@ func leavesFailureStatus(block *ast.Node, typeChecker *checker.Checker) bool {
 
 // CLI catches may log several known errors and rethrow the rest. Every continuing branch
 // must establish its own failure status, independent of writes in sibling branches.
-func reportsFailure(statement *ast.Node, typeChecker *checker.Checker) bool {
+func reportsFailure(statement *ast.Node, context *rule.Context) bool {
 	if ast.IsIfStatement(statement) {
 		branch := statement.AsIfStatement()
-		return branch.ElseStatement != nil && reportsFailure(branch.ThenStatement, typeChecker) && reportsFailure(branch.ElseStatement, typeChecker)
+		return branch.ElseStatement != nil && reportsFailure(branch.ThenStatement, context) && reportsFailure(branch.ElseStatement, context)
 	}
-	if alwaysExits(statement, typeChecker) {
+	if alwaysExits(statement, context) {
 		return true
 	}
 	if !ast.IsBlock(statement) {
@@ -460,13 +460,13 @@ func reportsFailure(statement *ast.Node, typeChecker *checker.Checker) bool {
 			return false
 		}
 	}
-	return leavesFailureStatus(statement, typeChecker)
+	return leavesFailureStatus(statement, context)
 }
 
-func exitsOrThrows(block *ast.Node, typeChecker *checker.Checker, log *ast.Node) bool {
+func exitsOrThrows(block *ast.Node, context *rule.Context, log *ast.Node) bool {
 	// A conditional exit only protects logs in that branch, not a log reached on a continuing path.
 	for current := tsx.Parent(log); current != nil; current = tsx.Parent(current) {
-		if ast.IsBlock(current) && alwaysExits(current, typeChecker) {
+		if ast.IsBlock(current) && alwaysExits(current, context) {
 			return true
 		}
 		if current == block || ast.IsFunctionLike(current) {
@@ -476,11 +476,11 @@ func exitsOrThrows(block *ast.Node, typeChecker *checker.Checker, log *ast.Node)
 	statements := tsx.Statements(block)
 	if len(statements) > 0 {
 		last := statements[len(statements)-1]
-		if ast.IsIfStatement(last) && reportsFailure(last, typeChecker) {
+		if ast.IsIfStatement(last) && reportsFailure(last, context) {
 			return true
 		}
 	}
-	return leavesFailureStatus(block, typeChecker)
+	return leavesFailureStatus(block, context)
 }
 
 // A nested catch that reuses the name declares its own binding, so its references are not the outer error.
@@ -524,7 +524,7 @@ func checkLoggedWithoutStack(clause *ast.Node, context *rule.Context, file strin
 			logged = current
 		}
 	}
-	if logged == nil || exitsOrThrows(block, context.Checker, logged) {
+	if logged == nil || exitsOrThrows(block, context, logged) {
 		return
 	}
 	*findings = append(*findings, coreresource.FindingAt(context.File, file, logged, "error-logged-without-stack",
@@ -811,7 +811,7 @@ func checkPinoArgumentOrder(clause *ast.Node, context *rule.Context, file string
 		}
 		return false
 	}, nil)
-	if dropped == nil || exitsOrThrows(block, context.Checker, dropped) {
+	if dropped == nil || exitsOrThrows(block, context, dropped) {
 		return
 	}
 	*findings = append(*findings, coreresource.FindingAt(context.File, file, dropped, "error-logged-without-stack",

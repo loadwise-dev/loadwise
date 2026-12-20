@@ -1,0 +1,200 @@
+package maintinputs
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/wrapvfs"
+)
+
+func TestResolverTargets(t *testing.T) {
+	files := map[string]string{
+		"/repo/main.ts":                          "",
+		"/repo/lib/index.ts":                     "",
+		"/repo/types.d.ts":                       "",
+		"/repo/ignored.ts":                       "",
+		"/repo/style.css":                        "",
+		"/repo/node_modules/external/index.d.ts": "",
+	}
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "lib/index.ts", "types.d.ts", "../outside.ts"}, []string{"types.d.ts"})
+	for _, test := range []struct {
+		from, specifier, want string
+		location              model.UnscannedLocation
+	}{
+		{"main.ts", "./lib", "lib/index.ts", ""},
+		{"types.d.ts", "./main.js", "main.ts", ""},
+		{"ignored.ts", "./main", "", ""},
+		{"main.ts", "./ignored", "", model.UnscannedLocationProject},
+		{"main.ts", "./types", "", model.UnscannedLocationProject},
+		{"main.ts", "./style.css", "", model.UnscannedLocationProject},
+		{"main.ts", "external", "", model.UnscannedLocationPackage},
+		{"main.ts", "./missing", "", ""},
+	} {
+		var location model.UnscannedLocation
+		got, ok := resolver.Resolve(test.specifier, "/repo/"+test.from, nil, func(target model.UnscannedLocation) { location = target })
+		if got != test.want || ok != (test.want != "") || location != test.location {
+			t.Errorf("%s -> %s: got %q, %v, %q", test.from, test.specifier, got, ok, location)
+		}
+	}
+	if resolver.OptionsFor("/repo/types.d.ts") != nil || resolver.OptionsFor("/outside.ts") != nil || resolver.OptionsFor("/repo/main.ts") == nil {
+		t.Fatal("unexpected options scope")
+	}
+}
+
+func TestResolverConfigScopes(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		config map[string]string
+	}{
+		{"local", map[string]string{"/repo/src/tsconfig.json": `{"compilerOptions":{"paths":{"@lib":["./lib.ts"]}}}`}},
+		{"ancestor", map[string]string{"/repo/tsconfig.json": `{"compilerOptions":{"paths":{"@lib":["./src/lib.ts"]}}}`, "/repo/src/tsconfig.json": "{}"}},
+		{"solution", map[string]string{"/repo/src/tsconfig.json": `{"files":[],"references":[{"path":"./tsconfig.app.json"}]}`, "/repo/src/tsconfig.app.json": `{"files":["main.ts"],"compilerOptions":{"paths":{"@lib":["./lib.ts"]}}}`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.config["/repo/src/main.ts"] = ""
+			test.config["/repo/src/lib.ts"] = ""
+			resolver := CreateResolver(vfstest.FromMap(test.config, true), "/repo/src", []string{"main.ts", "lib.ts"}, nil)
+			if got, ok := resolver.Resolve("@lib", "/repo/src/main.ts", nil, nil); !ok || got != "lib.ts" {
+				t.Errorf("alias resolved to %q", got)
+			}
+		})
+	}
+}
+
+func TestResolverUsageMode(t *testing.T) {
+	source := "import '#api';"
+	files := map[string]string{
+		"/repo/main.ts":      source,
+		"/repo/import.ts":    "",
+		"/repo/require.ts":   "",
+		"/repo/package.json": `{"imports":{"#api":{"import":"./import.ts","require":"./require.ts"}}}`,
+	}
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "import.ts", "require.ts"}, nil)
+	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/repo/main.ts", Path: "/repo/main.ts"}, source, core.ScriptKindTS)
+	usage := file.Statements.Nodes[0].AsImportDeclaration().ModuleSpecifier
+	if got, ok := resolver.Resolve("#api", "/repo/main.ts", usage, nil); !ok || got != "import.ts" {
+		t.Errorf("expected ESM import, got %q", got)
+	}
+}
+
+func TestResolverKeepsDefaultsWhenGeneratedConfigDisappears(test *testing.T) {
+	const config = "/repo/.nuxt/tsconfig.json"
+	files := vfstest.FromMap(map[string]string{config: "{}", "/repo/.nuxt/main.ts": ""}, true)
+	readAttempted := false
+	fileSystem := wrapvfs.Wrap(files, wrapvfs.Replacements{
+		ReadFile: func(filename string) (string, bool) {
+			if filename == config {
+				readAttempted = true
+				return "", false
+			}
+			return files.ReadFile(filename)
+		},
+	})
+	resolver := CreateResolver(fileSystem, "/repo", []string{".nuxt/main.ts"}, nil)
+	options := resolver.OptionsFor("/repo/.nuxt/main.ts")
+	if !readAttempted {
+		test.Fatal("resolver did not attempt to read the generated config")
+	}
+	if options == nil || options.Module != core.ModuleKindESNext ||
+		options.ModuleResolution != core.ModuleResolutionKindBundler || options.AllowJs != core.TSTrue {
+		test.Fatal("expected default options after an unreadable generated config")
+	}
+}
+
+func TestResolverRejectsInvalidConfig(t *testing.T) {
+	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": `{"compilerOptions":{"unknownOption":true}}`}
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil)
+	defer func() {
+		failure, ok := recover().(error)
+		if !ok || !strings.Contains(failure.Error(), "Invalid compiler configuration /repo/tsconfig.json") {
+			t.Errorf("unexpected error: %v", failure)
+		}
+	}()
+	resolver.OptionsFor("/repo/main.ts")
+}
+
+func TestResolverImportsNotUsedAsValues(test *testing.T) {
+	const invalidChoice = "Argument for '--importsNotUsedAsValues' option must be: 'remove', 'preserve', 'error'."
+	const invalidType = "Compiler option 'importsNotUsedAsValues' requires a value of type string."
+	for _, scenario := range []struct {
+		name      string
+		option    string
+		inherited bool
+		wantError string
+	}{
+		{"jsconfig", `"importsNotUsedAsValues": /* Svelte */ "error"`, false, ""},
+		{"remove", `"importsNotUsedAsValues":"remove"`, false, ""},
+		{"inherited", `"importsNotUsedAsValues":"PRESERVE"`, true, ""},
+		{"unset", `"importsNotUsedAsValues":null`, false, ""},
+		{"invalid choice", `"importsNotUsedAsValues":" error "`, false, invalidChoice},
+		{"inherited wrong type", `"importsNotUsedAsValues":true`, true, invalidType},
+		{"typo", `"importsNotUsedAsValue":"error"`, false, "Unknown compiler option 'importsNotUsedAsValue'."},
+		{"unrelated error", `"importsNotUsedAsValues":"error","unknownOption":true`, false, "Unknown compiler option 'unknownOption'."},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			const config = "/repo/jsconfig.json"
+			files := map[string]string{
+				"/repo/main.js": "",
+				config:          `{"compilerOptions":{"checkJs":true,` + scenario.option + `}}`,
+			}
+			if scenario.inherited {
+				files["/repo/base.json"] = files[config]
+				files[config] = `{"extends":"./base.json"}`
+			}
+			resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.js"}, nil)
+			if scenario.wantError != "" {
+				defer func() {
+					want := ConfigError{Filename: config, Message: scenario.wantError}
+					if failure := recover(); failure != want {
+						test.Errorf("got %v, want %s", failure, scenario.wantError)
+					}
+				}()
+			}
+			if options := resolver.OptionsFor("/repo/main.js"); options.CheckJs != core.TSTrue {
+				test.Error("expected to retain checkJs")
+			}
+		})
+	}
+}
+
+func TestResolverInheritedBaseURL(t *testing.T) {
+	files := map[string]string{
+		"/repo/configs/base.json":     `{"compilerOptions":{"baseUrl":"..","paths":{"@core/*":["src/core/*"]}}}`,
+		"/repo/tsconfig.json":         `{"extends":"./configs/base.json"}`,
+		"/repo/src/entry.ts":          "",
+		"/repo/src/core/item.ts":      "",
+		"/repo/feature/jsconfig.json": `{}`,
+		"/repo/feature/main.js":       "",
+		"/repo/other/jsconfig.json":   `{"compilerOptions":{"allowSyntheticDefaultImports":false}}`,
+		"/repo/other/main.js":         "",
+	}
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"src/entry.ts", "src/core/item.ts", "feature/main.js", "other/main.js"}, nil)
+	for _, specifier := range []string{"@core/item", "src/core/item"} {
+		if got, ok := resolver.Resolve(specifier, "/repo/src/entry.ts", nil, nil); !ok || got != "src/core/item.ts" {
+			t.Errorf("%s resolved to %q", specifier, got)
+		}
+	}
+	if options := resolver.OptionsFor("/repo/src/entry.ts"); options.PathsBasePath != "/repo/configs" || options.Paths.Size() != 1 {
+		t.Error("resolution modified public paths")
+	}
+	if resolver.OptionsFor("/repo/feature/main.js").AllowSyntheticDefaultImports != core.TSTrue || resolver.OptionsFor("/repo/other/main.js").AllowSyntheticDefaultImports != core.TSFalse {
+		t.Error("unexpected jsconfig defaults")
+	}
+}
+
+func TestResolverMalformedConfig(t *testing.T) {
+	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": "{ unfinished"}
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil)
+	defer func() {
+		failure, ok := recover().(error)
+		if !ok || failure.Error() != "Invalid compiler configuration /repo/tsconfig.json: '}' expected." {
+			t.Errorf("unexpected diagnostic: %v", failure)
+		}
+	}()
+	resolver.OptionsFor("/repo/main.ts")
+}

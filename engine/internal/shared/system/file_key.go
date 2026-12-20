@@ -4,7 +4,7 @@ package system
 import (
 	"runtime"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // FileKey: files are compared by resolved path. Windows paths compare case-insensitively, and git, the compiler and

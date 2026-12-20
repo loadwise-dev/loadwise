@@ -2,8 +2,8 @@
 package parallel
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // In the TypeScript a finding holds its fix plans under symbol keys (errorCausePlan, throwStringPlan), which a

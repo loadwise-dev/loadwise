@@ -1,15 +1,18 @@
-// Port of lib/shared/system/git.ts.
+// Port of lib/shared/system/git.ts for the inventory commands.
 package system
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
 
-// One synchronous way to run git. Callers keep their own limits and error wording; this module fixes the shared
-// parts: UTF-8 text, a hidden Windows console, a clear signal when git is missing, the trusted executable, and the
-// hardening that keeps an untrusted repository from starting programs.
-//
-// A Go engine process spawns no git. Everything in the TypeScript file below the result type (finding the trusted
-// executable, probing the repository's filters, the hardening arguments, `gitBytes`, `gitOutputAsync`,
-// `gitOutputOrThrow`, the orphan cleanup) exists only to start that process safely, so none of it is ported.
+	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+)
 
 // GitRunOptions is GitRunOptions of git.ts. Pointer fields are `undefined` when nil.
 type GitRunOptions struct {
@@ -38,9 +41,199 @@ type GitResult struct {
 	NotFound bool
 }
 
-// RunGit runs git in `directory`.
-// TODO(F-scan-program): a Go process has no git; the facts of each call (status, stdout, stderr, error) must come
-// from Node in the scan request.
+const defaultGitBuffer = 1 << 20
+const gitPipeGrace = time.Second
+
+// Never use the child working directory or package binaries for executable lookup.
+func gitExecutable(directory string) string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	roots := []string{}
+	for _, root := range []string{cwd, directory} {
+		absolute, err := filepath.Abs(root)
+		if err != nil {
+			return ""
+		}
+		if runtime.GOOS != "windows" && absolute == "/" {
+			continue
+		}
+		roots = append(roots, FileKey(absolute))
+		if real, err := filepath.EvalSymlinks(absolute); err == nil {
+			roots = append(roots, FileKey(real))
+		}
+	}
+	inside := func(candidate string) bool {
+		for _, root := range roots {
+			if IsPathInsideOrEqual(root, candidate) {
+				return true
+			}
+		}
+		return false
+	}
+	searchPath, ok := os.LookupEnv("PATH")
+	if !ok && runtime.GOOS != "windows" {
+		searchPath = "/usr/bin:/bin"
+	}
+	filename := "git"
+	if runtime.GOOS == "windows" {
+		filename = "git.exe"
+	}
+	fallback := ""
+	for _, entry := range filepath.SplitList(searchPath) {
+		if runtime.GOOS == "windows" {
+			entry = strings.TrimSpace(entry)
+		}
+		if !filepath.IsAbs(entry) {
+			continue
+		}
+		candidate := filepath.Join(entry, filename)
+		real, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			continue
+		}
+		key, resolved := FileKey(candidate), FileKey(real)
+		if packageBinary(key) || packageBinary(resolved) {
+			continue
+		}
+		info, err := os.Stat(real)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if runtime.GOOS != "windows" {
+			if _, err := exec.LookPath(real); err != nil {
+				continue
+			}
+		}
+		if !inside(key) && !inside(resolved) {
+			return real
+		}
+		if runtime.GOOS == "windows" && fallback == "" && key == resolved {
+			fallback = real
+		}
+	}
+	return fallback
+}
+
+func packageBinary(name string) bool {
+	return strings.Contains(strings.ReplaceAll(name, "\\", "/"), "/node_modules/")
+}
+
+type gitOutput struct {
+	strings.Builder
+	limit    int
+	cancel   context.CancelFunc
+	overflow bool
+}
+
+func (output *gitOutput) Write(chunk []byte) (int, error) {
+	if len(chunk) > output.limit-output.Len() {
+		output.overflow = true
+		output.cancel()
+		return 0, errors.New("git output exceeded maxBuffer")
+	}
+	return output.Builder.Write(chunk)
+}
+
+func gitEnvironment(probe bool) []string {
+	environment := []string{}
+	ChildEnvironment(nil).Each(func(name, value string) {
+		if probe && strings.EqualFold(name, "LC_ALL") {
+			return
+		}
+		environment = append(environment, name+"="+value)
+	})
+	if probe {
+		environment = append(environment, "LC_ALL=C")
+	}
+	return environment
+}
+func spawnGit(executable, directory string, args []string, options GitRunOptions, probe bool) GitResult {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if options.TimeoutMs != nil && *options.TimeoutMs > 0 {
+		timed, stop := context.WithTimeout(ctx, time.Duration(*options.TimeoutMs)*time.Millisecond)
+		defer stop()
+		ctx = timed
+	}
+	limit := defaultGitBuffer
+	if options.MaxBuffer != nil && *options.MaxBuffer > 0 {
+		limit = *options.MaxBuffer
+	}
+	stdout := &gitOutput{limit: limit, cancel: cancel}
+	stderr := &gitOutput{limit: limit, cancel: cancel}
+	command := exec.CommandContext(ctx, executable, args...)
+	command.WaitDelay = gitPipeGrace
+	command.Env = gitEnvironment(probe)
+	command.Stdout, command.Stderr = stdout, stderr
+	if options.UseCwd {
+		command.Dir = directory
+	}
+	if options.Input != nil {
+		command.Stdin = strings.NewReader(*options.Input)
+	}
+	hideGitWindow(command)
+	started := time.Now()
+	err := command.Run()
+	result := GitResult{Stdout: strings.ToValidUTF8(stdout.String(), "�"), Stderr: strings.ToValidUTF8(stderr.String(), "�")}
+	var exit *exec.ExitError
+	switch {
+	case stdout.overflow || stderr.overflow:
+		result.Error = errors.New("git output exceeded maxBuffer")
+	case ctx.Err() != nil && err != nil:
+		result.Error = ctx.Err()
+	case err == nil || errors.As(err, &exit):
+		status := command.ProcessState.ExitCode()
+		if status >= 0 {
+			result.Status = &status
+			result.OK = status == 0
+		}
+	default:
+		result.Error = err
+		result.NotFound = errors.Is(err, os.ErrNotExist)
+	}
+	if result.Error != nil && command.Process != nil {
+		cleanupGit(command, started)
+	}
+	return result
+}
+
+// RunGit handles the read-only inventory queries of the files and maint scans.
 func RunGit(directory string, args []string, options ...GitRunOptions) GitResult {
-	panic(rule.NotPorted("H-system", "RunGit"))
+	scanservice.RequireGit()
+	var settings GitRunOptions
+	if len(options) > 0 {
+		settings = options[0]
+	}
+	executable := gitExecutable(directory)
+	if executable == "" {
+		return missingGit()
+	}
+	hooksPath, err := os.Executable()
+	if err != nil {
+		return GitResult{Error: err}
+	}
+	var overrides []string
+	if !repositoryQuery(args) {
+		overrides, err = probeGit(executable, directory, hooksPath, settings.TimeoutMs)
+		if err != nil {
+			if settings.UseCwd {
+				if _, statErr := os.Stat(directory); errors.Is(statErr, os.ErrNotExist) {
+					return missingGit()
+				}
+			}
+			return GitResult{Error: err, NotFound: errors.Is(err, os.ErrNotExist)}
+		}
+	}
+	arguments := gitArguments(directory, hooksPath, args, overrides, settings.UseCwd)
+	result := spawnGit(executable, directory, arguments, settings, false)
+	if len(overrides) > 0 && overrides[0] == noLazyFetch && result.Status != nil && *result.Status == gitUsageStatus && strings.Contains(result.Stderr, noLazyFetch) {
+		return GitResult{Error: errors.New("The repository is a partial clone and this git is too old to switch lazy fetching off (it needs git 2.45 or later), so git was not run.")}
+	}
+	return result
+}
+
+func missingGit() GitResult {
+	return GitResult{Error: &nodeError{code: "ENOENT", message: "spawn git ENOENT"}, NotFound: true}
 }

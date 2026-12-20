@@ -9,7 +9,7 @@ import { createTempDirectory, removeTempDirectory } from '../temp-project.js';
 import type { TestContext } from 'node:test';
 
 import { runChecker, runPillars, selectPillars } from '../../../lib/shared/reporting/pillars.js';
-import { cachedRun, stats } from '../../../lib/shared/analysis/scan-cache.js';
+import { cachedRun, stats, withSharedInputFingerprint } from '../../../lib/shared/analysis/scan-cache.js';
 import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
 import { collectObservations, extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
 import { isGeneratedCacheFile, readCacheBytes } from '../../../lib/shared/analysis/scan-cache-storage.js';
@@ -156,7 +156,7 @@ test('removing an ignored virtual environment marker restores cached-out sources
   assert.deepEqual(delta(before), { hits: 1, misses: 2, bypasses: 0 });
 });
 
-test('the mixed Git inventory discards stale blob ids if the index changes during a scan', (context) => {
+test('the mixed Git inventory discards stale blob ids if the index changes during a scan', async (context) => {
   const root = project(context);
   const name = 'math with spaces.ts';
   const file = path.join(root, name);
@@ -170,9 +170,9 @@ test('the mixed Git inventory discards stale blob ids if the index changes durin
   assert.ok(listing);
   assert.deepEqual(listing.names, new Set(['math.ts', 'package.json', name]));
   assert.deepEqual(listing.tracked, new Set([name]));
-  assert.ok(unmodifiedBlobIds(root, listing.indexed).has(name));
+  assert.ok((await unmodifiedBlobIds(root, listing.indexed)).has(name));
   stage('export const n = 2;');
-  assert.equal(unmodifiedBlobIds(root, listing.indexed).size, 0);
+  assert.equal((await unmodifiedBlobIds(root, listing.indexed)).size, 0);
 });
 
 test('cache reads tolerate short reads, reject early EOF and preserve the descriptor position', (context) => {
@@ -269,6 +269,31 @@ test('ignored modules invalidate cached callers on creation, change, deletion an
   await check(false);
   fs.writeFileSync(client, asynchronous);
   await check(true);
+});
+
+test('only callers awaiting the same input snapshot share ignored-file checks', async (context) => {
+  isolateCache(context);
+  const root = project(context);
+  const workspaces = ['first', 'second'].map((name) => path.join(root, name));
+  for (const folder of workspaces) fs.mkdirSync(folder);
+  const dependency = path.join(root, 'generated.ts');
+  fs.writeFileSync(path.join(root, '.gitignore'), 'generated.ts\n');
+  fs.writeFileSync(dependency, 'export const version = 1;');
+  const scan = (directory: string) =>
+    cachedRun(['rel', '--json'], directory, async (_receive, watch) => {
+      const { dev, ino, mode, size, mtimeMs, ctimeMs } = fs.lstatSync(dependency);
+      const stamp = [dev, ino, mode, size, mtimeMs, ctimeMs].join(':');
+      watch?.onMessage?.({ kind: 'loadwise:repository-inputs', entries: [['generated.ts', stamp]] });
+      return { code: 0, stdout: 'result', stderr: '' };
+    });
+  for (const workspace of workspaces) await scan(workspace);
+  const before = counts();
+  const opens = context.mock.method(fs, 'openSync');
+  await withSharedInputFingerprint(() => Promise.all([scan(workspaces[0]), ...workspaces.map(scan)]));
+  assert.deepEqual(delta(before), { hits: 3, misses: 0, bypasses: 0 });
+  const target = fs.realpathSync.native(dependency);
+  const reads = opens.mock.calls.filter(({ arguments: [file] }) => file === target);
+  assert.equal(reads.length, workspaces.length);
 });
 
 test('a missing dependency that appears before a scan finishes prevents storage', async (context) => {

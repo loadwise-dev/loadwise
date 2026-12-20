@@ -1,0 +1,9 @@
+{
+  "package": "libpg-query",
+  "version": "18.3.0",
+  "wasm": "wasm/libpg-query.wasm",
+  "wasmSha256": "a25bef317620a7862466edf1fad148bb03b7e1514ff2eedd5032fc591ded4bc0",
+  "glue": "wasm/libpg-query.js",
+  "glueSha256": "51a907f7a5e76317cdb7b0fe4bbe5352d93e0f9239804847bce864266ff1bf78",
+  "embed": "internal/pgquery/wasm/libpg-query.wasm"
+}

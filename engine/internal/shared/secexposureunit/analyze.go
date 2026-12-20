@@ -7,21 +7,21 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptosecrets"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/filesindex"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/scopedrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/scopemongoose"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreproject"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontext"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/seccore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintcall"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptosecrets"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/scopedrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/scopemongoose"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintcall"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const unitID = "O-sec-exposure"
@@ -85,17 +85,23 @@ type analysisState struct {
 	reviewCommentsKnown bool
 	models              *coreproject.ProjectModels
 	security            *model.SecurityRuleContext
+	taint               model.TaintApi
 }
 
 var analysisStates = rule.NewKey[*analysisState]("secexposureunit.analysis")
 
-// lazyTaint is `get taint()` of the context: createTaint(program), built on first use because most files have no sink.
+// lazyTaint is `get taint()` of the context: createTaint(program), built on first use because most files have no sink,
+// then kept for the file. createTaint keeps one API per program, so every file and check shares its caches and limits.
 type lazyTaint struct {
 	context *rule.Context
+	state   *analysisState
 }
 
 func (lazy lazyTaint) api() model.TaintApi {
-	return *taintcall.CreateTaint(lazy.context.Program.TS)
+	if lazy.state.taint == nil {
+		lazy.state.taint = *taintcall.CreateTaint(lazy.context.Program.TS)
+	}
+	return lazy.state.taint
 }
 
 func (lazy lazyTaint) Trace(expression *ast.Node, sinkKind model.SinkKind, parameterModel *model.TaintParameterModel) *model.Trace {
@@ -118,7 +124,7 @@ func analysisStateOf(context *rule.Context) *analysisState {
 		state.models = ProjectModels(context.Program.TS, context.Scan.Policy)
 		libraryCalls := map[*ast.Node]*model.LibraryCall{}
 		fileContext := seccore.CreateFileContext(context)
-		var taint model.TaintApi = lazyTaint{context: context}
+		var taint model.TaintApi = lazyTaint{context: context, state: state}
 		if state.models != nil {
 			taint = authcryptosecrets.ObserveTaint(taint)
 		}
@@ -185,17 +191,9 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	if state.hasReviewComments {
 		reason = reportcontext.ReviewedReason(context, line, ruleID)
 	}
-	if reason == "" && state.models != nil {
-		var trace *model.Trace
-		if details != nil {
-			if value, ok := details.Get("taint"); ok {
-				trace, _ = value.(*model.Trace)
-			}
-		}
+	if reason == "" {
 		// A declared function that covers the finding is named ahead of the rule's own context.
-		reason, _ = DeclaredProtectionReason(state.models, ReportedFinding{
-			Node: node, RuleId: ruleID, Trace: trace, Program: context.Program.TS, Taint: state.security.Taint,
-		})
+		reason = DeclaredProtectionReasonOf(context, node, ruleID, details)
 	}
 	if reason == "" {
 		reason = contextualReason
@@ -228,6 +226,30 @@ func report(context *rule.Context, node *ast.Node, ruleID string, message string
 	context.Emit(finding)
 }
 
+// SecurityContextOf is the `context` createAnalyzer's analyzeFile hands the checks of the file, built once per file.
+func SecurityContextOf(context *rule.Context) *model.SecurityRuleContext {
+	return analysisStateOf(context).security
+}
+
+// DeclaredProtectionReasonOf is the `models && declaredProtectionReason(models, { node, ruleId, trace, program,
+// taint })` term of report: "" without `security.models` or a declaration that covers the finding.
+func DeclaredProtectionReasonOf(context *rule.Context, node *ast.Node, ruleID string, details *rule.Object) string {
+	state := analysisStateOf(context)
+	if state.models == nil {
+		return ""
+	}
+	var trace *model.Trace
+	if details != nil {
+		if value, ok := details.Get("taint"); ok {
+			trace, _ = value.(*model.Trace)
+		}
+	}
+	reason, _ := DeclaredProtectionReason(state.models, ReportedFinding{
+		Node: node, RuleId: ruleID, Trace: trace, Program: context.Program.TS, Taint: state.security.Taint,
+	})
+	return reason
+}
+
 // isMovedRule is `movedRuleIds.has(ruleId)`.
 func isMovedRule(ruleID string) bool {
 	for _, movedRuleID := range coreproject.MovedRules() {
@@ -250,7 +272,7 @@ func CreateAnalyzer(modules []model.SecurityCheckModule) Analyzer {
 			scan = &rule.Scan{
 				CurrentDirectory: scan.CurrentDirectory, FS: scan.FS, Policy: policy, ReviewFixes: scan.ReviewFixes,
 				Snapshot: scan.Snapshot, SQLParser: scan.SQLParser, ReliabilityRules: scan.ReliabilityRules,
-				OnlyUnits: scan.OnlyUnits, OnlyRules: scan.OnlyRules,
+				OnlyUnits: scan.OnlyUnits, OnlyRules: scan.OnlyRules, SkipRules: scan.SkipRules, SkippedEntries: scan.SkippedEntries,
 			}
 		}
 		context := rule.NewContext(scan, ruleProgram, sourceFile, "security")

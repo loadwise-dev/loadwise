@@ -1,14 +1,28 @@
 package perfanalysis
 
 import (
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestUnpreparedReferencesNoteUsesScanDirectory(t *testing.T) {
+	const directory = "/work"
+	references := []string{"app/.nuxt/tsconfig.json", "/work/shared/.nuxt/tsconfig.json"}
+	got := UnpreparedReferencesNote(directory, "./app/tsconfig.json", references, true)
+	want := "Note: " + filepath.FromSlash("/work/app/tsconfig.json") +
+		" references configs that are not generated yet (.nuxt/tsconfig.json, ../shared/.nuxt/tsconfig.json); checked the sources in " +
+		filepath.FromSlash("/work/app") + " with default settings."
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("note = %q, want prefix %q", got, want)
+	}
+}
 
 func TestPackageNameOf(t *testing.T) {
 	cases := map[string]string{

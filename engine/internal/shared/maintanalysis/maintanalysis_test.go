@@ -24,6 +24,18 @@ func TestCanUseIndex(t *testing.T) {
 	}
 }
 
+func TestRuntimeReaderPrefilter(t *testing.T) {
+	for _, name := range []string{
+		"readFile", "readFileSync", "readdir", "readdirSync", "existsSync", "createReadStream", "sendFile", "static",
+		"readfile", "ReadFileSync", "statically", "open", "ΔreadFile", "",
+	} {
+		text := "loader." + name + "('./data/files/' + key)"
+		if hasFileReader(text) != fileReaders.Test(text) {
+			t.Errorf("reader test changed for %q", name)
+		}
+	}
+}
+
 func TestRuntimeDirectories(t *testing.T) {
 	if RuntimeDirectories("const x = './data/files/a/'").Len() != 0 {
 		t.Fatal("no file reader means no directories")

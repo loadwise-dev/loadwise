@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func typeormTestContext(t *testing.T, source, declarations string) *rule.Context {
@@ -31,6 +31,19 @@ func typeormTestContext(t *testing.T, source, declarations string) *rule.Context
 	loadwiseProgram := &rule.Program{TS: program, Checker: typeChecker, FS: fileSystem}
 	t.Cleanup(loadwiseProgram.Track())
 	return rule.NewContext(&rule.Scan{}, loadwiseProgram, program.GetSourceFile(fileName), "perf")
+}
+
+func TestTransactionGuardMatchesRegexp(t *testing.T) {
+	for _, text := range []string{
+		"", "begin", "BEgIn", "BEGINNING", "xTRANSACTION", "source.startTrAnSaCtIoN()",
+		"commit", "begi", "transactio", "bEGIN_WORK", "bbegin", "tTransaction", "end transaction",
+		"begİn", "transactİon", "tranſaction", "éBEGIN", "\xfftransaction", "beg\xffin", "你好",
+	} {
+		file := pageSizeTestFile(text)
+		if got, want := CreateTransactionLoopCheck(file, nil) != nil, transactionOrBegin.Test(file.Text()); got != want {
+			t.Errorf("transaction check enabled for %q = %v, want %v", text, got, want)
+		}
+	}
 }
 
 func TestTransactionFactoryAndMessages(t *testing.T) {

@@ -9,12 +9,14 @@ import type { CompilerHost, CompilerOptions, Program, SourceFile } from 'typescr
 const libDirectory = path.dirname(fileURLToPath(import.meta.resolve('typescript')));
 const libFiles = new Map<string, SourceFile | undefined>();
 function libFile(fileName: string): SourceFile | undefined {
-  const full = path.join(libDirectory, path.basename(fileName));
-  if (!libFiles.has(full)) {
+  // TypeScript probes the same names in many directories. Only the basename selects a library file.
+  const name = path.basename(fileName);
+  if (!libFiles.has(name)) {
+    const full = path.join(libDirectory, name);
     const text = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
-    libFiles.set(full, text === undefined ? undefined : ts.createSourceFile(full, text, ts.ScriptTarget.Latest));
+    libFiles.set(name, text === undefined ? undefined : ts.createSourceFile(full, text, ts.ScriptTarget.Latest));
   }
-  return libFiles.get(full);
+  return libFiles.get(name);
 }
 
 const compilerOptions: CompilerOptions = {

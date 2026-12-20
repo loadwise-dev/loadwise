@@ -103,10 +103,9 @@ function changedAfter(observed: string, startedAt: number): boolean {
   return [modified, changed].some((time) => time !== undefined && Number(time) > startedAt);
 }
 
-// Tracked files already have content hashes. A final stat is enough to reject ordinary edits
-// during the scan, and a stamp newer than the key rejects an edit made before the child read the
-// file, which the key never hashed. Only the remaining inputs must be fingerprinted again on each
-// cache hit.
+// A native reader can report a path after it read the file. A newer stamp could pair its
+// old result with the new contents, even for ignored files outside the initial key.
+// Listed files already have content hashes. Only extras need fingerprinting on every hit.
 export function extraInputs(
   root: string,
   listed: ReadonlySet<string>,
@@ -116,31 +115,41 @@ export function extraInputs(
   const names: string[] = [];
   try {
     for (const [name, before] of seen) {
+      if (changedAfter(before, keyStartedAt)) return;
       if (!listed.has(name)) {
         names.push(name);
         continue;
       }
       const file = path.resolve(root, name);
-      if (
-        !isPathInsideOrEqual(root, file) ||
-        changedAfter(before, keyStartedAt) ||
-        stamp(stat(file, { throwIfNoEntry: false })) !== before
-      )
-        return;
+      if (!isPathInsideOrEqual(root, file) || stamp(stat(file, { throwIfNoEntry: false })) !== before) return;
     }
   } catch {
     return;
   }
-  const digest = fingerprint(root, names, seen);
+  const digest = fingerprint(root, names, { seen, keyStartedAt });
   return digest === undefined ? undefined : { names, digest };
 }
 
 // Resolution often tries several extensions in the same folder. Each absent path still gets its
 // own stat, but only its parent can resolve through a link. Never reuse this check across runs.
-function missingParentInside(root: string, file: string, checked: Set<string>): boolean {
+function missingParentInside(root: string, file: string, checked: Set<string>, keyStartedAt?: number): boolean {
   const parent = path.dirname(file);
   if (checked.has(parent)) return true;
-  if (!isPathInsideOrEqual(root, realExistingPrefix(parent))) return false;
+  const resolved = realExistingPrefix(parent);
+  if (!isPathInsideOrEqual(root, resolved)) return false;
+  // A deletion before the native response leaves no file stamp. Check membership changes
+  // at the closest surviving directory once per parent, only when admitting a report.
+  if (keyStartedAt !== undefined) {
+    for (let directory = resolved; !checked.has(directory); directory = path.dirname(directory)) {
+      const entry = stat(directory, { throwIfNoEntry: false });
+      checked.add(directory);
+      if (entry) {
+        if (changedAfter(stamp(entry), keyStartedAt)) return false;
+        break;
+      }
+      if (directory === root || directory === path.dirname(directory)) return false;
+    }
+  }
   checked.add(parent);
   return true;
 }
@@ -162,36 +171,74 @@ function fileDigest(file: string, expected: string): Buffer | undefined {
   }
 }
 
+type CheckedInput =
+  | { mode: undefined; stamp: 'missing' }
+  | { mode: number; stamp: string; probe: string }
+  | { mode: number; stamp: string; digest: Buffer };
+type LaunchInputs = Map<string, CheckedInput>;
+type Admission = { seen: ReadonlyMap<string, string>; keyStartedAt: number };
+
+function inspectInput(
+  root: string,
+  file: string,
+  checkedParents: Set<string>,
+  keyStartedAt?: number,
+): CheckedInput | undefined {
+  const entry = stat(file, { throwIfNoEntry: false });
+  if (!entry) {
+    if (!missingParentInside(root, file, checkedParents, keyStartedAt)) return;
+    return { mode: undefined, stamp: 'missing' };
+  }
+  if (entry.isDirectory()) {
+    if (
+      (keyStartedAt !== undefined || !checkedParents.has(file)) &&
+      !isPathInsideOrEqual(root, realExistingPrefix(file))
+    )
+      return;
+    const current = stamp(entry);
+    return { mode: entry.mode, stamp: current, probe: stamp(entry, true) };
+  }
+  if (!entry.isFile()) return;
+  // A regular file's real path depends only on its parent. Reuse checkedParents only on the
+  // load path so admission still verifies enclosing directory timestamps for late deletions.
+  if (keyStartedAt === undefined) {
+    if (!missingParentInside(root, file, checkedParents)) return;
+  } else if (!isPathInsideOrEqual(root, realExistingPrefix(file))) {
+    return;
+  }
+  const current = stamp(entry);
+  const digest = fileDigest(file, current);
+  if (digest) return { mode: entry.mode, stamp: current, digest };
+}
+
 function fingerprint(
   root: string,
   names: readonly string[],
-  observed?: ReadonlyMap<string, string>,
+  check: Admission | { shared?: LaunchInputs },
 ): string | undefined {
+  const admission = 'seen' in check ? check : undefined;
+  const shared = 'shared' in check ? check.shared : undefined;
   const hash = crypto.createHash('sha256');
   const checkedParents = new Set<string>();
   try {
     for (const name of names) {
       const file = path.resolve(root, name);
-      if (!isPathInsideOrEqual(root, file)) return;
-      const entry = stat(file, { throwIfNoEntry: false });
-      const current = stamp(entry, name.endsWith('/'));
-      if (observed && observed.get(name) !== current) return;
+      const cached = shared?.get(file);
+      // Shared entries already passed both containment checks for this root.
+      if (!cached && !isPathInsideOrEqual(root, file)) return;
+      const input = cached ?? inspectInput(root, file, checkedParents, admission?.keyStartedAt);
+      if (!input) return;
+      if (!cached && shared && shared.size < maxObservations) shared.set(file, input);
+      // Replay has already resolved this directory inside the root. Admission still
+      // checks the parent's membership timestamp for deletions before the response.
+      if (!admission && 'probe' in input) checkedParents.add(file);
+      // One directory can be probed and listed. Only listings depend on membership.
+      const current = name.endsWith('/') && 'probe' in input ? input.probe : input.stamp;
+      if (admission && admission.seen.get(name) !== current) return;
       // Restoring identical file contents can reuse the original report.
-      hash.update(JSON.stringify([name, entry?.mode]));
-      if (!entry) {
-        if (!missingParentInside(root, file, checkedParents)) return;
-        continue;
-      }
-      if (!isPathInsideOrEqual(root, realExistingPrefix(file))) return;
-      if (entry.isDirectory()) {
-        // Only listings include membership-sensitive timestamps.
-        hash.update(current);
-        continue;
-      }
-      if (!entry.isFile()) return;
-      const digest = fileDigest(file, current);
-      if (!digest) return;
-      hash.update(digest);
+      hash.update(JSON.stringify([name, input.mode]));
+      if ('digest' in input) hash.update(input.digest);
+      else if ('probe' in input) hash.update(current);
     }
     return hash.digest('hex');
   } catch {
@@ -199,7 +246,7 @@ function fingerprint(
   }
 }
 
-function matchesExtraInputs(root: string, inputs: unknown): inputs is ExtraInputs {
+function matchesExtraInputs(root: string, inputs: unknown, shared?: LaunchInputs): inputs is ExtraInputs {
   return Boolean(
     inputs &&
     typeof inputs === 'object' &&
@@ -209,7 +256,7 @@ function matchesExtraInputs(root: string, inputs: unknown): inputs is ExtraInput
     inputs.names.length <= maxObservations &&
     inputs.names.every((name) => typeof name === 'string') &&
     typeof inputs.digest === 'string' &&
-    fingerprint(root, inputs.names) === inputs.digest,
+    fingerprint(root, inputs.names, { shared }) === inputs.digest,
   );
 }
 
@@ -229,13 +276,32 @@ function isStoredRun(value: unknown): value is ChildRun {
 }
 
 // Return only the checker response once the extra inputs match the current working tree.
-export function readObservedRun(filename: string, root: string): ChildRun | undefined {
+function readValidatedRun(filename: string, root: string, shared?: LaunchInputs): ChildRun | undefined {
   const stored = readCacheEntry(
     filename,
     (value): value is ChildRun & { inputs: ExtraInputs } =>
-      isStoredRun(value) && 'inputs' in value && matchesExtraInputs(root, value.inputs),
+      isStoredRun(value) && 'inputs' in value && matchesExtraInputs(root, value.inputs, shared),
   );
   if (!stored) return undefined;
   const { inputs: _inputs, ...result } = stored;
   return result;
+}
+
+export function readObservedRun(filename: string, root: string): ChildRun | undefined {
+  return readValidatedRun(filename, root, new Map());
+}
+
+// The caller owns one synchronous launch. Reports can share checked paths, but each
+// must match its own digest. A different root can put the same path outside a link boundary.
+export function createObservedRunReader() {
+  const shared: LaunchInputs = new Map();
+  let launchRoot: string | undefined;
+  return (filename: string, root: string): ChildRun | undefined => {
+    const absolute = path.resolve(root);
+    if (absolute !== launchRoot) shared.clear();
+    launchRoot = absolute;
+    const result = readValidatedRun(filename, absolute, shared);
+    if (!result) shared.clear();
+    return result;
+  };
 }

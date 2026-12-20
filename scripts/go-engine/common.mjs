@@ -12,6 +12,7 @@ const patchDirectory = path.join(engineRoot, 'patches');
 const additionsDirectory = path.join(engineRoot, '_tsgo-additions');
 const stampFile = path.join(cloneDirectory, '.loadwise-pin.json');
 const binaryDirectory = path.join(engineRoot, 'bin');
+const libpgQueryPinFile = path.join(engineRoot, 'libpg-query.pin.json');
 const binaryName = 'loadwise-engine';
 
 /** The Go and Node names of every platform a release ships. */
@@ -29,9 +30,15 @@ function readPin() {
 }
 
 function listFiles(directory) {
-  if (!fs.existsSync(directory)) return [];
-  return fs
-    .readdirSync(directory, { recursive: true, withFileTypes: true })
+  const root = fs.lstatSync(directory, { throwIfNoEntry: false });
+  if (!root) return [];
+  if (!root.isDirectory()) throw new Error(`Expected a directory for compiler files: ${directory}`);
+  const entries = fs.readdirSync(directory, { recursive: true, withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isFile())
+      throw new Error(`Unexpected compiler file type: ${path.join(entry.parentPath, entry.name)}`);
+  }
+  return entries
     .filter((entry) => entry.isFile())
     .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
     .sort();
@@ -79,6 +86,38 @@ function run(command, args, options = {}) {
   return result;
 }
 
+function sha256Of(file) {
+  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+/**
+ * Copies the PostgreSQL parser's WASM from the installed npm libpg-query into the engine's embed folder, after checking
+ * the installed version and the hashes of the WASM and of the glue whose import map the Go host reproduces against
+ * engine/libpg-query.pin.json. A bump of libpg-query fails here until the pin and the host's import map are updated.
+ */
+function embedLibpgQuery() {
+  const pin = JSON.parse(fs.readFileSync(libpgQueryPinFile, 'utf8'));
+  const packageDirectory = path.join(repositoryRoot, 'node_modules', pin.package);
+  const manifestFile = path.join(packageDirectory, 'package.json');
+  if (!fs.existsSync(manifestFile)) throw new Error(`${pin.package} is not installed: run npm install first.`);
+  const { version } = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  if (version !== pin.version)
+    throw new Error(`${pin.package} ${version} is installed, but the engine is pinned to ${pin.version}.`);
+  for (const [file, expected] of [
+    [pin.wasm, pin.wasmSha256],
+    [pin.glue, pin.glueSha256],
+  ]) {
+    const actual = sha256Of(path.join(packageDirectory, file));
+    if (actual !== expected)
+      throw new Error(
+        `${pin.package}/${file} has sha256 ${actual}, but engine/libpg-query.pin.json expects ${expected}.`,
+      );
+  }
+  const embedFile = path.join(engineRoot, pin.embed);
+  if (fs.existsSync(embedFile) && sha256Of(embedFile) === pin.wasmSha256) return;
+  fs.copyFileSync(path.join(packageDirectory, pin.wasm), embedFile);
+}
+
 function binaryPath(platform = process.platform, arch = process.arch) {
   const folder =
     platform === process.platform && arch === process.arch
@@ -101,10 +140,12 @@ export {
   binaryPath,
   cloneDirectory,
   currentStamp,
+  embedLibpgQuery,
   engineRoot,
   expectedStamp,
   goCommand,
   isPinned,
+  libpgQueryPinFile,
   listFiles,
   patchDirectory,
   readPin,

@@ -2,4 +2,4 @@
 
 package registry
 
-import _ "github.com/microsoft/typescript-go/loadwise/internal/shared/a11ycore"
+import _ "github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"

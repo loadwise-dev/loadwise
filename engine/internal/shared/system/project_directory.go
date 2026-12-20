@@ -2,7 +2,7 @@
 package system
 
 import (
-	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // IsProjectDirectory is isProjectDirectory: whether the path is a folder. A missing path or a file below a file

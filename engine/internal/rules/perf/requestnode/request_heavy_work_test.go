@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func TestProgramUsesCompression(t *testing.T) {
@@ -16,9 +16,16 @@ func TestProgramUsesCompression(t *testing.T) {
 	}{
 		{"/repo/server.ts", "import '@fastify/compress'", true},
 		{"/repo/server.ts", "// \"hono/compress\"", true},
+		{"/repo/server.ts", "require('shrink-ray-current')", true},
+		{"/repo/数据.ts", "/* λ */ import 'koa-compress'", true},
+		{"/repo/server.ts", "// \xff 'compression\"", true},
+		{"/repo/server.ts", "require('Compression')", false},
+		{"/repo/server.ts", "require('shrink-ray-current-extra')", false},
+		{"/repo/server.ts", "require('c\u043empression')", false},
 		{"/repo/server.ts", "import 'compression-extra'", false},
 		{"/repo/server.ts", "require(`compression`)", false},
 		{"/repo/node_modules/lib/server.ts", "require('compression')", false},
+		{"/repo/NODE_MODULES/lib/server.ts", "require('shrink-ray-current')", false},
 		{"/repo/server.d.ts", "declare module 'koa-compress'", false},
 	} {
 		context := siblingTestContext(map[string]string{example.path: example.text})

@@ -5,13 +5,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // nodeTypePath is `/(?:^|\/)node_modules\/@types\/node\//`.
@@ -277,9 +277,31 @@ func processSources(node *ast.Node, typeChecker *checker.Checker, global bool) [
 	return sources
 }
 
-// Accept the Node global or an import of the process module, rather than a local lookalike.
-// IsProcess ports isProcess; member is "exit" or "exitCode"; typeChecker may be nil.
-func IsProcess(node *ast.Node, typeChecker *checker.Checker, member string) bool {
+// JavaScript writes to a global in another file need not appear in the native
+// checker's declaration list. Index only candidate source files once per program.
+var processReassignments = rule.NewKey[[]*ast.SourceFile]("H-rel-core-boundary.processReassignments")
+
+func siblingProcessWrites(program *rule.Program) []*ast.SourceFile {
+	return processReassignments.InProgram(program, func() []*ast.SourceFile {
+		var sources []*ast.SourceFile
+		for _, source := range program.TS.SourceFiles() {
+			if source.Flags&ast.NodeFlagsJavaScriptFile == 0 {
+				continue
+			}
+			for _, write := range possibleWrites(source) {
+				if ast.IsIdentifier(write) && write.Text() == "process" {
+					sources = append(sources, source)
+					break
+				}
+			}
+		}
+		return sources
+	})
+}
+
+// IsProcess accepts the Node global or a process module import and rejects local lookalikes.
+func IsProcess(node *ast.Node, context *rule.Context, member string) bool {
+	typeChecker := context.Checker
 	if !ast.IsIdentifier(node) {
 		return false
 	}
@@ -293,6 +315,13 @@ func IsProcess(node *ast.Node, typeChecker *checker.Checker, member string) bool
 	sources := processSources(node, typeChecker, global)
 	if sources == nil {
 		return false
+	}
+	if global && context.Program != nil {
+		for _, source := range siblingProcessWrites(context.Program) {
+			if !slices.Contains(sources, source) {
+				sources = append(sources, source)
+			}
+		}
 	}
 	for _, source := range sources {
 		for _, write := range possibleWrites(source) {

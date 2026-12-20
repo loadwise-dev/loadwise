@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // readText returns nil where TypeScript returns undefined: no filename, or a file that does not exist. The file
@@ -15,7 +15,7 @@ func readText(fileSystem vfs.FS, filename *string) *string {
 	if filename == nil {
 		return nil
 	}
-	text, found := fileSystem.ReadFile(*filename)
+	text, found := system.ReadRawText(fileSystem, *filename)
 	if !found {
 		return nil
 	}

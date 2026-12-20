@@ -3,10 +3,10 @@ package orminstance
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parseORMPattern(source string) *ast.SourceFile {
@@ -88,6 +88,29 @@ func TestMongooseChangesId(t *testing.T) {
 		if changesId(stage) != example.changed {
 			t.Errorf("unexpected _id change for %q", example.stage)
 		}
+	}
+}
+
+func TestMongooseUnresolvedStoredResult(t *testing.T) {
+	context := saveContext(t, "async function run() { const item = await Model.findOne(); return item?.toObject() }")
+	var query *ast.Node
+	for _, node := range tsx.Preorder(context.File) {
+		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) && node.Expression().Name().Text() == "findOne" {
+			query = node
+			break
+		}
+	}
+	if query == nil {
+		t.Fatal("expected findOne call")
+	}
+	if hydratesOnlyToConvert(query, replayResultReferences(context.Checker, "item")) {
+		t.Error("unresolved result was treated as a conversion")
+	}
+	if !hydratesOnlyToConvert(query, replayResultReferences(context.Checker, "another")) {
+		t.Error("an unrelated unresolved name hid the result")
+	}
+	if !hydratesOnlyToConvert(query, resultReferencesOf(context.Checker)) {
+		t.Error("the checker no longer resolves the stored result after replay")
 	}
 }
 

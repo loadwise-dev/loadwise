@@ -4,11 +4,13 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parseSequentialHttp(source string) *ast.SourceFile {
@@ -46,6 +48,34 @@ func TestSequentialHttpChainArguments(t *testing.T) {
 		}
 		if !slices.Equal(got, test.expected) {
 			t.Errorf("%s: arguments %v, want %v", test.source, got, test.expected)
+		}
+	}
+}
+
+func TestSequentialHttpAwaitedServerCalls(t *testing.T) {
+	const source = `
+		async function load() { fetch(first); await fetch(second) }
+		export async function getServerSideProps() { await fetch(third) }
+	`
+	for _, example := range []struct {
+		fileName, directive string
+		expected            []bool
+	}{
+		{"/repo/数据.ts", "", []bool{false, true, true}},
+		{"/repo/数据.TsX", "", []bool{false, false, true}},
+		{"/repo/page.jsx", "'use client';", []bool{false, false, false}},
+	} {
+		options := ast.SourceFileParseOptions{FileName: example.fileName, Path: tspath.Path(example.fileName)}
+		file := parser.ParseSourceFile(options, example.directive+source, core.ScriptKindTSX)
+		context := &rule.Context{File: file}
+		var got []bool
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsCallExpression(node) {
+				got = append(got, isAwaitedServerCall(node, context))
+			}
+		}
+		if !slices.Equal(got, example.expected) {
+			t.Errorf("%s: got %v, want %v", example.fileName, got, example.expected)
 		}
 	}
 }

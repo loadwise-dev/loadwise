@@ -19,5 +19,7 @@ integrations/zed/target/
 integrations/zed/extension.wasm
 # typescript-go at the commit in engine/typescript-go.pin.json, fetched by scripts/go-engine/pin.mjs
 engine/.typescript-go/
+# Private compiler module generated from the pinned checkout
+engine/.tsgo/
 # Built by scripts/go-engine/build.mjs
 engine/bin/

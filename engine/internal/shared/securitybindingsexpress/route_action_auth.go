@@ -4,13 +4,13 @@
 package securitybindingsexpress
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopstransaction"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const maxHelperDepth = 16
@@ -760,6 +760,10 @@ func HasUnguardedWrite(action ActionFunction, typeChecker *checker.Checker) HasU
 			return false
 		}
 		if ast.IsBindingElement(node) {
+			// An array hole is a nameless binding element here; the TypeScript's OmittedExpression visits nothing.
+			if node.Name() == nil {
+				return false
+			}
 			return visitBinding(node, unknownArgument)
 		}
 		invalidateBoundCallback(node)

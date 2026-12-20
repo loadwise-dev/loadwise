@@ -1,7 +1,7 @@
 // Port of lib/shared/types/function-summaries.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // FunctionWithBody is a function the project defines, with a body to read: a FunctionLikeDeclaration node whose
 // body is set.

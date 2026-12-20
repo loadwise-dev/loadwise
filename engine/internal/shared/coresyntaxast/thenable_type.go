@@ -2,7 +2,7 @@
 package coresyntaxast
 
 import (
-	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 // IsThenableType is typescript-eslint's no-floating-promises test, by type rather than by name: every member of the

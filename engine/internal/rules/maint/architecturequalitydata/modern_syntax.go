@@ -3,19 +3,20 @@ package architecturequalitydata
 
 import (
 	"strings"
+	"sync"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/architecture"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -491,19 +492,19 @@ func emittedArrowContext(node *ast.Node, source *ast.SourceFile, file string, re
 	return ""
 }
 
-// CheckModernSyntax takes resolve nil when the TS passes undefined. The type checker of the file checked alone is built
-// here, lazily, as originalProgram does in the TS. The TS reads the file system through testPathKindInProject; this
-// entry has no file system, so use CheckModernSyntaxWith when one is at hand.
-// TODO(F-scan-program): the scan should pass its file system and the checker it already built.
+// CheckModernSyntax checks a standalone file without probing project metadata.
 func CheckModernSyntax(sourceFile *ast.SourceFile, file string, resolve model.SpecifierResolver) []*rule.Finding {
-	release := func() {}
-	isolatedChecker := func() *checker.Checker {
-		typeChecker, releaseChecker := isolatedProgramChecker(sourceFile)
-		release = releaseChecker
-		return typeChecker
-	}
-	defer func() { release() }()
-	return CheckModernSyntaxWith(nil, isolatedChecker, sourceFile, file, resolve)
+	return CheckModernSyntaxWith(nil, IsolatedChecker(nil, sourceFile), sourceFile, file, resolve)
+}
+
+// Every check below requires one of these spellings. Walk escaped identifiers
+// and recovered syntax unconditionally because the tree may normalize them.
+func mayUseModernSyntaxRules(source *ast.SourceFile) bool {
+	text := source.Text()
+	return len(source.Diagnostics()) != 0 || strings.Contains(text, "\\") ||
+		strings.Contains(text, "then") || strings.Contains(text, promiseName) ||
+		strings.Contains(text, "var") || strings.Contains(text, argumentsName) ||
+		hasWatchedModuleLiteral(text)
 }
 
 // CheckModernSyntaxWith is checkModernSyntax with the two things the TS reaches for through imports: fileSystem for
@@ -517,6 +518,19 @@ func CheckModernSyntaxWith(
 	file string,
 	resolve model.SpecifierResolver,
 ) []*rule.Finding {
+	if !mayUseModernSyntaxRules(sourceFile) {
+		return []*rule.Finding{}
+	}
+	return checkModernSyntaxCandidates(fileSystem, isolatedChecker, sourceFile, file, resolve)
+}
+
+func checkModernSyntaxCandidates(
+	fileSystem vfs.FS,
+	isolatedChecker func() *checker.Checker,
+	sourceFile *ast.SourceFile,
+	file string,
+	resolve model.SpecifierResolver,
+) []*rule.Finding {
 	if architecture.IsExcludedSource(file, sourceFile) || buildOutputPath.Test(system.NormalizeSlashes(file)) {
 		return []*rule.Finding{}
 	}
@@ -524,7 +538,9 @@ func CheckModernSyntaxWith(
 		return []*rule.Finding{}
 	}
 	scope := fileScopeOf(sourceFile, file)
-	isTest := testPathKindOfSource(fileSystem, sourceFile, file) != sharedmisc.TestPathNone
+	isTest := sync.OnceValue(func() bool {
+		return testPathKindOfSource(fileSystem, sourceFile, file) != sharedmisc.TestPathNone
+	})
 	varDisabled := maintanalysis.EslintDisabledLines(sourceFile, noVarRules, false)
 	restParamsDisabled := maintanalysis.EslintDisabledLines(sourceFile, preferRestParamsRules, false)
 	findings := []*rule.Finding{}
@@ -532,7 +548,7 @@ func CheckModernSyntaxWith(
 	argumentsOwners := jskit.NewMap[*ast.Node, *ast.Node]()
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		if shape := thenChainShape(node); shape != chainShapeNone {
-			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, thenChainRule, thenChainContext(shape, isTest)))
+			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, thenChainRule, thenChainContext(shape, isTest())))
 		}
 		if isRedundantPromiseWrapper(node) {
 			wrappers = append(wrappers, node)
@@ -540,7 +556,7 @@ func CheckModernSyntaxWith(
 		if !scope.modernFile {
 			return
 		}
-		if isFunctionScopedVar(node) && isReportableVar(node, sourceFile, reportableVarScope{fileScope: scope, isTest: isTest, varDisabled: varDisabled}) {
+		if isFunctionScopedVar(node) && isReportableVar(node, sourceFile, reportableVarScope{fileScope: scope, isTest: isTest(), varDisabled: varDisabled}) {
 			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, varRule, emittedArrowContext(node, sourceFile, file, resolve)))
 		}
 		if isArgumentsReference(node) && isReportableArguments(node, sourceFile, restParamsDisabled) {

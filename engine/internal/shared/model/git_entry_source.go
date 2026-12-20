@@ -1,7 +1,7 @@
 // Port of lib/shared/types/git-entry-source.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // GitEntries are the paths Git lists under a directory, relative to it; `Links` holds the ones Git records as
 // symbolic links.

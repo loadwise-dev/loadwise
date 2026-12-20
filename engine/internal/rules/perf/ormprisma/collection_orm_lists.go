@@ -6,14 +6,14 @@ package ormprisma
 import (
 	"slices"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestsequelize"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collectionanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/ormresolverssql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestsequelize"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverssql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Where a list method takes its row limit: the options argument and the option names it reads there.

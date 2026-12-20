@@ -4,8 +4,8 @@
 package template
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // KnownRules is knownRules. Keep sorted by rule id; test/shared/registry-order.test.ts checks it.

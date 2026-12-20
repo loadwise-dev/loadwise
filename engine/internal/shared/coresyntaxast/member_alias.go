@@ -4,8 +4,8 @@ package coresyntaxast
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // MemberAliasMatcher reports whether a text declares `const g = require('./x').name` or `const g = api['name']`: a

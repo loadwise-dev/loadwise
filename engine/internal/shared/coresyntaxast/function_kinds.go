@@ -2,7 +2,7 @@
 package coresyntaxast
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // HasFunctionBody is hasFunctionBody of function-kinds.ts.

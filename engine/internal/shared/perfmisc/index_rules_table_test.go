@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 )
 
 // userInfo mirrors the table of the expected values, which were produced by the TypeScript functions on the same model.
@@ -64,8 +64,8 @@ func TestIndexFix(t *testing.T) {
 		{model.SchemaOrmSQL, []string{"orgId"}, "Create it with `CREATE INDEX CONCURRENTLY \"users_org_id_idx\" ON \"users\" (\"org_id\");`."},
 	}
 	for _, testCase := range cases {
-		if got := IndexFix(info, testCase.columns, testCase.orm).Text; got != testCase.want {
-			t.Errorf("IndexFix(%s, %v) =\n%s\nwant\n%s", testCase.orm, testCase.columns, got, testCase.want)
+		if got := IndexFixIn("/work", info, testCase.columns, testCase.orm).Text; got != testCase.want {
+			t.Errorf("IndexFixIn(%s, %v) =\n%s\nwant\n%s", testCase.orm, testCase.columns, got, testCase.want)
 		}
 	}
 	func() {
@@ -74,7 +74,7 @@ func TestIndexFix(t *testing.T) {
 				t.Error("IndexFix without a schema source must panic like the TypeScript throw")
 			}
 		}()
-		IndexFix(info, []string{"orgId"}, "")
+		IndexFixIn("/work", info, []string{"orgId"}, "")
 	}()
 }
 
@@ -188,10 +188,24 @@ func TestPatternAndExpressionIndexes(t *testing.T) {
 }
 
 func TestDeclarationLink(t *testing.T) {
-	if got := DeclarationLink(&model.SchemaTable{Name: "User"}); got.File != "" || got.Line != 0 || got.Column != 1 || got.Message != "Table `User` is declared here." {
+	if got := DeclarationLinkIn("/work", &model.SchemaTable{Name: "User"}); got.File != "" || got.Line != 0 || got.Column != 1 || got.Message != "Table `User` is declared here." {
 		t.Errorf("DeclarationLink without a file = %+v", got)
 	}
-	if RelatedTo(&model.SchemaTable{Name: "User"}) != nil {
+	if RelatedToIn("/work", &model.SchemaTable{Name: "User"}) != nil {
 		t.Error("a table without a file has no related link")
+	}
+}
+
+func TestIndexLocationsUseScanDirectory(t *testing.T) {
+	info := userInfo()
+	const directory = "/work/apps"
+	const location = "../schema/users.prisma"
+	line := 3
+	info.Table.File, info.Table.Line = "/work/schema/users.prisma", &line
+	if got := RelatedToIn(directory, info.Table); len(got) != 1 || got[0].File != location {
+		t.Errorf("related = %+v", got)
+	}
+	if got := IndexFixIn(directory, info, []string{"orgId"}, model.SchemaOrmPrisma).Text; !strings.Contains(got, location+":3") {
+		t.Errorf("fix = %q", got)
 	}
 }

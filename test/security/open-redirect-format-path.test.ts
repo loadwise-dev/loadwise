@@ -42,3 +42,19 @@ test('a helper that can return a protocol-relative or unprefixed target is still
   assert.equal(findings(routeWithHelper(passThrough)).length, 1);
   assert.equal(findings(routeWithHelper(oneBranchSafe)).length, 1);
 });
+
+test('a helper that extends another fixed-path helper is not an open redirect', () => {
+  const base = 'function appPath(slug: string) { return `/orgs/${slug}`; }';
+  const nested = `${base}\nfunction formatPath(slug: string) { return \`\${appPath(slug)}/runs\`; }`;
+  const direct = `${base}\nconst formatPath = (slug: string) => appPath(slug);`;
+  const withQuery = `${base}\nfunction formatPath(slug: string) { return appPath(slug) + '?tab=runs'; }`;
+  assert.equal(findings(routeWithHelper(nested)).length, 0);
+  assert.equal(findings(routeWithHelper(direct)).length, 0);
+  assert.equal(findings(routeWithHelper(withQuery)).length, 0);
+  const openBase = 'function appPath(path: string) { return path; }';
+  assert.equal(
+    findings(routeWithHelper(`${openBase}\nfunction formatPath(path: string) { return \`\${appPath(path)}/runs\`; }`))
+      .length,
+    1,
+  );
+});

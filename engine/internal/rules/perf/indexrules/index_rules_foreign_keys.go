@@ -2,13 +2,13 @@
 package indexrules
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schemadrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schemadrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // ForeignKeyFindingResult is the TypeScript interface ForeignKeyFinding (renamed: the function below owns that name).
@@ -53,7 +53,7 @@ func ForeignKeyFinding(context *rule.Context, table *model.SchemaTable, columnNa
 	}
 	consequence := "so deleting or updating a `" + target + "` row scans `" + table.DbName + "` to check the reference, " +
 		"and joins from `" + target + "` cannot use an index"
-	fix := perfmisc.IndexFix(info, []string{columnName}, orm)
+	fix := perfmisc.IndexFixIn(context.Scan.CurrentDirectory, info, []string{columnName}, orm)
 	caveat := " PostgreSQL does not create this index for a foreign key automatically."
 	file := column.File
 	if file == "" {
@@ -180,8 +180,8 @@ func CheckDecoratorForeignKey(call *ast.Node, context *rule.Context) {
 
 // setRelated is the `...relatedTo(table)` spread of a details object: the key is present only when the table has a
 // declaration to link. The links are written as plain objects because that is the JSON TypeScript produces.
-func setRelated(details *rule.Object, table *model.SchemaTable) {
-	links := perfmisc.RelatedTo(table)
+func setRelated(currentDirectory string, details *rule.Object, table *model.SchemaTable) {
+	links := perfmisc.RelatedToIn(currentDirectory, table)
 	if links == nil {
 		return
 	}

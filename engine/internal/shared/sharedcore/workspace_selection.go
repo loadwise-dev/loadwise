@@ -2,10 +2,10 @@
 package sharedcore
 
 import (
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const workspaceBoundaryError = "Workspace packages must stay within the configured project."
@@ -136,17 +136,18 @@ func scopedWorkspaceDirectories(
 	return result
 }
 
-// realTarget is system.RealTarget, which throws in TypeScript and returns an error here. A path that exists is
-// resolved through the program's file system, so a job records the link as an input of its outcome. A path that does
-// not exist yet goes to system.RealTarget, which follows dangling links with lstat and readlink that the virtual file
-// system does not have.
+// realTarget is realTarget of lib/shared/system/real-target.ts on the scan's file system, so a job records every path
+// it resolved as an input of its outcome; the TypeScript throws where this panics. A path that does not exist yet takes
+// the real path of its parent and keeps its own name. The virtual file system has no lstat or readlink (decision D12),
+// so a dangling symbolic link on the way is kept as named where the TypeScript follows it to its target.
 func realTarget(fileSystem vfs.FS, filename string) string {
 	if SafeExists(fileSystem, filename) {
 		return system.NormalizeSlashes(fileSystem.Realpath(filename))
 	}
-	target, err := system.RealTarget(filename)
-	if err != nil {
-		throwError(err.Error())
+	// Only a root is its own parent; one that does not exist is where the TypeScript rethrows the realpath error.
+	trimmed := withoutTrailingSlashes(slashes(filename))
+	if nodeDirname(trimmed) == trimmed {
+		throwError("ENOENT: no such file or directory, realpath '" + filename + "'")
 	}
-	return system.NormalizeSlashes(target)
+	return nodeJoin(realTarget(fileSystem, nodeDirname(trimmed)), nodeBasename(trimmed))
 }

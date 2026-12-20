@@ -3,14 +3,27 @@ package coresignal
 import (
 	"encoding/json"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 const unitID = "R-rel-core-signal"
 
 // The remaining checks run inside checkReactBugs, immediately after checkClientEnvironment.
 func init() {
+	rule.RegisterDirect(rule.Direct{
+		Checker: "rel", Entry: "checkSignalMutations", Unit: unitID,
+		Run: func(call *rule.DirectCall) ([]*rule.Finding, error) {
+			if call.Context == nil || call.Context.Checker == nil {
+				return nil, rule.Unsupported("checkSignalMutations requires a source file and type checker")
+			}
+			file := call.ReportedAs
+			if file == "" {
+				file = call.Target
+			}
+			return CheckSignalMutations(call.Context, file), nil
+		},
+	})
 	emitTerminators := func(context *rule.Context) {
 		for _, finding := range CheckInsertTerminators(context.File, rel.RelativeFile(context)) {
 			context.Emit(finding)

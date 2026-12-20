@@ -1,7 +1,7 @@
 // Port of lib/performance/query-loops/service-loop-operations.ts.
 package reportcontextunit
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // The client packages Loadwise knows as database, cache and queue clients, and the methods of each
 // that cost a round trip. Pure data: the loop analysis in service-loops.ts decides what a call to

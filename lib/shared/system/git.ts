@@ -441,6 +441,39 @@ interface AsyncGitOptions {
 
 const runGitFile = promisify(execFile);
 
+// Large checkouts can hash independent path lists concurrently. Prepare the
+// repository once, with the same executable and config checks as runGit.
+async function hashWorkingTreeBatches(directory: string, inputs: readonly string[], maxBuffer: number) {
+  const args = ['hash-object', '--stdin-paths', '--no-filters'];
+  if (inputs.length === 1) {
+    const result = runGit(directory, args, { input: inputs[0], maxBuffer });
+    return result.ok ? [result.stdout] : undefined;
+  }
+  const prepared = prepareGit(directory, args, {});
+  if ('failure' in prepared) return undefined;
+  const { executable, spawnArguments } = prepared;
+  return Promise.all(
+    inputs.map(async (input) => {
+      const startedAt = new Date();
+      const pending = runGitFile(executable, spawnArguments, { encoding: 'utf8', maxBuffer, windowsHide: true });
+      const { stdin, pid } = pending.child;
+      // Git may quit before consuming the entire list, for example if a file disappears.
+      let writeFailed = false;
+      stdin?.once('error', () => {
+        writeFailed = true;
+      });
+      stdin?.end(input);
+      try {
+        const { stdout } = await pending;
+        return writeFailed ? undefined : stdout;
+      } catch (error) {
+        if (pending.child.killed && pid && error instanceof Error) stopOrphans({ error, pid }, startedAt, executable);
+        return undefined;
+      }
+    }),
+  );
+}
+
 // The non-blocking form for the language server: the same executable and hardening, `-C directory`, no filter
 // probe (it only runs rev-parse and config, which never pass file contents through a filter). Rejects as
 // `execFile` does, with the exit status in `code`.
@@ -471,5 +504,13 @@ function gitOutputOrThrow(directory: string, args: readonly string[], options: G
   return result.stdout;
 }
 
-export { hardeningConfig as gitHardeningArguments, gitBytes, gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit };
+export {
+  hardeningConfig as gitHardeningArguments,
+  gitBytes,
+  gitExecutable,
+  gitOutputAsync,
+  gitOutputOrThrow,
+  hashWorkingTreeBatches,
+  runGit,
+};
 export type { GitResult };

@@ -4,8 +4,8 @@ package template
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // LineColumn is the TS `{ line, column }` position object (one-based).
@@ -121,7 +121,7 @@ func HasHiddenInlineStyle(element *MarkupElement, requiresPriority bool, target 
 
 	var display *visibilityDeclaration
 	var visibility *visibilityDeclaration
-	for _, declaration := range strings.Split(jskit.ToLowerCase(style), ";") {
+	for declaration := range strings.SplitSeq(jskit.ToLowerCase(style), ";") {
 		declarationParts := strings.Split(declaration, ":")
 		if len(declarationParts) < 2 || len(declarationParts) > 2 {
 			continue

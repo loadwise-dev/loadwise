@@ -1,7 +1,7 @@
 // Port of lib/shared/system/is-record.ts.
 package system
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // IsRecord reports whether a decoded JSON value is an object or plain dictionary: not null, not an array. The
 // accepted Go shapes are the ones JSON decoding and the engine produce for an object.

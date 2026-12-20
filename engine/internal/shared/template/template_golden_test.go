@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // The goldens in testdata were produced by running the TypeScript (dist/lib/accessibility) on the same samples.

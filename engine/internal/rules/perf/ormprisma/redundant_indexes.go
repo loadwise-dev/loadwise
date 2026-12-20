@@ -4,19 +4,19 @@ package ormprisma
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/schemadrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schemadrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const redundantIndexRuleID = "index-redundant-prefix"
@@ -386,11 +386,18 @@ func decoratedClass(node *ast.Node) *ast.Node {
 	return nil
 }
 
-var entityDecorator = jsre.MustCompile(`@Entity\b`, "")
+const entityMarker = "@Entity"
+
+var entityDecorator = jsre.MustCompile(entityMarker+`\b`, "")
 
 func entityClasses(sourceFile *ast.SourceFile) []*ast.Node {
 	normalized := system.NormalizeSlashes(sourceFile.FileName())
-	if sourceFile.IsDeclarationFile || strings.Contains(normalized, "/node_modules/") || !entityDecorator.Test(sourceFile.Text()) {
+	if sourceFile.IsDeclarationFile || strings.Contains(normalized, "/node_modules/") {
+		return nil
+	}
+	// Avoid decoding every source file into runes just to check the word boundary.
+	text := sourceFile.Text()
+	if !strings.Contains(text, entityMarker) || !entityDecorator.Test(text) {
 		return nil
 	}
 	var declarations []*ast.Node

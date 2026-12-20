@@ -9,6 +9,7 @@ import { workspaceFileInventory } from '../../shared/workspaces.js';
 import { isVendoredMinified } from '../../shared/analysis/execution-context.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
+import { configDirectoryReader } from '../probe-caches.js';
 
 // A folder scanned with configs that have `allowJs` off, and whether the JavaScript they leave out is checked.
 interface LeftOutScope {
@@ -51,6 +52,7 @@ const canonical = (filename: string): string => {
 // extending config, then collect raw JavaScript matches before TypeScript drops same-stem siblings.
 function excludedBy(config: string): (filename: string) => boolean {
   const folder = path.dirname(config);
+  const read = configDirectoryReader();
   const kept = new Set<string>();
   ts.parseJsonConfigFileContent(
     {
@@ -62,7 +64,7 @@ function excludedBy(config: string): (filename: string) => boolean {
     {
       ...ts.sys,
       readDirectory(directory, _extensions, excludes, includes, depth) {
-        const files = ts.sys.readDirectory(directory, javaScriptExtensions, excludes, includes, depth);
+        const files = read(directory, javaScriptExtensions, excludes, includes, depth);
         for (const file of files) kept.add(canonical(file));
         return files;
       },

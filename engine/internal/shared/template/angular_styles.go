@@ -4,12 +4,12 @@ package template
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var styleProperties = jskit.NewSet("styles", "styleUrl", "styleUrls")
@@ -62,7 +62,9 @@ func CollectTemplateUrls(file string, text string, styles *jskit.Map[string, boo
 	if scriptKind == core.ScriptKindUnknown {
 		scriptKind = core.ScriptKindTS
 	}
-	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: tspath.Path(file)}, text, scriptKind)
+	// The caller may supply just the sibling name. Parsing requires an absolute path but never reads the disk.
+	parserPath := tspath.GetNormalizedAbsolutePath(file, "/")
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: parserPath, Path: tspath.Path(parserPath)}, text, scriptKind)
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if ast.IsObjectLiteralExpression(node) {

@@ -6,8 +6,8 @@ package a11ycore
 import (
 	"sort"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // A capitalized identifier (`Button`) or a dotted member (`UI.Button`); a lower-case bare name is an intrinsic element.

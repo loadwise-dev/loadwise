@@ -1,7 +1,7 @@
 // Port of lib/security/types/file-finding.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 // FindingConfidence is the `confidence` member of a finding.
 type FindingConfidence string

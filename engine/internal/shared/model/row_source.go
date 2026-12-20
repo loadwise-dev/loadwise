@@ -1,7 +1,7 @@
 // Port of lib/performance/types/row-source.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // RowLibrary is a library whose list reads the row-materialization rules recognise.
 type RowLibrary string

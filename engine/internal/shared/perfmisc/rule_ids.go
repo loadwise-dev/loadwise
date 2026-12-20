@@ -2,8 +2,8 @@
 package perfmisc
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // Namespace is the module's export list (`import * as ruleIds`): the rule id lists, the known set and the impact and

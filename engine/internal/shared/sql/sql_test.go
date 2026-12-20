@@ -1,11 +1,12 @@
 package sql
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 func TestFindLineIndex(t *testing.T) {
@@ -135,16 +136,30 @@ func TestIsSqliteSelect(t *testing.T) {
 	}
 }
 
-func TestParseStatementsNotLoaded(t *testing.T) {
-	if IsLoaded() {
-		t.Fatal("loaded")
+func TestParseStatementsForEnabledScan(t *testing.T) {
+	if _, err := os.Stat("../../pgquery/wasm/libpg-query.wasm"); os.IsNotExist(err) {
+		t.Skip("run node scripts/go-engine/build.mjs to embed libpg-query.wasm")
 	}
+	statements := ParseStatementsFor(true, "select 1; select from;")
+	if !IsLoaded() || len(statements) != 2 {
+		t.Fatalf("loaded = %t, got %d statements", IsLoaded(), len(statements))
+	}
+	if first := statements[0]; first.Error != nil || first.Kind == nil || *first.Kind != "SelectStmt" {
+		t.Errorf("expected a SELECT, got %+v", first)
+	}
+	if second := statements[1]; second.Error == nil || second.Kind != nil {
+		t.Errorf("expected a parse error, got %+v", second)
+	}
+}
+
+func TestParseStatementsForDisabledScan(t *testing.T) {
 	defer func() {
-		if recover() == nil {
-			t.Error("expected a panic")
+		failure, ok := recover().(error)
+		if !ok || !strings.Contains(failure.Error(), "pg-parser is not loaded") {
+			t.Errorf("expected an unavailable parser, got %v", failure)
 		}
 	}()
-	ParseStatements("select 1")
+	ParseStatementsFor(false, "select 1")
 }
 
 func TestDollarTagLengthLimit(t *testing.T) {

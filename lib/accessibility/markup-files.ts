@@ -3,7 +3,8 @@
 // config's "ignore" paths, --staged and --changed-since), then read one by one.
 import path from 'node:path';
 import { isVendoredMinified } from '../shared/analysis/execution-context.js';
-import { readBoundedSource, readComponentSource } from '../shared/system/component-source.js';
+import { readComponentSource } from '../shared/system/component-source.js';
+import { readHtmlSource } from '../shared/system/html-source.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
 import { isMarkupFile, listFrontendCandidateFiles } from './frontend-detect.js';
@@ -69,7 +70,7 @@ function findingsOfFile(
             : jinjaHtmlFile.test(absolute)
               ? 'Jinja'
               : undefined;
-    const source = framework ? readComponentSource(absolute, framework) : readBoundedSource(absolute, 'HTML');
+    const source = framework ? readComponentSource(absolute, framework) : readHtmlSource(absolute);
     const result = analyze(absolute, source);
     if (result.skipReason) {
       recordSkippedFile(
@@ -91,13 +92,18 @@ function findingsOfFile(
   }
 }
 
-/** The accessibility findings of every markup file the input selects, and how many files were read. */
-function scanMarkupFiles(input: MarkupScanInput): ScanResult {
+function planMarkupFiles(input: MarkupScanInput) {
   const inventorySkips: SkippedFile[] = [];
   const files = new Set([
     ...input.explicitFiles.map((file) => path.resolve(file)),
     ...input.roots.flatMap((root) => listedMarkupFiles(root, input, inventorySkips)),
   ]);
+  return { files, inventorySkips };
+}
+
+/** The accessibility findings of every markup file the input selects, and how many files were read. */
+function scanMarkupFiles(input: MarkupScanInput): ScanResult {
+  const { files, inventorySkips } = planMarkupFiles(input);
   const fileSkips: SkippedFile[] = [];
   const findings = withTemplateUrlCache(() =>
     [...files].flatMap((file) =>
@@ -108,4 +114,5 @@ function scanMarkupFiles(input: MarkupScanInput): ScanResult {
   return { scannedFiles: files.size - fileSkips.length, findings, ...(skippedFiles.length && { skippedFiles }) };
 }
 
-export { isMarkupFile, scanMarkupFiles };
+export { isMarkupFile, planMarkupFiles, scanMarkupFiles };
+export type { MarkupScanInput };

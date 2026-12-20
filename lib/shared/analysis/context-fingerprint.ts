@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import type * as TypeScript from 'typescript';
 import type { Node, SourceFile } from 'typescript';
-import { createDeclarationPathReader } from './declaration-path.js';
+import { createDeclarationPathReader, indexDeclarationPaths } from './declaration-path.js';
 import { hashParts } from '../reporting/finding-id-hash.js';
 
 type Compiler = typeof TypeScript;
@@ -131,27 +131,61 @@ interface PlacedLine {
   ordinal: number;
 }
 
+function parseSource(compiler: Compiler, absoluteFile: string, text?: string): SourceFile | undefined {
+  try {
+    const source = compiler.createSourceFile(
+      absoluteFile,
+      text ?? fs.readFileSync(absoluteFile, 'utf8'),
+      compiler.ScriptTarget.Latest,
+      true,
+    );
+    if (!source.parseDiagnostics?.length) return source;
+  } catch {
+    return undefined;
+  }
+}
+
+function statementAtLine(compiler: Compiler, source: SourceFile, line: number): Node | undefined {
+  const offset = firstNonBlankOffset(source, line);
+  return offset === undefined ? undefined : innermostStatement(compiler, source, offset);
+}
+
+function fingerprintAt(
+  compiler: Compiler,
+  { source, statement, ordinal }: PlacedLine,
+  line: number,
+  column: number | undefined,
+  names: readonly string[],
+): string {
+  const tokens = statementTokens(compiler, source, statement, diagnosticOffset(source, line, column)).join(' ');
+  return hashParts([fingerprintVersion, ...names, '\0', tokens, '\0', String(ordinal)]);
+}
+
+// Verdicts are matched independently. A second finding in one statement must keep
+// the same ordinal as it had when its line was the only request in the report.
+function createVerdictContextReader(absoluteFile: string, text: string) {
+  if (!scriptFile.test(absoluteFile)) return;
+  const compiler: Compiler = requireModule('typescript');
+  const source = parseSource(compiler, absoluteFile, text);
+  if (!source) return;
+  return (line: number, column?: number) => {
+    const statement = statementAtLine(compiler, source, line);
+    if (!statement) return;
+    const names = indexDeclarationPaths(compiler, source, new Set([line])).get(line) ?? [];
+    return fingerprintAt(compiler, { source, statement, ordinal: 0 }, line, column, names);
+  };
+}
+
 // Each requested line's statement and its order among the requested lines of that statement. Requested lines of one
 // statement are told apart by their order, not their text: a line break or a rewrap moves the text but keeps which
 // flagged line comes first.
 function placeLines(compiler: Compiler, absoluteFile: string, lines: ReadonlySet<number>): Map<number, PlacedLine> {
   const placed = new Map<number, PlacedLine>();
-  let source: SourceFile;
-  try {
-    source = compiler.createSourceFile(
-      absoluteFile,
-      fs.readFileSync(absoluteFile, 'utf8'),
-      compiler.ScriptTarget.Latest,
-      true,
-    );
-  } catch {
-    return placed;
-  }
-  if (source.parseDiagnostics?.length) return placed;
+  const source = parseSource(compiler, absoluteFile);
+  if (!source) return placed;
   const ordinals = new Map<Node, number>();
   for (const line of [...lines].sort((left, right) => left - right)) {
-    const offset = firstNonBlankOffset(source, line);
-    const statement = offset === undefined ? undefined : innermostStatement(compiler, source, offset);
+    const statement = statementAtLine(compiler, source, line);
     if (!statement) continue;
     const ordinal = ordinals.get(statement) ?? 0;
     ordinals.set(statement, ordinal + 1);
@@ -181,14 +215,11 @@ function createContextFingerprintReader(
     const key = [absoluteFile, line, column].join('\0');
     const cached = fingerprints.get(key);
     if (cached !== undefined) return cached;
-    const { source, statement, ordinal } = placed;
-    const tokens = statementTokens(compiler, source, statement, diagnosticOffset(source, line, column)).join(' ');
-    const names = declarationPath(absoluteFile, line);
-    const fingerprint = hashParts([fingerprintVersion, ...names, '\0', tokens, '\0', String(ordinal)]);
+    const fingerprint = fingerprintAt(compiler, placed, line, column, declarationPath(absoluteFile, line));
     fingerprints.set(key, fingerprint);
     return fingerprint;
   };
 }
 
-export { createContextFingerprintReader };
+export { createContextFingerprintReader, createVerdictContextReader };
 export type { ContextFingerprintReader };

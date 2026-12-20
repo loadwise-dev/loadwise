@@ -1,7 +1,7 @@
 package tsx
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // In JavaScript files typescript-go synthesizes nodes from JSDoc, flagged Reparsed: a cast around the expression of
@@ -15,14 +15,14 @@ func IsReparsed(node *ast.Node) bool {
 }
 
 // IsReparsedCast reports whether the node is a cast synthesized from a JSDoc `@type` or `@satisfies` tag. Its
-// expression is a real node, which TypeScript holds directly in the slot the cast occupies.
+// expression is a real node, which TypeScript holds directly in the slot the cast occupies. typescript-go flags the
+// cloned type of such a cast as reparsed but leaves the cast node itself unflagged (makeNewCast of parser/reparser.go),
+// so the type is what identifies it; a real `as` expression has a type that was parsed from the source.
 func IsReparsedCast(node *ast.Node) bool {
-	if !IsReparsed(node) {
-		return false
-	}
 	switch node.Kind {
 	case ast.KindAsExpression, ast.KindTypeAssertionExpression, ast.KindSatisfiesExpression:
-		return true
+		typeNode := node.Type()
+		return IsReparsed(node) || (typeNode != nil && IsReparsed(typeNode))
 	}
 	return false
 }

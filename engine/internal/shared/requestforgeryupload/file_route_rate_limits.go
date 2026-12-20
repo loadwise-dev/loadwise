@@ -8,14 +8,14 @@ package requestforgeryupload
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/injection"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // RouteHandler is a handler and the node a finding sits on (its exported name).
@@ -369,20 +369,24 @@ func CheckFileRoutes(source *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	for _, route := range handlers {
-		if !isLimited(route.Handler, context) {
-			handlerNodes := []*ast.Node{route.Handler}
-			if referenced := referencedHandler(route.Handler, context); referenced != nil {
-				handlerNodes = append(handlerNodes, referenced)
-			}
-			pathReason := ""
-			if route.RoutePath != "" {
-				pathReason = pathContextReason(route.RoutePath)
-			}
-			authcryptoplaintext.ReportUnlimited(route.At, context, authcryptoplaintext.UnlimitedReportOptions{
-				FrameworkRoute: true,
-				PathReason:     pathReason,
-				Handlers:       handlerNodes,
-			})
+		if isLimited(route.Handler, context) {
+			continue
 		}
+		routeNodes := []*ast.Node{route.Handler}
+		if referenced := referencedHandler(route.Handler, context); referenced != nil {
+			routeNodes = append(routeNodes, referenced)
+		}
+		pathReason := ""
+		if route.RoutePath != "" {
+			pathReason = pathContextReason(route.RoutePath)
+			if pathReason == "" {
+				pathReason = authcryptoplaintext.TokenExchangeReasonFor(replaceDynamicSegments(route.RoutePath), routeNodes)
+			}
+		}
+		authcryptoplaintext.ReportUnlimited(route.At, context, authcryptoplaintext.UnlimitedReportOptions{
+			FrameworkRoute: true,
+			PathReason:     pathReason,
+			Handlers:       routeNodes,
+		})
 	}
 }

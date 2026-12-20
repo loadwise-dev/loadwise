@@ -3,12 +3,19 @@ import { createResolver } from './cli/inputs.js';
 import { readSourceFiles, analyzeSource } from './analysis/analyze-source.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import type { SourceAnalysis } from './types/source-analysis.js';
+import type { MissingBaseNote } from './types/module-resolver.js';
 import type { BatchReply, BatchRequest, ScanWorkerData } from './types/scan-worker.js';
 
 const { root, jsFiles, analysisOptions }: ScanWorkerData = workerData;
 if (!parentPort) throw new Error('scan-worker must run as a worker thread.');
 const port = parentPort;
-const resolve = createResolver(root, jsFiles);
+const missingBases: MissingBaseNote[] = [];
+const resolve = createResolver(root, jsFiles, [], (note) => missingBases.push(note));
+
+function sendReply(reply: BatchReply): void {
+  if (missingBases.length) reply.missingBases = missingBases.splice(0);
+  port.postMessage(reply);
+}
 
 // Each request is a batch of project-relative files; the reply keeps their order. A failure is
 // reported per file so the caller can raise the first one in file order, as a single-threaded scan
@@ -30,13 +37,11 @@ port.on('message', async ({ batch, files, limits, cachedFacts }: BatchRequest) =
         return { failure: errorMessage(error) };
       }
     });
-    const reply: BatchReply = { batch, results };
-    port.postMessage(reply);
+    sendReply({ batch, results });
   } catch (error) {
-    const reply: BatchReply = {
+    sendReply({
       batch,
       results: files.map((): SourceAnalysis => ({ failure: errorMessage(error) })),
-    };
-    port.postMessage(reply);
+    });
   }
 });

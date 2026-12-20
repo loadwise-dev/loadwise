@@ -547,14 +547,20 @@ function reportUnpinnedUse(uses: string, offset: number, report: Report, reposit
     'github-actions-unpinned-action',
     offset,
     `${kind} "${uses}" runs from the mutable ${onTag ? 'tag' : 'branch'} "${ref}", so whoever controls ${owner} can change the code it runs. Pin it to a full commit SHA and keep the version in a comment.`,
-    acceptedRefReason(uses, owner, repository) ?? (onTag ? tagReason(name, owner) : undefined),
+    acceptedRefReason(uses, owner, onTag, repository) ?? (onTag ? tagReason(name, owner) : undefined),
   );
 }
 
-// A ref the repository pins through its lock file, or an action its own owner maintains.
-function acceptedRefReason(uses: string, owner: string, repository: WorkflowRepository): string | undefined {
+// A ref the repository pins through its lock file, or a release tag of an action its own owner maintains. A
+// branch moves with every push to it, so even the owner's own branch is a normal finding.
+function acceptedRefReason(
+  uses: string,
+  owner: string,
+  onTag: boolean,
+  repository: WorkflowRepository,
+): string | undefined {
   if (repository.lockedRefs.has(uses)) return lockedReason;
-  if (repository.owner === owner) return sameOwnerReason;
+  if (onTag && repository.owner === owner) return sameOwnerReason;
   return undefined;
 }
 

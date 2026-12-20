@@ -32,6 +32,7 @@ const emptyValueFlags = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlag
 interface LiteralMember {
   key: string;
   label: string;
+  sortValue?: string | number;
 }
 
 // `Color.Blue` for an enum member, which reads better than its value (`2`).
@@ -48,7 +49,19 @@ function literalMember(type: TypeAdapter): LiteralMember | undefined {
   return {
     key: `${typeof type.value}:${type.value}`,
     label: enumMemberLabel(type) ?? JSON.stringify(type.value),
+    sortValue: type.flags & ts.TypeFlags.EnumLiteral ? undefined : type.value,
   };
+}
+
+// The checker can order union members by the order in which unrelated types were queried.
+// Order only the displayed raw literals, before JSON escaping changes their relative order.
+function sortMissingCases(missing: LiteralMember[]): void {
+  if (missing.length < 2) return;
+  const sameKind = (member: LiteralMember): member is LiteralMember & { sortValue: string | number } =>
+    member.sortValue !== undefined && typeof member.sortValue === typeof missing[0].sortValue;
+  if (missing.every(sameKind)) {
+    missing.sort(({ sortValue: left }, { sortValue: right }) => (left < right ? -1 : left > right ? 1 : 0));
+  }
 }
 
 // The members of the switched value, or undefined when the type is not a plain union of string or number literals
@@ -674,6 +687,7 @@ function checkSwitch(
   const reachable = reachableMembers(statement, sourceFile, checker);
   const missing = reachable ? uncovered.filter(({ key }) => reachable.has(key)) : uncovered;
   if (!missing.length) return;
+  sortMissingCases(missing);
   const position = sourceFile.getLineAndCharacterOfPosition(statement.getStart(sourceFile));
   return {
     file,

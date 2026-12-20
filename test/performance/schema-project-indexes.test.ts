@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
+import { appendPrismaSchemaFindings } from '../../lib/performance/cli/prisma-schema-findings.js';
 import { migrationIndexes } from '../../lib/performance/schema/project-indexes.js';
+import type { Finding } from '../../lib/shared/types.js';
 import { requireEntry } from '../types/schema-lookups.js';
 import type { FileMap } from '../types/project-files.js';
 import { tempDirectory } from '../shared/temp-project.js';
@@ -19,6 +21,49 @@ function projectWith(context: TestContext, files: FileMap) {
   }
   return root;
 }
+
+test('Prisma index and foreign-key checks read each migration once per scan', (context) => {
+  const root = projectWith(context, { '001.sql': 'CREATE INDEX by_author ON "Book" ("authorId");' });
+  const migration = path.join(root, 'migrations', '001.sql');
+  const schema = path.join(root, 'schema.prisma');
+  const models = `datasource db {
+  provider = "postgresql"
+}
+model Author {
+  id Int @id
+  books Book[]
+  notes Note[]
+}
+model Book {
+  id Int @id
+  authorId Int
+  author Author @relation(fields: [authorId], references: [id])
+}
+model Note {
+  id Int @id
+  authorId Int
+  author Author @relation(fields: [authorId], references: [id])
+}`;
+  fs.writeFileSync(schema, models);
+  const reads = context.mock.method(fs, 'readFileSync');
+  const countReads = (filename: string) => reads.mock.calls.filter((call) => call.arguments[0] === filename).length;
+  const findings: Finding[] = [];
+  appendPrismaSchemaFindings({ findings }, [root]);
+  assert.deepEqual(
+    findings.map(({ ruleId }) => ruleId),
+    ['index-missing-foreign-key'],
+  );
+  assert.match(findings[0].message, /Note\.authorId/);
+  assert.equal(countReads(migration), 1);
+  assert.equal(countReads(schema), 1);
+
+  fs.writeFileSync(schema, models.replace('model Note {', 'model Note {\n  @@index([authorId])'));
+  const refreshed: Finding[] = [];
+  appendPrismaSchemaFindings({ findings: refreshed }, [root]);
+  assert.deepEqual(refreshed, []);
+  assert.equal(countReads(migration), 2);
+  assert.equal(countReads(schema), 2);
+});
 
 test('Goose and dbmate rollback sections do not remove forward indexes', (context) => {
   const root = projectWith(context, {

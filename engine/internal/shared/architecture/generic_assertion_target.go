@@ -2,9 +2,9 @@
 package architecture
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 // Inner declarations come first, so a shadowing type parameter wins over an outer one with the same name.
@@ -91,7 +91,6 @@ func containsInstantiableType(typeToCheck *checker.Type) bool {
 // itself generic.
 // TargetsEnclosingTypeParameter reads originalProgram(sourceFile).getTypeChecker() in the TS (isolated-program.ts
 // stays in Node): the checker of the file checked alone is passed in.
-// TODO(F-scan-program): the isolated single-file program's checker must come from the scan.
 func TargetsEnclosingTypeParameter(isolatedChecker *checker.Checker, node *ast.Node) bool {
 	if !ast.IsAsExpression(node) && !ast.IsTypeAssertion(node) {
 		return false

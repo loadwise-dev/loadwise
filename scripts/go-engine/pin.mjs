@@ -1,17 +1,18 @@
 // Puts typescript-go at the pinned commit into engine/.typescript-go (gitignored), applies engine/patches and copies
-// engine/_tsgo-additions into it. The engine's go.mod replaces the typescript-go module with that folder.
+// engine/_tsgo-additions into it. A separate generated module keeps the upstream checkout intact.
 //
 //   node scripts/go-engine/pin.mjs           fetch when needed, then apply patches and additions
 //   node scripts/go-engine/pin.mjs --check   exit 1 when the folder does not match the pin (no changes made)
 //
-// Bumping: change `commit`, `tag` and `typescript` in engine/typescript-go.pin.json, run this script, fix what no longer
-// applies or compiles, then run the parity harness. LOADWISE_TSGO_SOURCE may name a local clone to fetch from.
+// Bumping: update the pin and overlays, verify the resulting compilerSha256 with a fresh checkout, then run parity.
+// LOADWISE_TSGO_SOURCE may name a local clone to fetch from.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   additionsDirectory,
   cloneDirectory,
   currentStamp,
+  engineRoot,
   expectedStamp,
   isPinned,
   patchDirectory,
@@ -19,6 +20,7 @@ import {
   run,
   stampFile,
 } from './common.mjs';
+import { prepareCompilerModule } from './compiler-module.mjs';
 
 // Only what the Go build reads; the test baselines and editor packages are most of the repository's bytes.
 const sparsePatterns = ['/*', '!/testdata/', '!/_submodules/', '!/_extension/', '!/_packages/', '!/_tools/'];
@@ -53,15 +55,7 @@ function applyOverlay(stamp) {
   }
 }
 
-function main() {
-  if (process.argv.includes('--check')) {
-    if (isPinned()) return;
-    console.error(
-      'engine/.typescript-go does not match engine/typescript-go.pin.json. Run node scripts/go-engine/pin.mjs',
-    );
-    process.exit(1);
-  }
-  if (isPinned()) return;
+function updateCheckout() {
   const pin = readPin();
   const previous = currentStamp();
   const stamp = expectedStamp();
@@ -71,6 +65,19 @@ function main() {
   applyOverlay(stamp);
   fs.writeFileSync(stampFile, JSON.stringify(stamp, null, 2) + '\n');
   console.error(`typescript-go ${pin.typescript} (${pin.commit.slice(0, 12)}) is ready in engine/.typescript-go`);
+}
+
+function main() {
+  const target = path.join(engineRoot, '.tsgo');
+  const { compilerSha256 } = readPin();
+  if (process.argv.includes('--check')) {
+    if (isPinned() && prepareCompilerModule(cloneDirectory, target, compilerSha256, true)) return;
+    console.error('The compiler checkout or private module is stale. Run node scripts/go-engine/pin.mjs');
+    process.exitCode = 1;
+    return;
+  }
+  if (!isPinned()) updateCheckout();
+  prepareCompilerModule(cloneDirectory, target, compilerSha256);
 }
 
 main();

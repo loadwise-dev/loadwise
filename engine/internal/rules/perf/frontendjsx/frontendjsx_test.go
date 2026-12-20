@@ -3,7 +3,7 @@ package frontendjsx
 import (
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 func TestIsSafeInteger(t *testing.T) {

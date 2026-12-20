@@ -30,6 +30,26 @@ test('large-module recognizes automatically generated headers but keeps hand-wri
   ]);
 });
 
+test('large-module recognizes a leading ANTLR generator stamp without skipping hand-written grammar tools', () => {
+  const source = 'export const first = 1;\nexport const second = 2;';
+  const limits = limitsOf({ largeModuleLines: 1 });
+  for (const header of [
+    '// Generated from src/grammar/Query.g4 by ANTLR 4.9.0-SNAPSHOT',
+    '/* Generated from Query.g4 by ANTLR 4.13.2 */',
+  ]) {
+    assert.deepEqual(check(header + '\n' + source, limits), [], header);
+  }
+  for (const header of [
+    '// Generated from Query.g4 by ANTLR',
+    '// Generated from Query.g4 by ANTLR 4.13.2 with manual edits',
+    '// Example: Generated from Query.g4 by ANTLR 4.13.2',
+    '// Generated from inputs.json by ANTLR 4.13.2',
+    'const note = "Generated from Query.g4 by ANTLR 4.13.2";',
+  ]) {
+    assert.deepEqual(ruleIds(check(header + '\n' + source, limits)), ['large-module'], header);
+  }
+});
+
 test('large-module keeps static migration snapshots contextual and still counts executable code', () => {
   const migration = 'db/migrations/restore.ts';
   const rows = '{ name: "title", options: { active: true, order: 1, choices: [null] } },\n'.repeat(601);
@@ -129,6 +149,52 @@ test('long-parameter-list ignores injection constructors and framework-supplied 
   const handler = 'class A { find(@Param() a, @Query() b, @Body() c, @Req() d, @Res() e, @Headers() f, g) {} }';
   for (const source of [injected, propertyParameters, handler]) assert.deepEqual(ruleIds(check(source)), [], source);
   assert.deepEqual(ruleIds(check('class A { constructor(a, b, c, d, e, f) {} }')), ['long-parameter-list']);
+});
+
+test('Nest module provider factories take one parameter per injection token', () => {
+  const provider = "provide: 'Report', inject: [A, B, C, D, E, 'F'], useFactory: (a, b, c, d, e, f) => build(a, f)";
+  const source = `import { Module as Nest } from '@nestjs/common';
+@Nest({ providers: [{ ${provider} }] })
+export class ReportModule {}`;
+  assert.deepEqual(ruleIds(check(source)), []);
+  assert.deepEqual(ruleIds(check(source.replace('Module as Nest', 'Module').replace('@Nest', '@Module'))), []);
+  assert.deepEqual(ruleIds(check(source, limitsOf({ longParameterCount: 2 }))), []);
+  assert.deepEqual(
+    ruleIds(
+      check(
+        source.replace('useFactory: (', 'useFactory: function (').replace('=> build(a, f)', '{ return build(a, f); }'),
+      ),
+    ),
+    [],
+  );
+  for (const ambiguous of [
+    `const callback = { ${provider} };`,
+    source.replace('build(a, f)', '((g, h, i, j, k, l) => g)'),
+    source.replace('@nestjs/common', 'other'),
+    source.replace('Module as Nest', 'Other as Nest'),
+    source.replace('import {', 'import type {'),
+    source.replace('Module as Nest', 'type Module as Nest'),
+    source
+      .replace('@Nest', 'function setup(Nest) { @Nest')
+      .replace('export class ReportModule {}', 'class ReportModule {} }'),
+    source.replace('providers:', 'exports:'),
+    source.replace('providers:', '...metadata, providers:'),
+    source.replace('providers: [', 'providers: [...others, '),
+    source.replace("provide: 'Report',", ''),
+    source.replace('inject:', 'useValue: value, inject:'),
+    source.replace('inject:', '...base, inject:'),
+    source.replace('inject:', 'inject: [], inject:'),
+    source.replace('inject:', '[key]: [], inject:'),
+    source.replace('A, B', 'A'),
+    source.replace('A, B', 'A, ...tokens'),
+    source.replace('A, B', 'A, token()'),
+    source.replace('A, B', 'A, '),
+    source.replace('a, b', 'a = 1, b'),
+    source.replace('e, f)', 'e, ...f)'),
+    source.replace('useFactory: (a, b, c, d, e, f) => build(a, f)', 'useFactory(a, b, c, d, e, f) {}'),
+  ]) {
+    assert.deepEqual(ruleIds(check(ambiguous)), ['long-parameter-list'], ambiguous);
+  }
 });
 
 test('test files are not checked', () => {

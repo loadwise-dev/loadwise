@@ -3,8 +3,8 @@ package corejsonworking
 import (
 	"encoding/json"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/rel"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // configuredPoolTimeout is `policy?.ruleOptions?.('pool-without-connection-timeout', policyFile)?.connectionTimeoutMillis`
@@ -54,6 +54,11 @@ func init() {
 	}, rule.Entry{
 		Hook: rel.HookFile, Name: "promise-usage#checkPromiseUsage", Unit: unitID,
 		Rules: []string{"async-array-predicate", "async-promise-executor"},
+		Direct: func(context *rule.Context, arguments map[string]json.RawMessage) {
+			var strictNullChecks bool
+			_ = json.Unmarshal(arguments["strictNullChecks"], &strictNullChecks)
+			emitAll(context, CheckPromiseUsage(context, rel.RelativeFile(context), strictNullChecks))
+		},
 		File: func(context *rule.Context) {
 			emitAll(context, CheckPromiseUsage(context, rel.RelativeFile(context), context.StrictNullChecks()))
 		},

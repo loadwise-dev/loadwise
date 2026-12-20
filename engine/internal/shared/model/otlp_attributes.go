@@ -1,7 +1,7 @@
 // Port of lib/performance/types/otlp-attributes.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // OtlpArrayValue is the `arrayValue` member of an OTLP value.
 type OtlpArrayValue struct {

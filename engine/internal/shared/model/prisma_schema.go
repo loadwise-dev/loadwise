@@ -1,7 +1,7 @@
 // Port of lib/performance/types/prisma-schema.ts.
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // PrismaSchema is a parsed `schema.prisma`: its models as table models, plus what the rules need to resolve names.
 type PrismaSchema struct {

@@ -3,10 +3,10 @@ package sharedcore
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 type loadwiseManifest struct {
@@ -18,15 +18,16 @@ type loadwiseManifest struct {
 	} `json:"engines"`
 }
 
-// TODO(F-scan-program): import.meta.dirname has no Go counterpart. The folder of the running binary stands in for it
-// (it sits below the package root in a checkout and in node_modules/loadwise); Node could pass the package root in
-// the request instead.
-func moduleDirectory() string {
-	executable, err := os.Executable()
-	if err != nil {
-		panic(err)
+// moduleDirectory stands in for import.meta.dirname, which has no Go counterpart: the package root Node sends with the
+// request (decision D17), from which findPackageRoot finds the same folder. Without one (a request that carries no
+// package root) the walk would start from a relative path, that is from the process's working directory, so it fails
+// instead.
+func moduleDirectory(fileSystem vfs.FS) string {
+	packageRoot := scanservice.PackageRoot(rule.ScanOf(fileSystem))
+	if packageRoot == "" {
+		panic("sharedcore.PackageRoot: the request carries no packageRoot")
 	}
-	return slashes(filepath.Dir(executable))
+	return slashes(packageRoot)
 }
 
 // The build emits into dist/, but the manifest, polyglot rules, schema and vendored compiler stay at
@@ -45,7 +46,7 @@ func findPackageRoot(fileSystem vfs.FS, directory string) string {
 
 // PackageRoot is packageRoot, which TypeScript computes when the module loads.
 func PackageRoot(fileSystem vfs.FS) string {
-	return findPackageRoot(fileSystem, moduleDirectory())
+	return findPackageRoot(fileSystem, moduleDirectory(fileSystem))
 }
 
 // PackagePath is packagePath.

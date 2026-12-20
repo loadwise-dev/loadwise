@@ -2,4 +2,4 @@
 
 package registry
 
-import _ "github.com/microsoft/typescript-go/loadwise/internal/shared/orm"
+import _ "github.com/loadwise-dev/loadwise/engine/internal/shared/orm"

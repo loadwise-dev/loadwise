@@ -4,14 +4,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/bundled"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 // routeActionCase is a route file whose action the TypeScript hasUnguardedWrite reports (finding) or not.
@@ -261,6 +261,18 @@ export const actions = { default: async ({ locals }) => { await check(locals); a
 	{name: "svelte-locals-write-target", path: "/repo/src/routes/svelte-locals-write-target/+page.server.ts", finding: true, source: `export const actions = { default: async ({ locals }) => { locals.user = null; await db.user.deleteMany({}); } };`},
 	{name: "svelte-nullish-check", path: "/repo/src/routes/svelte-nullish-check/+page.server.ts", finding: false, source: `export const actions = { default: async ({ locals }) => { if (locals.user == null) { throw error(401); } await db.user.deleteMany({}); } };`},
 	{name: "svelte-typeof-check", path: "/repo/src/routes/svelte-typeof-check/+page.server.ts", finding: false, source: `export const actions = { default: async ({ locals }) => { const session = locals.session; if (typeof session === 'undefined') { throw error(401); } await db.user.deleteMany({}); } };`},
+	{name: "array-hole", path: "/repo/app/routes/array-hole.tsx", finding: true, source: `import { json } from '@remix-run/node';
+export async function action({ request }) { const [, body] = request.parts; await db.user.deleteMany({ where: { body } }); return null; }
+`},
+	{name: "array-hole-guarded", path: "/repo/app/routes/array-hole-guarded.tsx", finding: false, source: `import { json } from '@remix-run/node';
+export async function action({ request }) { const [, user] = await Promise.all([request.text(), requireUser(request)]); await db.user.deleteMany({ where: { user } }); return null; }
+`},
+	{name: "array-nested-holes", path: "/repo/app/routes/array-nested-holes.tsx", finding: false, source: `import { json } from '@remix-run/node';
+export async function action({ request }) { const [, [, inner], , ...rest] = request.parts; await requireUser(request); await db.user.deleteMany({ where: { inner, rest } }); return null; }
+`},
+	{name: "array-hole-rest", path: "/repo/app/routes/array-hole-rest.tsx", finding: true, source: `import { json } from '@remix-run/node';
+export async function action({ request }) { const [, ...rest] = request.parts; await db.user.deleteMany({ where: { rest } }); await requireUser(request); return null; }
+`},
 }
 
 // routeAction finds the action the route rule hands to hasUnguardedWrite: the Remix `action` export, or the SvelteKit

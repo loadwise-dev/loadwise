@@ -1,7 +1,7 @@
 // Port of lib/shared/system/compare-text.ts.
 package system
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // CompareText is code-unit order: localeCompare depends on the machine's locale and ICU data, so two machines would
 // sort the same names differently.

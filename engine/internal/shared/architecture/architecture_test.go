@@ -4,11 +4,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parse(t *testing.T, source string) *ast.SourceFile {
@@ -24,6 +24,18 @@ func findNode(file *ast.SourceFile, test func(node *ast.Node) bool) *ast.Node {
 		}
 	})
 	return found
+}
+
+func TestBindingNamesSkipsHolesInNestedPatterns(t *testing.T) {
+	file := parse(t, "const [, { id: first }, , [ , second ], ...rest] = rows;")
+	pattern := findNode(file, ast.IsArrayBindingPattern)
+	var names []string
+	for _, binding := range BindingNames(pattern) {
+		names = append(names, binding.Text())
+	}
+	if want := []string{"first", "second", "rest"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("binding names %v, want %v", names, want)
+	}
 }
 
 func TestPosixPathHelpersMatchNode(t *testing.T) {

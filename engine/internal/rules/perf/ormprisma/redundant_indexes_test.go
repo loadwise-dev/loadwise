@@ -2,15 +2,49 @@ package ormprisma
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
+
+func TestEntityClassesDecoratorBoundary(t *testing.T) {
+	options := ast.SourceFileParseOptions{FileName: "/app/account.ts", Path: "/app/account.ts"}
+	for _, example := range []struct {
+		source string
+		count  int
+	}{
+		{"class Account {}", 0},
+		{"@EntityRepository()\nclass Account {}", 0},
+		{"@EntityRepository()\nclass Helper {}\n@Entity()\nclass Account {}", 2},
+	} {
+		file := parser.ParseSourceFile(options, example.source, core.ScriptKindTS)
+		if count := len(entityClasses(file)); count != example.count {
+			t.Errorf("entityClasses(%q) returned %d classes, want %d", example.source, count, example.count)
+		}
+	}
+}
+
+func BenchmarkEntityClassesWithoutDecorator(b *testing.B) {
+	for _, size := range []struct {
+		name  string
+		lines int
+	}{{"small", 256}, {"large", 5120}} {
+		b.Run(size.name, func(b *testing.B) {
+			source := "export function total(amount: number) {\n" + strings.Repeat("  amount += 1\n", size.lines) + "  return amount\n}"
+			file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/app/total.ts", Path: "/app/total.ts"}, source, core.ScriptKindTS)
+			b.ReportAllocs()
+			for b.Loop() {
+				entityClasses(file)
+			}
+		})
+	}
+}
 
 func TestRedundantNodeOnLine(t *testing.T) {
 	const source = "@Entity()\r\nclass Account {\u2028  @Index('ix')\n  name: string\n}"

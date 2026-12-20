@@ -1,3 +1,1 @@
-export function run() {
-  console.log('x');
-}
+export function run() { console.log('x'); }

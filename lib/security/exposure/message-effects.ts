@@ -14,6 +14,26 @@ import type {
 
 const maximumAdvisoryPixels = 4096;
 const diagnosticMethods = new Set(['debug', 'info', 'log', 'warn', 'error']);
+// Embedded widgets accept resize, scroll and readiness messages from any host page; these effects reach no
+// privileged action, navigation or HTML sink.
+const styleDimensions = new Set(['height', 'width', 'minHeight', 'maxHeight', 'minWidth', 'maxWidth']);
+const viewportMethods = new Set(['scrollIntoView', 'scrollTo', 'scrollBy', 'focus', 'blur']);
+const stateSetter = /^set[A-Z]/;
+const layoutState = /(?:Height|Width|Size|Dimensions?|Scroll\w*|Loading|Loaded|Ready|Open|Opened|Visible|Visibility)$/;
+const pureMethods = new Set([
+  'toISOString',
+  'toString',
+  'toFixed',
+  'slice',
+  'trim',
+  'stringify',
+  'round',
+  'floor',
+  'ceil',
+  'min',
+  'max',
+]);
+const pureGlobals = new Set(['Number', 'String', 'Boolean', 'Date']);
 
 function defaultGlobal(node: Expression, name: string, checker: CheckerAdapter): boolean {
   return (
@@ -97,6 +117,7 @@ function messageEffectAdvisory(handler: SignatureDeclaration, checker: CheckerAd
 
   let logs = false;
   let resizes = false;
+  let widget = false;
 
   function isEvent(node: Node): boolean {
     return event !== undefined && ts.isIdentifier(node) && checker.getSymbolAtLocation(node) === event;
@@ -144,14 +165,65 @@ function messageEffectAdvisory(handler: SignatureDeclaration, checker: CheckerAd
     return input !== undefined && isReadOnlyValue(input);
   }
 
+  // No assignment, update or call beyond pure built-ins; an updater callback passed to a setter must be pure too.
+  function isPure(node: Node): boolean {
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    )
+      return false;
+    if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)
+    )
+      return false;
+    if (ts.isDeleteExpression(node) || ts.isAwaitExpression(node) || ts.isTaggedTemplateExpression(node)) return false;
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      const callee = ts.skipOuterExpressions(node.expression);
+      const method = member(callee);
+      const pure = method
+        ? pureMethods.has(method.name)
+        : ts.isIdentifier(callee) && pureGlobals.has(callee.text) && defaultGlobal(callee, callee.text, checker);
+      if (!pure) return false;
+    }
+    return !ts.forEachChild(node, (child) => (isPure(child) ? undefined : true));
+  }
+
+  function readsData(node: Node): boolean {
+    if (ts.isExpression(node) && isMessageData(node)) return true;
+    return Boolean(ts.forEachChild(node, (child) => (readsData(child) ? true : undefined)));
+  }
+
+  // A state setter for layout or loading state, or a scroll or focus call that takes no message data. A setter
+  // that collects messages grows without bound, so it is not a widget effect.
+  function widgetCall(call: Expression): boolean {
+    if (!ts.isCallExpression(call) || !call.arguments.every(isPure)) return false;
+    const callee = ts.skipOuterExpressions(call.expression);
+    if (ts.isIdentifier(callee) && stateSetter.test(callee.text)) return layoutState.test(callee.text);
+    const method = member(callee);
+    return method !== undefined && viewportMethods.has(method.name) && !readsData(call);
+  }
+
+  function isStyleDimension(node: Expression): boolean {
+    const dimension = member(node);
+    return !!dimension && styleDimensions.has(dimension.name) && member(dimension.receiver)?.name === 'style';
+  }
+
   function recordDeclaration(node: Node): boolean {
     if (!ts.isVariableDeclaration(node) || !node.initializer) return false;
     if (ts.isObjectBindingPattern(node.name))
       return isEvent(node.initializer) && recordDataBinding(node.name, checker, dataBindings);
-    if (!ts.isIdentifier(node.name) || !isBoundedSize(node.initializer)) return false;
+    if (!ts.isIdentifier(node.name)) return false;
     const symbol = checker.getSymbolAtLocation(node.name);
     if (!symbol) return false;
-    pixelBindings.add(symbol);
+    if (isBoundedSize(node.initializer)) {
+      pixelBindings.add(symbol);
+      return true;
+    }
+    if (!isPure(node.initializer)) return false;
+    // A value computed from the message is message data for every later check.
+    if (readsData(node.initializer)) dataBindings.add(symbol);
     return true;
   }
 
@@ -160,23 +232,25 @@ function messageEffectAdvisory(handler: SignatureDeclaration, checker: CheckerAd
     if (ts.isCallExpression(expression)) {
       const method = member(expression.expression);
       if (
-        !method ||
-        !diagnosticMethods.has(method.name) ||
-        !defaultGlobal(method.receiver, 'console', checker) ||
-        !expression.arguments.every(isReadOnlyValue)
-      )
-        return false;
-      logs = true;
+        method &&
+        diagnosticMethods.has(method.name) &&
+        defaultGlobal(method.receiver, 'console', checker) &&
+        expression.arguments.every(isReadOnlyValue)
+      ) {
+        logs = true;
+        return true;
+      }
+      if (!widgetCall(expression)) return false;
+      widget = true;
       return true;
     }
-    if (
-      !ts.isBinaryExpression(expression) ||
-      expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
-      !iframeDimension(expression.left, checker) ||
-      !isBoundedSize(expression.right)
-    )
-      return false;
-    resizes = true;
+    if (!ts.isBinaryExpression(expression) || expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return false;
+    if (iframeDimension(expression.left, checker) && isBoundedSize(expression.right)) {
+      resizes = true;
+      return true;
+    }
+    if (!isStyleDimension(expression.left) || !isPure(expression.right)) return false;
+    widget = true;
     return true;
   }
 
@@ -200,6 +274,8 @@ function messageEffectAdvisory(handler: SignatureDeclaration, checker: CheckerAd
   }
 
   if (!advisoryNode(body)) return;
+  if (widget)
+    return 'This listener only updates widget layout, scroll position or loading state, which reach no privileged action, navigation or HTML sink.';
   if (resizes && logs) return 'This listener only updates a bounded layout dimension and records diagnostic output.';
   if (resizes) return 'This listener only updates a bounded layout dimension.';
   if (logs) return 'This listener only records diagnostic output.';

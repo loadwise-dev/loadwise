@@ -5,10 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // ReferencePlan is the TS `ReferencePlan` interface.
@@ -37,16 +38,15 @@ func PlanReferences(fileSystem vfs.FS, referencePaths []string) ReferencePlan {
 }
 
 // UnpreparedReferencesNote is one note per config, naming each command that generates its missing references.
-func UnpreparedReferencesNote(config string, unprepared []string, checksFolder bool) string {
-	// path.resolve prints the platform's separators, as filepath does.
-	resolvedConfig, err := filepath.Abs(config)
-	if err != nil {
-		resolvedConfig = filepath.Clean(config)
+func UnpreparedReferencesNote(currentDirectory string, config string, unprepared []string, checksFolder bool) string {
+	resolve := func(name string) string {
+		return filepath.FromSlash(tspath.ResolvePath(system.NormalizeSlashes(currentDirectory), system.NormalizeSlashes(name)))
 	}
+	resolvedConfig := resolve(config)
 	folder := filepath.Dir(resolvedConfig)
 	names := make([]string, 0, len(unprepared))
 	for _, reference := range unprepared {
-		names = append(names, system.NormalizeSlashes(system.RelativePosix(folder, reference)))
+		names = append(names, system.RelativePosix(folder, resolve(reference)))
 	}
 	hintSet := jskit.NewSet[string]()
 	for _, reference := range unprepared {

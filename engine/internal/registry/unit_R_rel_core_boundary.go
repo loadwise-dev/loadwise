@@ -2,4 +2,4 @@
 
 package registry
 
-import _ "github.com/microsoft/typescript-go/loadwise/internal/rules/rel/coreboundary"
+import _ "github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreboundary"

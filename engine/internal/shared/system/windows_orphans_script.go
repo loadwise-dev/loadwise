@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // The PowerShell that finds and stops what a killed process left running (Windows only), and the Git-root rule it enforces.

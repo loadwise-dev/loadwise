@@ -2,14 +2,40 @@ package parallel
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/protocol"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func text(value string) *string { return &value }
+
+type sourceSizeFS struct {
+	vfs.FS
+	scan *rule.Scan
+}
+
+func (files sourceSizeFS) LoadwiseScan() *rule.Scan { return files.scan }
+
+func TestSourceBytesResolvesFromScanDirectory(t *testing.T) {
+	const input = "/app/file.ts"
+	const source = "draft"
+	files := sourceSizeFS{
+		FS:   vfstest.FromMap(map[string]string{input: source}, true),
+		scan: &rule.Scan{CurrentDirectory: "/app"},
+	}
+	preRead := map[string]*string{filepath.FromSlash(input): text("🌊")}
+	if got := sourceBytes(files, "file.ts", preRead); got != 2 {
+		t.Errorf("pre-read UTF-16 length = %d", got)
+	}
+	if got := sourceBytes(files, "file.ts", nil); got != len(source) {
+		t.Errorf("disk bytes = %d", got)
+	}
+}
 
 func TestParseConcurrency(test *testing.T) {
 	cases := []struct {

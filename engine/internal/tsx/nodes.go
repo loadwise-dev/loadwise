@@ -1,7 +1,7 @@
 package tsx
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // ForEachChild is ts.forEachChild(node, visit) for a visitor that never stops the walk. typescript-go adds JSDoc
@@ -18,8 +18,13 @@ func ForEachChild(node *ast.Node, visit func(child *ast.Node)) {
 // whether the walk was stopped.
 func ForEachChildUntil(node *ast.Node, visit func(child *ast.Node) bool) bool {
 	return node.ForEachChild(func(child *ast.Node) bool {
+		// The synthesized cast itself is not flagged (only its cloned type is), so it is recognised before the flag
+		// test; otherwise walks would visit an `as`/`satisfies` node TypeScript does not have.
+		if IsReparsedCast(child) {
+			return ForEachChildUntil(child, visit)
+		}
 		if IsReparsed(child) {
-			return IsReparsedCast(child) && ForEachChildUntil(child, visit)
+			return false
 		}
 		return visit(child)
 	})

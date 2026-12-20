@@ -1,6 +1,6 @@
 package model
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // The types below are the element model of lib/accessibility/markup.ts, hoisted here because the performance
 // front-end rules read it as well as the accessibility rules. The template package declares its own copies until it
@@ -117,4 +117,18 @@ type MarkupDocument struct {
 	// Text is the text for content checks. Escaped Angular literals are decoded here, while positions refer to the
 	// original source file.
 	Text string
+}
+
+// FormContext is the form and label facts of one document (lib/accessibility/form-context.ts).
+type FormContext struct {
+	// FormsByID maps a static form id to its element, or to nil when the id is repeated (the TS `undefined`).
+	FormsByID *jskit.Map[string, *MarkupElement]
+	// Ancestors are the enclosing elements, outermost first.
+	Ancestors []*MarkupElement
+	// LabelledIds are the static ids that a label's `for` points at.
+	LabelledIds *jskit.Set[string]
+	// HasDynamicLabelFor: a label with a computed `for` may point at any control.
+	HasDynamicLabelFor bool
+	// HasOpaqueLabels: an opaque subtree may render a label with an out-of-line target.
+	HasOpaqueLabels bool
 }

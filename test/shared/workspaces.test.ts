@@ -337,6 +337,64 @@ test('package JS fallbacks and a whole-workspace reliability sweep share one Git
   assert.equal(listings.length, 1);
 });
 
+test('Go performance and accessibility share the workspace listing only for a whole-workspace fallback', async (context) => {
+  const { analyzeSources, performanceAnalyzers, accessibilityAnalyzer } =
+    await import('../../lib/performance/projects.js');
+  const { describePolicy } = await import('../../lib/performance/parallel/worker-policy.js');
+  const root = monorepo(context, {
+    ...packageFiles('first', 'first'),
+    ...packageFiles('second', 'second'),
+    'first/one.js': quietSource,
+    'second/two.js': quietSource,
+    'second/.gitignore': 'ignored.js\n',
+    'second/ignored.js': quietSource,
+    'unselected/other.js': quietSource,
+  });
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+  const folders = ['first', 'second'].map((name) => path.join(root, name));
+  const project = folders.map((folder) => path.join(folder, 'tsconfig.json'));
+  const spawn = context.mock.method(childProcess, 'spawnSync');
+  syncBuiltinESMExports();
+  context.after(() => {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  for (const name of ['LOADWISE_ENGINE', 'LOADWISE_CONCURRENCY']) {
+    const previous = process.env[name];
+    context.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+  process.env.LOADWISE_CONCURRENCY = 'auto';
+  function listings(analyzers: typeof performanceAnalyzers, standaloneScope?: string[]) {
+    spawn.mock.resetCalls();
+    const candidates: string[] = [];
+    analyzeSources({
+      project,
+      files: [],
+      standaloneScope,
+      analyzers,
+      policy: describePolicy({}, { settingsDirectory: root }),
+      // Observe the fallback candidates without submitting any programs to the engine.
+      onlyFiles(file) {
+        if (file.endsWith('.js')) candidates.push(path.basename(file));
+        return false;
+      },
+    });
+    assert.deepEqual(candidates, ['one.js', 'two.js']);
+    return spawn.mock.calls.flatMap(({ arguments: [command, args] }) => gitListingDirectory(command, args) ?? []);
+  }
+  process.env.LOADWISE_ENGINE = 'go';
+  assert.deepEqual(listings(performanceAnalyzers, [root]), [root]);
+  assert.deepEqual(listings([accessibilityAnalyzer], [root]), [root]);
+  assert.deepEqual(listings(performanceAnalyzers, folders), folders);
+  assert.deepEqual(listings([accessibilityAnalyzer], [folders[0]]), folders);
+  assert.deepEqual(listings(performanceAnalyzers), folders);
+  delete process.env.LOADWISE_ENGINE;
+  assert.deepEqual(listings(performanceAnalyzers, [root]), folders);
+});
+
 test('configless workspace discovery lists each package once and sees new files on the next call', (context) => {
   const packageNames = ['one', 'two', 'three'];
   const root = monorepo(context, {

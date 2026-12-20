@@ -2,30 +2,66 @@
 package secexposure
 
 import (
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"weak"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const constantDepthLimit = 3
 
 // FileMentions is fileMentions: a cheap per-file gate, most files never mention the library, so their calls need no
-// resolution. The TS memoises the answer per source file; the answer is a pure function of the text, so Go recomputes
-// it (the signature carries no context for a rule.Key).
+// resolution. The TS memoises the answer per source file; rules ask once per call node, so Go memoises each fragment
+// per file too (the signature carries no context for a rule.Key).
 func FileMentions(sourceFile *ast.SourceFile, fragments []string) bool {
-	text := sourceFile.Text()
+	mentions := mentionsOf(sourceFile)
 	return slices.ContainsFunc(fragments, func(fragment string) bool {
-		return strings.Contains(text, fragment)
+		return mentions.contains(sourceFile, fragment)
 	})
+}
+
+// fileMentions holds one file's answers. Programs share parsed files and run on different goroutines, hence the lock.
+type fileMentions struct {
+	lock      sync.Mutex
+	fragments map[string]bool
+}
+
+func (m *fileMentions) contains(sourceFile *ast.SourceFile, fragment string) bool {
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	found, known := m.fragments[fragment]
+	if !known {
+		found = strings.Contains(sourceFile.Text(), fragment)
+		m.fragments[fragment] = found
+	}
+	return found
+}
+
+// mentionsByFile is keyed weakly and each entry is deleted once its file is collected, so the table holds only the
+// files still alive in the scan. A weak key never equals the key of a later file at the same address.
+var mentionsByFile sync.Map // weak.Pointer[ast.SourceFile] -> *fileMentions
+
+func mentionsOf(sourceFile *ast.SourceFile) *fileMentions {
+	key := weak.Make(sourceFile)
+	if known, ok := mentionsByFile.Load(key); ok {
+		return known.(*fileMentions)
+	}
+	stored, loaded := mentionsByFile.LoadOrStore(key, &fileMentions{fragments: map[string]bool{}})
+	if !loaded {
+		runtime.AddCleanup(sourceFile, func(key weak.Pointer[ast.SourceFile]) { mentionsByFile.Delete(key) }, key)
+	}
+	return stored.(*fileMentions)
 }
 
 // Keyed by file context: the typed and untyped passes over one tree must not share answers (the TS keys by checker).
@@ -240,18 +276,51 @@ func HasSpread(objectLiteral *ast.Node) bool {
 	return slices.ContainsFunc(objectLiteral.Properties(), ast.IsSpreadAssignment)
 }
 
-var nameWordSeparators = jsre.MustCompile(`[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])`, "")
-
-// NameWords is nameWords: `userPassword` -> ['user', 'password']; `JWT_SECRET` -> ['jwt', 'secret']; `OTPCode` ->
-// ['otp', 'code'].
+// NameWords is nameWords, `name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)` without the
+// empty words, in lower case: `userPassword` -> ['user', 'password']; `JWT_SECRET` -> ['jwt', 'secret']; `OTPCode`
+// -> ['otp', 'code']. A word is a run of ASCII letters and digits, cut before an upper-case letter that follows a
+// lower-case letter or digit, and before the last capital of a capital run that a lower-case letter follows.
 func NameWords(name string) []string {
 	words := []string{}
-	for _, word := range nameWordSeparators.Split(name) {
-		if word != "" {
-			words = append(words, jskit.ToLowerCase(word))
+	start := -1
+	for index := 0; index <= len(name); index++ {
+		if index == len(name) || !isASCIIAlphanumeric(name[index]) {
+			if start >= 0 {
+				words = append(words, lowerASCIIWord(name[start:index]))
+				start = -1
+			}
+			continue
+		}
+		if start >= 0 && isASCIIUpper(name[index]) {
+			previous := name[index-1]
+			lowerNext := index+1 < len(name) && name[index+1] >= 'a' && name[index+1] <= 'z'
+			if previous >= 'a' && previous <= 'z' || previous >= '0' && previous <= '9' || isASCIIUpper(previous) && lowerNext {
+				words = append(words, lowerASCIIWord(name[start:index]))
+				start = index
+			}
+		}
+		if start < 0 {
+			start = index
 		}
 	}
 	return words
+}
+
+func isASCIIUpper(character byte) bool {
+	return character >= 'A' && character <= 'Z'
+}
+
+func isASCIIAlphanumeric(character byte) bool {
+	return isASCIIUpper(character) || character >= 'a' && character <= 'z' || character >= '0' && character <= '9'
+}
+
+func lowerASCIIWord(word string) string {
+	for index := 0; index < len(word); index++ {
+		if isASCIIUpper(word[index]) {
+			return strings.ToLower(word)
+		}
+	}
+	return word
 }
 
 // FunctionName is functionName: the name a function is declared or assigned under: `generateToken`,

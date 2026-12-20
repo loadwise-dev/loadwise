@@ -6,21 +6,21 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/callsyntax"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collectionanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/reportcontextunit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const membershipRuleID = "array-repeated-membership"
@@ -642,25 +642,27 @@ func findReviewReason(call model.MethodCall, owner model.RepeatOwner, projection
 	if isSelectionFromLookupList(context, receiver, collections.IterationInput(owner)) {
 		return selectionReason
 	}
-	if ormprisma.CollectionProvenance(receiver, context).Size == collectionanalysis.CollectionSizeBounded {
-		return collectionanalysis.BOUNDED_COLLECTION_REASON
-	}
-	// A handful of searches over any list is linear work, however large the list is.
-	reason, _ := ormprisma.BoundedDomainReason(ormprisma.LoopDomainLoopDomain(call, context))
-	return reason
+	return ""
 }
 
-// Items times rows only grows when both sides do: the loop walks database rows or request input
-// and the searched list is itself large.
-func confirmedFindDetails(call model.MethodCall, context *rule.Context) *rule.Object {
-	details := ormprisma.ConfirmedSourceDetails(ormprisma.LoopDomainLoopDomain(call, context))
-	if details == nil {
-		return nil
+// Review and confirmation share both traces. A contextual reason only needs the
+// receiver traced when a database or request loop could supply confirmation.
+func findCollectionEvidence(reason string, domain ormprisma.LoopDomain, receiverSize func() collectionanalysis.CollectionSize) (string, *rule.Object) {
+	details := ormprisma.ConfirmedSourceDetails(domain)
+	if reason != "" && details == nil {
+		return reason, nil
 	}
-	if ormprisma.CollectionProvenance(tsx.Unreparse(call.Expression().Expression()), context).Size == collectionanalysis.CollectionSizeLarge {
-		return details.Extra
+	size := receiverSize()
+	if reason == "" {
+		if size == collectionanalysis.CollectionSizeBounded {
+			return collectionanalysis.BOUNDED_COLLECTION_REASON, nil
+		}
+		reason, _ = ormprisma.BoundedDomainReason(domain)
 	}
-	return nil
+	if details != nil && size == collectionanalysis.CollectionSizeLarge {
+		return reason, details.Extra
+	}
+	return reason, nil
 }
 
 func CheckFind(call model.MethodCall, context *rule.Context) {
@@ -701,9 +703,13 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	if method == "find" {
 		details = findDetails(call, projections, context)
 	}
-	reviewReason := findReviewReason(call, owner, projections, context)
+	contextReason := findReviewReason(call, owner, projections, context)
+	domain := ormprisma.LoopDomainLoopDomain(call, context)
+	reviewReason, confirmed := findCollectionEvidence(contextReason, domain, func() collectionanalysis.CollectionSize {
+		return ormprisma.CollectionProvenance(tsx.Unreparse(call.Expression().Expression()), context).Size
+	})
 	// Evidence alone decides confirmation; settings withdraw it when a contextual reason survives.
-	if confirmed := confirmedFindDetails(call, context); confirmed != nil {
+	if confirmed != nil {
 		details = rule.NewObject().Assign(details).Assign(confirmed)
 	}
 	context.Report(call.Expression().Name(), "array-repeated-find", fmt.Sprintf("Each item can rescan the lookup array with %s(), so cost grows with items times rows. Build `const byKey = new Map()` once (first match wins) and call `byKey.get(key)`; keep the original key-equality semantics.", method), reviewReason, details)

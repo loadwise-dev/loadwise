@@ -14,7 +14,7 @@ Specialist commands
 Run loadwise perf <command> --help for specialist command options.
 
 Source scan options
-  -p <project>  --workspace <name|path>  --engine <auto|native|js>  --concurrency <n|auto|off>
+  -p <project>  --workspace <name|path>  --engine <auto|native|js|go>  --concurrency <n|auto|off>
   --loadwise-config <file>  --policy <file>  --schema snapshot.json
   --staged | --changed-since <git-ref>  --ignore <rule-id>
   --json | --format <text|json|sarif|github>  --all-findings  (older name: --include-contextual)
@@ -37,6 +37,7 @@ agent init --hook installs one git pre-commit hook that runs \`loadwise check --
 Source checks count lower-confidence findings without listing them. --all-findings (alias --include-contextual) lists them after the default findings, with their review reasons.
 Source checks use TypeScript 6 with --engine auto (the default) or --engine js.
 --engine native requires TypeScript 7 (--native is an alias).
+--engine go supports one-shot checks. Set LOADWISE_ENGINE_BINARY to use a custom Go binary.
 --fail-on contract exits 1 only for contract rules; performance has none of its own.
 --min-impact reports only findings at that impact level or above; the rest do not count toward the exit code.
 --format sarif and github print the findings for GitHub code scanning and workflow annotations; --json is --format json.

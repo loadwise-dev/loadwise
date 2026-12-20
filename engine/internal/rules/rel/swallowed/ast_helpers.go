@@ -1,6 +1,6 @@
 package swallowed
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // TODO(shared): mirrors lib/shared/analysis/ast-helpers.ts; move to its helper unit.
 

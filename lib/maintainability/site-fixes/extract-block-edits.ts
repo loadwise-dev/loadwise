@@ -73,12 +73,14 @@ function helperSignatureOf({
 }: SignatureInput): HelperSignature | undefined {
   const { container, method } = placement;
   const { returned, built, variables } = flow;
+  const step = indentationStep(statement, sourceFile);
+  if (!step) return;
+  const name = built ? builderName(built.variable, sourceFile) : helperName(statement, sourceFile);
+  if (!name) return;
   const parameters = typeScript
     ? typedParameters(variables, returned, checker, container.parent)
     : variables.map((variable) => variable.symbol.name);
-  const step = indentationStep(statement, sourceFile);
-  const name = built ? builderName(built.variable, sourceFile) : helperName(statement, sourceFile);
-  if (!parameters || !step || !name) return;
+  if (!parameters) return;
   if (method && ts.isClassLike(container.parent) && memberNameTaken(container.parent, name, checker)) return;
   return { name, parameters, step };
 }
@@ -96,6 +98,8 @@ export function extractionPlan(
   const placement = placementOf(statement, receiver === 'this');
   if (!placement) return;
   const { container } = placement;
+  const text = sourceFile.text;
+  if (!blank(text.slice(container.end, lineEnd(text, container.end)))) return;
   const checker = originalProgram(sourceFile).getTypeChecker();
   const flow = dataFlowOf(statement, container, checker);
   if (!flow) return;
@@ -104,8 +108,6 @@ export function extractionPlan(
   const plan = { statement, fn, sourceFile, placement, flow, typeScript };
   const signature = helperSignatureOf({ ...plan, checker });
   if (!signature) return;
-  const text = sourceFile.text;
-  if (!blank(text.slice(container.end, lineEnd(text, container.end)))) return;
   return { ...plan, signature };
 }
 

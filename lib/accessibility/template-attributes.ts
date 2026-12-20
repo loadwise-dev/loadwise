@@ -14,6 +14,7 @@ type NormalizedAttribute =
       name: string;
       value: MarkupAttributeValue;
       nonActivating?: true;
+      capturePhase?: true;
       preventsDefault?: true;
       twoWayBinding?: true;
     }
@@ -144,6 +145,21 @@ function vuePreventsFirst(modifiers: readonly string[]): boolean {
   );
 }
 
+function vueCapturePhase(
+  event: string,
+  modifiers: readonly string[],
+  normalized: NormalizedAttribute,
+): NormalizedAttribute {
+  if (
+    event === 'click' &&
+    modifiers.includes('capture') &&
+    normalized.kind === 'attribute' &&
+    normalized.name === 'onclick'
+  )
+    return { ...normalized, capturePhase: true };
+  return normalized;
+}
+
 function vueEventAttribute(eventName: string, rawValue: string | undefined): NormalizedAttribute {
   const [event, ...modifiers] = eventName.split('.');
   if (event === 'click' && !modifiers.length && rawValue) {
@@ -152,16 +168,20 @@ function vueEventAttribute(eventName: string, rawValue: string | undefined): Nor
   }
   const preventsDefault = vuePreventsFirst(modifiers);
   if (event === 'click' && !rawValue?.trim() && modifiers.includes('stop') && !preventsDefault)
-    return nonActivatingClick;
-  return event.startsWith('[')
-    ? ignored
-    : eventAttribute(
-        event,
-        rawValue,
-        true,
-        preventsDefault,
-        modifiers.every((modifier) => vueNonGuardModifiers.has(modifier)),
-      );
+    return vueCapturePhase(event, modifiers, nonActivatingClick);
+  return vueCapturePhase(
+    event,
+    modifiers,
+    event.startsWith('[')
+      ? ignored
+      : eventAttribute(
+          event,
+          rawValue,
+          true,
+          preventsDefault,
+          modifiers.every((modifier) => vueNonGuardModifiers.has(modifier)),
+        ),
+  );
 }
 
 function vueAttribute(

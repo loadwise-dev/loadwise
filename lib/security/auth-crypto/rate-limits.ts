@@ -46,6 +46,10 @@ const credentialPath =
 // A Nest handler on a compound `...-token` segment (`queue-token`) is a credential exchange only
 // when it takes input; `/token` and `/auth/token` always are.
 const standaloneTokenPath = /(?<![a-z-])token(?![a-z])/i;
+const tokenExchangeReason =
+  'This route exchanges a token, code or secret the application issued rather than accepting a password or a short code; confirm the credential it takes is single-use or high-entropy.';
+// A token route that takes a password (an OAuth password grant) can still be brute forced.
+const passwordInput = /pass(?:word|wd|phrase)/i;
 const registrationMethods = new Set(['post', 'put', 'all']);
 const nestMethodDecorators = new Set(['Post', 'Put', 'All']);
 // Receivers that send requests rather than register routes.
@@ -205,13 +209,23 @@ function checkRoute(call: CallExpression, context: SecurityRuleContext) {
     binding,
     'is registered before the credential handler. Verify that it limits attempts for this route.',
   );
+  const routeHandlers = method ? [...handlers, method] : handlers;
   reportUnlimited(call, context, {
     receiver: receiverDeclaration(registration.receiver, context.checker),
     routePath: registration.path,
     routeMessage,
     frameworkRoute: adonisRoute,
-    handlers: method ? [...handlers, method] : handlers,
+    pathReason: tokenExchangeReasonFor(registration.path, routeHandlers),
+    handlers: routeHandlers,
   });
+}
+
+// Passwords, logins, reset requests and short codes can be guessed; a token route that takes none of them
+// exchanges a credential the application issued.
+function tokenExchangeReasonFor(routePath: string, handlers: readonly Node[]): string | undefined {
+  if (!credentialPath.test(routePath) || directAuthPath.test(routePath)) return undefined;
+  if (handlers.some((handler) => passwordInput.test(handler.getText()))) return undefined;
+  return tokenExchangeReason;
 }
 
 // Silent when the route's own app or router applies a limiter. A limiter applied in another file
@@ -351,7 +365,7 @@ function checkNestRoute(call: CallExpression, context: SecurityRuleContext) {
       'This endpoint requires authenticated permissions rather than accepting unauthenticated credentials.',
     );
   }
-  reportUnlimited(call, context, { handlers: [method] });
+  reportUnlimited(call, context, { handlers: [method], pathReason: tokenExchangeReasonFor(fullPath, [method]) });
 }
 
 // The file's path relative to its project, with forward slashes.
@@ -391,4 +405,5 @@ export {
   reportUnlimited,
   scopedPath,
   standaloneTokenPath,
+  tokenExchangeReasonFor,
 };

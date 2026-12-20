@@ -3,20 +3,20 @@ package requestnode
 
 import (
 	stdcontext "context"
+	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -50,7 +50,7 @@ type hotPathState struct {
 	pathRanks          map[*ast.SourceFile]model.HotPath
 	nodeRanks          map[*ast.Node]model.HotPath
 	callSitesByFile    map[*ast.SourceFile]map[string][]*ast.Node
-	callerIndexes      map[string][]*ast.SourceFile
+	callerIndexes      map[string]callerFileGroup
 	callers            map[*ast.Node]callerSearch
 	crossConfigCallers map[*ast.Node]callerSearch
 }
@@ -207,19 +207,44 @@ func nearestNamedFunction(node *ast.Node) *ast.Node {
 	return nil
 }
 
-// Files whose text calls a name, built the first time a finding needs it.
-func (state *hotPathState) callerIndex(context *rule.Context) map[string][]*ast.SourceFile {
-	if state.callerIndexes != nil {
-		return state.callerIndexes
+type callerFileGroup struct {
+	sources       []*ast.SourceFile
+	testsExcluded bool
+}
+
+func indexCallerFiles(context *rule.Context) map[string]callerFileGroup {
+	if context.Program == nil || context.Program.TS == nil {
+		return nil
 	}
-	filesByName := map[string][]*ast.SourceFile{}
-	for _, source := range ProjectSources(context) {
-		for _, name := range sharedmisc.CallerNames(source.FileName(), source.Text()).Values() {
-			filesByName[name] = append(filesByName[name], source)
+	filesByName := map[string]callerFileGroup{}
+	for _, source := range context.Program.TS.SourceFiles() {
+		if !isProjectSourceCandidate(source) {
+			continue
+		}
+		for _, name := range projectCallerNames(context, source).Values() {
+			group := filesByName[name]
+			group.sources = append(group.sources, source)
+			filesByName[name] = group
 		}
 	}
-	state.callerIndexes = filesByName
 	return filesByName
+}
+
+// Test classification probes workspace paths. Only probe matching files, before counting them against the cap.
+func (state *hotPathState) callerFiles(context *rule.Context, name string) []*ast.SourceFile {
+	if state.callerIndexes == nil {
+		state.callerIndexes = indexCallerFiles(context)
+	}
+	group, found := state.callerIndexes[name]
+	if !found || group.testsExcluded {
+		return group.sources
+	}
+	group.sources = slices.DeleteFunc(group.sources, func(source *ast.SourceFile) bool {
+		return IsTestSource(context.FS(), source.FileName())
+	})
+	group.testsExcluded = true
+	state.callerIndexes[name] = group
+	return group.sources
 }
 
 // calleeNameNode is calleeNameNode of hot-path-graph.ts: the identifier or member name a call names, or nil.
@@ -498,7 +523,7 @@ func (state *hotPathState) searchCallers(context *rule.Context, functionNode *as
 	if !hasName {
 		return callerSearch{}
 	}
-	files := state.callerIndex(context)[name]
+	files := state.callerFiles(context, name)
 	var byEntry []siblingMatch
 	if crossConfig {
 		byEntry = siblingMatchesForName(context, declaration, name)

@@ -5,11 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // An index with its key columns in lower case.
@@ -361,7 +361,7 @@ func narrowedNote(info *perfmisc.TableInfo, column string) string {
 
 func ReportOrder(site *model.QuerySite, gap *OrderGap, context *rule.Context) {
 	info, columns, node, replaced := gap.Info, gap.Columns, gap.Node, gap.Replaced
-	fix := perfmisc.IndexFix(info, columns, site.Orm)
+	fix := perfmisc.IndexFixIn(context.Scan.CurrentDirectory, info, columns, site.Orm)
 	cleanup := ""
 	if replaced != nil {
 		cleanup = " Then drop " + perfmisc.IndexLabel(*replaced) + ", which the new index makes redundant."
@@ -376,6 +376,6 @@ func ReportOrder(site *model.QuerySite, gap *OrderGap, context *rule.Context) {
 		contextualReason = narrowed
 	}
 	details := rule.NewObject().Set("suggestion", fix.Suggestion)
-	setRelated(details, info.Table)
+	setRelated(context.Scan.CurrentDirectory, details, info.Table)
 	context.Report(node, "index-missing-order", message, contextualReason, details)
 }

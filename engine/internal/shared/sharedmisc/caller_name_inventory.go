@@ -4,25 +4,12 @@ package sharedmisc
 import (
 	"unicode/utf8"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// WithCallNameInventory runs `scan` with a fresh per-file inventory of call names. The inventory only shares text
-// matches between programs; the names depend on the text alone, so the scan runs without one.
-// TODO(F-scan-program): the TypeScript keeps a module-level map for the duration of `scan`; programs run on parallel
-// goroutines here, so a package-level map would be a data race. A scan-level memo needs a context.
+// WithCallNameInventory mirrors the TypeScript wrapper. The Go caller graph keeps its inventory on the scan.
 func WithCallNameInventory[Result any](scan func() Result) Result {
 	return scan()
-}
-
-// CallerNames is a text scan, so a sibling file can be matched without parsing it. `fileName` and `text` are the two
-// members the TS picks from a SourceFile.
-func CallerNames(fileName string, text string) *jskit.Set[string] {
-	names := jskit.NewSet[string]()
-	for _, name := range callNames(text) {
-		names.Add(name)
-	}
-	return names
 }
 
 // isIdentifierCharacter is `[\w$]`.
@@ -56,11 +43,11 @@ func followsCallSyntax(text string, offset int) bool {
 	return offset < len(text) && (text[offset] == '(' || text[offset] == '<')
 }
 
-// callNames lists, in match order, every `name(`, `name<T>(` and `name?.(` of the text, with repeats. RE2 has no
+// CallerNames collects distinct names in source order without parsing the file. RE2 has no
 // lookbehind or lookahead, so the pattern `(?<![\w$])\d*([A-Za-z_$][\w$]*)(?=\s*(?:\?\.\s*)?[(<])` is scanned by hand:
 // a match starts once per word, keeping any leading digits outside the captured name.
-func callNames(text string) []string {
-	var names []string
+func CallerNames(fileName string, text string) *jskit.Set[string] {
+	names := jskit.NewSet[string]()
 	for start := 0; start < len(text); {
 		if start > 0 && isIdentifierCharacter(text[start-1]) {
 			start++
@@ -78,11 +65,10 @@ func callNames(text string) []string {
 		for nameEnd < len(text) && isIdentifierCharacter(text[nameEnd]) {
 			nameEnd++
 		}
-		if !followsCallSyntax(text, nameEnd) {
-			start++
-			continue
+		if followsCallSyntax(text, nameEnd) {
+			names.Add(text[nameStart:nameEnd])
 		}
-		names = append(names, text[nameStart:nameEnd])
+		// Even a rejected word cannot contain another start after an identifier character.
 		start = nameEnd
 	}
 	return names

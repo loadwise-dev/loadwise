@@ -4,11 +4,11 @@
 package secexposureunit
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/filesinjection"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/injectionmysql"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/injectionrequestforgery"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/scopedrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesinjection"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionmysql"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/scopedrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // injectionModule is `import * as injection` of analyze.ts: the `checks` table of injection/index.ts.

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/a11y/coreautofocus"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/a11y/corerules"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
 // ownedRules are the rules whose functions live in this package. The .expected files are the output of
@@ -38,8 +38,7 @@ func describe(finding *rule.Finding) string {
 	}
 	related := []string{}
 	if value, found := finding.Get("related"); found {
-		for _, item := range value.([]any) {
-			object := item.(*rule.Object)
+		for _, object := range value.([]*rule.Object) {
 			line, _ := object.Get("line")
 			column, _ := object.Get("column")
 			related = append(related, fmt.Sprintf("[%d,%d]", line, column))
@@ -72,5 +71,71 @@ func TestMarkupRulesMatchNode(t *testing.T) {
 		if got := strings.Join(actual, "\n"); got != want {
 			t.Errorf("%s differs from node.\ngot:\n%s\nwant:\n%s", name, got, want)
 		}
+	}
+}
+
+func TestVueCaptureClickWrappersStayContextual(t *testing.T) {
+	vueClickable := func(markup string) []*rule.Finding {
+		document := template.TemplateDocument("Panel.vue", markup, template.DialectVue, nil)
+		findings := []*rule.Finding{}
+		for _, finding := range corerules.CheckMarkup(document) {
+			if finding.RuleID() == "a11y-clickable-non-interactive" {
+				findings = append(findings, finding)
+			}
+		}
+		return findings
+	}
+	for _, markup := range []string{
+		`<div @click.capture="track"><a href="/x">x</a></div>`,
+		`<div v-on:click.capture="track"><a href="/x">x</a></div>`,
+	} {
+		findings := vueClickable(markup)
+		if len(findings) != 1 {
+			t.Fatalf("%s: findings %d", markup, len(findings))
+		}
+		reason, _ := findings[0].Get("contextualReason")
+		if reason == nil || !strings.Contains(fmt.Sprint(reason), "capture phase") {
+			t.Errorf("%s: contextualReason = %v", markup, reason)
+		}
+	}
+	bubbling := vueClickable(`<div @click="track"><a href="/x">x</a></div>`)
+	if len(bubbling) != 1 {
+		t.Fatalf("bubbling findings %d", len(bubbling))
+	}
+	if reason, found := bubbling[0].Get("contextualReason"); found && reason != nil && fmt.Sprint(reason) != "" {
+		t.Errorf("bubbling contextualReason = %v", reason)
+	}
+	mixed := vueClickable(`<div @click.capture="track" @click="open"><a href="/x">x</a></div>`)
+	if len(mixed) != 1 {
+		t.Fatalf("mixed findings %d", len(mixed))
+	}
+	if reason, found := mixed[0].Get("contextualReason"); found && reason != nil && fmt.Sprint(reason) != "" {
+		t.Errorf("mixed contextualReason = %v", reason)
+	}
+	custom := vueClickable(`<div role="button" tabindex="0" @click.capture="open">Open</div>`)
+	if len(custom) != 1 {
+		t.Fatalf("custom findings %d", len(custom))
+	}
+	if reason, found := custom[0].Get("contextualReason"); found && reason != nil && fmt.Sprint(reason) != "" {
+		t.Errorf("custom contextualReason = %v", reason)
+	}
+	if !strings.Contains(custom[0].String("message"), "custom button") {
+		t.Errorf("custom message = %q", custom[0].String("message"))
+	}
+	missingType := func(markup string) int {
+		document := template.TemplateDocument("Rows.vue", markup, template.DialectVue, nil)
+		count := 0
+		for _, finding := range corerules.CheckMarkup(document) {
+			if finding.RuleID() == "a11y-button-missing-type" {
+				count++
+			}
+		}
+		return count
+	}
+	if missingType(`<form><button @click.ctrl.capture.prevent="addRow">Add</button></form>`) != 1 {
+		t.Error("a guard before .prevent must still leave form submission")
+	}
+	if missingType(`<form><button @click.capture.prevent="addRow">Add</button></form>`) != 0 {
+		t.Error(".capture.prevent must still cancel the default action")
 	}
 }

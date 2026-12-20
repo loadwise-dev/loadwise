@@ -6,9 +6,10 @@ package model
 // UnionToIntersection is a TypeScript type-level helper with no Go counterpart.
 type UnionToIntersection = any
 
-// PgStatementNode is a parsed statement node: one optional member per statement kind (`{ SelectStmt: ... }`), as the
-// parser's JSON object.
-type PgStatementNode = map[string]any // TODO(H-perf-sql): replace with the parser's node type when the SQL parser is ported
+// PgStatementNode is a parsed statement node: one optional member per statement kind (`{ SelectStmt: ... }`), as
+// JSON.parse gives libpg-query's output (objects map[string]any, arrays []any, numbers float64). Every reader looks
+// members up by name, so the Go map's lack of key order is not observable.
+type PgStatementNode = map[string]any
 
 type ParseErrorInfo struct {
 	Message string

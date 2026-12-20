@@ -2,6 +2,7 @@ package jsre
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +43,32 @@ func TestExecReportsByteOffsetsAndUnmatchedGroups(t *testing.T) {
 	}
 	if text, matched := match.Named("letter"); !matched || text != "b" {
 		t.Errorf("named group = %q, %v", text, matched)
+	}
+}
+
+func TestAllByteOffsetsAfterMultibyteAndEmptyMatches(t *testing.T) {
+	const text = "é😀a中a"
+	matches := MustCompile(`(?=😀)|a|$`, "gu").All(text)
+	var offsets []int
+	for _, match := range matches {
+		offsets = append(offsets, match.Index)
+	}
+	want := []int{len("é"), len("é😀"), len("é😀a中"), len(text)}
+	if !reflect.DeepEqual(offsets, want) {
+		t.Fatalf("byte offsets = %v, want %v", offsets, want)
+	}
+}
+
+func BenchmarkSplitSchemaLines(b *testing.B) {
+	const schemaLines = 1500
+	text := strings.Repeat("  customerId String // café\r\n", schemaLines)
+	lineBreak := MustCompile(`\r?\n`, "")
+	b.SetBytes(int64(len(text)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if len(lineBreak.Split(text)) != schemaLines+1 {
+			b.Fatal("unexpected line count")
+		}
 	}
 }
 

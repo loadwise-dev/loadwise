@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot, withSchemaInventory } from '../schema/context.js';
 import { projectDialect } from '../schema/project-indexes.js';
 import { checkSchemaFile, findPrismaSchemaFiles } from '../schema/prisma-schema.js';
 import { checkRedundantSchemaIndexes } from '../index-rules/redundant-indexes.js';
@@ -13,17 +13,19 @@ function appendPrismaSchemaFindings(
   projects: readonly string[],
   scope?: ChangedScope,
 ): void {
-  const roots = new Set(projects.map((project) => findProjectRoot(path.resolve(project))));
-  // Migrations and schema files sit outside the TypeScript program, so their redundant indexes are
-  // found here.
-  for (const root of roots) {
-    const options = { isChangedFile: scope?.isChangedFile, dialect: projectDialect(root) };
-    result.findings.push(...checkRedundantSchemaIndexes(root, options));
-  }
-  if (scope && ![...scope.changedLines.keys()].some((file) => file.endsWith('.prisma'))) return;
-  for (const root of roots) {
-    if (!scope || findPrismaSchemaFiles(root).some(scope.isChangedFile)) result.findings.push(...checkSchemaFile(root));
-  }
+  // Reuse the migration replay across redundant indexes and every table's foreign-key checks in this pass.
+  withSchemaInventory(() => {
+    const roots = new Set(projects.map((project) => findProjectRoot(path.resolve(project))));
+    for (const root of roots) {
+      const options = { isChangedFile: scope?.isChangedFile, dialect: projectDialect(root) };
+      result.findings.push(...checkRedundantSchemaIndexes(root, options));
+    }
+    if (scope && ![...scope.changedLines.keys()].some((file) => file.endsWith('.prisma'))) return;
+    for (const root of roots) {
+      if (!scope || findPrismaSchemaFiles(root).some(scope.isChangedFile))
+        result.findings.push(...checkSchemaFile(root));
+    }
+  });
 }
 
 export { appendPrismaSchemaFindings };

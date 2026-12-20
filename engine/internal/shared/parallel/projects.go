@@ -4,15 +4,16 @@ package parallel
 import (
 	"path/filepath"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/architecturequalitydata"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/orm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // sourceScanOptions is what a caller passes: one config or several, or explicit files; `onlyFiles` keeps just the
@@ -59,8 +60,9 @@ func standaloneReliabilityFindings(
 		return []*rule.Finding{}
 	}
 	findings := orm.StandaloneFindings(fileSystem, options)
+	directory := rule.ScanOf(fileSystem).CurrentDirectory
 	for _, finding := range findings {
-		finding.Set("file", system.RelativeToWorkingDirectory(finding.File()))
+		finding.Set("file", system.RelativeToCurrentDirectory(directory, finding.File()))
 		if len(analyzers) > 1 {
 			finding.Set("pillar", string(architecturequalitydata.SourcePillarOf(finding.RuleID(), model.PillarNameReliability)))
 		}
@@ -76,17 +78,14 @@ type parallelScan struct {
 }
 
 // sourceBytes is the size of a root: the pre-read text's length in UTF-16 units, or the file's size on disk; 0 for a
-// missing file. path.resolve is filepath.Abs, which also starts from the process's working directory.
+// missing file.
 func sourceBytes(fileSystem vfs.FS, filename string, preRead map[string]*string) int {
-	resolved, err := filepath.Abs(filename)
-	if err != nil {
-		resolved = filepath.Clean(filename)
-	}
-	key := perfcore.CanonicalFileName(resolved)
+	resolved := tspath.ResolvePath(system.CurrentDirectory(fileSystem), filename)
+	key := perfcore.CanonicalFileName(filepath.FromSlash(resolved))
 	if text := preRead[key]; text != nil {
 		return jskit.Length(*text)
 	}
-	info := fileSystem.Stat(filename)
+	info := fileSystem.Stat(resolved)
 	if info == nil {
 		return 0
 	}

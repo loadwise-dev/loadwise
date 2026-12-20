@@ -107,4 +107,4 @@ function createDeclarationPathReader(requestedLines: ReadonlyMap<string, Readonl
   return (absoluteFile, line) => (line === undefined ? undefined : paths.get(absoluteFile)?.get(line)) ?? [];
 }
 
-export { createDeclarationPathReader };
+export { createDeclarationPathReader, indexDeclarationPaths };

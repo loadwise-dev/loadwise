@@ -4,9 +4,60 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+type prismaJobFS struct {
+	vfs.FS
+	program *rule.Program
+	probes  int
+}
+
+func (files *prismaJobFS) LoadwiseProgram() *rule.Program { return files.program }
+
+func (files *prismaJobFS) FileExists(path string) bool {
+	files.probes++
+	return files.FS.FileExists(path)
+}
+
+func TestPrismaInventoryThroughProgramFileSystem(t *testing.T) {
+	const root = "/repo"
+	const missing = root + "/new"
+	files := &prismaJobFS{}
+	startScan := func(paths map[string]any) {
+		files.FS = vfstest.FromMap(paths, true)
+		files.program = &rule.Program{FS: files, Scan: &rule.Scan{CurrentDirectory: root}}
+	}
+	startScan(map[string]any{
+		root + "/package.json":  "{}",
+		root + "/schema.prisma": "model Task {}",
+	})
+	first := LoadPrismaSchema(files, root)
+	delegates := schemaDelegates(files, root)
+	if first == nil || !first.Models.Has("Task") || !delegates.Has("task") || LoadPrismaSchema(files, missing) != nil {
+		t.Fatal("unexpected first scan")
+	}
+	probes := files.probes
+	wrapped := prismaFileSystem(&rule.Context{Program: files.program, Scan: files.program.Scan})
+	if LoadPrismaSchema(files, root) != first || LoadPrismaSchema(wrapped, root) != first ||
+		schemaDelegates(files, root) != delegates || schemaDelegates(wrapped, root) != delegates ||
+		LoadPrismaSchema(files, missing) != nil || files.probes != probes {
+		t.Fatal("the raw program file system and the Prisma wrapper must share cached schemas, misses and delegates")
+	}
+	startScan(map[string]any{
+		root + "/package.json":     "{}",
+		root + "/schema.prisma":    "model User {}",
+		missing + "/schema.prisma": "model Post {}",
+	})
+	second := LoadPrismaSchema(files, root)
+	added := LoadPrismaSchema(files, missing)
+	if second == nil || !second.Models.Has("User") || !schemaDelegates(files, root).Has("user") ||
+		added == nil || !added.Models.Has("Post") {
+		t.Fatal("the next scan must see changed and newly created schemas")
+	}
+}
 
 func TestPrismaAttributeSyntax(t *testing.T) {
 	const line = `name String @default("a\"//b,)]") @map("c,d") // ignored`

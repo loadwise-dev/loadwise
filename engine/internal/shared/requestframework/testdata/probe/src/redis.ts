@@ -26,29 +26,20 @@ export async function unaryPlus(key: string) {
 
 export async function multiWithoutWatch(key: string) {
   const current = Number(await redis.get(key));
-  await redis
-    .multi()
-    .set(key, String(current + 1))
-    .exec();
+  await redis.multi().set(key, String(current + 1)).exec();
 }
 
 export async function multiWithWatch(key: string) {
   await redis.watch(key);
   const current = Number(await redis.get(key));
-  await redis
-    .multi()
-    .set(key, String(current + 1))
-    .exec();
+  await redis.multi().set(key, String(current + 1)).exec();
 }
 
 export async function multiWatchThenUnwatch(key: string) {
   await redis.watch(key);
   const current = Number(await redis.get(key));
   await redis.unwatch();
-  await redis
-    .multi()
-    .set(key, String(current + 1))
-    .exec();
+  await redis.multi().set(key, String(current + 1)).exec();
 }
 
 export async function pipelineStored(key: string) {
@@ -112,10 +103,7 @@ export async function watchHelper(key: string) {
   await redis.watch(key);
   const current = Number(await redis.get(key));
   await clear();
-  await redis
-    .multi()
-    .set(key, String(current + 1))
-    .exec();
+  await redis.multi().set(key, String(current + 1)).exec();
 }
 
 export async function nonArithmetic(key: string) {
@@ -132,10 +120,7 @@ export async function frozenKey() {
   const settings = Object.freeze({ prefix: 'points' });
   await redis.watch(settings.prefix);
   const current = Number(await redis.get(settings.prefix));
-  await redis
-    .multi()
-    .set(settings.prefix, String(current + 1))
-    .exec();
+  await redis.multi().set(settings.prefix, String(current + 1)).exec();
 }
 
 export async function branchWatch(key: string, flag: boolean) {
@@ -144,8 +129,5 @@ export async function branchWatch(key: string, flag: boolean) {
   if (flag) {
     await redis.unwatch();
   }
-  await redis
-    .multi()
-    .set(key, String(current + 1))
-    .exec();
+  await redis.multi().set(key, String(current + 1)).exec();
 }

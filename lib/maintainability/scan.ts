@@ -2,7 +2,9 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import { Worker } from 'node:worker_threads';
-import { listFiles, createResolver } from './cli/inputs.js';
+import { goEngineSelected } from '../performance/engine/go-engine.js';
+import { scanInGo } from './engine-scan.js';
+import { listFiles, createMissingBaseReporter, createResolver } from './cli/inputs.js';
 import { createDuplicateIndex } from './quality/duplicates.js';
 import { archivedCopies, createSourceGroups, sourceContext } from './analysis/snapshot-context.js';
 import { exerciseSnapshot } from './analysis/exercise-snapshot.js';
@@ -26,7 +28,7 @@ import type { ModuleEdge } from './types/module-graph.js';
 import type { ModuleUsage } from './types/module-usage.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
 import type { PolyglotAnalysis } from './types/polyglot-scan.js';
-import type { ScanOptions, SourceCoverage, SourceCoverageInput, SourceScan } from './types/scan-report.js';
+import type { PreviewScan, ScanOptions, SourceCoverage, SourceCoverageInput, SourceScan } from './types/scan-report.js';
 import type { BatchReply, BatchRequest, ScanWorkerData } from './types/scan-worker.js';
 import type { AnalysisOptions, CachedFileFacts, SourceAnalysis, UnparsedError } from './types/source-analysis.js';
 import type { SourceFacts } from './types/source-facts.js';
@@ -38,7 +40,10 @@ const WORKER_LIMIT_VARIABLE = 'LOADWISE_MAINT_WORKERS';
 const BATCH_SIZE = 16;
 
 type ScanAnalysisOptions = AnalysisOptions &
-  Pick<MaintainabilityPolicy, 'limitsFor'> & { cachedFactsFor?: (file: string) => CachedFileFacts | undefined };
+  Pick<MaintainabilityPolicy, 'limitsFor'> & {
+    cachedFactsFor?: (file: string) => CachedFileFacts | undefined;
+    reportMissingBase: ReturnType<typeof createMissingBaseReporter>;
+  };
 
 // Resolve per-file settings on the main thread; only data crosses the worker boundary.
 
@@ -48,7 +53,7 @@ async function analyzeInParallel(
   workerCount: number,
   analysisOptions: ScanAnalysisOptions,
 ): Promise<SourceAnalysis[]> {
-  const { limitsFor, cachedFactsFor, ...workerOptions } = analysisOptions;
+  const { limitsFor, cachedFactsFor, reportMissingBase, ...workerOptions } = analysisOptions;
   const results = Array.from<SourceAnalysis>({ length: jsFiles.length });
   let next = 0;
   const workers: Worker[] = [];
@@ -72,7 +77,8 @@ async function analyzeInParallel(
           reject(error);
         }
       }
-      worker.on('message', ({ batch, results: batchResults }: BatchReply) => {
+      worker.on('message', ({ batch, results: batchResults, missingBases }: BatchReply) => {
+        missingBases?.forEach(reportMissingBase);
         batchResults.forEach((result, offset) => (results[batch + offset] = result));
         dispatch();
       });
@@ -103,7 +109,7 @@ async function analyzeSequentially(
   jsFiles: readonly string[],
   analysisOptions: ScanAnalysisOptions,
 ): Promise<SourceAnalysis[]> {
-  const resolve = createResolver(root, jsFiles);
+  const resolve = createResolver(root, jsFiles, [], analysisOptions.reportMissingBase);
   const entries = await readSourceFiles(root, jsFiles);
   return jsFiles.map((file, index) =>
     analyzeSource(root, file, entries[index].text, resolve, {
@@ -115,18 +121,22 @@ async function analyzeSequentially(
   );
 }
 
+function readWorkerLimit(): number {
+  const configuredLimit = process.env[WORKER_LIMIT_VARIABLE];
+  const workerLimit = configuredLimit ? Number(configuredLimit) : MAXIMUM_WORKERS;
+  if (!Number.isSafeInteger(workerLimit) || workerLimit < 1) {
+    throw new CliUsageError(`${WORKER_LIMIT_VARIABLE} must be a positive integer.`);
+  }
+  return Math.max(1, Math.min(workerLimit, MAXIMUM_WORKERS, os.availableParallelism() - 1));
+}
+
 async function analyzeFiles(
   root: string,
   jsFiles: readonly string[],
   parallelFrom: number,
   analysisOptions: ScanAnalysisOptions,
 ): Promise<SourceAnalysis[]> {
-  const configuredLimit = process.env[WORKER_LIMIT_VARIABLE];
-  const workerLimit = configuredLimit ? Number(configuredLimit) : MAXIMUM_WORKERS;
-  if (!Number.isSafeInteger(workerLimit) || workerLimit < 1) {
-    throw new CliUsageError(`${WORKER_LIMIT_VARIABLE} must be a positive integer.`);
-  }
-  const workerCount = Math.min(workerLimit, MAXIMUM_WORKERS, os.availableParallelism() - 1);
+  const workerCount = readWorkerLimit();
   return jsFiles.length >= parallelFrom && workerCount > 1
     ? analyzeInParallel(root, jsFiles, workerCount, analysisOptions)
     : analyzeSequentially(root, jsFiles, analysisOptions);
@@ -186,10 +196,11 @@ async function declarationUsages(
   inventory: readonly string[],
   jsFiles: readonly string[],
   identifierIndex: Map<string, string> | undefined,
+  reportMissingBase: ScanAnalysisOptions['reportMissingBase'],
 ): Promise<ModuleUsage[]> {
   const declarations = inventory.filter((file) => /\.d\.[cm]?ts$/i.test(file));
   if (!declarations.length) return [];
-  const resolve = createResolver(root, new Set(jsFiles), declarations);
+  const resolve = createResolver(root, new Set(jsFiles), declarations, reportMissingBase);
   const entries = await readSourceFiles(root, declarations);
   return declarations.flatMap((file, index) => {
     const { text, utf16 } = entries[index];
@@ -285,11 +296,20 @@ async function applyExerciseContext(
   contextualizeExerciseDuplicates(findings, evidence, snapshotIsCurrent);
 }
 
-async function scan(
+function scan(root: string, policy: MaintainabilityPolicy, options: ScanOptions = {}): Promise<SourceScan> {
+  return scanSources(root, policy, options, false);
+}
+
+async function scanSources(
   root: string,
   policy: MaintainabilityPolicy,
-  { parallelFrom = PARALLEL_FROM_FILES, inScope, indexIdentifiers }: ScanOptions = {},
-): Promise<SourceScan> {
+  { parallelFrom = PARALLEL_FROM_FILES, inScope, indexIdentifiers }: ScanOptions,
+  previewIdentifiers: boolean,
+): Promise<PreviewScan> {
+  if (goEngineSelected()) {
+    const options = { inScope, indexIdentifiers, previewIdentifiers, parallelFrom, workerLimit: readWorkerLimit() };
+    return scanInGo(root, policy, options, isAnalyzableSource, isOtherSource);
+  }
   const skippedFiles: SkippedFile[] = [];
   const coverage = { skippedLink: false, skippedFiles };
   const inventory = listFiles(root, policy.exclude, policy.isIgnored, undefined, coverage);
@@ -308,7 +328,9 @@ async function scan(
   const fileFacts = new Map<string, SourceFacts>();
   const factsCache = openFactsCache(root, jsFiles);
   const freshFacts = new Map<string, CachedFileFacts>();
+  const reportMissingBase = createMissingBaseReporter();
   const { analyses, polyglot } = await analyzeWithPolyglot(root, jsFiles, otherSources, parallelFrom, {
+    reportMissingBase,
     dataAccess: policy.dataAccess,
     declarativeRules: policy.declarativeRules,
     limits: policy.limits,
@@ -346,7 +368,7 @@ async function scan(
   for (const finding of checkGraph({ files: jsFiles, edges, boundaries: policy.boundaries, constEnums }))
     findings.push(finding);
   const entryPoints = createEntryPoints(root, inventory, jsFiles, fileFacts);
-  const declarations = await declarationUsages(root, inventory, jsFiles, identifierIndex);
+  const declarations = await declarationUsages(root, inventory, jsFiles, identifierIndex, reportMissingBase);
   await applyExerciseContext(
     findings,
     {
@@ -391,6 +413,7 @@ async function scan(
 
 export {
   scan,
+  scanSources,
   isAnalyzableSource,
   isOtherSource,
   reportUnparsable,

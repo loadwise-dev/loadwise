@@ -85,15 +85,28 @@ test('whole path segments and encoded query values of a fixed origin are context
   }
 });
 
-test('an unencoded query value, a partial or final path segment or a query-selected redirect stays plain', () => {
-  const plain = [
+test('unencoded path or query values after a fixed host are contextual for redirects', () => {
+  const preamble = 'const base = process.env.API_BASE;';
+  const contextual = [
     'await fetch(`https://zoom.example/oauth/token?grant_type=code&code=${req.query.code}`);',
     'await fetch(`https://api.example.com/v${req.body.version}/tags`);',
     'await fetch(`https://api.example.com/v4/${req.body.group}`);',
-    // An unencoded segment such as `x?url=http://169.254.169.254#` adds its own query.
     'await fetch(`https://api.example.com/v4/groups/${req.body.group}/tags`);',
-    'await fetch(`https://api.example.com/v4/${req.body.group}#frag`);',
+    'await fetch(`${base}/groups/${req.body.group}/links`);',
+    "await fetch('https://api.example.com/links?' + req.body.query);",
+  ];
+  for (const body of contextual) {
+    const [finding] = findings('ssrf-redirect-bypass', route(body, preamble));
+    assert.match(finding?.contextualReason ?? '', /fixes the request host/, body);
+  }
+});
+
+test('a request-chosen host, a raw pathname or a query-selected redirect stays plain', () => {
+  const plain = [
+    'await fetch(req.query.url);',
+    "await fetch('https://' + req.query.host + '/x');",
     'await fetch(`https://api.example.com/v4/tags?next=${encodeURIComponent(req.body.next)}`);',
+    'await fetch(`https://api.example.com/v4/tags?redirect_uri=${req.body.target}`);',
     'await fetch(`https://api.example.com/v4/tags?${new URLSearchParams({ ...req.body })}`);',
   ];
   for (const body of plain) {

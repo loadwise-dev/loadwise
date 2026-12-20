@@ -1,8 +1,8 @@
 package swallowed
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 // TODO(shared): mirrors lib/shared/analysis/ast-const-references.ts; move to its helper unit.

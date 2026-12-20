@@ -2,7 +2,7 @@
 package architecture
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // Namespace stands for the TS module's exports (`*`): KnownRules, ImpactByRule, DescriptionByRule, CrossFileRules and

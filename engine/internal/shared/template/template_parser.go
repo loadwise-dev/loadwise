@@ -6,8 +6,8 @@ package template
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 // htmlIntegrationPointsByRoot: integration points are namespace-specific: SVG's mtext is not a MathML text

@@ -44,7 +44,8 @@ func TestIndexGroupsKeepUnnamedIndexesApart(t *testing.T) {
 	if first == second || first == named || second == named {
 		t.Fatalf("keys must differ: %v %v %v", first, second, named)
 	}
-	if groups.keyFor("idx", true) != groups.keyFor("idx", true) {
+	indexKey := groups.keyFor("idx", true)
+	if groups.keyFor("idx", true) != indexKey {
 		t.Fatal("one name must be one key")
 	}
 }

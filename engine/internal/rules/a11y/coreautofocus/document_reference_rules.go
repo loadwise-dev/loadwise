@@ -2,10 +2,10 @@
 package coreautofocus
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
 // DocumentIds is the TS ReadonlyMap<string, readonly MarkupElement[]>; nil is the TS undefined. It is only read by key.
@@ -13,7 +13,6 @@ type DocumentIds map[string][]*template.MarkupElement
 
 const maxTargetsPerId = 2
 
-// DocumentReferenceContext is declared here, not in model: model cannot name the template package's MarkupElement.
 type DocumentReferenceContext struct {
 	Document      *template.MarkupDocument
 	Ancestors     []*template.MarkupElement
@@ -219,7 +218,7 @@ func InvalidIdReference(element *template.MarkupElement, context *DocumentRefere
 				name+" refers to \""+token+"\", which "+description+" in this document.",
 			)
 			if len(targets) > 0 {
-				related := make([]any, 0, len(targets))
+				related := make([]*rule.Object, 0, len(targets))
 				for _, target := range targets {
 					related = append(related, rule.NewObject().Set("file", document.File).Set("line", target.Line).Set("column", target.Column))
 				}

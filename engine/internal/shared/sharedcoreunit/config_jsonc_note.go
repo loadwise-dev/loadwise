@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // loadwise.config.jsonc is loaded only when it is the folder's sole config, so beside a loadwise.config.json it would

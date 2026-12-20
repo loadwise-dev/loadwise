@@ -3,7 +3,7 @@ package rule
 import (
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 // Key names one piece of cached state, the counterpart of a module-level WeakMap or memo table in the TypeScript

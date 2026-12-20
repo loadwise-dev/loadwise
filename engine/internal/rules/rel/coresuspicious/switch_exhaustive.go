@@ -5,17 +5,18 @@
 package coresuspicious
 
 import (
+	"cmp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/jsnum"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	sharedcoreresource "github.com/microsoft/typescript-go/loadwise/internal/shared/coreresource"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	sharedcoreresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/jsnum"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const minimumLiteralMembers = 2
@@ -28,8 +29,9 @@ const (
 
 // literalMemberValue is `LiteralMember`.
 type literalMemberValue struct {
-	key   string
-	label string
+	key       string
+	label     string
+	sortValue any
 }
 
 // `Color.Blue` for an enum member, which reads better than its value (`2`). ok is false where TypeScript returns
@@ -60,7 +62,8 @@ func literalMember(literalType *checker.Type) *literalMemberValue {
 	var typeName string
 	var text string
 	var label string
-	switch value := literalType.AsLiteralType().Value().(type) {
+	sortValue := literalType.AsLiteralType().Value()
+	switch value := sortValue.(type) {
 	case string:
 		typeName = "string"
 		text = value
@@ -75,7 +78,22 @@ func literalMember(literalType *checker.Type) *literalMemberValue {
 	if enumLabel, ok := enumMemberLabel(literalType); ok {
 		label = enumLabel
 	}
-	return &literalMemberValue{key: typeName + ":" + text, label: label}
+	if literalType.IsEnumLiteral() {
+		sortValue = nil
+	}
+	return &literalMemberValue{key: typeName + ":" + text, label: label, sortValue: sortValue}
+}
+
+// Compare only raw literals of one kind. JSON escaping can change the order of string labels.
+func sortMissingCases[Value any](missing []*literalMemberValue, compare func(Value, Value) int) {
+	for _, member := range missing {
+		if _, ok := member.sortValue.(Value); !ok {
+			return
+		}
+	}
+	jskit.SortStable(missing, func(left, right *literalMemberValue) int {
+		return compare(left.sortValue.(Value), right.sortValue.(Value))
+	})
 }
 
 // The members of the switched value, or nil when the type is not a plain union of string or number literals
@@ -1063,6 +1081,14 @@ func checkSwitch(context *rule.Context, statement *ast.Node, file string) *rule.
 	}
 	if len(missing) == 0 {
 		return nil
+	}
+	if len(missing) > 1 {
+		switch missing[0].sortValue.(type) {
+		case string:
+			sortMissingCases(missing, jskit.CompareStrings)
+		case jsnum.Number:
+			sortMissingCases(missing, cmp.Compare[jsnum.Number])
+		}
 	}
 	line, character := tsx.ECMALineAndCharacter(context.File, context.Start(statement))
 	labels := make([]string, 0, len(missing))

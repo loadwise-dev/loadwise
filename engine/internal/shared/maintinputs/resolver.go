@@ -1,0 +1,487 @@
+// Port of lib/maintainability/cli/inputs.ts and unused/ancestor-aliases.ts.
+package maintinputs
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/diagnostics"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/diagnosticwriter"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/locale"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/module"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/wrapvfs"
+)
+
+var moduleExtension = regexp.MustCompile(`(?i)\.[cm]?[jt]sx?$`)
+
+type resolutionHost struct {
+	fs     vfs.FS
+	folder string
+}
+
+func (host resolutionHost) FS() vfs.FS                  { return host.fs }
+func (host resolutionHost) GetCurrentDirectory() string { return host.folder }
+
+type resolutionSettings struct {
+	options  *core.CompilerOptions
+	resolver *module.Resolver
+	formats  map[string]ast.SourceFileMetaData
+}
+
+type projectResolver struct {
+	resolutionHost
+	program    *rule.Program
+	indexed    map[tspath.Path]string
+	containers map[tspath.Path]bool
+	folders    map[string]*resolutionSettings
+	referenced map[tspath.Path]*resolutionSettings
+}
+
+func (project *projectResolver) key(name string) tspath.Path {
+	return tspath.ToPath(name, project.folder, project.fs.UseCaseSensitiveFileNames())
+}
+
+func (project *projectResolver) relative(root, name string) (string, bool) {
+	relative := tspath.GetRelativePathFromDirectory(root, name, tspath.ComparePathsOptions{UseCaseSensitiveFileNames: project.fs.UseCaseSensitiveFileNames()})
+	return relative, relative != "" && relative != ".." && !strings.HasPrefix(relative, "../") && !tspath.IsRootedDiskPath(relative)
+}
+
+// CreateResolver indexes only implementation files. Declarations can import those files but are never targets.
+func CreateResolver(fileSystem vfs.FS, root string, files, declarations []string) model.ModuleResolver {
+	project := newProjectResolver(fileSystem, root, files, declarations)
+	return project.moduleResolver()
+}
+
+func (project *projectResolver) moduleResolver() model.ModuleResolver {
+	return model.ModuleResolver{Resolve: project.resolve, OptionsFor: func(filename string) *core.CompilerOptions {
+		if _, ok := project.indexed[project.key(filename)]; !ok {
+			return nil
+		}
+		return project.fileSettings(tspath.GetNormalizedAbsolutePath(filename, project.folder)).options
+	}}
+}
+
+// CreateFileResolver binds one source at a time, in inventory order. Discovering
+// a project reference can change the settings selected for later files.
+func CreateFileResolver(fileSystem vfs.FS, root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
+	project := newProjectResolver(fileSystem, root, files, nil)
+	return project.moduleResolver(), func(source string) model.ModuleResolver {
+		filename := tspath.GetNormalizedAbsolutePath(source, project.folder)
+		var settings resolutionSettings
+		if _, indexed := project.indexed[project.key(filename)]; indexed {
+			settings = *project.fileSettings(filename)
+			// The TypeScript resolver is concurrent. Our file format cache is local.
+			settings.formats = make(map[string]ast.SourceFileMetaData)
+		}
+		return model.ModuleResolver{
+			OptionsFor: func(string) *core.CompilerOptions { return settings.options },
+			Resolve: func(specifier, containing string, usage *ast.Node, onUnscanned func(model.UnscannedLocation)) (string, bool) {
+				if containing != source {
+					panic("maintainability resolver used outside its source file")
+				}
+				if settings.resolver == nil {
+					return "", false
+				}
+				return project.resolveWith(&settings, specifier, filename, usage, onUnscanned)
+			},
+		}
+	}
+}
+
+func newProjectResolver(fileSystem vfs.FS, root string, files, declarations []string) *projectResolver {
+	project := &projectResolver{
+		resolutionHost: resolutionHost{cachedvfs.From(fileSystem), tspath.NormalizePath(root)},
+		program:        rule.ProgramOfFS(fileSystem),
+		indexed:        make(map[tspath.Path]string),
+		containers:     make(map[tspath.Path]bool),
+		folders:        make(map[string]*resolutionSettings),
+		referenced:     make(map[tspath.Path]*resolutionSettings),
+	}
+	for _, file := range files {
+		if !moduleExtension.MatchString(file) || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(file, path.Ext(file))), ".d") {
+			continue
+		}
+		absolute := tspath.GetNormalizedAbsolutePath(file, project.folder)
+		if relative, inside := project.relative(project.folder, absolute); inside {
+			project.indexed[project.key(absolute)] = relative
+		}
+	}
+	for _, file := range declarations {
+		project.containers[project.key(file)] = true
+	}
+	return project
+}
+
+func (project *projectResolver) config(folder string) string {
+	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
+		candidate := tspath.CombinePaths(folder, name)
+		if project.fs.FileExists(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func (project *projectResolver) inheritAliases(options *core.CompilerOptions) {
+	for current := project.folder; ; {
+		marker := tspath.CombinePaths(current, ".git")
+		parent := tspath.GetDirectoryPath(current)
+		if current == parent || project.fs.DirectoryExists(marker) || project.fs.FileExists(marker) {
+			return
+		}
+		current = parent
+		config := project.config(current)
+		if config == "" {
+			continue
+		}
+		parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(config, nil, nil, project, nil)
+		if parsed == nil || parsed.CompilerOptions().Paths == nil {
+			continue
+		}
+		for _, name := range parsed.FileNames() {
+			if _, inside := project.relative(project.folder, name); inside {
+				ancestor := parsed.CompilerOptions()
+				options.Paths, options.PathsBasePath, options.BaseUrl = ancestor.Paths, ancestor.PathsBasePath, ancestor.BaseUrl
+				return
+			}
+		}
+	}
+}
+
+// ResolverOptions adapts TypeScript 6 baseUrl and paths without changing the
+// options exposed to the rules.
+func ResolverOptions(options *core.CompilerOptions) *core.CompilerOptions {
+	effective := options
+	if options.BaseUrl != "" {
+		effective = options.Clone()
+		effective.PathsBasePath = options.BaseUrl
+		effective.Paths = collections.NewOrderedMapWithSizeHint[string, []string](options.Paths.Size() + 1)
+		effective.Paths.Set("*", []string{"*"})
+		for pattern, targets := range options.Paths.Entries() {
+			effective.Paths.Set(pattern, targets)
+		}
+	}
+
+	// The JS resolver leaves the target alone for an empty match. A separate
+	// exact key preserves the behavior of all nonempty captures.
+	if options.Paths == nil {
+		return effective
+	}
+	var patterns *module.ParsedPatterns
+	for pattern, targets := range options.Paths.Entries() {
+		if pattern == "*" || !slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, "*") }) {
+			continue
+		}
+		specifier := strings.Replace(pattern, "*", "", 1)
+		if specifier != pattern {
+			if patterns == nil {
+				patterns = module.TryParsePatterns(options.Paths)
+			}
+			if module.MatchPatternOrExact(patterns, specifier).Text != pattern {
+				continue
+			}
+		}
+		if effective == options {
+			effective = options.Clone()
+			effective.Paths = options.Paths.Clone()
+		}
+		literal := make([]string, len(targets))
+		for index, target := range targets {
+			// The native resolver replaces the first star with the empty
+			// string even on exact keys. Keep one literal star after that.
+			literal[index] = strings.Replace(target, "*", "**", 1)
+		}
+		effective.Paths.Set(specifier, literal)
+	}
+	return effective
+}
+
+func (project *projectResolver) newSettings(folder string, options *core.CompilerOptions) *resolutionSettings {
+	if tspath.GetBaseFileName(options.ConfigFilePath) == "jsconfig.json" && options.AllowSyntheticDefaultImports == core.TSUnknown {
+		options.AllowSyntheticDefaultImports = core.TSTrue
+	}
+	return &resolutionSettings{
+		options:  options,
+		resolver: module.NewResolver(resolutionHost{project.fs, folder}, ResolverOptions(options), "", ""),
+		formats:  make(map[string]ast.SourceFileMetaData),
+	}
+}
+
+func (project *projectResolver) indexReferences(solution *tsoptions.ParsedCommandLine) {
+	raw, ok := solution.Raw.(*collections.OrderedMap[string, any])
+	if !ok {
+		return
+	}
+	files, _ := raw.Get("files")
+	if list, ok := files.([]any); !ok || len(list) != 0 {
+		return
+	}
+	for _, reference := range solution.ProjectReferences() {
+		config := core.ResolveProjectReferencePath(reference)
+		if _, inside := project.relative(project.folder, config); !inside {
+			continue
+		}
+		parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(config, nil, nil, project, nil)
+		if parsed == nil {
+			continue
+		}
+		settings := project.newSettings(tspath.GetDirectoryPath(config), parsed.CompilerOptions())
+		for _, name := range parsed.FileNames() {
+			key := project.key(name)
+			if _, included := project.indexed[key]; included && project.referenced[key] == nil {
+				project.referenced[key] = settings
+			}
+		}
+	}
+}
+
+// ConfigError carries a user-facing diagnostic through resolver callbacks that have no error return.
+type ConfigError struct {
+	Filename string
+	Message  string
+}
+
+func (diagnostic ConfigError) Error() string {
+	return fmt.Sprintf("Invalid compiler configuration %s: %s", diagnostic.Filename, diagnostic.Message)
+}
+
+// TypeScript 6 still validates this removed emit option. Check the file that
+// raised the diagnostic because the option may come from an extended config.
+func validateImportsNotUsedAsValues(diagnostic *ast.Diagnostic) *ast.Diagnostic {
+	const option = "importsNotUsedAsValues"
+	if diagnostic.Code() != diagnostics.Unknown_compiler_option_0.Code() || diagnostic.File() == nil {
+		return diagnostic
+	}
+	name := astnav.GetTokenAtPosition(diagnostic.File(), diagnostic.Pos())
+	if name == nil || !ast.IsStringLiteral(name) || name.Text() != option || name.Parent == nil || !ast.IsPropertyAssignment(name.Parent) {
+		return diagnostic
+	}
+	value := name.Parent.Initializer()
+	switch value.Kind {
+	case ast.KindNullKeyword:
+		return nil
+	case ast.KindStringLiteral:
+		switch strings.ToLower(value.Text()) {
+		case "remove", "preserve", "error":
+			return nil
+		}
+		return ast.NewCompilerDiagnostic(diagnostics.Argument_for_0_option_must_be_Colon_1, "--"+option, "'remove', 'preserve', 'error'")
+	default:
+		return ast.NewCompilerDiagnostic(diagnostics.Compiler_option_0_requires_a_value_of_type_1, option, "string")
+	}
+}
+
+func (project *projectResolver) readOptions(config string) *core.CompilerOptions {
+	// Input discovery is already complete. Only referenced projects need their source lists.
+	host := resolutionHost{wrapvfs.Wrap(project.fs, wrapvfs.Replacements{GetAccessibleEntries: func(string) vfs.Entries { return vfs.Entries{} }}), project.folder}
+	parsed, configDiagnostics := tsoptions.GetParsedCommandLineOfConfigFile(config, nil, nil, host, nil)
+	if parsed != nil {
+		configDiagnostics = append(configDiagnostics, parsed.Errors...)
+	}
+	const emptyFileList, noInputs = 18002, 18003
+	for _, reported := range configDiagnostics {
+		diagnostic := validateImportsNotUsedAsValues(reported)
+		if diagnostic == nil || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
+			continue
+		}
+		if base, missing := sharedcore.MissingPackageBase(diagnostic); missing {
+			if project.program != nil {
+				// Node parses the loaded config object, so a missing base has no source location there.
+				detail := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), "\n", locale.Default)
+				message := "Note: " + detail + " Checked with this config's own settings until it is installed. " + sharedcore.GeneratedConfigHint(base, true)
+				project.program.NoteOnce("maint-base:"+base, strings.TrimRight(message, " "))
+			}
+			continue
+		}
+		message := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), " ", locale.Default)
+		if diagnostic.Code() == diagnostics.Property_assignment_expected.Code() && diagnostic.File() != nil && unfinishedShorthand(diagnostic.File().Text()) {
+			message = "'}' expected."
+		}
+		panic(ConfigError{Filename: config, Message: message})
+	}
+	// A generated config can disappear between discovery and reading. Keep
+	// the normal resolver defaults when its only diagnostic was a missing base.
+	if parsed == nil {
+		return nil
+	}
+	project.indexReferences(parsed)
+	return parsed.CompilerOptions()
+}
+
+// TypeScript 6 parses a bare identifier as a shorthand property before
+// reporting the missing closing brace. The Go JSON parser rejects it earlier.
+func unfinishedShorthand(source string) bool {
+	tokens := scanner.NewScanner()
+	tokens.SetText(source)
+	return tokens.Scan() == ast.KindOpenBraceToken && tokens.Scan() == ast.KindIdentifier && tokens.Scan() == ast.KindEndOfFile
+}
+
+func (project *projectResolver) settings(folder string) *resolutionSettings {
+	if known := project.folders[folder]; known != nil {
+		return known
+	}
+	parent := tspath.GetDirectoryPath(folder)
+	root := project.key(folder) == project.key(project.folder) || folder == parent
+	config := project.config(folder)
+	if config == "" && !root {
+		project.folders[folder] = project.settings(parent)
+		return project.folders[folder]
+	}
+	if config == "" {
+		config, _ = sharedcore.CoveringConfig(project.fs, project.folder)
+	}
+	var options *core.CompilerOptions
+	if config != "" {
+		options = project.readOptions(tspath.NormalizePath(config))
+	}
+	if options == nil {
+		options = &core.CompilerOptions{Module: core.ModuleKindESNext, ModuleResolution: core.ModuleResolutionKindBundler, AllowJs: core.TSTrue}
+	}
+	if root && options.Paths == nil {
+		project.inheritAliases(options)
+	}
+	project.folders[folder] = project.newSettings(folder, options)
+	return project.folders[folder]
+}
+
+func (project *projectResolver) fileSettings(filename string) *resolutionSettings {
+	defaults := project.settings(tspath.GetDirectoryPath(filename))
+	if referenced := project.referenced[project.key(filename)]; referenced != nil {
+		return referenced
+	}
+	return defaults
+}
+
+func (project *projectResolver) existingAsset(specifier, filename string) bool {
+	if (!strings.HasPrefix(specifier, "./") && !strings.HasPrefix(specifier, "../")) || path.Ext(specifier) == "" || moduleExtension.MatchString(specifier) {
+		return false
+	}
+	target := tspath.GetNormalizedAbsolutePath(specifier, tspath.GetDirectoryPath(filename))
+	relative, inside := project.relative(project.folder, target)
+	if !inside {
+		return false
+	}
+	current := project.folder
+	for part := range strings.SplitSeq(relative, "/") {
+		if _, link := project.fs.GetAccessibleEntries(current).Symlinks[part]; link {
+			return false
+		}
+		current = tspath.CombinePaths(current, part)
+	}
+	return project.fs.FileExists(target)
+}
+
+func (project *projectResolver) resolve(specifier, filename string, usage *ast.Node, onUnscanned func(model.UnscannedLocation)) (string, bool) {
+	filename = tspath.GetNormalizedAbsolutePath(filename, project.folder)
+	key := project.key(filename)
+	if _, indexed := project.indexed[key]; !indexed && !project.containers[key] {
+		return "", false
+	}
+	return project.resolveWith(project.fileSettings(filename), specifier, filename, usage, onUnscanned)
+}
+
+func (project *projectResolver) resolveWith(settings *resolutionSettings, specifier, filename string, usage *ast.Node, onUnscanned func(model.UnscannedLocation)) (string, bool) {
+	mode := settings.mode(filename, usage)
+	resolved, _ := settings.resolver.ResolveModuleName(specifier, filename, mode, nil)
+	if !resolved.IsResolved() {
+		if onUnscanned != nil && project.existingAsset(specifier, filename) {
+			onUnscanned(model.UnscannedLocationProject)
+		}
+		return "", false
+	}
+	target := resolved.ResolvedFileName
+	if local, ok := project.indexed[project.key(target)]; ok {
+		return local, true
+	}
+	if relative, inside := project.relative(project.fs.Realpath(project.folder), project.fs.Realpath(target)); inside {
+		if local, ok := project.indexed[project.key(relative)]; ok {
+			return local, true
+		}
+	}
+	if onUnscanned != nil {
+		location := model.UnscannedLocationProject
+		if strings.Contains(target, "/node_modules/") {
+			location = model.UnscannedLocationPackage
+		}
+		onUnscanned(location)
+	}
+	return "", false
+}
+
+func (settings *resolutionSettings) metadata(filename string) ast.SourceFileMetaData {
+	if known, ok := settings.formats[filename]; ok {
+		return known
+	}
+	var metadata ast.SourceFileMetaData
+	resolution := settings.options.GetModuleResolutionKind()
+	if resolution >= core.ModuleResolutionKindNode16 && resolution <= core.ModuleResolutionKindNodeNext || strings.Contains(filename, "/node_modules/") {
+		scope := settings.resolver.GetPackageScopeForPath(tspath.GetDirectoryPath(filename))
+		if scope.Exists() {
+			metadata.PackageJsonType, _ = scope.Contents.Type.GetValue()
+		}
+		metadata.ImpliedNodeFormat = ast.GetImpliedNodeFormatForFile(filename, metadata.PackageJsonType)
+	} else if tspath.FileExtensionIsOneOf(filename, []string{".mts", ".cts", ".mjs", ".cjs"}) {
+		metadata.ImpliedNodeFormat = ast.GetImpliedNodeFormatForFile(filename, "")
+	}
+	settings.formats[filename] = metadata
+	return metadata
+}
+
+// The compiler's Program.GetModeForUsageLocation is unavailable for standalone parsed files.
+func (settings *resolutionSettings) mode(filename string, usage *ast.Node) core.ResolutionMode {
+	metadata := settings.metadata(filename)
+	if usage == nil || usage.Parent == nil {
+		return metadata.ImpliedNodeFormat
+	}
+	parent := usage.Parent
+	var attributes *ast.Node
+	switch {
+	case ast.IsImportDeclaration(parent) && ast.IsExclusivelyTypeOnlyImportOrExport(parent):
+		attributes = parent.AsImportDeclaration().Attributes
+	case ast.IsExportDeclaration(parent) && ast.IsExclusivelyTypeOnlyImportOrExport(parent):
+		attributes = parent.AsExportDeclaration().Attributes
+	case ast.IsLiteralTypeNode(parent) && ast.IsImportTypeNode(parent.Parent):
+		attributes = parent.Parent.AsImportTypeNode().Attributes
+	}
+	if override, ok := attributes.GetResolutionModeOverride(); ok {
+		return override
+	}
+	options := settings.options
+	resolution := options.GetModuleResolutionKind()
+	node := resolution >= core.ModuleResolutionKindNode16 && resolution <= core.ModuleResolutionKindNodeNext
+	if !node && !options.GetResolvePackageJsonExports() && !options.GetResolvePackageJsonImports() {
+		return core.ResolutionModeNone
+	}
+	if ast.IsRequireCall(parent, false) || ast.IsExternalModuleReference(parent) && ast.IsImportEqualsDeclaration(parent.Parent) {
+		return core.ResolutionModeCommonJS
+	}
+	emit := ast.GetEmitModuleFormatOfFileWorker(filename, options, metadata)
+	if ast.IsImportCall(ast.WalkUpParenthesizedExpressions(parent)) {
+		if ast.ShouldTransformImportCall(filename, options, emit) {
+			return core.ResolutionModeCommonJS
+		}
+		return core.ResolutionModeESM
+	}
+	if emit == core.ModuleKindCommonJS {
+		return core.ResolutionModeCommonJS
+	}
+	if emit.IsNonNodeESM() || emit == core.ModuleKindPreserve {
+		return core.ResolutionModeESM
+	}
+	return core.ResolutionModeNone
+}

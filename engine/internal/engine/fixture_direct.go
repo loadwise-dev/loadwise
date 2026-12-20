@@ -6,13 +6,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/collections"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/tsoptions"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Direct replays: goldens of tests that import one rule function and call it themselves, instead of running the
@@ -79,12 +79,29 @@ const (
 	directPortableTypes        = "portableTypes"
 )
 
-// inertPredicates names the rule-context predicates the golden's test replaced with one that always answers false.
-// The engine has one implementation of each, which a replay cannot switch off.
+// The TypeScript test helpers supply both predicates even when an entry never reads them.
+// Keep the warning for new entries until their use of the rule context has been checked.
+func usesDirectPredicate(golden *fixtureGolden, name string) bool {
+	if golden.Checker != "perf" {
+		return true
+	}
+	switch golden.Entry {
+	case "checkArrayDrain", "mongoose-patterns.check", "pure-js-hashing.check", "checkPasswordHashing",
+		"checkPrismaRawTemplate", "service-loops.check":
+		return false
+	case "checkRedisCall":
+		return name == directIsRepeated
+	case guardQueryEntry, "backend-mastery.check", "collectPhase5PerfFindings":
+		return name == directIsPackageType
+	}
+	return true
+}
+
+// inertPredicates names the predicates the test forced to false and the entry can consult.
 func inertPredicates(golden *fixtureGolden) []string {
 	var inert []string
 	for _, name := range []string{directIsRepeated, directIsPackageType} {
-		if string(golden.Policy[name]) == "false" {
+		if string(golden.Policy[name]) == "false" && usesDirectPredicate(golden, name) {
 			inert = append(inert, name)
 		}
 	}
@@ -97,7 +114,7 @@ func inertPredicateNote(golden *fixtureGolden) string {
 	if len(inert) == 0 {
 		return ""
 	}
-	return "the test passed a rule context whose " + strings.Join(inert, " and ") + " always answer false; the replay used the engine's own"
+	return "the test forces " + strings.Join(inert, " and ") + " to return false. The replay uses the engine's implementation if called"
 }
 
 // checkDirectArguments refuses a golden whose test changed something the replay cannot reproduce.
@@ -119,12 +136,31 @@ func checkDirectArguments(golden *fixtureGolden, context *rule.Context) error {
 				return unsupported("the test passed fireAndForgetNames=%s", text)
 			}
 		case directIsRepeated, directIsPackageType:
-			// False is the inert predicate (see inertPredicateNote); a name is the implementation the engine has too.
 			if text == "true" {
 				return unsupported("the test passed a rule context whose %s always answers true", key)
 			}
+			if golden.Checker == "perf" && text != "false" &&
+				!(key == directIsRepeated && text == `"isRepeated"`) &&
+				!(key == directIsPackageType && text == `"typeFromPackage"`) {
+				return unsupported("the predicate %s=%s of %s is not modelled", key, text, golden.Entry)
+			}
+		case "watch":
+			// Each golden contains the complete program for one refresh. This checks its findings, not reuse of ASTs.
+			if golden.Entry != "checkPasswordHashing" || text != "true" {
+				return unsupported("unexpected watch option %s for %s", text, golden.Entry)
+			}
+		case emptyDirectoryListing:
+			if golden.Entry != guardQueryEntry || text != "true" {
+				return unsupported("unexpected emptyDirectoryListing option %s for %s", text, golden.Entry)
+			}
+		case "unresolvedIdentifier":
+			var identifier string
+			if golden.Entry != "mongoose-patterns.check" || json.Unmarshal(value, &identifier) != nil || identifier == "" {
+				return unsupported("unexpected unresolvedIdentifier %s for %s", text, golden.Entry)
+			}
 		case directPortableTypes:
-			if text != "false" {
+			// The Redis proxy hides the JS method. Go checks the intersection flag directly.
+			if text != "false" && !(golden.Entry == "checkRedisCall" && text == "true") {
 				return unsupported("the test wrapped the type checker (portableTypes)")
 			}
 		default:
@@ -161,7 +197,7 @@ func replayDirectNode(golden *fixtureGolden, layout *fixtureLayout, pillar strin
 		return nil, err
 	}
 	fileSystem := newFixtureFS(files)
-	scan, err := fixtureScan(layout, fileSystem, nil)
+	scan, err := fixtureScan(layout, fileSystem, golden.Config, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +205,7 @@ func replayDirectNode(golden *fixtureGolden, layout *fixtureLayout, pillar strin
 	for _, name := range golden.RootNames {
 		rootNames = append(rootNames, layout.absolute(name))
 	}
-	program, release, err := buildFixtureProgram(scan, fileSystem, options, rootNames)
+	program, release, err := buildFixtureProgram(scan, fileSystem, options, rootNames, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +218,12 @@ func replayDirectNode(golden *fixtureGolden, layout *fixtureLayout, pillar strin
 	if err := checkDirectArguments(golden, context); err != nil {
 		return nil, err
 	}
+	listing := wrapGuardListing(golden, program)
 	context.Reporter = rawReport
+	if len(targets) == 1 && targets[0].entry.Direct != nil {
+		targets[0].entry.Direct(context, golden.Policy)
+		return context.Findings(), listing.verify()
+	}
 	tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
 		for _, target := range targets {
 			if target.entry.Node != nil && analyzer.Accepts(target.hook, node) {
@@ -190,7 +231,7 @@ func replayDirectNode(golden *fixtureGolden, layout *fixtureLayout, pillar strin
 			}
 		}
 	})
-	return context.Findings(), nil
+	return context.Findings(), listing.verify()
 }
 
 // The compiler options the TypeScript API adds to the ones a config can set.

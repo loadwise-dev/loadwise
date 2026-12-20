@@ -1,6 +1,6 @@
 package perf
 
-import "github.com/microsoft/typescript-go/loadwise/internal/rule"
+import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
 // The hooks of the performance analyzer. Each is one place where scanFile of lib/performance/analyze.ts calls rule
 // functions.

@@ -2,11 +2,11 @@
 package perfcore
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/frontendlifecycle"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/loggerconfig"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/relcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/loggerconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 )
 
 // WithSourceScanInventories runs `scan` inside every inventory scope a source scan needs.

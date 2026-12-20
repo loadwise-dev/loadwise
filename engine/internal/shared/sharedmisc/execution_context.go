@@ -4,15 +4,16 @@ package sharedmisc
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // ExecutionRuntime is the primary runtime a source file runs in.
@@ -74,29 +75,54 @@ func HasTestCaseFileName(file string) bool {
 // TestPathKindOf is `testPathKind`: it classifies a path relative to its project, so ancestor directories do not
 // influence the result.
 func TestPathKindOf(file string) TestPathKind {
-	normalized := normalizeSlashes(file)
-	name := posixBaseName(normalized)
-	if testFixturePattern.Test(normalized) {
+	return classifyTestPath(file, nil)
+}
+
+func testDirectoryKind(directory string) TestPathKind {
+	switch {
+	case directory == "":
+		return TestPathNone
+	case testFixturePattern.Test(directory):
 		return TestPathFixture
-	}
-	if testHelperDirectoryPattern.Test(normalized) || testHelperFilePattern.Test(name) {
+	case testHelperDirectoryPattern.Test(directory):
 		return TestPathHelper
-	}
-	if e2eFilePattern.Test(name) || e2eDirectoryPattern.Test(normalized) {
+	case e2eDirectoryPattern.Test(directory):
 		return TestPathE2E
-	}
-	if testFilePattern.Test(name) {
-		return TestPathTestFile
-	}
-	if testDirectoryPattern.Test(normalized) {
+	case testDirectoryPattern.Test(directory):
 		return TestPathTestDirectory
 	}
 	return TestPathNone
 }
 
+func classifyTestPath(file string, directories *rule.Memo[string, TestPathKind]) TestPathKind {
+	normalized := normalizeSlashes(file)
+	// Every directory pattern ends with a slash. Keep that slash, including when the input itself ends in one.
+	directory := normalized[:strings.LastIndexByte(normalized, '/')+1]
+	var directoryKind TestPathKind
+	if directories == nil {
+		directoryKind = testDirectoryKinds.get(directory, testDirectoryKind)
+	} else {
+		directoryKind = directories.Get(directory, func() TestPathKind { return testDirectoryKind(directory) })
+	}
+	if directoryKind == TestPathFixture || directoryKind == TestPathHelper {
+		return directoryKind
+	}
+	nameKind := testNameKinds.get(posixBaseName(normalized), testNameKind)
+	if nameKind == TestPathHelper {
+		return TestPathHelper
+	}
+	if directoryKind == TestPathE2E || nameKind == TestPathE2E {
+		return TestPathE2E
+	}
+	if nameKind == TestPathTestFile {
+		return TestPathTestFile
+	}
+	return directoryKind
+}
+
 // TestPathKindInProject is `testPathKindInProject`; `relativeToScan` is optional (nil).
 func TestPathKindInProject(fileSystem vfs.FS, file string, relativeToScan func(file string) string) TestPathKind {
-	return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem)).testPathKindInProject(file, relativeToScan)
+	return executionFilesForFS(fileSystem, nil).testPathKindInProject(file, relativeToScan)
 }
 
 // TestPathKindInProjectOf is TestPathKindInProject for a rule with a context: the probes of every file of the program
@@ -107,11 +133,11 @@ func TestPathKindInProjectOf(context *rule.Context, file string, relativeToScan 
 
 func (files *executionFiles) testPathKindInProject(file string, relativeToScan func(file string) string) TestPathKind {
 	if !isAbsolutePath(file) {
-		return TestPathKindOf(file)
+		return classifyTestPath(file, files.testDirectories)
 	}
 	if relativeToScan != nil {
 		if _, found := files.findPackageRoot(parentDirectory(normalizeSlashes(file))); !found {
-			return TestPathKindOf(relativeToScan(file))
+			return classifyTestPath(relativeToScan(file), files.testDirectories)
 		}
 	}
 	return files.workspaceScopeForFile(file).testKind
@@ -197,8 +223,7 @@ type packageRootAnswer struct {
 }
 
 // executionFiles holds the module-level caches of execution-context.ts. The TypeScript clears them at the end of each
-// synchronous batch; a Go program is one such batch, so one instance serves one program (or one call, for the callers
-// that only have a file system) and every probe goes through that file system.
+// synchronous batch. A Go program is one such batch and records its own file system dependencies.
 type executionFiles struct {
 	fileSystem       vfs.FS
 	currentDirectory string
@@ -209,6 +234,7 @@ type executionFiles struct {
 	workspaceRoots      map[string]string
 	prefixes            map[string]string
 	declaredDirectories map[string]map[string]bool
+	testDirectories     *rule.Memo[string, TestPathKind]
 	scopes              map[string]workspaceFileScope
 	profiles            map[string]*packageProfile
 	relatives           map[string]string
@@ -217,6 +243,16 @@ type executionFiles struct {
 }
 
 var executionFilesKey = rule.NewKey[*executionFiles]("sharedmisc.execution-files")
+var testDirectoriesKey = rule.NewKey[*rule.Memo[string, TestPathKind]]("sharedmisc.test-directories")
+
+func newScanExecutionFiles(fileSystem vfs.FS, scan *rule.Scan) *executionFiles {
+	files := newExecutionFiles(fileSystem, scan.CurrentDirectory)
+	// Only the pattern result for a scoped directory is independent of the job's filesystem and overlays.
+	files.testDirectories = testDirectoriesKey.InScan(scan, func() *rule.Memo[string, TestPathKind] {
+		return &rule.Memo[string, TestPathKind]{}
+	})
+	return files
+}
 
 func newExecutionFiles(fileSystem vfs.FS, currentDirectory string) *executionFiles {
 	return &executionFiles{
@@ -237,11 +273,24 @@ func newExecutionFiles(fileSystem vfs.FS, currentDirectory string) *executionFil
 
 // executionFilesOf is the probe cache of the context's program; a standalone file gets one that lives for the file.
 func executionFilesOf(context *rule.Context) *executionFiles {
-	create := func() *executionFiles { return newExecutionFiles(context.FS(), context.Scan.CurrentDirectory) }
+	create := func() *executionFiles { return newScanExecutionFiles(context.FS(), context.Scan) }
 	if context.Program == nil {
 		return executionFilesKey.InFile(context, create)
 	}
 	return executionFilesKey.InProgram(context.Program, create)
+}
+
+// A job's file system and rule contexts share one snapshot. Standalone calls, overlays and other compiler
+// programs must not populate the job's cached paths or classifications.
+func executionFilesForFS(fileSystem vfs.FS, compilerProgram *compiler.Program) *executionFiles {
+	program := rule.ProgramOfFS(fileSystem)
+	if program == nil || program.Scan == nil || program.FS != fileSystem ||
+		(compilerProgram != nil && compilerProgram != program.TS) {
+		return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	}
+	return executionFilesKey.InProgram(program, func() *executionFiles {
+		return newScanExecutionFiles(fileSystem, program.Scan)
+	})
 }
 
 func (files *executionFiles) resolve(file string) string {
@@ -415,7 +464,7 @@ func (files *executionFiles) workspaceScopeForFile(fileName string) workspaceFil
 		scoped = rule.RelativePosix(root, resolved)
 	}
 	scopedPath := prefix + normalizeSlashes(scoped)
-	pathKind := TestPathKindOf(scopedPath)
+	pathKind := classifyTestPath(scopedPath, files.testDirectories)
 	testKind := pathKind
 	if pathKind != TestPathFixture && qualityWorkspaceRole.Test(prefix) {
 		testKind = TestPathHelper
@@ -427,7 +476,7 @@ func (files *executionFiles) workspaceScopeForFile(fileName string) workspaceFil
 
 // WorkspaceScopedPath is the path of a file relative to its workspace package; `relativeToScan` is optional (nil).
 func WorkspaceScopedPath(fileSystem vfs.FS, fileName string, relativeToScan func(file string) string) string {
-	return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem)).workspaceScopedPath(fileName, relativeToScan)
+	return executionFilesForFS(fileSystem, nil).workspaceScopedPath(fileName, relativeToScan)
 }
 
 // WorkspaceScopedPathOf is WorkspaceScopedPath for a rule with a context; see TestPathKindInProjectOf.
@@ -506,7 +555,7 @@ func (files *executionFiles) packageToolingEntries(root string, scripts *jskit.M
 
 // IsPackageToolingEntry reports whether the file is an operator script entry of its package.
 func IsPackageToolingEntry(fileSystem vfs.FS, file string) bool {
-	files := newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	files := executionFilesForFS(fileSystem, nil)
 	absolute := files.resolve(file)
 	root, found := files.findPackageRoot(parentDirectory(absolute))
 	return found && files.packageProfileForRoot(root).toolingEntries.Has(absolute)
@@ -520,7 +569,7 @@ func (files *executionFiles) packageProfileForRoot(root string) *packageProfile 
 	}
 	profile := &packageProfile{bins: jskit.NewSet[string](), toolingEntries: jskit.NewSet[string]()}
 	files.profiles[root] = profile
-	text, ok := files.fileSystem.ReadFile(joinPath(root, "package.json"))
+	text, ok := system.ReadRawText(files.fileSystem, joinPath(root, "package.json"))
 	if !ok {
 		return profile
 	}
@@ -570,7 +619,7 @@ func (files *executionFiles) readManifest(root string, manifest map[string]jsonR
 
 // PrivateNodeEntry is the private package's `main` entry of the file's package, or nil.
 func PrivateNodeEntry(fileSystem vfs.FS, file string) *NodeEntry {
-	files := newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	files := executionFilesForFS(fileSystem, nil)
 	root, found := files.findPackageRoot(parentDirectory(files.resolve(file)))
 	if !found {
 		return nil
@@ -580,7 +629,7 @@ func PrivateNodeEntry(fileSystem vfs.FS, file string) *NodeEntry {
 
 // PackageUsesNext reports whether the file's package depends on `next`.
 func PackageUsesNext(fileSystem vfs.FS, file string) bool {
-	files := newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem))
+	files := executionFilesForFS(fileSystem, nil)
 	root, found := files.findPackageRoot(parentDirectory(files.resolve(file)))
 	return found && files.packageProfileForRoot(root).hasNext
 }
@@ -780,7 +829,7 @@ func classifyBrowserOrServer(
 // ClassifyExecutionContext classifies a TypeScript/JavaScript source file into its primary execution runtime so rules
 // across all pillars can demote or skip findings that do not apply to that environment. `program` is optional (nil).
 func ClassifyExecutionContext(fileSystem vfs.FS, sourceFile *ast.SourceFile, program *compiler.Program) *ExecutionContext {
-	return newExecutionFiles(fileSystem, currentDirectoryOf(fileSystem)).classifyExecutionContext(sourceFile, program)
+	return executionFilesForFS(fileSystem, program).classifyExecutionContext(sourceFile, program)
 }
 
 // ClassifyExecutionContextOf is ClassifyExecutionContext for a rule with a context: the result is cached per file and

@@ -7,14 +7,14 @@ package frontendlifecycle
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var appPage = jsre.MustCompile(`^((?:src\/)?app)\/(?:(.*)\/)?page\.[cm]?[jt]sx?$`, "i")
@@ -50,7 +50,7 @@ func NextRoute(fileSystem vfs.FS, sourceFile *ast.SourceFile) *NextRouteInfo {
 	if appMatch := appPage.Exec(scoped); appMatch != nil {
 		directory, _ := appMatch.Group(2)
 		segments := []string{}
-		for _, segment := range strings.Split(directory, "/") {
+		for segment := range strings.SplitSeq(directory, "/") {
 			if segment != "" {
 				segments = append(segments, segment)
 			}

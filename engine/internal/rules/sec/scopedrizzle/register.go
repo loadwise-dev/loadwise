@@ -1,13 +1,13 @@
 package scopedrizzle
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/sec"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/seccore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/taintcall"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintcall"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 const unitID = "R-sec-scope-drizzle"
@@ -42,6 +42,9 @@ func (lazy lazyTaint) UrlControl(expression *ast.Node) *model.UrlControl {
 // currentContext builds the per-file security context the way createSecurityRuleContext does in lib/security/analyze.ts:
 // the file context is read once and the library-call lookups are memoized.
 func currentContext(context *rule.Context) *model.SecurityRuleContext {
+	if shared, linked := sec.SecurityContext(context); linked {
+		return shared
+	}
 	return securityContext.InFile(context, func() *model.SecurityRuleContext {
 		fileContext := seccore.CreateFileContext(context)
 		libraryCalls := map[*ast.Node]*model.LibraryCall{}

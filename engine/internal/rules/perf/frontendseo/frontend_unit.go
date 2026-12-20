@@ -1,11 +1,11 @@
-//go:build lwonly && lwonly_R_perf_frontend_seo
+//go:build lwonly && lwonly_R_perf_frontend_seo && !lwonly_R_perf_frontend_frontend_2
 
 package frontendseo
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/frontendlifecycle"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 )
 
 // The full engine's checkSeoFile dispatcher belongs to O-perf-orm. In an isolated

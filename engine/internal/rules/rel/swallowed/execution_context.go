@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // TODO(shared): mirrors lib/shared/analysis/execution-context.ts (testPathKind, testPathKindInProject, isGeneratedPath

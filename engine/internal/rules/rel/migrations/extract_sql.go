@@ -1,0 +1,812 @@
+package migrations
+
+import (
+	"errors"
+	"math"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/pgquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+)
+
+// Port of extract-sql.ts: the operations of a migration's SQL text.
+
+type sqlExtraction struct {
+	operations     []*migrationOperation
+	statementCount int
+}
+
+// createOperation is createOperation of operations.ts: the defaults every extracted operation starts from.
+func createOperation(kind string, file string) *migrationOperation {
+	return &migrationOperation{Kind: kind, File: file, Table: nullValue, ColumnName: nullValue, SQL: nullValue}
+}
+
+func (o *migrationOperation) place(position sourcePosition) {
+	o.Line, o.Column = position.line, position.column
+}
+
+// offsetMapper is OffsetMapper: a UTF-16 offset in the extracted SQL text to a file position.
+type offsetMapper func(charOffset int) sourcePosition
+
+// extractSQLText is extractSqlText with the default offset mapper (a .sql file maps one to one).
+func extractSQLText(sqlText string, dialect string, file string) (sqlExtraction, error) {
+	return extractMappedSQLText(sqlText, dialect, file, nil)
+}
+
+// extractMappedSQLText is extractSqlText; a nil mapOffset is the default mapper of the text.
+func extractMappedSQLText(sqlText string, dialect string, file string, mapOffset offsetMapper) (sqlExtraction, error) {
+	text := strings.TrimPrefix(sqlText, "\uFEFF")
+	if mapOffset == nil {
+		mapOffset = newSourceText(text).position
+	}
+	switch dialect {
+	case "mysql":
+		return extractMysql(text, file, mapOffset), nil
+	case "sqlite":
+		return extractSqlite(text, file, mapOffset), nil
+	case "sqlserver":
+		return sqlExtraction{}, rule.Unsupported("SQL Server migration extraction is not ported")
+	}
+	return extractPostgres(text, file, mapOffset)
+}
+
+// sqlFileInTransaction: Prisma sends a multi-statement file as one implicit transaction; the Drizzle migrator wraps
+// every file in one.
+func sqlFileInTransaction(framework string, statementCount int) bool {
+	if framework == "prisma" {
+		return statementCount > 1
+	}
+	return framework == "drizzle"
+}
+
+// postgresStatement is the PgStatement of pg-parser.ts with UTF-16 offsets and the tree in JSON.parse key order.
+type postgresStatement struct {
+	node  any
+	kind  string
+	start int
+	text  string
+	err   *parseError
+}
+
+func parsePostgresStatements(source *sourceText) ([]postgresStatement, error) {
+	if err := pgquery.Load(); err != nil {
+		return nil, rule.Unsupported("the PostgreSQL parser does not load: %v", err)
+	}
+	statements := []postgresStatement{}
+	for _, statementRange := range sql.SplitPostgresStatements(source.text) {
+		chunk := source.text[statementRange.Start:statementRange.End]
+		statement := postgresStatement{start: source.charOffset(statementRange.Start), text: chunk}
+		tree, failure := pgquery.ParseSync(chunk)
+		var parsed any
+		if failure == nil {
+			var err error
+			if parsed, err = jskit.JSONParse(tree); err != nil {
+				return nil, err
+			}
+			stmts, isList := field(parsed, "stmts").([]any)
+			if !isList || len(stmts) != 1 {
+				failure = errors.New("Expected one statement, found " + jskit.NumberToString(float64(len(stmts))) + ".")
+			} else {
+				statement.node = field(stmts[0], "stmt")
+				statement.kind, _ = firstKey(statement.node)
+			}
+		}
+		if failure != nil {
+			offset := 0
+			var sqlError *pgquery.SqlError
+			if errors.As(failure, &sqlError) {
+				offset = max(0, min(sqlError.Cursor, jskit.Length(chunk)))
+			}
+			position := source.position(statement.start + offset)
+			statement.node, statement.kind = nil, ""
+			statement.err = &parseError{Message: failure.Error(), Line: position.line, Column: position.column}
+		}
+		statements = append(statements, statement)
+	}
+	return statements, nil
+}
+
+// pgAccessExclusiveLock: PostgreSQL's parser emits AccessExclusiveLock (including the default LOCK mode) as lock ID 8.
+const pgAccessExclusiveLock = 8
+
+var dataStatements = map[string]bool{
+	"InsertStmt": true, "UpdateStmt": true, "DeleteStmt": true, "SelectStmt": true, "CopyStmt": true, "MergeStmt": true,
+}
+
+var constraintTypes = map[string]string{
+	"CONSTR_FOREIGN": "foreign", "CONSTR_CHECK": "check", "CONSTR_UNIQUE": "unique", "CONSTR_PRIMARY": "primary",
+	"CONSTR_EXCLUSION": "exclusion",
+}
+
+// unplaced is an operation before its line and column are known, with the parser location of its command.
+type unplaced struct {
+	operation *migrationOperation
+	location  any
+}
+
+func stringValue(node any) text {
+	return nullableText(field(node, "String", "sval"))
+}
+
+func lastName(list []any) text {
+	return stringValue(last(list, 1))
+}
+
+func (o *migrationOperation) setRelation(relation any) {
+	o.Table = nullableText(field(relation, "relname"))
+	o.TableSchema = optionalText(field(relation, "schemaname"))
+}
+
+func relationIdentity(relation any) *tableIdentity {
+	return &tableIdentity{Table: nullableText(field(relation, "relname")), TableSchema: optionalText(field(relation, "schemaname"))}
+}
+
+func objectNames(object any) []droppedIndex {
+	list := items(field(object, "List", "items"))
+	name := lastName(list)
+	if !name.truthy() {
+		return nil
+	}
+	schema := stringValue(last(list, 2))
+	if !schema.isString() {
+		schema = text{}
+	}
+	return []droppedIndex{{Name: name, Schema: schema}}
+}
+
+var serialType = jsre.MustCompile(`^(?:small|big)?serial[248]?$`, "")
+
+func describeType(typeName any) *columnType {
+	if typeName == nil {
+		return nil
+	}
+	described := &columnType{Name: lastName(items(field(typeName, "names"))), Modifiers: []*number{}}
+	for _, modifier := range items(field(typeName, "typmods")) {
+		if value, ok := field(modifier, "A_Const", "ival", "ival").(float64); ok {
+			described.Modifiers = append(described.Modifiers, &number{set: true, value: value})
+		} else {
+			described.Modifiers = append(described.Modifiers, nil)
+		}
+	}
+	described.Array = len(items(field(typeName, "arrayBounds"))) > 0
+	return described
+}
+
+func notNullColumnOfCheck(expression any) text {
+	test := field(expression, "NullTest")
+	if test == nil || field(test, "nulltesttype") != "IS_NOT_NULL" {
+		return nullValue
+	}
+	fields := items(field(test, "arg", "ColumnRef", "fields"))
+	if len(fields) != 1 {
+		return nullValue
+	}
+	return stringValue(fields[0])
+}
+
+func contype(constraint any) string {
+	kind, _ := stringOf(field(constraint, "contype"))
+	return kind
+}
+
+// isNotEnforced: attribute nodes such as NOT ENFORCED trail the constraint they modify, up to the next real constraint.
+func isNotEnforced(constraints []any, constraintIndex int) bool {
+	for _, attribute := range constraints[constraintIndex+1:] {
+		kind := contype(attribute)
+		if kind == "CONSTR_ATTR_NOT_ENFORCED" {
+			return true
+		}
+		if !strings.HasPrefix(kind, "CONSTR_ATTR_") {
+			return false
+		}
+	}
+	return false
+}
+
+func (o *migrationOperation) describeColumnDefinition(definition any) {
+	constraints := []any{}
+	for _, constraint := range items(field(definition, "constraints")) {
+		if inner := field(constraint, "Constraint"); truthy(inner) {
+			constraints = append(constraints, inner)
+		}
+	}
+	var defaultConstraint any
+	for _, constraint := range constraints {
+		if contype(constraint) == "CONSTR_DEFAULT" {
+			defaultConstraint = constraint
+			break
+		}
+	}
+	o.Type = describeType(field(definition, "typeName"))
+	var inline []inlineConstraint
+	for index, constraint := range constraints {
+		constraintType := constraintTypes[contype(constraint)]
+		if constraintType != "foreign" && constraintType != "check" && constraintType != "unique" && constraintType != "primary" {
+			continue
+		}
+		if isNotEnforced(constraints, index) {
+			continue
+		}
+		inline = append(inline, inlineConstraint{
+			ConstraintType: constraintType,
+			ConstraintName: nullableText(field(constraint, "conname")),
+			NotValid:       truthy(field(constraint, "skip_validation")),
+		})
+	}
+	o.ColumnName = optionalText(field(definition, "colname"))
+	for _, constraint := range constraints {
+		switch contype(constraint) {
+		case "CONSTR_NOTNULL", "CONSTR_PRIMARY":
+			o.NotNull = true
+		case "CONSTR_IDENTITY":
+			o.Identity = true
+		case "CONSTR_GENERATED":
+			o.GeneratedStored = true
+		}
+	}
+	o.HasDefault = defaultConstraint != nil
+	if expression := field(defaultConstraint, "raw_expr"); expression != nil {
+		o.DefaultExpression = newDefaultExpression(expression)
+	}
+	typeName := ""
+	if o.Type != nil {
+		typeName = o.Type.Name.or("")
+	}
+	o.Serial = serialType.Test(typeName)
+	o.InlineConstraints = inline
+}
+
+func (o *migrationOperation) describeConstraint(constraint any) {
+	kind := contype(constraint)
+	o.ConstraintType = someText("other")
+	if mapped, ok := constraintTypes[kind]; ok {
+		o.ConstraintType = someText(mapped)
+	}
+	o.ConstraintName = nullableText(field(constraint, "conname"))
+	o.NotValid = truthy(field(constraint, "skip_validation"))
+	o.UsingIndex = truthy(field(constraint, "indexname"))
+	o.CheckNotNullColumn = nullValue
+	if kind == "CONSTR_CHECK" {
+		o.CheckNotNullColumn = notNullColumnOfCheck(field(constraint, "raw_expr"))
+	}
+}
+
+func alterCommandFields(operation *migrationOperation, command any) any {
+	definition := field(command, "def")
+	name := field(command, "name")
+	subtype, _ := stringOf(field(command, "subtype"))
+	switch subtype {
+	case "AT_AddColumn":
+		column := field(definition, "ColumnDef")
+		operation.Kind = "add-column"
+		operation.describeColumnDefinition(column)
+		return field(column, "location")
+	case "AT_AlterColumnType":
+		operation.Kind = "alter-column-type"
+		operation.ColumnName = optionalText(name)
+		operation.Type = describeType(field(definition, "ColumnDef", "typeName"))
+		operation.HasUsing = truthy(field(definition, "ColumnDef", "raw_default"))
+		return field(definition, "ColumnDef", "location")
+	case "AT_SetNotNull":
+		operation.Kind, operation.ColumnName = "set-not-null", optionalText(name)
+	case "AT_AddConstraint":
+		constraint := field(definition, "Constraint")
+		operation.Kind = "add-constraint"
+		operation.describeConstraint(constraint)
+		return field(constraint, "location")
+	case "AT_ValidateConstraint":
+		operation.Kind, operation.ConstraintName = "validate-constraint", optionalText(name)
+	case "AT_DropConstraint":
+		operation.Kind, operation.ConstraintName = "drop-constraint", optionalText(name)
+	case "AT_DropColumn":
+		operation.Kind, operation.ColumnName = "drop-column", optionalText(name)
+	case "AT_AddInherit":
+		operation.Kind, operation.Subtype = "alter-table-other", optionalText(field(command, "subtype"))
+		operation.PostgresInheritanceParent = relationIdentity(field(definition, "RangeVar"))
+	case "AT_AttachPartition":
+		operation.Kind, operation.Subtype = "alter-table-other", optionalText(field(command, "subtype"))
+		operation.PostgresPartitionChild = relationIdentity(field(definition, "PartitionCmd", "name"))
+	default:
+		operation.Kind, operation.Subtype = "alter-table-other", optionalText(field(command, "subtype"))
+		operation.ColumnName = nullableText(name)
+	}
+	return nil
+}
+
+type operationBase struct {
+	file           string
+	sql            string
+	dynamic        bool
+	statementStart int
+}
+
+func (b operationBase) operation(kind string) *migrationOperation {
+	operation := createOperation(kind, b.file)
+	operation.SQL = someText(b.sql)
+	operation.Dynamic = b.dynamic
+	operation.StatementStart = number{set: true, value: float64(b.statementStart)}
+	return operation
+}
+
+func single(operation *migrationOperation) []unplaced {
+	return []unplaced{{operation: operation}}
+}
+
+func postgresOperations(statement postgresStatement, base operationBase) []unplaced {
+	node := statement.node
+	body := field(node, statement.kind)
+	switch statement.kind {
+	case "CreateStmt":
+		operation := base.operation("create-table")
+		operation.setRelation(field(body, "relation"))
+		operation.CreateIfAbsent = truthy(field(body, "if_not_exists"))
+		operation.Columns = []createdColumn{}
+		for _, element := range items(field(body, "tableElts")) {
+			if column := field(element, "ColumnDef"); truthy(column) {
+				operation.Columns = append(operation.Columns, createdColumn{
+					Name: nullableText(field(column, "colname")), Type: describeType(field(column, "typeName")),
+				})
+			}
+		}
+		return single(operation)
+	case "CreateTableAsStmt":
+		operation := base.operation("create-table")
+		operation.setRelation(field(body, "into", "rel"))
+		operation.CreateIfAbsent = truthy(field(body, "if_not_exists"))
+		return single(operation)
+	case "IndexStmt":
+		operation := base.operation("create-index")
+		relation := field(body, "relation")
+		operation.setRelation(relation)
+		operation.Index = nullableText(field(body, "idxname"))
+		operation.IndexSchema = optionalText(field(relation, "schemaname"))
+		operation.Concurrent = truthy(field(body, "concurrent"))
+		operation.Unique = truthy(field(body, "unique"))
+		// `CREATE INDEX ... ON ONLY parent` cannot be concurrent; it is the documented partitioned-table recipe.
+		operation.OnlyParent = field(relation, "inh") != true
+		return single(operation)
+	case "DropStmt":
+		return dropOperations(body, base)
+	case "AlterTableStmt":
+		if field(body, "objtype") != "OBJECT_TABLE" {
+			return single(base.operation("other"))
+		}
+		result := []unplaced{}
+		for _, entry := range items(field(body, "cmds")) {
+			operation := base.operation("")
+			operation.setRelation(field(body, "relation"))
+			location := alterCommandFields(operation, field(entry, "AlterTableCmd"))
+			result = append(result, unplaced{operation: operation, location: location})
+		}
+		return result
+	case "RenameStmt":
+		return single(renameOperation(body, base))
+	case "TruncateStmt":
+		result := []unplaced{}
+		for _, relation := range items(field(body, "relations")) {
+			operation := base.operation("truncate")
+			operation.setRelation(field(relation, "RangeVar"))
+			result = append(result, unplaced{operation: operation})
+		}
+		return result
+	case "VariableSetStmt":
+		return single(settingsOperation(base, variableSettings(body), "other"))
+	case "SelectStmt":
+		return single(settingsOperation(base, selectedSettings(body), "data"))
+	case "TransactionStmt":
+		return single(transactionOperation(body, base))
+	case "AlterObjectSchemaStmt":
+		operation := base.operation("other")
+		operation.setRelation(field(body, "relation"))
+		if field(body, "objectType") == "OBJECT_TABLE" {
+			operation.PostgresNewSchema = optionalText(field(body, "newschema"))
+		}
+		return single(operation)
+	case "LockStmt":
+		if mode, _ := field(body, "mode").(float64); mode != pgAccessExclusiveLock {
+			return single(base.operation("other"))
+		}
+		result := []unplaced{}
+		for _, relation := range items(field(body, "relations")) {
+			operation := base.operation("lock-table-access-exclusive")
+			operation.OnlyParent = field(relation, "RangeVar", "inh") != true
+			operation.PostgresLockNowait = truthy(field(body, "nowait"))
+			operation.setRelation(field(relation, "RangeVar"))
+			result = append(result, unplaced{operation: operation})
+		}
+		return result
+	case "VacuumStmt":
+		return vacuumOperations(body, base)
+	case "ClusterStmt":
+		operation := base.operation("table-rewrite-command")
+		operation.Command = someText("CLUSTER")
+		operation.setRelation(field(body, "relation"))
+		return single(operation)
+	case "ReindexStmt":
+		operation := base.operation("table-rewrite-command")
+		operation.Command = someText("REINDEX")
+		operation.setRelation(field(body, "relation"))
+		operation.Concurrent = enabledOption(items(field(body, "params")), "concurrently")
+		return single(operation)
+	case "CreateTrigStmt":
+		operation := base.operation("alter-table-other")
+		operation.setRelation(field(body, "relation"))
+		operation.Subtype = someText("trigger")
+		return single(operation)
+	}
+	if dataStatements[statement.kind] {
+		return single(base.operation("data"))
+	}
+	return single(base.operation("other"))
+}
+
+func settingsOperation(base operationBase, found settings, otherwise string) *migrationOperation {
+	kind := otherwise
+	if found.lockTimeout != nil && found.lockTimeout.Value == "enabled" {
+		kind = "set-lock-timeout"
+	}
+	operation := base.operation(kind)
+	operation.ChangesSearchPath = found.changesSearchPath
+	operation.LockTimeout = found.lockTimeout
+	return operation
+}
+
+var enabledWord = jsre.MustCompile(`^(?:true|on|yes|1)$`, "i")
+
+func enabledOption(options []any, name string) bool {
+	var option any
+	for _, entry := range options {
+		if field(entry, "DefElem", "defname") == name {
+			option = field(entry, "DefElem")
+			break
+		}
+	}
+	if option == nil {
+		return false
+	}
+	value := field(option, "arg")
+	if value == nil {
+		return true
+	}
+	if integer := field(value, "Integer"); truthy(integer) {
+		return field(integer, "ival") == float64(1)
+	}
+	word, _ := stringOf(field(value, "String", "sval"))
+	return enabledWord.Test(word)
+}
+
+func vacuumOperations(body any, base operationBase) []unplaced {
+	if !enabledOption(items(field(body, "options")), "full") {
+		return single(base.operation("other"))
+	}
+	// No explicit relations means a single database-wide VACUUM.
+	targets := items(field(body, "rels"))
+	if len(targets) == 0 {
+		targets = []any{nil}
+	}
+	result := []unplaced{}
+	for _, target := range targets {
+		operation := base.operation("table-rewrite-command")
+		operation.Command = someText("VACUUM FULL")
+		operation.setRelation(field(target, "VacuumRelation", "relation"))
+		result = append(result, unplaced{operation: operation})
+	}
+	return result
+}
+
+func dropOperations(body any, base operationBase) []unplaced {
+	names := []droppedIndex{}
+	for _, object := range items(field(body, "objects")) {
+		names = append(names, objectNames(object)...)
+	}
+	switch field(body, "removeType") {
+	case "OBJECT_TABLE":
+		result := []unplaced{}
+		for _, name := range names {
+			operation := base.operation("drop-table")
+			operation.Table, operation.TableSchema = name.Name, name.Schema
+			result = append(result, unplaced{operation: operation})
+		}
+		return result
+	case "OBJECT_INDEX":
+		operation := base.operation("drop-index")
+		operation.Concurrent = truthy(field(body, "concurrent"))
+		operation.Index = nullValue
+		if len(names) > 0 {
+			operation.Index, operation.IndexSchema = names[0].Name, names[0].Schema
+		}
+		operation.DropIndexes = names
+		operation.DropCascade = field(body, "behavior") == "DROP_CASCADE"
+		return single(operation)
+	}
+	return single(base.operation("other"))
+}
+
+func renameOperation(body any, base operationBase) *migrationOperation {
+	renameType := field(body, "renameType")
+	var operation *migrationOperation
+	switch {
+	case renameType == "OBJECT_TABCONSTRAINT":
+		operation = base.operation("rename-constraint")
+		operation.setRelation(field(body, "relation"))
+		operation.ConstraintName = optionalText(field(body, "subname"))
+	case renameType == "OBJECT_COLUMN" && field(body, "relationType") == "OBJECT_TABLE":
+		operation = base.operation("rename-column")
+		operation.setRelation(field(body, "relation"))
+		operation.ColumnName = optionalText(field(body, "subname"))
+	case renameType == "OBJECT_TABLE":
+		operation = base.operation("rename-table")
+		operation.setRelation(field(body, "relation"))
+	default:
+		return base.operation("other")
+	}
+	operation.NewName = optionalText(field(body, "newname"))
+	return operation
+}
+
+var savepointActions = map[string]string{
+	"TRANS_STMT_SAVEPOINT": "create", "TRANS_STMT_ROLLBACK_TO": "rollback", "TRANS_STMT_RELEASE": "release",
+}
+
+func transactionOperation(body any, base operationBase) *migrationOperation {
+	kind, _ := stringOf(field(body, "kind"))
+	switch kind {
+	case "TRANS_STMT_BEGIN", "TRANS_STMT_START":
+		return base.operation("transaction-begin")
+	case "TRANS_STMT_COMMIT", "TRANS_STMT_ROLLBACK":
+		operation := base.operation("transaction-end")
+		operation.TransactionRollback = kind == "TRANS_STMT_ROLLBACK"
+		operation.TransactionChain = truthy(field(body, "chain"))
+		return operation
+	}
+	operation := base.operation("other")
+	if action, ok := savepointActions[kind]; ok {
+		if name, _ := stringOf(field(body, "savepoint_name")); name != "" {
+			operation.SavepointAction, operation.SavepointName = someText(action), someText(name)
+		}
+	}
+	return operation
+}
+
+var unlocatedCommandKinds = map[string]bool{
+	"drop-column": true, "set-not-null": true, "validate-constraint": true, "drop-constraint": true,
+	"alter-table-other": true,
+}
+
+// findName is the UTF-16 offset of identifier `name` (quoted exactly, or unquoted case-insensitively) at or after
+// `from`, else -1.
+func findName(statement *sourceText, name string, from int) int {
+	pattern, err := jsre.Compile(`"`+system.EscapeRegExp(strings.ReplaceAll(name, `"`, `""`))+`"|(?<![\w$"])`+system.EscapeRegExp(name)+`(?![\w$"])`, "gi")
+	if err != nil || from > statement.length() {
+		return -1
+	}
+	match := pattern.ExecFrom(statement.text, statement.byteOffset(from))
+	if match == nil {
+		return -1
+	}
+	return statement.charOffset(match.Index)
+}
+
+func isLocation(value any) (int, bool) {
+	location, ok := value.(float64)
+	if !ok || location < 0 || location != math.Trunc(location) {
+		return 0, false
+	}
+	return int(location), true
+}
+
+func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlExtraction, error) {
+	source := newSourceText(sqlText)
+	statements, err := parsePostgresStatements(source)
+	if err != nil {
+		return sqlExtraction{}, err
+	}
+	operations := []*migrationOperation{}
+	for _, statement := range statements {
+		statementText := newSourceText(statement.text)
+		cursor := 0
+		if relation := field(statement.node, "AlterTableStmt", "relation"); relation != nil {
+			location, _ := field(relation, "location").(float64)
+			relname, _ := stringOf(field(relation, "relname"))
+			cursor = byteToCharOffset(statement.text, int(location)) + jskit.Length(relname)
+		}
+		// Sub-commands without a parser location (DROP COLUMN, SET NOT NULL, ...) are placed at their name.
+		commandOffset := func(location any, operation *migrationOperation) int {
+			if offset, ok := isLocation(location); ok {
+				cursor = byteToCharOffset(statement.text, offset)
+				return statement.start + cursor
+			}
+			name := nullValue
+			if unlocatedCommandKinds[operation.Kind] {
+				name = operation.ColumnName
+				if name.nullish() {
+					name = operation.ConstraintName
+				}
+			}
+			found := -1
+			if name.truthy() {
+				found = findName(statementText, name.value, cursor)
+			}
+			if found == -1 {
+				return statement.start
+			}
+			cursor = found + 1
+			return statement.start + found
+		}
+		base := operationBase{file: file, sql: statement.text, dynamic: containsPlaceholder(someText(statement.text)), statementStart: statement.start}
+		var fields []unplaced
+		if statement.err != nil {
+			operation := base.operation("unparsed")
+			parsed := *statement.err
+			operation.ParseError = &parsed
+			fields = single(operation)
+		} else {
+			fields = postgresOperations(statement, base)
+		}
+		for _, entry := range fields {
+			entry.operation.place(mapOffset(commandOffset(entry.location, entry.operation)))
+			if failure := entry.operation.ParseError; failure != nil {
+				lineStart := 0
+				if line := int(failure.Line) - 1; line >= 0 && line < len(source.lineStarts) {
+					lineStart = source.lineStarts[line]
+				}
+				mapped := mapOffset(lineStart + int(failure.Column) - 1)
+				failure.Line, failure.Column = mapped.line, mapped.column
+			}
+			operations = append(operations, entry.operation)
+		}
+	}
+	return sqlExtraction{operations: operations, statementCount: len(statements)}, nil
+}
+
+var (
+	mysqlCreateTable      = jsre.MustCompile("^\\s*CREATE\\s+(?:TEMPORARY\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?(?:[`\"]?[\\w$]+[`\"]?\\.)?[`\"]?([\\w$]+)[`\"]?", "i")
+	mysqlTransactionStart = jsre.MustCompile(`^\s*(?:START\s+TRANSACTION|BEGIN)\b`, "i")
+	mysqlTransactionEnd   = jsre.MustCompile(`^\s*(?:COMMIT|ROLLBACK)\b`, "i")
+	mysqlData             = jsre.MustCompile(`^\s*(?:INSERT|UPDATE|DELETE|REPLACE|SELECT|SET|CALL|WITH)\b`, "i")
+)
+
+func pointerText(value *string) text {
+	if value == nil {
+		return nullValue
+	}
+	return someText(*value)
+}
+
+// mysqlActionFields fills the fields of one ALTER TABLE action: one operation, or two for a renaming CHANGE.
+func mysqlActionFields(action model.AlterAction, next func() *migrationOperation) []*migrationOperation {
+	operation := next()
+	switch action.Type {
+	case model.AlterActionAddColumn:
+		operation.Kind, operation.ColumnName = "add-column", pointerText(action.Column)
+		operation.NotNull, operation.HasDefault, operation.Serial = action.NotNull, action.HasDefault, action.AutoIncrement
+	case model.AlterActionDropColumn:
+		operation.Kind, operation.ColumnName = "drop-column", pointerText(action.Column)
+	case model.AlterActionRenameColumn:
+		operation.Kind, operation.ColumnName, operation.NewName = "rename-column", pointerText(action.Column), pointerText(action.NewName)
+	case model.AlterActionModifyColumn:
+		operation.Kind, operation.ColumnName = "alter-column-type", pointerText(action.Column)
+	case model.AlterActionChangeColumn:
+		renamed := action.NewName != nil && *action.NewName != "" && action.Column != nil && *action.Column != "" &&
+			jskit.ToLowerCase(*action.NewName) != jskit.ToLowerCase(*action.Column)
+		changed := pointerText(action.NewName)
+		if changed.nullish() {
+			changed = pointerText(action.Column)
+		}
+		if !renamed {
+			operation.Kind, operation.ColumnName = "alter-column-type", changed
+			return []*migrationOperation{operation}
+		}
+		operation.Kind, operation.ColumnName, operation.NewName = "rename-column", pointerText(action.Column), pointerText(action.NewName)
+		change := next()
+		change.Kind, change.ColumnName = "alter-column-type", changed
+		return []*migrationOperation{operation, change}
+	case model.AlterActionDropPrimaryKey:
+		operation.Kind = "drop-primary-key"
+	case model.AlterActionConvertCharset:
+		operation.Kind = "convert-charset"
+	case model.AlterActionAddIndex:
+		operation.Kind, operation.Unique = "create-index", action.Unique
+	case model.AlterActionAddConstraint:
+		operation.Kind, operation.ConstraintType = "add-constraint", someText("other")
+		if action.PrimaryKey {
+			operation.ConstraintType = someText("primary")
+		}
+	case model.AlterActionDropIndex:
+		operation.Kind, operation.Index = "drop-index", pointerText(action.Index)
+	case model.AlterActionRenameTable:
+		operation.Kind, operation.NewName = "rename-table", pointerText(action.NewName)
+	default:
+		operation.Kind, operation.Subtype = "alter-table-other", someText(string(action.Type))
+	}
+	return []*migrationOperation{operation}
+}
+
+func otherMysqlFields(operation *migrationOperation, statementText string) {
+	if created := mysqlCreateTable.Exec(statementText); created != nil {
+		operation.Kind, operation.Table = "create-table", someText(created.Groups[2])
+		operation.CreateIfAbsent = created.Matched[1]
+		return
+	}
+	// MySQL commits implicitly around DDL, so transactions only matter for data statements; they are tracked anyway.
+	switch {
+	case mysqlTransactionStart.Test(statementText):
+		operation.Kind = "transaction-begin"
+	case mysqlTransactionEnd.Test(statementText):
+		operation.Kind = "transaction-end"
+	case mysqlData.Test(statementText):
+		operation.Kind = "data"
+	default:
+		operation.Kind = "other"
+	}
+}
+
+func extractMysql(sqlText string, file string, mapOffset offsetMapper) sqlExtraction {
+	source := newSourceText(sqlText)
+	operations := []*migrationOperation{}
+	statements := sql.ParseMysqlStatements(sqlText)
+	for _, statement := range statements {
+		start := source.charOffset(statement.Start)
+		newOperation := func() *migrationOperation {
+			operation := createOperation("", file)
+			operation.SQL = someText(statement.Text)
+			operation.Dynamic = containsPlaceholder(operation.SQL)
+			operation.StatementStart = number{set: true, value: float64(start)}
+			operation.StatementKind = someText(string(statement.Kind))
+			return operation
+		}
+		withOptions := func(operation *migrationOperation) {
+			operation.Algorithm, operation.Lock = pointerText(statement.Algorithm), pointerText(statement.Lock)
+		}
+		place := func(operation *migrationOperation, offset int) {
+			operation.place(mapOffset(offset))
+			operations = append(operations, operation)
+		}
+		switch statement.Kind {
+		case model.StatementKindAlterTable:
+			for _, action := range statement.Actions {
+				offset := start
+				if action.Start != nil {
+					offset = source.charOffset(*action.Start)
+				}
+				for _, operation := range mysqlActionFields(action, newOperation) {
+					operation.Table = someText(statement.Table)
+					withOptions(operation)
+					place(operation, offset)
+				}
+			}
+		case model.StatementKindCreateIndex:
+			operation := newOperation()
+			operation.Kind, operation.Table, operation.Index, operation.Unique = "create-index", someText(statement.Table), pointerText(statement.Index), statement.Unique
+			withOptions(operation)
+			place(operation, start)
+		case model.StatementKindDropIndex:
+			operation := newOperation()
+			operation.Kind, operation.Table, operation.Index = "drop-index", someText(statement.Table), pointerText(statement.Index)
+			withOptions(operation)
+			place(operation, start)
+		case model.StatementKindDropTable:
+			for _, table := range statement.Tables {
+				operation := newOperation()
+				operation.Kind, operation.Table = "drop-table", someText(table.Table)
+				place(operation, start)
+			}
+		case model.StatementKindRenameTable:
+			for _, rename := range statement.Renames {
+				operation := newOperation()
+				operation.Kind, operation.Table, operation.NewName = "rename-table", someText(rename.From.Table), someText(rename.To.Table)
+				place(operation, start)
+			}
+		default:
+			operation := newOperation()
+			otherMysqlFields(operation, statement.Text)
+			place(operation, start)
+		}
+	}
+	return sqlExtraction{operations: operations, statementCount: len(statements)}
+}

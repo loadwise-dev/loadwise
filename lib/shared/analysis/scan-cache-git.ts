@@ -1,7 +1,9 @@
 // Reads the repository's file listing and the blob ids Git already vouches for, so the scan cache can key a
 // project by its inputs without hashing every unchanged file.
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
-import { runGit } from '../system/git.js';
+import { hashWorkingTreeBatches, runGit } from '../system/git.js';
+import { preflightWorkingTree } from '../system/git-inventory.js';
 
 const gitListBuffer = 1 << 28;
 
@@ -12,9 +14,19 @@ function git(directory: string, gitArgs: readonly string[], input?: string): str
 
 // Checkers may read ancestor configs and repository-level files, so the whole repository is the
 // input set. Undefined outside git, where no cache is used.
-function gitFileListing(topLevel: string): { names: Set<string>; tracked: Set<string>; indexed: string[] } | undefined {
+function gitFileListing(topLevel: string) {
+  const preflight = preflightWorkingTree(topLevel);
+  if (preflight !== undefined) {
+    const parsed = parseFileListing(preflight);
+    if (parsed) return parsed;
+  }
   const listing = git(topLevel, ['ls-files', '-s', '-v', '-z', '--cached', '--others', '--exclude-standard']);
-  if (listing === undefined) return undefined;
+  return listing === undefined ? undefined : parseFileListing(listing);
+}
+
+function parseFileListing(
+  listing: string,
+): { names: Set<string>; tracked: Set<string>; indexed: string[] } | undefined {
   // Security uses tracked files even when identical working-tree bytes also exist untracked.
   const tracked = new Set<string>();
   const indexed: string[] = [];
@@ -43,55 +55,70 @@ function gitFileListing(topLevel: string): { names: Set<string>; tracked: Set<st
 // take the full path, because Git is not authoritative for them.
 const indexedBlobEntry = /^H (100644|100755) ([0-9a-f]{40,64}) 0\t(.+)$/s;
 
-// A clean filter, ident or re-encoding can leave the blob id unchanged while the working-tree bytes differ,
-// and a line-ending conversion makes the two differ by design. Those files must be hashed from disk, except a
-// checkout whose only conversion is LF to CRLF (see crlfCheckouts).
+// Clean filters, ident and re-encoding can hide local edits. Keep those files on the single-file path.
 const contentConvertingAttributes = ['filter', 'ident', 'working-tree-encoding'];
 const lineEndingAttributes = ['text', 'eol', 'crlf'];
 
-type Conversions = { converted: Set<string>; crlfCheckouts: Set<string> };
+type Conversions = { converted: Set<string>; lineEndingsMayConvert: boolean };
 
 function convertedNames(topLevel: string, names: readonly string[]): Conversions | undefined {
+  // --all omits unspecified attributes, avoiding six path copies per file on ordinary trees.
   const attributes = git(
     topLevel,
-    ['--literal-pathspecs', 'check-attr', '-z', '--stdin', ...contentConvertingAttributes, ...lineEndingAttributes],
+    ['--literal-pathspecs', 'check-attr', '-z', '--stdin', '--all'],
     names.map((name) => `${name}\0`).join(''),
   );
   if (attributes === undefined) return undefined;
   const converted = new Set<string>();
-  const crlfCheckouts = new Set<string>();
   let lineEndingsMayConvert = false;
   const fields = attributes.split('\0');
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    if (fields[index + 2] === 'unspecified') continue;
-    if (contentConvertingAttributes.includes(fields[index + 1])) converted.add(fields[index]);
-    else lineEndingsMayConvert = true;
+  if (fields.pop() !== '' || fields.length % 3 !== 0) return undefined;
+  for (let index = 0; index < fields.length; index += 3) {
+    const attribute = fields[index + 1];
+    if (contentConvertingAttributes.includes(attribute)) converted.add(fields[index]);
+    else if (lineEndingAttributes.includes(attribute)) lineEndingsMayConvert = true;
   }
-  // Line-ending conversion needs a text, eol or crlf attribute or core.autocrlf, all of which are metadata.
-  // Only then is the per-file line-ending listing, which makes Git read every tracked file, worth running.
-  // An unset key makes a plain --get exit 1, so --default keeps an unconfigured clone on the fast path.
   if (!lineEndingsMayConvert) {
     const autocrlf = git(topLevel, ['config', '--default', 'false', '--get', 'core.autocrlf']);
     if (autocrlf === undefined) return undefined;
-    if (autocrlf.trim().toLowerCase() === 'false') return { converted, crlfCheckouts };
+    lineEndingsMayConvert = autocrlf.trim().toLowerCase() !== 'false';
   }
-  const endings = git(topLevel, ['ls-files', '--eol', '-z', '--cached']);
-  if (endings === undefined) return undefined;
-  for (const entry of endings.split('\0')) {
-    const match = /^i\/(\S*)\s+w\/(\S*)\s+attr\/[^\t]*\t(.+)$/s.exec(entry);
-    if (!match || converted.has(match[3])) continue;
-    // Git classes a blob with any lone CR as -text, so i/lf has no CR at all, and w/crlf has every line ending as
-    // CRLF. Git calling such a file unmodified means stripping its CRs gives the blob, so its bytes are exactly the
-    // blob with each LF written as CRLF: the blob id and that class identify them without reading the file.
-    if (match[1] === 'lf' && match[2] === 'crlf') crlfCheckouts.add(match[3]);
-    // A -text file keeps equal classes even when only its CR or CRLF endings changed.
-    else if (match[1] !== match[2] || match[1] === '-text') converted.add(match[3]);
-  }
-  return { converted, crlfCheckouts };
+  return { converted, lineEndingsMayConvert };
 }
 
-// Values are blob ids, suffixed with :crlf for a checkout that differs from its blob only by CRLF line endings.
-function unmodifiedBlobIds(topLevel: string, indexed: readonly string[]): Map<string, string> {
+// Pay the cost of another Git process only for large checkouts. Four readers
+// kept disk throughput close to eight on the largest Windows corpus project.
+const filesPerReader = 2048;
+const maxReaders = 4;
+
+// A clean index can represent multiple line endings. Hash the exact checkout
+// bytes without applying filters or loading the indexed blobs.
+async function workingTreeIds(topLevel: string, candidates: readonly string[]): Promise<Map<string, string>> {
+  // --stdin-paths reads lines and treats a leading quote as a C-quoted name. Leave those to fileHash.
+  const names = candidates.filter((name) => !/^"|[\r\n]/.test(name));
+  if (!names.length) return new Map();
+  const readers = Math.max(1, Math.min(maxReaders, availableParallelism(), Math.floor(names.length / filesPerReader)));
+  const batchSize = Math.ceil(names.length / readers);
+  const inputs: string[] = [];
+  for (let start = 0; start < names.length; start += batchSize)
+    inputs.push(names.slice(start, start + batchSize).join('\n') + '\n');
+  const outputs = await hashWorkingTreeBatches(topLevel, inputs, Math.floor(gitListBuffer / readers));
+  if (!outputs) return new Map();
+  const result = new Map<string, string>();
+  for (const [batch, output] of outputs.entries()) {
+    const hashes = output?.split(/\r?\n/);
+    const first = batch * batchSize;
+    const expected = Math.min(batchSize, names.length - first);
+    if (!hashes || hashes.pop() !== '' || hashes.length !== expected) return new Map();
+    for (const [index, digest] of hashes.entries()) {
+      if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(digest)) return new Map();
+      result.set(names[first + index], digest);
+    }
+  }
+  return result;
+}
+
+async function unmodifiedBlobIds(topLevel: string, indexed: readonly string[]): Promise<Map<string, string>> {
   const blobIds = new Map<string, string>();
   if (indexed.length === 0) return blobIds;
   const modified = git(topLevel, ['diff-files', '--name-only', '-z']);
@@ -113,9 +140,13 @@ function unmodifiedBlobIds(topLevel: string, indexed: readonly string[]): Map<st
     candidates.map(({ name }) => name),
   );
   if (conversions === undefined) return blobIds;
+  if (conversions.lineEndingsMayConvert)
+    return workingTreeIds(
+      topLevel,
+      candidates.map(({ name }) => name).filter((name) => !conversions.converted.has(name)),
+    );
   for (const { name, blobId } of candidates) {
-    if (conversions.crlfCheckouts.has(name)) blobIds.set(name, `${blobId}:crlf`);
-    else if (!conversions.converted.has(name)) blobIds.set(name, blobId);
+    if (!conversions.converted.has(name)) blobIds.set(name, blobId);
   }
   return blobIds;
 }

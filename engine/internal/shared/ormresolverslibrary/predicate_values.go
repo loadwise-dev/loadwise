@@ -2,9 +2,9 @@
 package ormresolverslibrary
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
 const scalarTypeFlags = checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike | checker.TypeFlagsBigIntLike | checker.TypeFlagsBooleanLike
@@ -101,7 +101,7 @@ func classifyPredicateType(typ *checker.Type, typeChecker *checker.Checker) Pred
 	if typeChecker.IsArrayType(typ) || checker.IsTupleType(typ) {
 		return PredicateValueKindMulti
 	}
-	if typ.Flags()&checker.TypeFlagsObject != 0 && (hasSymbolName && symbolName == "__type" || hasOperatorProperty(typ, typeChecker)) {
+	if typ.Flags()&checker.TypeFlagsObject != 0 && (symbolName == ast.InternalSymbolNameType || hasOperatorProperty(typ, typeChecker)) {
 		return PredicateValueKindMulti
 	}
 	return PredicateValueKindUnknown

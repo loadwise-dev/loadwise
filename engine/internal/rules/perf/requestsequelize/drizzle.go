@@ -4,21 +4,21 @@ package requestsequelize
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/queryloopsquery"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -32,7 +32,7 @@ func init() {
 		Name:  "orm/drizzle#checkDrizzleCall",
 		Unit:  "R-perf-request-sequelize",
 		Rules: []string{drizzleQueryInLoopRuleID, drizzleUnfilteredWriteRuleID},
-		Guard: includesDrizzle,
+		Guard: perf.IncludesDrizzle,
 		Node: func(context *rule.Context, call *ast.Node) {
 			CheckDrizzleCall(call, context)
 		},
@@ -100,25 +100,6 @@ var safeWriteSteps = map[string]bool{
 }
 var drizzleFile = jsre.MustCompile(`\/node_modules\/drizzle-orm\/([^/]+)\/(db|session|query-builders\/[\w-]+)\.d\.[cm]?ts$`, "")
 var dialects = map[string]bool{"pg-core": true, "mysql-core": true, "sqlite-core": true}
-
-var drizzlePrograms = rule.NewKey[bool]("requestsequelize.drizzle-programs")
-var drizzleImport = jsre.MustCompile(`['"]drizzle-orm(?:\/[^'"]*)?['"]`, "")
-
-// includesDrizzle is includesDrizzle of lib/performance/analyze.ts, the guard of the entry (`checkDrizzle`). The rule
-// accepts signatures declared inside this package, or, when its types are not installed, a project import of it (the
-// model fallback in drizzle.cjs then decides). Cached per program. The bundled TypeScript program has no
-// getSourceFileNames, so only the source files decide.
-func includesDrizzle(context *rule.Context) bool {
-	return drizzlePrograms.InProgram(context.Program, func() bool {
-		for _, source := range context.Program.TS.GetSourceFiles() {
-			if strings.Contains(normalizeSlashes(source.FileName()), "/node_modules/drizzle-orm/") ||
-				(!source.IsDeclarationFile && drizzleImport.Test(source.Text())) {
-				return true
-			}
-		}
-		return false
-	})
-}
 
 // normalizeSlashes is normalizeSlashes of lib/shared/system/posix-path.ts.
 // TODO(H-system): use the shared helper once shared/system lands.

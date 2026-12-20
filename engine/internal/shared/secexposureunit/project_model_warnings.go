@@ -6,6 +6,7 @@
 package secexposureunit
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
@@ -13,16 +14,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/compiler"
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/authcryptoplaintext"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coreproject"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // DeclarationState is what the scan learned about one security.models declaration.
@@ -235,6 +236,28 @@ func TakeModelUsage() ModelUsage {
 	})
 	recordedUsage.byRoot = jskit.NewMap[string, *jskit.Map[string, *DeclarationState]]()
 	return usage
+}
+
+// TakeModelUsageJSON is TakeModelUsage as the `modelUsage` of a program outcome: one `[root, [[configPath, state]]]`
+// entry per root, the state keys in the order of the TS object literal.
+func TakeModelUsageJSON() []json.RawMessage {
+	type state struct {
+		Label        string `json:"label"`
+		Resolved     bool   `json:"resolved"`
+		Used         bool   `json:"used"`
+		CompleteScan bool   `json:"completeScan"`
+	}
+	entries := []json.RawMessage{}
+	for _, root := range TakeModelUsage() {
+		declarations := make([][2]any, len(root.Declarations))
+		for index, declaration := range root.Declarations {
+			recorded := declaration.State
+			declarations[index] = [2]any{declaration.ConfigPath, state{recorded.Label, recorded.Resolved, recorded.Used, recorded.CompleteScan}}
+		}
+		encoded, _ := json.Marshal([2]any{root.Root, declarations})
+		entries = append(entries, encoded)
+	}
+	return entries
 }
 
 // AddModelUsage adds what another thread recorded, as if this thread had scanned its programs.

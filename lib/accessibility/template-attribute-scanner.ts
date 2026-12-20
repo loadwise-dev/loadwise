@@ -195,6 +195,7 @@ class AttributeScanner {
               name: normalized.name,
               value: normalized.value,
               ...(normalized.nonActivating && { nonActivating: true }),
+              ...(normalized.capturePhase && { capturePhase: true }),
               ...(normalized.preventsDefault && { preventsDefault: true }),
               ...(normalized.twoWayBinding && { twoWayBinding: true }),
               line,

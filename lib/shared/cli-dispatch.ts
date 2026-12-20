@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import nodeModule from 'node:module';
 import path from 'node:path';
 import { checkOptions, recognizedCommands } from './check-options.js';
 import { nearestMatch } from './system/nearest-match.js';
@@ -6,6 +7,8 @@ import { captureCommandOutput, helpOptionNames } from './command-help.js';
 
 // The baseline flags are stripped before parseArgs runs, so checkOptions does not list them.
 const checkOptionNames = [...Object.keys(checkOptions), 'baseline', 'write-baseline'];
+const cacheableCheckers = new Set(['perf', 'rel', 'a11y', 'maint']);
+const informationOptions = new Set(['--help', '-h', '--version', '-v']);
 const unknownOptionMessage = /^Unknown option '--([^'=]+)/;
 
 // A first argument is normally a project directory, so a missing one is reported as such, with the closest command named.
@@ -69,6 +72,15 @@ async function commandMain(command: string | undefined): Promise<CommandMain | u
 // Load checker dependencies only after the CLI has handled usage and version requests.
 export async function dispatch(args: readonly string[], checkUsage: string): Promise<number> {
   const [command, ...rest] = args;
+  // The checker imports most of its modules before its main function can enable the cache.
+  if (
+    cacheableCheckers.has(command) &&
+    !rest.some((option) => informationOptions.has(option)) &&
+    process.env.NODE_DISABLE_COMPILE_CACHE !== '1' &&
+    !nodeModule.getCompileCacheDir?.()
+  ) {
+    nodeModule.enableCompileCache?.();
+  }
   const main = await commandMain(command);
   if (main) return runExplained(command, rest, main);
   await rejectMissingFirstArgument(command);

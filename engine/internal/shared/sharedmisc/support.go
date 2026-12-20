@@ -3,16 +3,14 @@ package sharedmisc
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	pathpkg "path"
 	"strings"
 	"unicode"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedcore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // normalizeSlashes is normalizeSlashes of lib/shared/system/posix-path.ts.
@@ -61,32 +59,22 @@ func isAbsolutePath(file string) bool {
 	return len(file) >= 3 && file[1] == ':' && file[2] == '/' && unicode.IsLetter(rune(file[0]))
 }
 
-// currentDirectoryOf is process.cwd() of the scan a file system of the engine belongs to; "" (the working directory of
-// this process) for any other file system, such as the in-memory ones of a test.
-func currentDirectoryOf(fileSystem vfs.FS) (directory string) {
-	defer func() {
-		if recover() != nil {
-			directory = ""
-		}
-	}()
-	return rule.ScanOf(fileSystem).CurrentDirectory
+// currentDirectoryOf is process.cwd() of the scan a file system of the engine belongs to; "" for any other file system,
+// such as the in-memory ones of a test.
+func currentDirectoryOf(fileSystem vfs.FS) string {
+	return system.CurrentDirectory(fileSystem)
 }
 
-// workingDirectory is process.cwd() with forward slashes.
-func workingDirectory() string {
-	directory, _ := os.Getwd()
-	return normalizeSlashes(directory)
-}
-
-// resolvePath is path.resolve(base, entry); a relative base resolves against the working directory.
+// resolvePath is path.resolve(base, entry); a relative base stays relative when the scan has no working directory ("").
 func resolvePath(base string, entry string) string {
 	entry = normalizeSlashes(entry)
 	if isAbsolutePath(entry) {
 		return pathpkg.Clean(entry)
 	}
 	if base == "" {
-		base = workingDirectory()
-	} else if !isAbsolutePath(base) {
+		return pathpkg.Clean(entry)
+	}
+	if !isAbsolutePath(base) {
 		base = resolvePath("", base)
 	}
 	return pathpkg.Clean(joinPath(normalizeSlashes(base), entry))

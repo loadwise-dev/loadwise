@@ -1,7 +1,7 @@
 // Port of lib/security/types/condition-guards.ts.
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // SubjectTest says whether an expression is the value a guard protects, and nothing else.
 type SubjectTest func(expression *ast.Node) bool

@@ -100,19 +100,40 @@ const unwatchedFs: typeof fs = {
  */
 const unwatchedFileSystem = { readFileSync: fs.readFileSync, readdirSync: fs.readdirSync };
 
+// Resolving is hot: a checker stats and reads the same sources many times, and module resolution probes many
+// missing siblings in the same folders, each of which resolved through a fresh realpath walk. Successful realpath
+// results are remembered for the run, keyed by the path's exact spelling and holding realpath's verbatim answer.
+// Every call still starts with a fresh lstat of the path it resolves: an entry whose identity changed since it was
+// remembered, including a file reached through a repointed folder link or junction, resolves afresh; a path whose
+// own entry is a link is never remembered, so links resolve fresh on every read; and a missing path remembers
+// nothing, so a path that appears later resolves through its own realpath then.
+const rememberedRealpaths = new Map<string, { dev: number; ino: number; resolved: string }>();
+const maxRememberedRealpaths = 200_000;
+
 // A link anywhere on the path counts, the file itself included, also inside ignored folders and under node_modules.
 // A missing file resolves through its nearest existing folder, since a later read of it would land there, except
 // under a dangling link, whose target can appear anywhere: that path has no known place.
 function resolvedPath(absolute: string): string | undefined {
   const missing: string[] = [];
   for (let current = absolute; ; current = path.dirname(current)) {
-    try {
-      return path.join(fs.realpathSync.native(current), ...missing.reverse());
-    } catch {
-      if (lstatUnwatched(current, { throwIfNoEntry: false })?.isSymbolicLink()) return undefined;
-      if (current === path.dirname(current)) return absolute;
-      missing.push(path.basename(current));
+    const entry = lstatUnwatched(current, { throwIfNoEntry: false });
+    if (entry) {
+      const viaLink = entry.isSymbolicLink();
+      const known = viaLink ? undefined : rememberedRealpaths.get(current);
+      if (known && known.dev === entry.dev && known.ino === entry.ino)
+        return path.join(known.resolved, ...missing.reverse());
+      try {
+        const resolved = fs.realpathSync.native(current);
+        if (!viaLink && rememberedRealpaths.size < maxRememberedRealpaths)
+          rememberedRealpaths.set(current, { dev: entry.dev, ino: entry.ino, resolved });
+        return path.join(resolved, ...missing.reverse());
+      } catch {
+        if (viaLink) return undefined;
+        // The entry vanished or refused resolution: resolve through its parent, as before.
+      }
     }
+    if (current === path.dirname(current)) return absolute;
+    missing.push(path.basename(current));
   }
 }
 

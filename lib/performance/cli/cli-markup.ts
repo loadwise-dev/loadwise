@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMarkupFile, scanMarkupFiles } from '../../accessibility/markup-files.js';
+import { scanMarkupInGo } from '../../accessibility/engine-markup.js';
+import { goEngineSelected } from '../engine/go-engine.js';
 import { isPerfMarkupFile } from '../../accessibility/frontend-detect.js';
 import type { ScanResult } from '../../shared/types.js';
 import { scanEditorMarkup, scanPerfMarkup } from '../frontend/perf-markup.js';
@@ -44,13 +46,14 @@ function markupScan(
   const root = fs.statSync(project).isDirectory() ? project : path.dirname(project);
   const roots =
     workspace && values.workspace.length ? workspace.packages.map(({ directory }) => path.resolve(directory)) : [root];
-  return scanMarkupFiles({
+  const input = {
     roots: explicitFiles.length ? [] : roots,
     explicitFiles,
     isScanned: scanFilter(values.settings, scope),
     ...(mode === 'perf' && { acceptsFile: isPerfMarkupFile, analyze: scanPerfMarkup, checker: 'performance' }),
     ...(mode === 'editor' && { analyze: scanEditorMarkup, checker: 'accessibility and performance' }),
-  });
+  };
+  return goEngineSelected() ? scanMarkupInGo(input, mode) : scanMarkupFiles(input);
 }
 
 function appendMarkupFindings(result: PerformanceScanResult, markup: ScanResult): void {

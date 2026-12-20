@@ -4,8 +4,8 @@ package coresyntaxast
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // BindingNames is bindingNames(name, names). A nil names is the omitted argument (a new set).

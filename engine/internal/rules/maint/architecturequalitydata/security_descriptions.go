@@ -1,7 +1,7 @@
 // Go copy of the descriptionByRule table of lib/security/rule-descriptions.ts (that file stays in Node).
 package architecturequalitydata
 
-import "github.com/microsoft/typescript-go/loadwise/internal/jskit"
+import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
 // securityDescriptions is descriptionByRule of lib/security/rule-descriptions.ts, in its insertion order.
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.

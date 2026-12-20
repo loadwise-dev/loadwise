@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Port of lib/shared/workspaces.ts workspaceSourceEntry and lib/performance/workspace-sources.ts: an import of a

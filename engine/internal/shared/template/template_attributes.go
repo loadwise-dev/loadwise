@@ -6,8 +6,8 @@ package template
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 // TemplateDialect is the markup dialect a region is read as.
@@ -40,6 +40,7 @@ type normalizedAttribute struct {
 	name                string
 	value               MarkupAttributeValue
 	nonActivating       bool
+	capturePhase        bool
 	preventsDefault     bool
 	twoWayBinding       bool
 	visibilityDirective string
@@ -211,6 +212,13 @@ func vuePreventsFirst(modifiers []string) bool {
 	return true
 }
 
+func vueCapturePhase(event string, modifiers []string, normalized normalizedAttribute) normalizedAttribute {
+	if event == "click" && containsString(modifiers, "capture") && normalized.kind == normalizedAttributeKind && normalized.name == "onclick" {
+		normalized.capturePhase = true
+	}
+	return normalized
+}
+
 func vueEventAttribute(eventName string, rawValue string) normalizedAttribute {
 	parts := strings.Split(eventName, ".")
 	event, modifiers := parts[0], parts[1:]
@@ -227,7 +235,7 @@ func vueEventAttribute(eventName string, rawValue string) normalizedAttribute {
 	}
 	preventsDefault := vuePreventsFirst(modifiers)
 	if event == "click" && jskit.Trim(rawValue) == "" && containsString(modifiers, "stop") && !preventsDefault {
-		return nonActivatingClick()
+		return vueCapturePhase(event, modifiers, nonActivatingClick())
 	}
 	if strings.HasPrefix(event, "[") {
 		return ignored
@@ -239,7 +247,7 @@ func vueEventAttribute(eventName string, rawValue string) normalizedAttribute {
 			break
 		}
 	}
-	return eventAttribute(event, rawValue, true, preventsDefault, everyNonGuard)
+	return vueCapturePhase(event, modifiers, eventAttribute(event, rawValue, true, preventsDefault, everyNonGuard))
 }
 
 func vueAttribute(name string, rawValue string, plain func() normalizedAttribute) normalizedAttribute {

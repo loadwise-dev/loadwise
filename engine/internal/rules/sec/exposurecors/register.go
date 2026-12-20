@@ -1,15 +1,15 @@
 package exposurecors
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/sec"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/seccore"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func unwrap(node *ast.Node) *ast.Node { return sharedmisc.UnwrapExpression(tsx.Unreparse(node)) }
@@ -41,6 +41,10 @@ func init() {
 		namespace.Checks.Set(kinds[hook], []model.SecurityCheck{check})
 		rule.Register(rule.Entry{Unit: unitID, Hook: hook, Name: "exposure/" + name, Rules: rules,
 			Node: func(context *rule.Context, node *ast.Node) {
+				if shared, linked := sec.SecurityContext(context); linked {
+					check(node, shared)
+					return
+				}
 				current := securityContext.InFile(context, func() *model.SecurityRuleContext {
 					fileContext := seccore.CreateFileContext(context)
 					libraryCalls := map[*ast.Node]*model.LibraryCall{}

@@ -2,8 +2,8 @@
 package template
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
 // blockClose is `/\/(?:if|each|await|key|snippet)\s*}/y` at `from`: the offset after the match, or -1. The pattern is

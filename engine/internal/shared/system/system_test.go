@@ -8,10 +8,10 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/internal/vfs/vfstest"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 // testRoot is the drive the virtual paths live on, so they resolve to themselves on Windows and POSIX alike.
@@ -290,32 +290,6 @@ func TestChildEnvironment(t *testing.T) {
 	}
 	if !environment.Has("LOADWISE_TEST_NEW") {
 		t.Error("new override")
-	}
-}
-
-func TestAtomicWrite(t *testing.T) {
-	directory := t.TempDir()
-	target := filepath.Join(directory, "AGENTS.md")
-	if err := WriteFileAtomic(target, "first", nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteFileAtomic(target, "second", nil); err != nil {
-		t.Fatal(err)
-	}
-	if contents, _ := os.ReadFile(target); string(contents) != "second" {
-		t.Errorf("contents: %q", contents)
-	}
-	entries, _ := os.ReadDir(directory)
-	if len(entries) != 1 {
-		t.Errorf("a temporary file was left behind: %v", entries)
-	}
-	long := TemporarySibling(filepath.Join(directory, strings.Repeat("x", 300)))
-	if !strings.HasPrefix(filepath.Base(long), ".loadwise-") || len(filepath.Base(long)) > maximumFilenameBytes {
-		t.Errorf("a long name falls back to the short form: %q", long)
-	}
-	short := filepath.Base(TemporarySibling(target))
-	if !strings.HasPrefix(short, ".AGENTS.md.") || !strings.HasSuffix(short, ".tmp") {
-		t.Errorf("temporary name: %q", short)
 	}
 }
 

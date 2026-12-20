@@ -3,8 +3,8 @@
 package queryloopstransaction
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // is reports whether the node exists and has the kind: `ts.isX(node)` for a node that may be undefined.

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // The expected values below were produced by running the TypeScript (dist/lib/security/*.js) on the same inputs.

@@ -7,12 +7,12 @@ package request
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // FrameworkHandlerKindValue is the FrameworkHandlerKind type of framework-request-handlers.ts. The empty string stands
@@ -558,10 +558,24 @@ func returnsReactRouterData(node *ast.Node) bool {
 	return tsx.ForEachChildUntil(node, returnsReactRouterData)
 }
 
+// Cache only file-level evidence. Each function needs its own export and return-value checks.
+type remixRouteInfo struct {
+	hasGeneratedTypes bool
+	isCandidate       bool
+}
+
+var remixRoutes rule.Memo[*ast.SourceFile, remixRouteInfo]
+
 func isRemixHandler(fn *ast.Node) bool {
 	file := ast.GetSourceFileOfNode(fn)
-	hasGeneratedTypes := importsFrom(file, remixRouteTypes)
-	if !hasGeneratedTypes && !reactRouterRoute.Test(file.FileName()) {
+	route := remixRoutes.Get(file, func() remixRouteInfo {
+		generated := importsFrom(file, remixRouteTypes)
+		return remixRouteInfo{
+			hasGeneratedTypes: generated,
+			isCandidate:       generated || reactRouterRoute.Test(file.FileName()),
+		}
+	})
+	if !route.isCandidate {
 		return false
 	}
 	hasExport := false
@@ -574,7 +588,7 @@ func isRemixHandler(fn *ast.Node) bool {
 	if !hasExport {
 		return false
 	}
-	return hasGeneratedTypes ||
+	return route.hasGeneratedTypes ||
 		importsFrom(file, remixAdapters) ||
 		(fn.Body() != nil && (isReactRouterData(fn.Body()) || returnsReactRouterData(fn.Body())))
 }

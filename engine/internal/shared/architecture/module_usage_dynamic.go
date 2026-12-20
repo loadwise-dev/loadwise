@@ -7,11 +7,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/maintanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func BindingNames(name *ast.Node) []*ast.Node {
@@ -20,7 +20,8 @@ func BindingNames(name *ast.Node) []*ast.Node {
 	}
 	names := []*ast.Node{}
 	for _, element := range name.Elements() {
-		if ast.IsOmittedExpression(element) {
+		// TypeScript-Go represents a hole in an array pattern as an unnamed binding element.
+		if ast.IsOmittedExpression(element) || element.Name() == nil {
 			continue
 		}
 		names = append(names, BindingNames(element.Name())...)

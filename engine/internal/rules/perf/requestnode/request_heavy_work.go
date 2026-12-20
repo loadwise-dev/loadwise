@@ -4,18 +4,19 @@
 package requestnode
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/analyzers/perf"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	requesthelpers "github.com/microsoft/typescript-go/loadwise/internal/shared/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsources"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const compressionRule = "express-missing-compression"
@@ -50,7 +51,15 @@ const compressionReason = "Reverse proxies (Nginx, Cloudflare, ALB) often compre
 const heavyMediaReason = "Offloading changes the API: a client that needs the rendered file in the same response, or a low-traffic internal endpoint, may keep the work in the handler."
 
 var compressionByProgram = rule.NewKey[bool](unitID + ".compression")
-var compressionDependency = jsre.MustCompile(`[\\/]node_modules[\\/]`, "")
+
+func compressionSource(file *ast.SourceFile) bool {
+	text := file.Text()
+	// Every accepted package except shrink-ray-current contains the literal "compress".
+	if !strings.Contains(text, "compress") && !strings.Contains(text, "shrink-ray-current") {
+		return false
+	}
+	return isProjectSourceCandidate(file) && compressionPattern.Test(text)
+}
 
 func programUsesCompression(context *rule.Context) bool {
 	if context.Program == nil || context.Program.TS == nil {
@@ -58,12 +67,7 @@ func programUsesCompression(context *rule.Context) bool {
 	}
 	return compressionByProgram.InProgram(context.Program, func() bool {
 		for _, file := range context.Program.TS.SourceFiles() {
-			// The native adapter has no getSourceFiles, so the TypeScript reads getToolingSourceFiles: the source
-			// inputs outside node_modules.
-			if !coresyntaxast.IsSourceInput(file.FileName()) || siblingDependencyPattern.Test(file.FileName()) {
-				continue
-			}
-			if !file.IsDeclarationFile && !compressionDependency.Test(file.FileName()) && compressionPattern.Test(file.Text()) {
+			if compressionSource(file) {
 				return true
 			}
 		}

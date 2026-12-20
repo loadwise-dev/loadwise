@@ -153,7 +153,7 @@ test('--engine js never loads the native engine', (context) => {
 test('engine options are validated', (context) => {
   const run = fixture(context);
   for (const args of [
-    ['--engine', 'go'],
+    ['--engine', 'unknown'],
     ['--native', '--engine', 'js'],
     ['--watch', '--engine', 'native'],
   ]) {

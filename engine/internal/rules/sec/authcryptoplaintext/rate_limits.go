@@ -7,19 +7,19 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/injection"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/secexposure"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const rateLimitsRuleId = "auth-route-without-rate-limit"
@@ -40,6 +40,11 @@ var credentialPath = jsre.MustCompile(`(?<![a-z])(?:login|sign-?in|auth\/token|t
 // A Nest handler on a compound `...-token` segment (`queue-token`) is a credential exchange only
 // when it takes input; `/token` and `/auth/token` always are.
 var StandaloneTokenPath = jsre.MustCompile(`(?<![a-z-])token(?![a-z])`, "i")
+
+const tokenExchangeReason = "This route exchanges a token, code or secret the application issued rather than accepting a password or a short code; confirm the credential it takes is single-use or high-entropy."
+
+// A token route that takes a password (an OAuth password grant) can still be brute forced.
+var passwordInput = jsre.MustCompile(`pass(?:word|wd|phrase)`, "i")
 var registrationMethods = map[string]bool{"post": true, "put": true, "all": true}
 var nestMethodDecorators = map[string]bool{"Post": true, "Put": true, "All": true}
 
@@ -317,8 +322,23 @@ func checkRoute(call *ast.Node, context *model.SecurityRuleContext) {
 		RoutePath:      registration.path,
 		RouteMessage:   routeMessage,
 		FrameworkRoute: adonisRoute,
+		PathReason:     TokenExchangeReasonFor(registration.path, reportedHandlers),
 		Handlers:       reportedHandlers,
 	})
+}
+
+// TokenExchangeReasonFor: passwords, logins, reset requests and short codes can be guessed; a token route that takes
+// none of them exchanges a credential the application issued. "" is the TypeScript's undefined.
+func TokenExchangeReasonFor(routePath string, handlers []*ast.Node) string {
+	if !credentialPath.Test(routePath) || DirectAuthPath.Test(routePath) {
+		return ""
+	}
+	for _, handler := range handlers {
+		if passwordInput.Test(nodeText(handler)) {
+			return ""
+		}
+	}
+	return tokenExchangeReason
 }
 
 // UnlimitedReportOptions: Receiver is nil when undefined; RoutePath, RouteMessage and PathReason are "" when
@@ -520,7 +540,10 @@ func checkNestRoute(call *ast.Node, context *model.SecurityRuleContext) {
 		)
 		return
 	}
-	ReportUnlimited(call, context, UnlimitedReportOptions{Handlers: []*ast.Node{method}})
+	ReportUnlimited(call, context, UnlimitedReportOptions{
+		Handlers:   []*ast.Node{method},
+		PathReason: TokenExchangeReasonFor(fullPath, []*ast.Node{method}),
+	})
 }
 
 // ScopedPath: the file's path relative to its project, with forward slashes. It reads the file system through

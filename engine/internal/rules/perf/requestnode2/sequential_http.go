@@ -5,23 +5,23 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormorm"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/ormprisma"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/requestnode"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/rel/queryloopsrequest"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/collections"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfanalysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/requestsql"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/securitybindings"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/queryloopsrequest"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -31,6 +31,7 @@ var (
 	superagentPackages   = []string{"superagent", "@types/superagent"}
 	superagentAgentTypes = []string{"Agent", "SAgent", "SuperAgent"}
 	jsxFileRE            = jsre.MustCompile("\\.[jt]sx$", "i")
+	sequentialHttpJSX    = rule.NewKey[bool](unitID + ".sequentialHttpJSX")
 )
 
 func propertyAccessCallee(call *ast.Node) *ast.Node {
@@ -593,13 +594,18 @@ func sharesSuperAgentSession(call *ast.Node, loop model.RepeatOwner, context *ru
 	return !isFreshAgent
 }
 
+func isAwaitedServerCall(call *ast.Node, context *rule.Context) bool {
+	if !isAwaitedRequest(call) {
+		return false
+	}
+	// The extension is constant for the file, but server-side execution depends on the enclosing function.
+	jsx := sequentialHttpJSX.InFile(context, func() bool { return jsxFileRE.Test(context.File.FileName()) })
+	return !jsx || requestsql.RunsOnServerInJsxFile(call)
+}
+
 func checkSequentialHttp(call *ast.Node, context *rule.Context) {
 	const ruleID = "sequential-http-in-loop"
-	sourceFile := ast.GetSourceFileOfNode(call)
-	if jsxFileRE.Test(sourceFile.FileName()) && !requestsql.RunsOnServerInJsxFile(call) {
-		return
-	}
-	if !isAwaitedRequest(call) || !isHttpRequest(call, context) {
+	if !isAwaitedServerCall(call, context) || !isHttpRequest(call, context) {
 		return
 	}
 	loop := collections.FindRepeatOwner(call, context.Checker)
@@ -607,6 +613,7 @@ func checkSequentialHttp(call *ast.Node, context *rule.Context) {
 		return
 	}
 	reviewReason := ""
+	sourceFile := ast.GetSourceFileOfNode(call)
 	if requestnode.IsTestSource(context.FS(), sourceFile.FileName()) || sharedmisc.ClassifyExecutionContextOf(context, sourceFile, nil).Runtime == "test-fixture" {
 		reviewReason = "Runs in a test or evaluation source rather than a request path."
 	}

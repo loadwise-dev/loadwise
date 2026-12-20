@@ -3,9 +3,9 @@
 package secexposureunit
 
 import (
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/scopedrizzle"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/sec/scopemongoose"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/scopedrizzle"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/scopemongoose"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
 // ormPoliciesModule is `import * as ormPolicies` of analyze.ts: the `checks` table of orm-policies.ts, the call

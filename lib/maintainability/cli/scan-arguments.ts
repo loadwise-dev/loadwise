@@ -14,6 +14,7 @@ export function parseMaintainabilityArguments(args: readonly string[]) {
       'loadwise-config': { type: 'string' },
       ignore: { type: 'string', multiple: true, default: [] },
       graph: { type: 'string' },
+      engine: { type: 'string' },
       'include-contextual': { type: 'boolean' },
       'fail-on': { type: 'string' },
       'min-impact': { type: 'string' },

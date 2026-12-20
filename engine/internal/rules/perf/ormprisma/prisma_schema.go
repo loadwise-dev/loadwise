@@ -4,16 +4,16 @@ package ormprisma
 import (
 	"strings"
 
-	"github.com/microsoft/typescript-go/internal/tspath"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jskit"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/perf/indexrules"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/model"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/perfmisc"
-	schemamodel "github.com/microsoft/typescript-go/loadwise/internal/shared/schema"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/indexrules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	schemamodel "github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 type prismaAttribute struct {
@@ -634,7 +634,7 @@ func findPrismaSchemaFiles(fileSystem vfs.FS, root string) []string {
 
 // LoadPrismaSchema is loadPrismaSchema; nil where TypeScript returns undefined.
 func LoadPrismaSchema(fileSystem vfs.FS, root string) *model.PrismaSchema {
-	inventory, _ := fileSystem.(*prismaOwnerInventory)
+	inventory := inventoryOf(fileSystem)
 	if inventory != nil {
 		if cached, ok := inventory.schemas.Get(root); ok {
 			return cached
@@ -673,7 +673,7 @@ func checkSchemaFile(context *rule.Context, root string) []*rule.Finding {
 				continue
 			}
 			located := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(column.File), *column.Line, *column.Column, "index-missing-foreign-key", finding.Message)
-			link := perfmisc.DeclarationLink(table)
+			link := perfmisc.DeclarationLinkIn(context.Scan.CurrentDirectory, table)
 			related := rule.NewObject().Set("file", link.File).Set("line", link.Line).Set("column", link.Column).Set("message", link.Message)
 			located.Set("suggestion", finding.Suggestion).Set("related", []*rule.Object{related})
 			if finding.ContextualReason != nil && *finding.ContextualReason != "" {

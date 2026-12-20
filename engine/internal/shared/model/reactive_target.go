@@ -1,6 +1,6 @@
 package model
 
-import "github.com/microsoft/typescript-go/internal/ast"
+import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
 // MutationRule is MutationRule of lib/reliability/signal-mutation-lifecycle.ts, hoisted here because ReactiveTarget
 // is read by the boundary helpers.

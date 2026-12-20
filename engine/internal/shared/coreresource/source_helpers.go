@@ -2,16 +2,16 @@
 package coreresource
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/checker"
-	"github.com/microsoft/typescript-go/internal/vfs"
-	"github.com/microsoft/typescript-go/loadwise/internal/jsre"
-	"github.com/microsoft/typescript-go/loadwise/internal/rule"
-	"github.com/microsoft/typescript-go/loadwise/internal/rules/maint/analysis"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/coresyntaxast"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/sharedmisc"
-	"github.com/microsoft/typescript-go/loadwise/internal/shared/system"
-	"github.com/microsoft/typescript-go/loadwise/internal/tsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // How many `const` aliases are followed before giving up.
@@ -28,8 +28,34 @@ func IsVendoredOrGenerated(sourceFile *ast.SourceFile, file string) bool {
 	return VendoredFolder.Test(system.NormalizeSlashes(file)) || analysis.GeneratedSource(sourceFile, file)
 }
 
+// A program runs all reliability rules for one file before moving to the next. Keep just the last
+// decision, since callers can report the same tree under different project-relative paths.
+type sourceDecision struct {
+	sourceFile *ast.SourceFile
+	file       string
+	ignored    bool
+}
+
+var ignoredSourceKey = rule.NewKey[*sourceDecision]("coreresource.ignored-source")
+
 // Test, vendored and generated sources are not the project's own code to fix.
 func IsIgnoredSource(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool {
+	program := rule.ProgramOfFS(fileSystem)
+	if program == nil || program.FS != fileSystem {
+		return classifyIgnoredSource(fileSystem, sourceFile, file)
+	}
+	last := ignoredSourceKey.InProgram(program, func() *sourceDecision { return &sourceDecision{} })
+	if last.sourceFile != sourceFile || last.file != file {
+		*last = sourceDecision{
+			sourceFile: sourceFile,
+			file:       file,
+			ignored:    classifyIgnoredSource(fileSystem, sourceFile, file),
+		}
+	}
+	return last.ignored
+}
+
+func classifyIgnoredSource(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool {
 	kind := sharedmisc.TestPathKindOf(file)
 	if kind == sharedmisc.TestPathNone {
 		kind = sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), nil)

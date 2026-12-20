@@ -24,7 +24,17 @@ import { isEnvFileName } from './project-files.js';
 import type { FileFinding, FileFindingBody } from '../types/file-finding.js';
 
 const ruleId = 'committed-secret';
-const templateEnvSuffix = /\.(?:example|sample|template|dist)$/i;
+// `.env.example` and also `.env.example.development`, a template for one environment.
+const templateEnvSuffix = /\.(?:example|sample|template|dist)(?:\.[a-z]+)?$/i;
+// Secrets the application generates for itself; a template ships a sample that every install replaces.
+const appGeneratedSecretKey =
+  /^(?:(?:[A-Z0-9]+_)?ENCRYPTION_(?:KEY|SECRET)|(?:BETTER_|NEXT)?AUTH_SECRET|(?:JWT|SESSION|COOKIE|APP)_SECRET|SECRET_KEY_BASE|KEY_VAULTS_SECRET)$/i;
+const sampleValueComment =
+  /\b(?:sample|example|placeholder|dummy|(?:change|replace) (?:this|me|it)|never (?:be )?used? (?:in|for) production|not for production|(?:for )?(?:local )?(?:development|dev) only)\b/i;
+const templateSampleReason = 'Sample value in an example env file that each install replaces.';
+// A key for a localhost certificate serves the local dev server only.
+const localhostCertificateName = /^localhost(?:[._-][\w.-]*)?\.(?:pem|key)$/i;
+const localhostCertificateReason = 'Private key of a localhost development certificate.';
 // Non-source environment filenames, mocks and fakes also use these markers.
 const testEnvironmentName = /(?:^|[._-])(?:test|tests|mock|fake|e2e|emulated)(?:[._-]|$)/i;
 // A file that declares itself a local or test environment holds that environment's values.
@@ -150,19 +160,36 @@ function firebaseBrowserApiKey(line: string): string | undefined {
   if (first !== -1 && first === line.lastIndexOf(apiKey)) return apiKey;
 }
 
+// The comment block of the entry's paragraph: comment lines above it, through other entries, up to a blank line.
+function paragraphComments(lines: readonly string[], index: number): string {
+  const comments: string[] = [];
+  for (let above = index - 1; above >= 0 && lines[above].trim(); above--) {
+    if (lines[above].trimStart().startsWith('#')) comments.push(lines[above]);
+  }
+  return comments.join('\n');
+}
+
+// In a template, an app-generated secret or a value its comment calls a sample is replaced on every install.
+function templateSampleEntry(key: string, lines: readonly string[], index: number): boolean {
+  return appGeneratedSecretKey.test(key) || sampleValueComment.test(paragraphComments(lines, index));
+}
+
 function envEntryFinding(
-  line: string,
-  lineNumber: number,
+  lines: readonly string[],
+  index: number,
   fileReason: string | undefined,
   template: boolean,
 ): FileFindingBody | undefined {
+  const line = lines[index];
+  const lineNumber = index + 1;
   const match = envLine.exec(line);
   if (!match) return undefined;
   const [, key, rawValue] = match;
   const value = unquote(rawValue);
   const credentials = urlCredentials(value, template);
   const isDefault = credentials?.local || isDefaultPassword(value);
-  const contextualReason = isDefault ? localCredentialsReason : fileReason;
+  const sample = template && !isDefault && templateSampleEntry(key, lines, index);
+  const contextualReason = isDefault ? localCredentialsReason : sample ? templateSampleReason : fileReason;
   const base = { line: lineNumber, column: 1, ...(contextualReason && { contextualReason }) };
   if (credentials) {
     return { ...base, message: `Tracked env file embeds credentials in "${key}" (${redactedValueNote(value)}).` };
@@ -187,8 +214,10 @@ function checkSecrets(file: string, text: string, samplePath = file): FileFindin
   const fileReason = fileContextReason(baseName, text, readsEntries && !template);
   // A credential in an example, demo, test or fixture file is still reported but not confirmed.
   const confirmable = !isSampleCredentialPath(samplePath);
-  const keyBlocks = privateKeyFindings(text, confirmable).map((finding) => ({
-    ...(fileReason && { contextualReason: fileReason }),
+  const localhostCertificate = localhostCertificateName.test(baseName);
+  const keyReason = fileReason ?? (localhostCertificate ? localhostCertificateReason : undefined);
+  const keyBlocks = privateKeyFindings(text, confirmable && !localhostCertificate).map((finding) => ({
+    ...(keyReason && { contextualReason: keyReason }),
     ...finding,
   }));
   const findings: FileFindingBody[] = [...keyBlocks];
@@ -197,7 +226,7 @@ function checkSecrets(file: string, text: string, samplePath = file): FileFindin
     const firebaseKey = readsEntries && !template && line.includes('AIza') ? firebaseBrowserApiKey(line) : undefined;
     const tokens = tokenFindings(line, index + 1, () => linesAround(lines, index), confirmable, firebaseKey);
     if (tokens.length) return findings.push(...tokens);
-    const entry = readsEntries && envEntryFinding(line, index + 1, fileReason, template);
+    const entry = readsEntries && envEntryFinding(lines, index, fileReason, template);
     if (entry) findings.push(entry);
   });
   return findings.map((finding) => ({ ruleId, ...finding }));
