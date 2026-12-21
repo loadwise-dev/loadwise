@@ -100,7 +100,7 @@ func helmetImportEdit(source *ast.SourceFile, newline string, app *ast.Node) (si
 		}
 	}
 	if lastImport != nil {
-		return sitefix.Edit{Start: lastImport.End(), End: lastImport.End(), NewText: newline + "import helmet from 'helmet';"}, true
+		return fixkit.NewImportInsertion(source.Text(), source, []*ast.Node{lastImport}, []string{"import helmet from 'helmet';"}), true
 	}
 	if hasImportEquals {
 		return sitefix.Edit{}, false
@@ -114,7 +114,8 @@ func helmetImportEdit(source *ast.SourceFile, newline string, app *ast.Node) (si
 	if lastRequire == nil {
 		return sitefix.Edit{}, false
 	}
-	return sitefix.Edit{Start: lastRequire.End(), End: lastRequire.End(), NewText: newline + "const helmet = require('helmet');"}, true
+	end := fixkit.EndOfLineComments(source.Text(), lastRequire.End())
+	return sitefix.Edit{Start: end, End: end, NewText: newline + "const helmet = require('helmet');"}, true
 }
 
 func expressHelmetFix(input sitefix.Input) *sitefix.Result {

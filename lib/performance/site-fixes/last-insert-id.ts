@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ts, calleeCall, freshName, nameTaken, replaceNode } from './helpers.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import { insertedIdQuery, constDeclaration } from '../orm/last-insert-id.js';
 import type {
   Block,
@@ -129,11 +130,9 @@ function compilerOptionsNeedExtensions(configFile: string, text: string): boolea
 
 function importEdit(sourceFile: SourceFile, text: string, specifier: string): TextEdit {
   const statement = `import { ${helperName} } from '${specifier}';`;
-  const newline = text.includes('\r\n') ? '\r\n' : '\n';
   const imports = sourceFile.statements.filter(ts.isImportDeclaration);
-  const lastImport = imports.at(-1);
-  if (!lastImport) return { start: 0, end: 0, text: statement + newline + newline };
-  return { start: lastImport.end, end: lastImport.end, text: newline + statement };
+  // With no import to follow, the empty line keeps a blank line after the new one.
+  return newImportInsertion(text, sourceFile, imports, imports.length ? [statement] : [statement, '']);
 }
 
 // One shared helper replaces the same lookup pasted into every service. An existing helper is

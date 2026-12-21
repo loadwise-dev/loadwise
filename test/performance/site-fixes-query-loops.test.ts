@@ -982,3 +982,23 @@ export async function load(entries: { id: number }[]) {
   assert.equal(typeormFindings.length, 2);
   for (const finding of typeormFindings) assert.equal(finding.fix, undefined);
 });
+
+test('the added In import leaves the comment on the last import', (context) => {
+  const [finding] = fixesFor(
+    context,
+    typeormFiles,
+    `import type { Repository } from 'typeorm'; // eslint-disable-line
+declare const repo: Repository<{ id: number }>;
+export async function load(ids: number[]) {
+  for (const id of ids) {
+    console.log(await repo.findOneBy({ id }));
+  }
+}`,
+    'orm-query-in-loop',
+  );
+  assert.ok(
+    fixOf(finding).changes[0].after.startsWith(
+      "import type { Repository } from 'typeorm'; // eslint-disable-line\nimport { In } from 'typeorm';\n",
+    ),
+  );
+});

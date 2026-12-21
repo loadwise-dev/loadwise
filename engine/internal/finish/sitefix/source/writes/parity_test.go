@@ -118,3 +118,12 @@ func TestInsertedIDIgnoresJSDocTypes(t *testing.T) {
 		t.Error("a JSDoc type removed the fix")
 	}
 }
+
+func TestInsertedIDImportKeepsTheCommentOfTheLastImport(t *testing.T) {
+	text := "import a from 'a'; // eslint-disable-line\nrun();\n"
+	source := sitefix.NewFile("a.ts", "/a.ts", text, nil).Source
+	want := "import a from 'a'; // eslint-disable-line\nimport { readInsertedId } from './b';\nrun();\n"
+	if got := applied(text, []sitefix.Edit{importEdit(source, text, "./b")}); got != want {
+		t.Errorf("got %q", got)
+	}
+}

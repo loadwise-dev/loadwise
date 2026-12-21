@@ -452,7 +452,7 @@ func compressionImportEdit(sourceFile *ast.SourceFile, text, bindingName, eol st
 	}
 	importLine := "import " + bindingName + " from 'compression';"
 	if len(imports) > 0 {
-		return newImportInsertion(text, sourceFile, imports, []string{importLine})
+		return fixkit.NewImportInsertion(text, sourceFile, imports, []string{importLine})
 	}
 	appStart := fixkit.Start(sourceFile, appStatement)
 	var allRequires []*ast.Node
@@ -486,13 +486,14 @@ func compressionImportEdit(sourceFile *ast.SourceFile, text, bindingName, eol st
 	if len(requires) > 0 {
 		lastRequire := requires[len(requires)-1]
 		indent := fixkit.IndentationAt(text, fixkit.Start(sourceFile, lastRequire))
+		end := fixkit.EndOfLineComments(text, lastRequire.End())
 		return sitefix.Edit{
-			Start:   lastRequire.End(),
-			End:     lastRequire.End(),
+			Start:   end,
+			End:     end,
 			NewText: eol + indent + "const " + bindingName + " = require('compression');",
 		}
 	}
-	return newImportInsertion(text, sourceFile, imports, []string{importLine})
+	return fixkit.NewImportInsertion(text, sourceFile, imports, []string{importLine})
 }
 
 func expressMissingCompressionFix(input sitefix.Input) *sitefix.Result {

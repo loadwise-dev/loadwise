@@ -146,7 +146,7 @@ func pipelineImport(sourceFile *ast.SourceFile) sitefix.Edit {
 			existing = append(existing, stmt)
 		}
 	}
-	return newImportInsertion(sourceFile.Text(), sourceFile, existing, []string{line})
+	return fixkit.NewImportInsertion(sourceFile.Text(), sourceFile, existing, []string{line})
 }
 
 func pipelineFix(input sitefix.Input) *sitefix.Result {
@@ -172,12 +172,22 @@ func pipelineFix(input sitefix.Input) *sitefix.Result {
 	if len(chain) == 0 {
 		return nil
 	}
+	// Each stream keeps its own text; a comment around them would be deleted.
+	text := sourceFile.Text()
+	keptEnd := fixkit.Start(sourceFile, statement)
 	streams := make([]string, 0, len(chain))
 	for _, stream := range chain {
 		if ast.IsSpreadElement(stream) || ast.IsOptionalChain(stream) {
 			return nil
 		}
+		if fixkit.HasCommentBetween(text, keptEnd, fixkit.Start(sourceFile, stream)) {
+			return nil
+		}
+		keptEnd = stream.End()
 		streams = append(streams, fixkit.TextOf(sourceFile, stream))
+	}
+	if fixkit.HasCommentBetween(text, keptEnd, statement.End()) {
+		return nil
 	}
 	edits := []sitefix.Edit{{
 		Start:   fixkit.Start(sourceFile, statement),

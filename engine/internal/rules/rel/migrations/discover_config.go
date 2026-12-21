@@ -3,10 +3,8 @@ package migrations
 import (
 	"path"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -22,14 +20,11 @@ var (
 
 // readConfigStrings returns the string values of the named properties of object literals in a config module, in
 // source order. An unreadable file has none.
-func readConfigStrings(fileSystem vfs.FS, file string, propertyNames ...string) (map[string][]string, error) {
+func readConfigStrings(fileSystem vfs.FS, file string, propertyNames ...string) map[string][]string {
 	values := map[string][]string{}
-	text, ok := fileSystem.ReadFile(file)
+	text, ok := readText(fileSystem, file)
 	if !ok {
-		return values, nil
-	}
-	if !utf8.ValidString(text) {
-		return nil, rule.Unsupported("migration config %s is not valid UTF-8", file)
+		return values
 	}
 	// ts.createSourceFile picks the script kind from the extension: TypeScript for .sequelizerc.
 	scriptKind := core.ScriptKindTS
@@ -54,7 +49,7 @@ func readConfigStrings(fileSystem vfs.FS, file string, propertyNames ...string) 
 		forEachChild(node, visit)
 	}
 	visit(parseModule(file, text, scriptKind).AsNode())
-	return values, nil
+	return values
 }
 
 // collectConfigStrings reads `'dir'` or `path.resolve(import.meta.dirname, 'db', 'migrations')`: the literal parts in
@@ -80,16 +75,13 @@ func firstConfigString(values map[string][]string, name string) (string, bool) {
 	return "", false
 }
 
-func drizzleGroups(fileSystem vfs.FS, root string) ([]migrationGroup, error) {
+func drizzleGroups(fileSystem vfs.FS, root string) []migrationGroup {
 	for _, name := range drizzleConfigs {
 		config := path.Join(root, name)
 		if !pathExists(fileSystem, config) {
 			continue
 		}
-		values, err := readConfigStrings(fileSystem, config, "out", "dialect", "driver")
-		if err != nil {
-			return nil, err
-		}
+		values := readConfigStrings(fileSystem, config, "out", "dialect", "driver")
 		dialectName, found := firstConfigString(values, "dialect")
 		if !found {
 			dialectName, _ = firstConfigString(values, "driver")
@@ -100,33 +92,27 @@ func drizzleGroups(fileSystem vfs.FS, root string) ([]migrationGroup, error) {
 		}
 		group := migrationGroup{framework: "drizzle", directory: resolvePath(root, out), provider: dialectName, dialect: normalizeDialect(dialectName), files: []string{}}
 		if !fileSystem.DirectoryExists(group.directory) {
-			return []migrationGroup{group}, nil
+			return []migrationGroup{group}
 		}
 		for _, entry := range migrationEntries(fileSystem, group.directory) {
 			if entry.isFile && strings.HasSuffix(strings.ToLower(entry.name), ".sql") {
 				group.files = append(group.files, path.Join(group.directory, entry.name))
 			}
 		}
-		return []migrationGroup{group}, nil
+		return []migrationGroup{group}
 	}
-	return nil, nil
+	return nil
 }
 
-func configuredDirectories(fileSystem vfs.FS, root string) ([]string, error) {
+func configuredDirectories(fileSystem vfs.FS, root string) []string {
 	directories := []string{}
 	for _, name := range knexConfigs {
-		values, err := readConfigStrings(fileSystem, path.Join(root, name), "directory")
-		if err != nil {
-			return nil, err
-		}
+		values := readConfigStrings(fileSystem, path.Join(root, name), "directory")
 		for _, directory := range values["directory"] {
 			directories = append(directories, resolvePath(root, directory))
 		}
 	}
-	sequelize, err := readConfigStrings(fileSystem, path.Join(root, ".sequelizerc"), "migrations-path")
-	if err != nil {
-		return nil, err
-	}
+	sequelize := readConfigStrings(fileSystem, path.Join(root, ".sequelizerc"), "migrations-path")
 	for _, directory := range sequelize["migrations-path"] {
 		directories = append(directories, resolvePath(root, directory))
 	}
@@ -136,5 +122,5 @@ func configuredDirectories(fileSystem vfs.FS, root string) ([]string, error) {
 			existing = append(existing, directory)
 		}
 	}
-	return existing, nil
+	return existing
 }

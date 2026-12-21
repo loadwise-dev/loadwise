@@ -2,6 +2,7 @@
 // mapped through Promise.all, become one query with `In(...)`.
 import { ts, textOf, replaceNode, calleeCall, insertLinesBefore, freshName, isPlainReference } from './helpers.js';
 import { isMethodCall } from './method-calls.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import type {
   AwaitExpression,
   CallExpression,
@@ -107,8 +108,8 @@ function typeormIn(sourceFile: SourceFile): TypeormInImport | undefined {
   }
   if (!lastImport || freshName(sourceFile, 'In') !== 'In') return;
   const quote = textOf(lastImport.moduleSpecifier)[0];
-  const line = `\nimport { In } from ${quote}typeorm${quote};`;
-  return { name: 'In', edits: [{ start: lastImport.end, end: lastImport.end, text: line }] };
+  const line = `import { In } from ${quote}typeorm${quote};`;
+  return { name: 'In', edits: [newImportInsertion(sourceFile.text, sourceFile, [lastImport], [line])] };
 }
 
 const typeormModes: Record<string, TypeormMode> = {

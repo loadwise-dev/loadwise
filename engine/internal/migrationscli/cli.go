@@ -1,5 +1,5 @@
 // Package migrationscli implements `loadwise rel migrations` in Go using internal/rules/rel/migrations.
-// Any unsupported feature (such as SQL Server migrations or unknown CLI flags) returns FallbackExitCode (3)
+// Any unsupported feature (such as unknown CLI flags) returns FallbackExitCode (3)
 // so the Node launcher can execute the command instead.
 package migrationscli
 
@@ -22,6 +22,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/migrations"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
@@ -89,7 +90,7 @@ func (finishSourcesAdapter) Read(absolute string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return string(raw), true
+	return system.DecodeUTF8(raw), true
 }
 
 func (finishSourcesAdapter) Tree(string) *ast.SourceFile { return nil }
@@ -102,7 +103,8 @@ func pathFlavor() nodepath.Flavor {
 }
 
 func realpathNative(p string) (string, bool) {
-	resolved, err := filepath.EvalSymlinks(p)
+	// Unlike filepath.EvalSymlinks, this follows Windows junctions as Node's realpath does.
+	resolved, err := nativepath.Realpath(p)
 	if err != nil {
 		return "", false
 	}
@@ -393,8 +395,7 @@ func formatText(scannedFiles int, findings []*jsv.Object, contextualCount int, i
 }
 
 func failCLI(stderr *strings.Builder, err error) Result {
-	var unsupported *rule.UnsupportedError
-	if errors.As(err, &unsupported) {
+	if _, unsupported := errors.AsType[rule.UnsupportedError](err); unsupported {
 		return Result{Code: FallbackExitCode}
 	}
 	stderr.WriteString(system.TerminalSafe(err.Error()))
@@ -435,7 +436,7 @@ func Run(opts Options) Result {
 		return failCLI(&stderr, err)
 	}
 	for _, skipped := range discovery.Skipped {
-		stderr.WriteString(fmt.Sprintf("Skipped %s migrations: only Postgres, MySQL, SQLite, and SQL Server migrations are checked.\n", skipped))
+		stderr.WriteString(fmt.Sprintf("Skipped %s migrations: only Postgres, MySQL, SQLite, and SQL Server migrations are checked.\n", system.TerminalSafe(skipped)))
 	}
 	for _, note := range discovery.Notes {
 		stderr.WriteString(note)
@@ -452,13 +453,6 @@ func Run(opts Options) Result {
 			"Skipped %d %s migration file(s) that could not be resolved inside the selected roots. Name an external file or its directory explicitly to check it.\n",
 			item.Count, label,
 		))
-	}
-
-	// Fall back to Node for SQL Server migrations before printing baseline notes or writing output.
-	for _, m := range loaded {
-		if m.Dialect == "sqlserver" {
-			return Result{Code: FallbackExitCode}
-		}
 	}
 
 	if parsed.writeBaseline {

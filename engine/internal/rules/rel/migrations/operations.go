@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
 )
 
 // columnType is ColumnType: `varchar(20)[]` is name varchar, modifiers [20], array.
@@ -128,6 +129,9 @@ type migrationOperation struct {
 	Algorithm              text           `json:"algorithm"`
 	Lock                   text           `json:"lock"`
 	ParseError             *parseError    `json:"parseError"`
+
+	Online           bool                  `json:"online"`
+	SqlServerControl *sql.SQLServerControl `json:"sqlServerControl"`
 
 	// Set by annotateUnit and the rules.
 	sqliteTableKeys         *sqliteTableKeys

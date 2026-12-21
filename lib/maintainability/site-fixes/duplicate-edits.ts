@@ -1,6 +1,7 @@
 import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
 import path from 'node:path';
 import { innermostNodeAt } from '../../shared/fix/fix-hunks.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import {
   ts,
   flaggedFunction,
@@ -284,7 +285,7 @@ export function importEdit(
   const quote = quoteOf(sourceFile);
   const line = `import { ${specifier} } from ${quote}${relativeSpecifier(sourceFile.fileName, canonical.sourceFile.fileName, sourceFile)}${quote};`;
   const lastImport = imports.at(-1);
-  if (!lastImport) return { local, edit: { start: 0, end: 0, text: line + newlineOf(text) } };
+  if (!lastImport) return { local, edit: newImportInsertion(text, sourceFile, [], [line]) };
   const at = lineEnd(text, lastImport.end);
   return { local, edit: { start: at, end: at, text: newlineOf(text) + line } };
 }

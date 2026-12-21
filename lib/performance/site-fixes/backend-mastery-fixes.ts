@@ -3,7 +3,7 @@ import { syntaxKindSet } from '../../shared/analysis/compiler.js';
 // must be a stable id of the order or attempt, which no rewrite can invent without defeating the
 // purpose of the key.
 import { requireReview, hasCommentBetween, ts, indentationAt, freshName, mentionsIdentifier } from './helpers.js';
-import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
+import { endOfLineComments, newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import type {
   CallExpression,
   Expression,
@@ -347,9 +347,10 @@ function importEdit(
   if (requires.length) {
     const lastRequire = requires[requires.length - 1];
     const indent = indentationAt(text, lastRequire.getStart(sourceFile));
+    const end = endOfLineComments(text, lastRequire.end);
     return {
-      start: lastRequire.end,
-      end: lastRequire.end,
+      start: end,
+      end,
       text: `${eol}${indent}const ${bindingName} = require('compression');`,
     };
   }

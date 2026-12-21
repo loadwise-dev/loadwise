@@ -511,3 +511,21 @@ export async function load(url: string) {
   );
   assertReportedWithoutFix(findings.filter((finding) => /superagent/.test(finding.message)));
 });
+
+test('a comment between the increment and its expire keeps the rewrite manual', (context) => {
+  for (const counter of ['await redis.incr(key);', 'const count = await redis.incr(key);']) {
+    const findings = fixesFor(
+      context,
+      redisFiles,
+      `import { Redis } from 'ioredis';
+export async function hit(redis: Redis, key: string) {
+  ${counter}
+  // one minute
+  await redis.expire(key, 60);
+}`,
+      incrThenExpire,
+    );
+    assert.equal(findings.length, 1);
+    assertReportedWithoutFix(findings);
+  }
+});

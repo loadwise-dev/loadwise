@@ -80,7 +80,7 @@ func isNameStart(character byte) bool {
 }
 
 // tokenLength is the length of the token tokenPattern in graphql.ts matches at offset, and whether the token is
-// ignored (white space, commas, or a comment without a CR or other line terminator in it).
+// ignored (white space, commas, or a comment without a U+2028 or U+2029 in it).
 func tokenLength(text string, offset int) (int, bool) {
 	rest := text[offset:]
 	if strings.HasPrefix(rest, `"""`) {
@@ -103,11 +103,11 @@ func tokenLength(text string, offset int) (int, bool) {
 	}
 	switch {
 	case rest[0] == '#':
-		length := strings.IndexByte(rest, '\n')
+		length := strings.IndexAny(rest, "\r\n")
 		if length < 0 {
 			length = len(rest)
 		}
-		return length, !strings.ContainsAny(rest[:length], "\r\u2028\u2029")
+		return length, !strings.ContainsAny(rest[:length], "\u2028\u2029")
 	case strings.HasPrefix(rest, "..."):
 		return 3, false
 	case strings.ContainsRune("!$&():=@[]{|}", rune(rest[0])):

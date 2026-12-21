@@ -75,3 +75,19 @@ func wantText(t *testing.T, text string, fix *sitefix.Result, want string) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestHelperImportGoesBelowThePreamble(t *testing.T) {
+	line := "import { " + helperName + " } from './helper';\n"
+	for preamble, want := range map[string]string{
+		"#!/usr/bin/env node\n": "#!/usr/bin/env node\n" + line + "\n",
+		"\uFEFF":                "\uFEFF" + line + "\n",
+		"'use client';\n":       "'use client';\n" + line + "\n",
+	} {
+		text := preamble + "run();\n"
+		file := sitefix.NewFile("a.ts", "/a.ts", text, nil)
+		edit := importEdit(file.Source, text, "./helper")
+		if got := applied(text, []sitefix.Edit{edit}); got != want+"run();\n" {
+			t.Errorf("%q: got %q", preamble, got)
+		}
+	}
+}

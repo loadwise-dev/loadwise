@@ -9,6 +9,7 @@ import {
   replaceNode,
   requireReview,
 } from '../../performance/site-fixes/helpers.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import { effectiveProperty } from '../../shared/analysis/ast-semantics.js';
 import { signingSourceHash } from '../auth-crypto/signing-algorithm.js';
 import { mathRandomMessage } from '../auth-crypto/random.js';
@@ -140,8 +141,7 @@ function randomIntBinding(sourceFile: SourceFile, text: string): { name: string;
     return spec.startsWith('node:') || spec === 'crypto';
   });
   if (!hasNodeImport) return;
-  const [last] = imports.slice(-1);
-  return { name: 'randomInt', edits: [{ start: last.end, end: last.end, text: `\n${secureRandomImport}` }] };
+  return { name: 'randomInt', edits: [newImportInsertion(text, sourceFile, imports, [secureRandomImport])] };
 }
 
 function insecureRandomFix({ finding, node, sourceFile, text }: SiteFixInput): FixResult | undefined {

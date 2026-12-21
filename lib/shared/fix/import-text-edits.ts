@@ -75,7 +75,7 @@ function mergeEditIntoParsed(target: ParsedImportLine, edit: ImportEdit): void {
 }
 
 // A comment after a statement on its line, such as a lint directive, belongs to it: insert after the comment.
-function endOfLineComments(text: string, statementEnd: number): number {
+export function endOfLineComments(text: string, statementEnd: number): number {
   return ts.getTrailingCommentRanges(text, statementEnd)?.at(-1)?.end ?? statementEnd;
 }
 

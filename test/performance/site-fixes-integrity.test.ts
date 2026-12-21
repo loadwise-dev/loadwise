@@ -14,6 +14,8 @@ import type { FileMap } from '../types/project-files.js';
 import type { ApplyResult } from '../../lib/editor/apply-fix.js';
 import { applyFixes } from '../../lib/performance/cli/fix-cli.js';
 import { applyFix } from '../../lib/editor/apply-fix.js';
+import { newImportInsertion } from '../../lib/shared/fix/import-text-edits.js';
+import ts from 'typescript';
 
 // Scans `source` as src.ts beside the package stubs, with an optional query policy, and returns the
 // findings of `ruleId` with their site fixes attached.
@@ -752,4 +754,31 @@ test('Drizzle same-boolean update on a NOT NULL column omits the isNull guard', 
   assert.equal(text.match(/import \{[^}]*\bne\b[^}]*\} from 'drizzle-orm'/g)?.length, 1);
   assert.equal(text.match(/\.where\(ne\(packages\.mostPopular, false\)\)/g)?.length, 3);
   assert.doesNotMatch(text, /isNull|or\(/);
+});
+
+test('an import added to a file without imports keeps the byte order mark, shebang and directive first', () => {
+  for (const preamble of ['\uFEFF', '#!/usr/bin/env node\n', "'use strict';\n"]) {
+    const text = `${preamble}run();\n`;
+    const source = ts.createSourceFile('file.ts', text, ts.ScriptTarget.Latest, true);
+    const edit = newImportInsertion(text, source, [], ["import { eq } from 'drizzle-orm';"]);
+    const fixed = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+    assert.ok(fixed.startsWith(`${preamble}import { eq } from 'drizzle-orm';\n`), JSON.stringify(fixed));
+  }
+});
+
+test('the added Drizzle import leaves the comment on the last import', (context) => {
+  const source = [
+    "import type { Database } from 'drizzle-orm/pg-core/db';",
+    "import { invoices as bills } from '@app/schema';",
+    "import { tenant } from '@app/auth'; // eslint-disable-line",
+    'export async function run(db: Database) {',
+    '  const tenantId = tenant();',
+    '  await db.delete(bills);',
+    '}',
+  ].join('\n');
+  const [finding] = findingsFor(context, 'drizzle-scope-unverified', source, drizzleStubs, drizzlePolicy);
+  assert.match(
+    fixedSource(source, fixOf(finding)),
+    /'@app\/auth'; \/\/ eslint-disable-line\nimport \{ eq \} from 'drizzle-orm';\n/,
+  );
 });

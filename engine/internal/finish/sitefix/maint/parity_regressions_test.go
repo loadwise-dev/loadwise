@@ -136,3 +136,17 @@ func TestLiteralTextReadsJSXText(t *testing.T) {
 		t.Errorf("literalText = %q, %v, want the JSX text", got, ok)
 	}
 }
+
+func TestSharedImportGoesBelowTheDirective(t *testing.T) {
+	shared := sitefix.Parse("C:/scratch/shared.ts", "export function total() {}\n", core.ScriptKindTS)
+	text := "'use strict';\nexport const other = 1;\n"
+	entry := sitefix.NewFile("copy.ts", "C:/scratch/copy.ts", text, nil)
+	imported, ok := newRun(nil, Options{}).importEdit(&duplicateSite{file: "copy.ts", entry: entry, source: entry.Source},
+		&functionInFile{fn: firstOfKind(t, shared, ast.KindFunctionDeclaration), source: shared, fileName: "C:/scratch/shared.ts"}, nil)
+	if !ok || imported.edit == nil {
+		t.Fatalf("no import: %+v", imported)
+	}
+	if want := len("'use strict';"); imported.edit.Start != want {
+		t.Errorf("inserted at %d, want %d", imported.edit.Start, want)
+	}
+}

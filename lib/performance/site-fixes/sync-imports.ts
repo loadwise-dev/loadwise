@@ -1,6 +1,7 @@
 // Edits to the imports around a sync call that is rewritten to its promise counterpart: adding the
 // new import lines and dropping the sync import once nothing else uses it.
 import { ts } from './helpers.js';
+import { endOfLineComments } from '../../shared/fix/import-text-edits.js';
 import type {
   BindingElement,
   Expression,
@@ -64,7 +65,8 @@ function linesAfter(text: string, statement: Statement, sourceFile: SourceFile, 
   const statementStart = statement.getStart(sourceFile);
   const [indentation] = /^[ \t]*/.exec(text.slice(text.lastIndexOf('\n', statementStart - 1) + 1)) ?? [''];
   const inserted = lines.map((line) => lineBreak + indentation + line).join('');
-  return { start: statement.end, end: statement.end, text: inserted };
+  const end = endOfLineComments(text, statement.end);
+  return { start: end, end, text: inserted };
 }
 
 // One import line per module, written the way `anchor` imports its module (`import` or `require`,

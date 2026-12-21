@@ -14,6 +14,7 @@ import {
   mentionsIdentifier,
   indentationAt,
   lineStart,
+  hasCommentBetween,
 } from './helpers.js';
 import { formatComment } from '../../shared/fix/fix-presentation.js';
 import { withoutPrismaComment } from './prisma-fields.js';
@@ -337,7 +338,7 @@ function incrThenExpireFix({ node, sourceFile }: SiteFixInput): FixResult | unde
   if (ts.isExpressionStatement(statement)) {
     if (awaitedCall(statement.expression) !== counter) return;
     const expire = adjacentExpire(statement, counter);
-    if (!expire) return;
+    if (!expire || hasCommentBetween(sourceFile.text, statement.getStart(), expire.statement.end)) return;
     const edit: TextEdit = {
       start: statement.getStart(),
       end: expire.statement.end,
@@ -359,6 +360,7 @@ function assignedCounterFix(statement: Statement, counter: MethodCall, sourceFil
   const expire = adjacentExpire(statement, counter);
   // The counter value is unavailable while the expiry is queued.
   if (!expire || mentionsIdentifier(expire.call, declaration.name.text)) return;
+  if (hasCommentBetween(sourceFile.text, statement.getStart(sourceFile), expire.statement.end)) return;
   const replies = freshName(sourceFile, 'counterReplies');
   const failure = freshName(sourceFile, 'counterError');
   if (!replies || !failure || statement.modifiers?.length) return;

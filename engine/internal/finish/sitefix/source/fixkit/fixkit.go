@@ -8,6 +8,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -375,4 +376,47 @@ func startsRegex(previous ast.Kind, hasPrevious bool) bool {
 	}
 	contextual := previous > ast.KindLastFutureReservedWord && previous <= ast.KindLastKeyword
 	return !contextual && !valueEndTokens[previous]
+}
+
+var importPreambleRe = jsre.MustCompile(`^(?:\uFEFF)?(?:#![^\r\n]*(?:\r\n|\n|\r))?`, "")
+
+// EndOfLineComments skips a comment after a statement on its line, such as a lint directive: it belongs to that
+// statement, so an insertion goes after it.
+func EndOfLineComments(text string, statementEnd int) int {
+	end := statementEnd
+	for comment := range scanner.GetTrailingCommentRanges(&ast.NodeFactory{}, text, statementEnd) {
+		end = comment.End()
+	}
+	return end
+}
+
+// NewImportInsertion mirrors lib/shared/fix/import-text-edits.ts newImportInsertion: after the last import, else
+// after the directive prologue, else after a byte order mark and a shebang line.
+func NewImportInsertion(text string, source *ast.SourceFile, existingImports []*ast.Node, lines []string) sitefix.Edit {
+	lineBreak := "\n"
+	if strings.Contains(text, "\r\n") {
+		lineBreak = "\r\n"
+	}
+	joined := strings.Join(lines, lineBreak)
+	if len(existingImports) > 0 {
+		last := existingImports[len(existingImports)-1]
+		end := EndOfLineComments(text, last.End())
+		return sitefix.Edit{Start: end, End: end, NewText: lineBreak + joined}
+	}
+	var lastDirective *ast.Node
+	for _, stmt := range tsx.Statements(source.AsNode()) {
+		if !ast.IsExpressionStatement(stmt) || !ast.IsStringLiteralLike(stmt.AsExpressionStatement().Expression) {
+			break
+		}
+		lastDirective = stmt
+	}
+	if lastDirective != nil {
+		end := EndOfLineComments(text, lastDirective.End())
+		return sitefix.Edit{Start: end, End: end, NewText: lineBreak + joined}
+	}
+	start := 0
+	if m := importPreambleRe.Exec(text); m != nil {
+		start = m.End()
+	}
+	return sitefix.Edit{Start: start, End: start, NewText: joined + lineBreak}
 }

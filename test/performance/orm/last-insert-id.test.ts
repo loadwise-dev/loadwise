@@ -151,3 +151,22 @@ test('ambiguous ID sources are ignored and additional row consumers or comments 
   assert.equal(ids.length, 6);
   assert.ok(ids.every((finding) => !finding.fix));
 });
+
+test('the shared helper import leaves the comment on the last import', (context) => {
+  const lastImport = "import { MySql2Database } from 'drizzle-orm/mysql2';";
+  const commented = declarations.replace(lastImport, lastImport + ' // eslint-disable-line');
+  const source = [commented, 'async function run() {', insert, query, read, 'return id;', '}'].join('\n');
+  const { findings } = scanWithFixes(context, {
+    ...stubs,
+    'package.json': '{}',
+    'database/.keep': '',
+    'src.ts': source,
+  });
+  const [finding] = findings.filter((each) => each.ruleId === 'drizzle-last-insert-id');
+  assert.match(
+    fixOf(finding)
+      .changes.map((change: FixChange) => change.after)
+      .join('\n'),
+    /'drizzle-orm\/mysql2'; \/\/ eslint-disable-line\nimport \{ readInsertedId \}/,
+  );
+});

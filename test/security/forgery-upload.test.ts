@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lintWithoutTypes } from './helpers.js';
+import ts from 'typescript';
+import requestForgeryFixes from '../../lib/security/site-fixes/request-forgery.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 const ruleId = 'upload-client-filename';
@@ -54,4 +56,30 @@ test('generated names, prefixed names and other libraries are not reported', () 
     0,
   );
   assert.equal(findings('(req: any, file: any, cb: any) => cb(new Error(file.originalname))').length, 0);
+});
+
+test('the added path import leaves the comment on the last import', () => {
+  const source = [
+    "import { diskStorage } from 'multer'; // eslint-disable-line",
+    'diskStorage({ filename: (req: any, file: any, cb: any) => cb(null, file.originalname) });',
+  ].join('\r\n');
+  const sourceFile = ts.createSourceFile('a.ts', source, ts.ScriptTarget.Latest, true);
+  let access: ts.Node | undefined;
+  (function visit(node: ts.Node): void {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'originalname') access = node;
+    ts.forEachChild(node, visit);
+  })(sourceFile);
+  const fix = requestForgeryFixes[ruleId]({
+    finding: { ruleId, message: '' },
+    node: access,
+    sourceFile,
+    text: source,
+    load: () => null,
+  });
+  const added = fix?.edits?.find((edit) => edit.text.includes('import path'));
+  assert.deepEqual(added, {
+    start: source.indexOf('\r\n'),
+    end: source.indexOf('\r\n'),
+    text: "\r\nimport path from 'node:path';",
+  });
 });

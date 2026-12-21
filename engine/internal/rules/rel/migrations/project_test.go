@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/pgquery"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -49,12 +48,12 @@ func TestProjectMigrationsSkipReviewedAndBaselinedFindings(t *testing.T) {
 	}
 }
 
-func TestProjectMigrationsWithoutADialectAreUnsupported(t *testing.T) {
+func TestProjectMigrationsWithoutADialectFail(t *testing.T) {
 	files := map[string]string{"/p/package.json": `{}`, "/p/migrations/001.sql": "SELECT 1;"}
 	_, err := checkProjectMigrations(vfstest.FromMap(files, false), "/p")
-	var unsupported rule.UnsupportedError
-	if !errors.As(err, &unsupported) {
-		t.Errorf("error %v, want unsupported", err)
+	var failure *CLIError
+	if !errors.As(err, &failure) {
+		t.Errorf("error %v, want the command line error", err)
 	}
 }
 
@@ -194,9 +193,9 @@ func TestPackageHintsStopAtTheTemporaryFolder(t *testing.T) {
 		"/scratch/app/migrations/001.sql": "SELECT 1;",
 	}
 	_, err := checkProjectMigrations(vfstest.FromMap(files, false), "/scratch/app")
-	var unsupported rule.UnsupportedError
-	if !errors.As(err, &unsupported) {
-		t.Errorf("error %v, want unsupported", err)
+	var failure *CLIError
+	if !errors.As(err, &failure) {
+		t.Errorf("error %v, want the command line error", err)
 	}
 }
 

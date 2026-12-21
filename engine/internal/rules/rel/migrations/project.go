@@ -3,8 +3,12 @@ package migrations
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -85,18 +89,20 @@ func hashMigration(text string) string {
 
 // readBaseline returns the accepted hashes by baseline key, or nil without a baseline file.
 func readBaseline(fileSystem vfs.FS, baselineFile string) (map[string]string, error) {
-	raw, ok := fileSystem.ReadFile(baselineFile)
+	raw, ok := readText(fileSystem, baselineFile)
 	if !ok {
-		if fileSystem.DirectoryExists(baselineFile) {
-			return nil, rule.Unsupported("the migration baseline %s is a directory", baselineFile)
+		failure := readFailure(fileSystem, baselineFile)
+		if system.ErrorCode(failure) == "ENOENT" {
+			return nil, nil
 		}
-		return nil, nil
+		return nil, failure
 	}
 	parsed, err := jskit.JSONParse(strings.TrimPrefix(raw, "\uFEFF"))
 	if err != nil {
-		return nil, rule.Unsupported("Migration baseline file contains invalid JSON: %s", baselineFile)
+		return nil, &CLIError{Message: "Migration baseline file contains invalid JSON: " + filepath.FromSlash(baselineFile)}
 	}
-	invalid := rule.Unsupported(`Migration baseline must be { "version": %d, "files": { path: sha256 } }: %s`, baselineVersion, baselineFile)
+	invalid := &CLIError{Message: fmt.Sprintf(
+		`Migration baseline must be { "version": %d, "files": { path: sha256 } }: %s`, baselineVersion, filepath.FromSlash(baselineFile))}
 	document, isObject := parsed.(*jskit.Map[string, any])
 	if !isObject {
 		return nil, invalid
@@ -105,21 +111,63 @@ func readBaseline(fileSystem vfs.FS, baselineFile string) (map[string]string, er
 		return nil, invalid
 	}
 	value, _ := document.Get("files")
-	entries, isObject := value.(*jskit.Map[string, any])
-	if !isObject {
-		return nil, invalid
-	}
 	files := map[string]string{}
-	for _, key := range entries.Keys() {
-		hash, _ := entries.Get(key)
+	add := func(key string, hash any) bool {
 		text, isString := hash.(string)
-		if !isString {
-			return nil, invalid
-		}
 		files[key] = text
+		return isString
+	}
+	switch entries := value.(type) {
+	case *jskit.Map[string, any]:
+		for _, key := range entries.Keys() {
+			if hash, _ := entries.Get(key); !add(key, hash) {
+				return nil, invalid
+			}
+		}
+	case []any:
+		// An array is an object to isBaselineDocument too.
+		for index, hash := range entries {
+			if !add(strconv.Itoa(index), hash) {
+				return nil, invalid
+			}
+		}
+	default:
+		return nil, invalid
 	}
 	return files, nil
 }
+
+// readFailure is the error fs.readFileSync throws for a file that could not be read, which the command prints.
+func readFailure(fileSystem vfs.FS, file string) error {
+	if fileSystem.DirectoryExists(file) {
+		return &fileError{code: "EISDIR", message: "EISDIR: illegal operation on a directory, read"}
+	}
+	native := filepath.FromSlash(file)
+	_, err := os.ReadFile(native)
+	code := system.ErrorCode(err)
+	description, known := readFailureDescriptions[code]
+	if !known {
+		return rule.Unsupported("%s cannot be read: %v", file, err)
+	}
+	return &fileError{code: code, message: code + ": " + description + ", open '" + native + "'"}
+}
+
+// readFailureDescriptions are libuv's words for the codes opening a file gives.
+var readFailureDescriptions = map[string]string{
+	"ENOENT": "no such file or directory", "ENOTDIR": "not a directory", "EACCES": "permission denied",
+	"EPERM": "operation not permitted", "EBUSY": "resource busy or locked", "ELOOP": "too many symbolic links encountered",
+}
+
+// fileError is a Node.js system error: a CLIError that keeps its code.
+type fileError struct {
+	code    string
+	message string
+}
+
+func (e *fileError) Error() string { return e.message }
+
+// Code is the Node.js system error code.
+func (e *fileError) Code() string { return e.code }
 
 // splitLines is text.split(/\r?\n/).
 func splitLines(text string) []string {
@@ -135,7 +183,7 @@ func checkMigrationUnit(unit *unit, registry *postgresRegistry) ([]*rule.Finding
 	case "sqlite":
 		return checkSqliteUnit(unit), nil
 	case "sqlserver":
-		return nil, rule.Unsupported("checkSqlServerUnit is not ported")
+		return checkSqlServerUnit(unit), nil
 	case "mysql":
 		return checkMysqlUnit(unit), nil
 	}

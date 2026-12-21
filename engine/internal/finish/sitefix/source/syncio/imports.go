@@ -13,9 +13,8 @@ import (
 )
 
 var (
-	nodePrefixRe     = jsre.MustCompile(`^node:`, "")
-	leadingIndentRe  = jsre.MustCompile(`^[ \t]*`, "")
-	importPreambleRe = jsre.MustCompile(`^(?:\uFEFF)?(?:#![^\r\n]*(?:\r\n|\n|\r))?`, "")
+	nodePrefixRe    = jsre.MustCompile(`^node:`, "")
+	leadingIndentRe = jsre.MustCompile(`^[ \t]*`, "")
 )
 
 type moduleNames struct {
@@ -123,7 +122,8 @@ func linesAfter(text string, statement *ast.Node, sourceFile *ast.SourceFile, li
 		b.WriteString(indentation)
 		b.WriteString(line)
 	}
-	return sitefix.Edit{Start: statement.End(), End: statement.End(), NewText: b.String()}
+	end := fixkit.EndOfLineComments(text, statement.End())
+	return sitefix.Edit{Start: end, End: end, NewText: b.String()}
 }
 
 func importLinesEdit(sourceFile *ast.SourceFile, anchor *ast.Node, namesByModule *orderedModuleImports) (sitefix.Edit, bool) {
@@ -304,32 +304,4 @@ func wholeLine(text string, edit sitefix.Edit) sitefix.Edit {
 		return edit
 	}
 	return sitefix.Edit{Start: lineBegin, End: lineFinish}
-}
-
-// newImportInsertion mirrors lib/shared/fix/import-text-edits.ts newImportInsertion.
-func newImportInsertion(text string, source *ast.SourceFile, existingImports []*ast.Node, lines []string) sitefix.Edit {
-	lineBreak := "\n"
-	if strings.Contains(text, "\r\n") {
-		lineBreak = "\r\n"
-	}
-	joined := strings.Join(lines, lineBreak)
-	if len(existingImports) > 0 {
-		last := existingImports[len(existingImports)-1]
-		return sitefix.Edit{Start: last.End(), End: last.End(), NewText: lineBreak + joined}
-	}
-	var lastDirective *ast.Node
-	for _, stmt := range tsx.Statements(source.AsNode()) {
-		if !ast.IsExpressionStatement(stmt) || !ast.IsStringLiteralLike(stmt.AsExpressionStatement().Expression) {
-			break
-		}
-		lastDirective = stmt
-	}
-	if lastDirective != nil {
-		return sitefix.Edit{Start: lastDirective.End(), End: lastDirective.End(), NewText: lineBreak + joined}
-	}
-	start := 0
-	if m := importPreambleRe.Exec(text); m != nil {
-		start = m.End()
-	}
-	return sitefix.Edit{Start: start, End: start, NewText: joined + lineBreak}
 }

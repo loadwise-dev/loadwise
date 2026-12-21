@@ -116,16 +116,9 @@ func ensureDrizzleImports(source *ast.SourceFile, names []string) *drizzleImport
 		quote = "\""
 	}
 	line := "import { " + strings.Join(missing, ", ") + " } from " + quote + "drizzle-orm" + quote + ";"
-	if len(imports) > 0 {
-		last := imports[len(imports)-1]
-		return &drizzleImportsInfo{
-			local: local,
-			edits: []sitefix.Edit{{Start: last.End(), End: last.End(), NewText: eolOf(text) + line}},
-		}
-	}
 	return &drizzleImportsInfo{
 		local: local,
-		edits: []sitefix.Edit{{Start: 0, End: 0, NewText: line + eolOf(text)}},
+		edits: []sitefix.Edit{fixkit.NewImportInsertion(text, source, imports, []string{line})},
 	}
 }
 

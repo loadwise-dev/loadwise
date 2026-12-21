@@ -1,7 +1,7 @@
 // Site fixes for the Drizzle integrity rules: the builder chain helpers and the scope and
 // write-filter rewrites.
 import { ts, textOf, nameTaken, isPlainReference } from './helpers.js';
-import { eolOf } from './integrity-wrap.js';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import type { CallExpression, NamedImports, Node, SourceFile } from 'typescript';
 import type { Finding, FixResult, SiteFixInput, TextEdit } from '../../shared/types.js';
 
@@ -63,9 +63,7 @@ function drizzleImports(sourceFile: SourceFile, names: readonly string[]): Drizz
   const text = sourceFile.text;
   const quote = imports[0]?.moduleSpecifier.getText().startsWith('"') ? '"' : "'";
   const line = `import { ${missing.join(', ')} } from ${quote}drizzle-orm${quote};`;
-  const last = imports.at(-1);
-  if (last) return { local, edits: [{ start: last.end, end: last.end, text: eolOf(text) + line }] };
-  return { local, edits: [{ start: 0, end: 0, text: line + eolOf(text) }] };
+  return { local, edits: [newImportInsertion(text, sourceFile, imports, [line])] };
 }
 
 function drizzleChain(node: Node): DrizzleChain | undefined {

@@ -64,3 +64,20 @@ func TestPathImportEditIgnoresJSDocStatements(t *testing.T) {
 		t.Fatalf("got %+v %v, want an edit at %d", edit, ok, want)
 	}
 }
+
+func TestAddedImportsKeepTheCommentOfTheLastImport(t *testing.T) {
+	text := "import fs from 'node:fs'; // eslint-disable-line\r\nfs.x();\r\n"
+	source := parseSource("a.ts", text)
+	at := strings.Index(text, "\r\n")
+	pathImport, offered := pathImportEdit(source)
+	if !offered || pathImport.Start != at || pathImport.NewText != "\r\nimport path from 'node:path';" {
+		t.Errorf("path: %+v %v", pathImport, offered)
+	}
+	_, edits, ok := randomIntBinding(source, text)
+	if !ok || len(edits) != 1 || edits[0].Start != at || edits[0].NewText != "\r\n"+secureRandomImport {
+		t.Errorf("randomInt: %+v %v", edits, ok)
+	}
+	if edit, offered := pathImportEdit(parseSource("a.ts", "import fs from 'node:fs'; fs.x();")); offered {
+		t.Errorf("code on the import line: %+v", edit)
+	}
+}

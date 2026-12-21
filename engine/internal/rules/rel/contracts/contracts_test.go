@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -134,10 +135,10 @@ func TestCompareGraphqlReportsBreakingChanges(t *testing.T) {
 	}
 }
 
-func TestTokenizeKeepsCarriageReturnComments(t *testing.T) {
+func TestTokenizeIgnoresCommentsOfCRLFFiles(t *testing.T) {
 	tokens := tokenize("# note\r\ntype A { b: \U0001F600 }")
-	if tokens[0].value != "# note\r" {
-		t.Fatalf("a comment holding a CR is not ignored: %q", tokens[0].value)
+	if tokens[0].value != "type" {
+		t.Fatalf("a comment before a CRLF is ignored: %q", tokens[0].value)
 	}
 	if last := tokens[len(tokens)-2]; last.column != 14 {
 		t.Fatalf("the low surrogate token starts at column 14, got %d", last.column)
@@ -190,5 +191,19 @@ func BenchmarkJSONLocator(b *testing.B) {
 	locate := newJSONLocator("[" + strings.Repeat("{\"name\": 1},\n", 100_000) + "1]")
 	for b.Loop() {
 		locate([]string{"99999", "name"})
+	}
+}
+
+func TestCompareGraphqlReadsCRLFComments(t *testing.T) {
+	oldSchema := "# users\ntype Query {\n  name: String # shown\n}\n"
+	newSchema := "# users\ntype Query {\n  other: String\n}\n"
+	want, err := compareGraphql(oldSchema, newSchema)
+	if err != nil || len(want) == 0 {
+		t.Fatalf("LF: %v %v", want, err)
+	}
+	crlf := func(schema string) string { return strings.ReplaceAll(schema, "\n", "\r\n") }
+	got, err := compareGraphql(crlf(oldSchema), crlf(newSchema))
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("CRLF: %v %v, want %v", got, err, want)
 	}
 }

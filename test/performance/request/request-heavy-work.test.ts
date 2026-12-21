@@ -369,3 +369,14 @@ test('express-missing-compression fix sees a later shrink-ray import and withhol
     undefined,
   );
 });
+
+test('the added compression require leaves the comment on the last require', () => {
+  const source = [
+    "const express = require('express'); // eslint-disable-line",
+    'const app = express();',
+    'app.listen(0);',
+  ].join('\n');
+  assert.ok(
+    applyCompressionFix(source)?.includes("// eslint-disable-line\nconst compression = require('compression');\n"),
+  );
+});

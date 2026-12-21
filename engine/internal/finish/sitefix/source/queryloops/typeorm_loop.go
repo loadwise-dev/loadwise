@@ -125,8 +125,9 @@ func typeormIn(sourceFile *ast.SourceFile) *typeormInImport {
 		return nil
 	}
 	quote := fixkit.TextOf(sourceFile, lastImport.AsImportDeclaration().ModuleSpecifier)[:1]
-	line := "\nimport { In } from " + quote + "typeorm" + quote + ";"
-	return &typeormInImport{name: "In", edits: []sitefix.Edit{{Start: lastImport.End(), End: lastImport.End(), NewText: line}}}
+	line := "import { In } from " + quote + "typeorm" + quote + ";"
+	insertion := fixkit.NewImportInsertion(sourceFile.Text(), sourceFile, []*ast.Node{lastImport}, []string{line})
+	return &typeormInImport{name: "In", edits: []sitefix.Edit{insertion}}
 }
 
 func typeormSelectsKey(selectProp *ast.Node, field string) bool {

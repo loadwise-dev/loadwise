@@ -106,7 +106,7 @@ function findMigrations(positionals: string[], dialect: MigrationDialect | undef
     positionals.length > 0 ? collectPaths(positionals, { dialect, cwd }) : discoverMigrations(cwd, { dialect });
   for (const skipped of found.skipped) {
     console.error(
-      `Skipped ${skipped} migrations: only Postgres, MySQL, SQLite, and SQL Server migrations are checked.`,
+      `Skipped ${terminalSafe(skipped)} migrations: only Postgres, MySQL, SQLite, and SQL Server migrations are checked.`,
     );
   }
   for (const note of found.notes) console.error(note);

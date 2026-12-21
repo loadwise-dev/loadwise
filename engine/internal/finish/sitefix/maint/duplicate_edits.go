@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -455,7 +456,8 @@ func (r *run) importEdit(copy *duplicateSite, canonical *functionInFile, removed
 	quote := quoteOf(source)
 	line := "import { " + specifier + " } from " + quote + r.relativeSpecifier(copy.fileName(), canonical.fileName, source) + quote + ";"
 	if len(imports) == 0 {
-		return importEditResult{local: local, edit: &sitefix.Edit{NewText: line + newlineOf(content)}}, true
+		insertion := fixkit.NewImportInsertion(content, source, nil, []string{line})
+		return importEditResult{local: local, edit: &insertion}, true
 	}
 	at := lineEnd(content, imports[len(imports)-1].End())
 	return importEditResult{local: local, edit: &sitefix.Edit{Start: at, End: at, NewText: newlineOf(content) + line}}, true

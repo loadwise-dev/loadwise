@@ -406,3 +406,32 @@ test('an optional chain and a non-null assertion may group but cannot share a re
   };
   assert.equal(buildFix(location, createFileCache(root)), undefined);
 });
+
+test('a new shared import goes below the #! line of a file without imports', (context) => {
+  const total = [
+    '#!/usr/bin/env node',
+    'export function total(values: number[]) {',
+    '  let sum = 0;',
+    '  for (const value of values) sum += value;',
+    '  return sum;',
+    '}',
+    '',
+  ].join('\n');
+  const files = { 'src/cart.ts': total, 'src/invoice.ts': total };
+  const root = writeProject(context, files);
+  const sites = Object.keys(files).map((file) => ({ file, line: 2, column: 17 }));
+  const location = {
+    ...sites[0],
+    related: sites.slice(1),
+    ruleId: 'duplicate-implementation',
+    message: 'duplicate implementation',
+  };
+  const fix = buildFix(location, createFileCache(root));
+  assert.ok(fix, 'expected a fix');
+  applyTo(root, fix);
+  const importing = Object.keys(files)
+    .map((file) => read(root, file))
+    .filter((text) => text.includes('import '));
+  assert.equal(importing.length, 1);
+  assert.match(importing[0], /^#!\/usr\/bin\/env node\nimport /);
+});

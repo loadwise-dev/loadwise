@@ -1,6 +1,8 @@
 package secinput
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -12,7 +14,6 @@ var (
 	cjsFileRe      = jsre.MustCompile(`\.c[tj]s$`, "i")
 	jsFileRe       = jsre.MustCompile(`\.jsx?$`, "i")
 	blankToEolRe   = jsre.MustCompile(`^[ \t]*(?:\r?\n|$)`, "")
-	bomShebangRe   = jsre.MustCompile(`^\uFEFF?(?:#![^\n]*\n)?`, "")
 	nextResponseRe = jsre.MustCompile(`(?:^|\.)(?:Next)?Response$`, "")
 )
 
@@ -99,31 +100,13 @@ func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
 		}
 	}
 	text := source.Text()
-	if len(imports) > 0 {
-		last := imports[len(imports)-1]
-		if !blankToEolRe.Test(text[last.End():]) {
-			return nil, false
-		}
-		return &sitefix.Edit{Start: last.End(), End: last.End(), NewText: "\nimport path from 'node:path';"}, true
+	insertion := fixkit.NewImportInsertion(text, source, imports, []string{"import path from 'node:path';"})
+	// Code sharing the line would be pushed below the new import.
+	followsStatement := strings.HasPrefix(insertion.NewText, "\n") || strings.HasPrefix(insertion.NewText, "\r\n")
+	if followsStatement && !blankToEolRe.Test(text[insertion.Start:]) {
+		return nil, false
 	}
-	var lastDirective *ast.Node
-	for _, stmt := range tsx.Statements(source.AsNode()) {
-		if !ast.IsExpressionStatement(stmt) || !ast.IsStringLiteralLike(stmt.Expression()) {
-			break
-		}
-		lastDirective = stmt
-	}
-	if lastDirective != nil {
-		if !blankToEolRe.Test(text[lastDirective.End():]) {
-			return nil, false
-		}
-		return &sitefix.Edit{Start: lastDirective.End(), End: lastDirective.End(), NewText: "\nimport path from 'node:path';"}, true
-	}
-	start := 0
-	if match := bomShebangRe.Exec(text); match != nil {
-		start = match.End()
-	}
-	return &sitefix.Edit{Start: start, End: start, NewText: "import path from 'node:path';\n"}, true
+	return &insertion, true
 }
 
 func uploadClientFilenameFix(input sitefix.Input) *sitefix.Result {

@@ -1,7 +1,8 @@
 // Rule id -> build({ finding, node, sourceFile, text, load }) => { edits, note } | undefined; see
 // lib/performance/site-fix.js.
 import { ts, ancestor, calleeCall, replaceNode, requireReview } from '../../performance/site-fixes/helpers.js';
-import type { Node, SourceFile, Statement } from 'typescript';
+import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
+import type { Node, SourceFile } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
 
 function pathImportEdit(sourceFile: SourceFile): TextEdit | false | undefined {
@@ -38,23 +39,11 @@ function pathImportEdit(sourceFile: SourceFile): TextEdit | false | undefined {
   if (existing) return bindingCount === 1 ? undefined : false;
   if (bindingCount || (/\.jsx?$/i.test(sourceFile.fileName) && !ts.isExternalModule(sourceFile))) return false;
   const imports = sourceFile.statements.filter(ts.isImportDeclaration);
-  if (imports.length) {
-    const last = imports[imports.length - 1];
-    if (!/^[ \t]*(?:\r?\n|$)/.test(sourceFile.text.slice(last.end))) return false;
-    return { start: last.end, end: last.end, text: "\nimport path from 'node:path';" };
-  }
-  let lastDirective: Statement | undefined;
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isExpressionStatement(stmt) || !ts.isStringLiteralLike(stmt.expression)) break;
-    lastDirective = stmt;
-  }
-  if (lastDirective) {
-    if (!/^[ \t]*(?:\r?\n|$)/.test(sourceFile.text.slice(lastDirective.end))) return false;
-    return { start: lastDirective.end, end: lastDirective.end, text: "\nimport path from 'node:path';" };
-  }
-  const prefix = /^\uFEFF?(?:#![^\n]*\n)?/.exec(sourceFile.text);
-  const start = prefix?.[0].length ?? 0;
-  return { start, end: start, text: "import path from 'node:path';\n" };
+  const insertion = newImportInsertion(sourceFile.text, sourceFile, imports, ["import path from 'node:path';"]);
+  // Code sharing the line would be pushed below the new import.
+  const followsStatement = /^\r?\n/.test(insertion.text);
+  if (followsStatement && !/^[ \t]*(?:\r?\n|$)/.test(sourceFile.text.slice(insertion.start))) return false;
+  return insertion;
 }
 
 function uploadClientFilenameFix(input: SiteFixInput): FixResult | undefined {

@@ -423,3 +423,13 @@ test('jwt verification preview does not add a duplicate algorithms property', (c
   ].join('\n');
   assertNoFix(context, 'jwt-verify-without-algorithms', source);
 });
+
+test('the added randomInt import leaves the comment on the last import', (context) => {
+  const source = [
+    "import { readFileSync } from 'node:fs'; // eslint-disable-line",
+    'export const resetPin = () => Math.floor(Math.random() * 10000);',
+    '',
+  ].join('\n');
+  const [finding] = fixesFor(context, 'insecure-random-for-secret', source);
+  assert.match(onlyChange(finding)?.after ?? '', /eslint-disable-line\nimport \{ randomInt \} from 'node:crypto';\n/);
+});

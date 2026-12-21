@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -207,10 +206,7 @@ func groupFilesCLI(
 
 // Discover is discoverMigrations of lib/performance/migrations/discover.ts.
 func Discover(fileSystem vfs.FS, root string, explicitDialect string) (Discovery, error) {
-	allGroups, err := discoverGroups(fileSystem, root)
-	if err != nil {
-		return Discovery{}, err
-	}
+	allGroups := discoverGroups(fileSystem, root)
 	groups := []migrationGroup{}
 	for _, group := range allGroups {
 		if len(group.files) > 0 {
@@ -321,12 +317,9 @@ func loadMigration(fileSystem vfs.FS, file MigrationFile, root string, allowedRo
 			return nil, true, nil
 		}
 	}
-	text, ok := fileSystem.ReadFile(readPath)
+	text, ok := readText(fileSystem, readPath)
 	if !ok {
-		return nil, false, rule.Unsupported("migration %s cannot be read", file.Path)
-	}
-	if !utf8.ValidString(text) {
-		return nil, false, rule.Unsupported("migration %s is not valid UTF-8", file.Path)
+		return nil, false, readFailure(fileSystem, readPath)
 	}
 	if file.Framework == "code" && !definesUpFunction(text, file.Path) {
 		return nil, false, nil
@@ -447,16 +440,10 @@ func reviewedReason(lines []string, finding *rule.Finding, isSQLFile bool) (stri
 }
 
 // CheckMigrations runs migration checks in order across all loaded migrations.
-// It returns rule.Unsupported for SQL Server migrations so the caller can fall back to Node.
 func CheckMigrations(
 	migrations []LoadedMigration,
 	contextualReason func(LoadedMigration) (string, bool),
 ) ([]*rule.Finding, []string, error) {
-	for _, migration := range migrations {
-		if migration.Dialect == "sqlserver" {
-			return nil, nil, rule.Unsupported("checkSqlServerUnit is not ported")
-		}
-	}
 	type extractedFile struct {
 		isSQLFile      bool
 		sqlExtraction  sqlExtraction

@@ -308,20 +308,18 @@ func importSpecifier(source *ast.SourceFile, absFileName string, helperFile stri
 
 func importEdit(source *ast.SourceFile, text string, specifier string) sitefix.Edit {
 	statement := "import { " + helperName + " } from '" + specifier + "';"
-	newline := "\n"
-	if strings.Contains(text, "\r\n") {
-		newline = "\r\n"
-	}
-	var lastImport *ast.Node
+	var imports []*ast.Node
 	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) {
-			lastImport = stmt
+			imports = append(imports, stmt)
 		}
 	}
-	if lastImport == nil {
-		return sitefix.Edit{Start: 0, End: 0, NewText: statement + newline + newline}
+	lines := []string{statement}
+	if len(imports) == 0 {
+		// With no import to follow, the empty line keeps a blank line after the new one.
+		lines = append(lines, "")
 	}
-	return sitefix.Edit{Start: lastImport.End(), End: lastImport.End(), NewText: newline + statement}
+	return fixkit.NewImportInsertion(text, source, imports, lines)
 }
 
 func findSharedHelper(source *ast.SourceFile, text string, absFileName string, reportedFile string, load sitefix.Loader) *sharedHelper {

@@ -50,7 +50,7 @@ func extractMappedSQLText(sqlText string, dialect string, file string, mapOffset
 	case "sqlite":
 		return extractSqlite(text, file, mapOffset), nil
 	case "sqlserver":
-		return sqlExtraction{}, rule.Unsupported("SQL Server migration extraction is not ported")
+		return extractSqlServer(text, file, mapOffset), nil
 	}
 	return extractPostgres(text, file, mapOffset)
 }

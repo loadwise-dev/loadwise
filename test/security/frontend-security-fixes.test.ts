@@ -155,3 +155,15 @@ test('express-missing-helmet: no fix when the app, the module style or the name 
   for (const source of cases)
     assert.equal(applyFix('express-missing-helmet', source, 'app.listen', backendFixes), undefined, source);
 });
+
+test('express-missing-helmet: the added line leaves the comment on the statement it follows', () => {
+  const styles = [
+    ["import express from 'express';", "import helmet from 'helmet';"],
+    ["const express = require('express');", "const helmet = require('helmet');"],
+  ];
+  for (const [first, added] of styles) {
+    const source = `${first} // eslint-disable-line\nconst app = express();\napp.listen(3000);\n`;
+    const { fixed } = requireAppliedFix('express-missing-helmet', source, 'app.listen', backendFixes);
+    assert.ok(fixed.startsWith(`${first} // eslint-disable-line\n${added}\n`), fixed);
+  }
+});

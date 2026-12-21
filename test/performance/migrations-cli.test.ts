@@ -56,6 +56,14 @@ function migrations(cwd: string, ...args: string[]) {
 
 // Bound the child CLI processes independently of the runner's concurrent test files.
 describe('loadwise rel migrations', { concurrency: migrationTestConcurrency }, () => {
+  test('a skipped provider name is printed without control characters', async (context) => {
+    const root = temporaryProject(context);
+    write(root, 'prisma/migrations/migration_lock.toml', 'provider = "mongo\u001b[2Jdb"\n');
+    const result = await migrations(root, '--json');
+    assert.match(result.stderr, /Skipped prisma mongo\uFFFD\[2Jdb migrations/);
+    assert.ok(!result.stderr.includes('\u001b'));
+  });
+
   test('a Postgres driver next to a SQLite driver is checked as Postgres with a note', async (context) => {
     const root = tempDirectory(context, 'loadwise-mixed-driver-migration-');
     write(root, 'package.json', '{"dependencies":{"knex":"3","pg":"8","sqlite3":"5"}}');

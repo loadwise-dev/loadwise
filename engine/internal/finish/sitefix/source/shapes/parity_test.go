@@ -66,8 +66,8 @@ func TestRedisFixesIgnoreJSDocTypes(t *testing.T) {
 
 func TestRedisPairAroundAJSDocTypedef(t *testing.T) {
 	text := "async function run() {\n  await redis.incr('k');\n  /** @typedef {string} Name */\n  await redis.expire('k', 60);\n}\n"
-	if fix := newProject(t, map[string]string{"a.js": text}).build(t, "redis-incr-then-expire", "a.js", "redis.incr"); fix == nil {
-		t.Error("the typedef hid the statement after it")
+	if fix := newProject(t, map[string]string{"a.js": text}).build(t, "redis-incr-then-expire", "a.js", "redis.incr"); fix != nil {
+		t.Errorf("the fix would delete the typedef comment: %+v", fix.Edits)
 	}
 }
 
@@ -184,5 +184,20 @@ func TestJoinColumnNameReadsTheFirstDecorator(t *testing.T) {
 func TestTypedFileExtensionIsCaseSensitive(t *testing.T) {
 	if typedFileRe.Test("A.TS") || !typedFileRe.Test("a.mts") {
 		t.Error("the extension test must match only lower-case TypeScript extensions")
+	}
+}
+
+func TestRedisCounterFixKeepsComments(t *testing.T) {
+	plain := "import Redis from 'ioredis';\nasync function run(redis) {\n  await redis.incr('k');\n  await redis.expire('k', 60);\n}\n"
+	assigned := strings.Replace(plain, "await redis.incr('k');", "const hits = await redis.incr('k');", 1)
+	for _, text := range []string{plain, assigned} {
+		commented := strings.Replace(text, "  await redis.expire", "  // one hour\n  await redis.expire", 1)
+		files := newProject(t, map[string]string{"plain.js": text, "commented.js": commented})
+		if files.build(t, "redis-incr-then-expire", "plain.js", "redis.incr") == nil {
+			t.Error("no fix without a comment")
+		}
+		if fix := files.build(t, "redis-incr-then-expire", "commented.js", "redis.incr"); fix != nil {
+			t.Errorf("the fix would delete the comment: %+v", fix.Edits)
+		}
 	}
 }

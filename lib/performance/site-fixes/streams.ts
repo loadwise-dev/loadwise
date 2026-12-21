@@ -1,4 +1,4 @@
-import { ts, enclosingStatement, indentationAt, nameTaken, textOf } from './helpers.js';
+import { ts, enclosingStatement, hasCommentBetween, indentationAt, nameTaken, textOf } from './helpers.js';
 import { newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import type {
   Node,
@@ -121,6 +121,10 @@ function pipelineFix({ node, sourceFile }: SiteFixInput): FixResult | undefined 
   if (!owner || !ts.isFunctionLike(owner) || !isAsyncFunction(owner)) return;
   const chain = pipeChain(call);
   if (!chain || chain.some((stream) => ts.isSpreadElement(stream) || ts.isOptionalChain(stream))) return;
+  // Each stream keeps its own text; a comment around them would be deleted.
+  const gapStarts = [statement.getStart(), ...chain.map((stream) => stream.end)];
+  const gapEnds = [...chain.map((stream) => stream.getStart()), statement.end];
+  if (gapStarts.some((start, index) => hasCommentBetween(sourceFile.text, start, gapEnds[index]))) return;
   const streams = chain.map(textOf);
   const edits: TextEdit[] = [
     { start: statement.getStart(), end: statement.end, text: `await pipeline(${streams.join(', ')});` },

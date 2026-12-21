@@ -1,7 +1,6 @@
 package migrations
 
 import (
-	"errors"
 	"os"
 	"path"
 	"runtime"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -69,6 +67,27 @@ type migrationEntry struct {
 
 func isOSFS(fileSystem vfs.FS) bool {
 	return fileSystem == osvfs.FS()
+}
+
+// rawOSFS reads the bytes on disk: osvfs drops a byte order mark and decodes UTF-16, where the TypeScript reads every
+// file as UTF-8.
+type rawOSFS struct{ vfs.FS }
+
+func (rawOSFS) ReadFileBytes(file string) ([]byte, bool) {
+	content, err := os.ReadFile(file)
+	return content, err == nil
+}
+
+func rawFS(fileSystem vfs.FS) vfs.FS {
+	if isOSFS(fileSystem) {
+		return rawOSFS{fileSystem}
+	}
+	return fileSystem
+}
+
+// readText is fs.readFileSync(file, 'utf8'): a byte order mark stays and invalid bytes become U+FFFD.
+func readText(fileSystem vfs.FS, file string) (string, bool) {
+	return system.ReadRawText(rawFS(fileSystem), file)
 }
 
 // migrationEntries lists a folder as readdirSync(directory, { withFileTypes: true }) does: a symbolic link is neither
@@ -230,7 +249,7 @@ func resolvePath(root string, target string) string {
 }
 
 func prismaProvider(fileSystem vfs.FS, migrationsDirectory string) string {
-	lock, ok := fileSystem.ReadFile(path.Join(migrationsDirectory, "migration_lock.toml"))
+	lock, ok := readText(fileSystem, path.Join(migrationsDirectory, "migration_lock.toml"))
 	if !ok {
 		return ""
 	}
@@ -248,7 +267,7 @@ type packageManifest struct {
 
 // readManifest keeps only the fields discovery reads, each when it has the documented type.
 func readManifest(fileSystem vfs.FS, file string) *packageManifest {
-	parsed, err := system.ParseJsonFile(fileSystem, file)
+	parsed, err := system.ParseJsonFile(rawFS(fileSystem), file)
 	if err != nil {
 		return nil
 	}
@@ -420,36 +439,24 @@ func frameworkForSQLFile(exists func(target string) bool, file string, drizzleDi
 	return "sql"
 }
 
-func discoverGroups(fileSystem vfs.FS, root string) ([]migrationGroup, error) {
-	drizzle, err := drizzleGroups(fileSystem, root)
-	if err != nil {
-		return nil, err
-	}
-	groups := append(prismaGroups(fileSystem, root), drizzle...)
+func discoverGroups(fileSystem vfs.FS, root string) []migrationGroup {
+	groups := append(prismaGroups(fileSystem, root), drizzleGroups(fileSystem, root)...)
 	claimed := map[string]bool{}
 	for _, group := range groups {
 		claimed[group.directory] = true
 	}
-	configured, err := configuredDirectories(fileSystem, root)
-	if err != nil {
-		return nil, err
-	}
-	for _, directory := range append(configured, findMigrationDirectories(fileSystem, root)...) {
+	for _, directory := range append(configuredDirectories(fileSystem, root), findMigrationDirectories(fileSystem, root)...) {
 		if claimed[directory] {
 			continue
 		}
 		claimed[directory] = true
 		groups = append(groups, migrationGroup{framework: "directory", directory: directory, files: listMigrationFiles(fileSystem, directory)})
 	}
-	return groups, nil
+	return groups
 }
 
-// discoverMigrations is Discover without an explicit dialect; what the command line would tell the user becomes an
-// unsupported project.
+// discoverMigrations is Discover without an explicit dialect.
 func discoverMigrations(fileSystem vfs.FS, root string) ([]MigrationFile, error) {
 	discovery, err := Discover(fileSystem, root, "")
-	if failure, ok := errors.AsType[*CLIError](err); ok {
-		return nil, rule.Unsupported("%s", failure.Message)
-	}
 	return discovery.Files, err
 }

@@ -459,7 +459,7 @@ func incrThenExpireFix(input sitefix.Input) *sitefix.Result {
 			return nil
 		}
 		expStmt, expCall := adjacentExpire(source, stmt, counter)
-		if expStmt == nil {
+		if expStmt == nil || fixkit.HasCommentBetween(source.Text(), fixkit.Start(source, stmt), expStmt.End()) {
 			return nil
 		}
 		return finishedShape([]sitefix.Edit{{
@@ -485,7 +485,8 @@ func incrThenExpireFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	expStmt, expCall := adjacentExpire(source, stmt, counter)
-	if expStmt == nil || fixkit.MentionsIdentifier(expCall, decl.Name().Text()) {
+	if expStmt == nil || fixkit.MentionsIdentifier(expCall, decl.Name().Text()) ||
+		fixkit.HasCommentBetween(source.Text(), fixkit.Start(source, stmt), expStmt.End()) {
 		return nil
 	}
 	replies, ok1 := fixkit.FreshName(source, "counterReplies", nil)

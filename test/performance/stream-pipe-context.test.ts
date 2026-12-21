@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { lint, withProgram } from './helpers.js';
+import { scanWithFixes } from './site-fix-helpers.js';
 import type { Finding, ProgramAdapter } from '../../lib/shared/types.js';
 import { findSourceFile } from '../types/source-files.js';
 import { reasonOf } from '../types/finding-reason.js';
@@ -69,4 +70,13 @@ test('keeps a completion function that is awaited outside try/catch non-contextu
   );
   assert.equal(reported.length, 1);
   assert.doesNotMatch(reported[0].contextualReason ?? '', /completion function/);
+});
+
+test('offers no pipeline rewrite that would delete a comment between the streams', (context) => {
+  const fixFor = (chain: string) =>
+    scanWithFixes(context, {
+      'src.ts': `import fs from 'node:fs';\nexport async function copy() {\n  ${chain};\n}`,
+    }).findings.find((finding: Finding) => finding.ruleId === RULE)?.fix;
+  assert.ok(fixFor("fs.createReadStream('a').pipe(fs.createWriteStream('b'))"));
+  assert.equal(fixFor("fs.createReadStream('a')\n    // keep\n    .pipe(fs.createWriteStream('b'))"), undefined);
 });

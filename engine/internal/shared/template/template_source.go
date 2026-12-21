@@ -70,11 +70,13 @@ func HtmlCommentEnd(text string, start int) int {
 // refers to it and a Vue `<template>` block or an inline Angular template is addressed by its region rather than
 // sliced out.
 type TemplateSource struct {
-	Text              string
-	End               int
-	sourcePosition    PositionAt
-	lineStarts        []int
-	isASCII           bool
+	Text           string
+	End            int
+	sourcePosition PositionAt
+	lineStarts     []int
+	isASCII        bool
+	// unitMarks is set for non-ASCII text only, so that a column costs a few bytes of decoding, not its whole line.
+	unitMarks         []unitMark
 	lastIndexByNeedle map[string]int
 }
 
@@ -83,6 +85,9 @@ func newTemplateSource(text string, end int, sourcePosition PositionAt) *Templat
 	if sourcePosition == nil {
 		source.lineStarts = LineStartOffsets(text)
 		source.isASCII = utf8.RuneCountInString(text) == len(text)
+		if !source.isASCII {
+			source.unitMarks = unitMarksOf(text)
+		}
 	}
 	return source
 }
@@ -137,7 +142,36 @@ func (s *TemplateSource) lineAndColumn(offset int) LineColumn {
 	lineStart := s.lineStarts[low]
 	column := offset - lineStart + 1
 	if !s.isASCII {
-		column = tsx.UTF16Len(s.Text[lineStart:offset]) + 1
+		column = s.unitsBefore(offset) - s.unitsBefore(lineStart) + 1
 	}
 	return LineColumn{Line: low + 1, Column: column}
+}
+
+const unitMarkStride = 64
+
+// unitMark is the number of UTF-16 units before a byte offset that starts a character.
+type unitMark struct{ offset, units int }
+
+// unitMarksOf holds at index k the last character start at or before byte k*unitMarkStride.
+func unitMarksOf(text string) []unitMark {
+	marks := make([]unitMark, 0, len(text)/unitMarkStride+1)
+	units := 0
+	for index := 0; index < len(text); {
+		_, width := utf8.DecodeRuneInString(text[index:])
+		for len(marks)*unitMarkStride < index+width {
+			marks = append(marks, unitMark{index, units})
+		}
+		units += tsx.UTF16Len(text[index : index+width])
+		index += width
+	}
+	if len(marks)*unitMarkStride <= len(text) {
+		marks = append(marks, unitMark{len(text), units})
+	}
+	return marks
+}
+
+// unitsBefore is `tsx.UTF16Len(s.Text[:offset])`, also for an offset inside a character.
+func (s *TemplateSource) unitsBefore(offset int) int {
+	mark := s.unitMarks[offset/unitMarkStride]
+	return mark.units + tsx.UTF16Len(s.Text[mark.offset:offset])
 }

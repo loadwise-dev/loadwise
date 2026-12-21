@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 func writeFile(t *testing.T, root, rel, content string) string {
@@ -76,23 +78,17 @@ func TestOptionLikeValueFallsBack(t *testing.T) {
 	}
 }
 
-func TestUnwritableBaselineFallsBack(t *testing.T) {
-	args := []string{"--write-baseline", "--baseline=missing/baseline.json"}
-	if res := Run(Options{Cwd: t.TempDir(), Args: args}); res.Code != FallbackExitCode || res.Stderr != "" {
+func TestUnsupportedErrorFallsBack(t *testing.T) {
+	var stderr strings.Builder
+	if res := failCLI(&stderr, rule.Unsupported("a case Go does not cover")); res.Code != FallbackExitCode || res.Stderr != "" {
 		t.Errorf("%+v, want a silent fallback", res)
 	}
 }
 
-func TestSqlServerFallsBack(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "prisma/migrations/migration_lock.toml", "provider = \"sqlserver\"\n")
-	writeFile(t, dir, "prisma/migrations/001/migration.sql", "CREATE INDEX idx_a ON users (email);\n")
-	res := Run(Options{Cwd: dir, Args: []string{"--json"}})
-	if res.Code != FallbackExitCode {
-		t.Fatalf("expected fallback exit %d for sqlserver, got %d (stderr=%q)", FallbackExitCode, res.Code, res.Stderr)
-	}
-	if res.Stdout != "" || res.Stderr != "" {
-		t.Fatalf("fallback must print nothing, got stdout=%q stderr=%q", res.Stdout, res.Stderr)
+func TestUnwritableBaselineFallsBack(t *testing.T) {
+	args := []string{"--write-baseline", "--baseline=missing/baseline.json"}
+	if res := Run(Options{Cwd: t.TempDir(), Args: args}); res.Code != FallbackExitCode || res.Stderr != "" {
+		t.Errorf("%+v, want a silent fallback", res)
 	}
 }
 
@@ -165,5 +161,28 @@ func TestCanonicalPathFollowsJunctions(t *testing.T) {
 	}
 	if got, want := canonicalPath(junction), canonicalPath(localAppData); got != want {
 		t.Errorf("canonicalPath(%q) = %q, want %q", junction, got, want)
+	}
+}
+
+func TestSkippedProviderIsPrintedWithoutControlCharacters(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "prisma/migrations/migration_lock.toml", "provider = \"mongo\x1b[2Jdb\"\n")
+	writeFile(t, dir, "prisma/migrations/001/migration.sql", "SELECT 1;\n")
+	res := Run(Options{Cwd: dir, Args: []string{"--json"}})
+	if !strings.Contains(res.Stderr, "mongo\ufffd[2Jdb") || strings.Contains(res.Stderr, "\x1b") {
+		t.Errorf("stderr = %q", res.Stderr)
+	}
+}
+
+func TestRealpathFollowsJunctions(t *testing.T) {
+	localAppData := os.Getenv("LOCALAPPDATA")
+	junction := filepath.Join(localAppData, "Application Data")
+	if info, err := os.Lstat(junction); localAppData == "" || err != nil || info.Mode()&os.ModeIrregular == 0 {
+		t.Skip("no junction to follow")
+	}
+	got, gotOK := realpathNative(junction)
+	want, wantOK := realpathNative(localAppData)
+	if !gotOK || !wantOK || got != want {
+		t.Errorf("realpathNative(%q) = %q, want %q", junction, got, want)
 	}
 }

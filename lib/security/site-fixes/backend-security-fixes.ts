@@ -2,6 +2,7 @@
 // lib/performance/site-fix.cjs. jwt-fallback-weak-secret has no builder: that rule was folded into
 // hardcoded-secret.
 import { requireReview, ts, calleeCall, nameTaken, indentationAt } from '../../performance/site-fixes/helpers.js';
+import { endOfLineComments, newImportInsertion } from '../../shared/fix/import-text-edits.js';
 import { importsModule } from '../../performance/request/server-app-start.js';
 import type { Expression, Node, SourceFile, Statement, VariableDeclaration } from 'typescript';
 import type { FixResult, SiteFixBuilder, SiteFixInput, TextEdit } from '../../shared/types.js';
@@ -60,11 +61,13 @@ function isRequireStatement(statement: Statement) {
 function importEdit(sourceFile: SourceFile, newline: string, app: Statement): TextEdit | undefined {
   const statements = sourceFile.statements;
   const lastImport = statements.findLast(ts.isImportDeclaration);
-  if (lastImport) return { start: lastImport.end, end: lastImport.end, text: `${newline}import helmet from 'helmet';` };
+  const text = sourceFile.text;
+  if (lastImport) return newImportInsertion(text, sourceFile, [lastImport], ["import helmet from 'helmet';"]);
   if (statements.some(ts.isImportEqualsDeclaration)) return;
   const lastRequire = statements.findLast((statement) => statement.end <= app.pos && isRequireStatement(statement));
   if (!lastRequire) return;
-  return { start: lastRequire.end, end: lastRequire.end, text: `${newline}const helmet = require('helmet');` };
+  const end = endOfLineComments(text, lastRequire.end);
+  return { start: end, end, text: `${newline}const helmet = require('helmet');` };
 }
 
 // Registers helmet right after the app is created, so the routes added later get the headers.

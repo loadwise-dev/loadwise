@@ -1459,6 +1459,17 @@ describe('loadwise rel contracts: GraphQL SDL', { concurrency: true }, () => {
     assert.ok(report.findings.some(({ message }) => message.includes('Input field Options.active lost its default')));
   });
 
+  test('CRLF files with comments report the same changes as LF files', async (context) => {
+    const old = '# users\r\ntype Query {\r\n  name: String # shown\r\n}\r\n';
+    const next = '# users\r\ntype Query {\r\n  other: String\r\n}\r\n';
+    const root = repository(context, { 'schema.graphql': old }, { 'schema.graphql': next });
+    const { report } = await contractsAsync(root);
+    assert.deepEqual(
+      report.findings.map(({ ruleId }) => ruleId),
+      ['api-removed-operation'],
+    );
+  });
+
   const oldSchema = `
     "A user"
     type Query {

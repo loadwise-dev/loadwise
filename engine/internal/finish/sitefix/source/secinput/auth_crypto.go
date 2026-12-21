@@ -285,8 +285,7 @@ func randomIntBinding(source *ast.SourceFile, text string) (name string, edits [
 	if !hasNodeImport {
 		return "", nil, false
 	}
-	last := imports[len(imports)-1]
-	return "randomInt", []sitefix.Edit{{Start: last.End(), End: last.End(), NewText: "\n" + secureRandomImport}}, true
+	return "randomInt", []sitefix.Edit{fixkit.NewImportInsertion(text, source, imports, []string{secureRandomImport})}, true
 }
 
 func insecureRandomFix(input sitefix.Input) *sitefix.Result {

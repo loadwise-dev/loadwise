@@ -619,3 +619,16 @@ export async function saveAll(items: { path: string; body: string }[]) {
   assert.ok(finding?.fix, 'rule should report a fix');
   assert.notEqual(finding.fix.requiresReview, true);
 });
+
+test('the added promises import leaves the comment on the import it follows', (context) => {
+  const { change } = changeFor(
+    context,
+    fsRule,
+    `import { readFileSync, writeFileSync } from 'fs'; // eslint-disable-line
+export const config = readFileSync('config.json', 'utf8');
+export async function save(path: string, body: string) {
+  writeFileSync(path, body);
+}`,
+  );
+  assert.match(change?.after ?? '', /\/\/ eslint-disable-line\nimport \{ writeFile \} from 'fs\/promises';\n/);
+});

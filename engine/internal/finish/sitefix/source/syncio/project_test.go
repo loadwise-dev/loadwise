@@ -75,3 +75,14 @@ func wantText(t *testing.T, text string, fix *sitefix.Result, want string) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestPipelineFixKeepsCommentsBetweenStreams(t *testing.T) {
+	plain := "import fs from 'fs';\nasync function copy() {\n  fs.createReadStream('a').pipe(fs.createWriteStream('b'));\n}\n"
+	if fix := newProject(t, map[string]string{"a.js": plain}).build(t, "stream-pipe-unhandled-error", "a.js", "fs.createReadStream"); fix == nil {
+		t.Fatal("no fix without a comment")
+	}
+	commented := strings.Replace(plain, ".pipe(", "\n    // keep\n    .pipe(", 1)
+	if fix := newProject(t, map[string]string{"a.js": commented}).build(t, "stream-pipe-unhandled-error", "a.js", "fs.createReadStream"); fix != nil {
+		t.Errorf("the fix would delete the comment: %+v", fix.Edits)
+	}
+}
