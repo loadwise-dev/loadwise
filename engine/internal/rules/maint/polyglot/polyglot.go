@@ -135,6 +135,7 @@ type scan struct {
 	duplicates *duplicateIndex
 	notes      []string
 	// largeGoDeadline is the shared time budget of oversized Go retries, set by the first one.
+	largeGoOnce     sync.Once
 	largeGoDeadline time.Time
 }
 
@@ -235,12 +236,15 @@ func analyze(request Request) (Result, error) {
 		flush()
 	}
 
-	slots := make(chan struct{}, batchWorkers)
+	slots := make(chan struct{}, max(batchWorkers, min(runtime.GOMAXPROCS(0)/2, 6)))
 	for _, job := range jobs {
 		go func() {
 			slots <- struct{}{}
 			defer func() { <-slots; close(job.done) }()
 			job.output, job.err = s.runBatch(job.language, job.args, job.files)
+			if job.err == nil {
+				s.prepareBatchRetries(job.language, job.output)
+			}
 		}()
 	}
 	var failure error
@@ -346,6 +350,14 @@ type batchOutput struct {
 	debuggerMatches map[string]int
 	unverified      map[string]string
 	unverifiedOrder []string
+	largeGoByFile   map[string]retryResult
+	retriedByFile   map[string]retryResult
+	retriesPrepared bool
+}
+
+type retryResult struct {
+	matches []*match
+	err     error
 }
 
 var statusLine = regexp.MustCompile(`^sg: entity\|file\|(.+): (?:language=(\w+),appliedRuleCount=(\d+)|skipped=(\w+))$`)
@@ -498,35 +510,55 @@ func compactDebuggerMatch(parsed *match) {
 	parsed.Text = evidence
 }
 
-// recordBatch is the recording half of scanBatch, in the JavaScript's order: unverified files, then each file's matches.
-func (s *scan) recordBatch(language *language, output *batchOutput) error {
-	for _, file := range output.unverifiedOrder {
-		skipped := output.unverified[file]
-		if skipped == "fileTooLarge" && language.Name == "Go" {
-			matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, file))
-			if err != nil {
-				return err
-			}
-			if matches != nil {
-				if err := s.recordFileMatches(language, file, matches, true); err != nil {
-					return err
-				}
-				continue
-			}
-		}
-		reason := "Could not verify this file with the " + language.Parser + " parser."
-		if skipped == "fileTooLarge" {
-			reason = "The file exceeds the " + language.Parser + " parser size limit."
-		}
-		s.unparsable = append(s.unparsable, unparsableFile{File: file, ParseError: file + ": " + reason})
+// prepareBatchRetries runs retryLargeGo and retryCompatibility concurrently for one batch's output.
+func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
+	if output.retriesPrepared {
+		return
 	}
+	output.retriesPrepared = true
+	var largeGoFiles []string
+	for _, file := range output.unverifiedOrder {
+		if output.unverified[file] == "fileTooLarge" && language.Name == "Go" {
+			largeGoFiles = append(largeGoFiles, file)
+		}
+	}
+	if len(largeGoFiles) > 0 {
+		s.largeGoOnce.Do(func() {
+			s.largeGoDeadline = time.Now().Add(largeGoRetryBudget)
+		})
+		output.largeGoByFile = make(map[string]retryResult, len(largeGoFiles))
+		results := make([]retryResult, len(largeGoFiles))
+		if len(largeGoFiles) == 1 {
+			matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[0]))
+			results[0] = retryResult{matches: matches, err: err}
+		} else {
+			workers := min(runtime.GOMAXPROCS(0), 6, len(largeGoFiles))
+			next := make(chan int, len(largeGoFiles))
+			for i := range largeGoFiles {
+				next <- i
+			}
+			close(next)
+			var wg sync.WaitGroup
+			for range workers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for i := range next {
+						matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[i]))
+						results[i] = retryResult{matches: matches, err: err}
+					}
+				}()
+			}
+			wg.Wait()
+		}
+		for i, file := range largeGoFiles {
+			output.largeGoByFile[file] = results[i]
+		}
+	}
+
 	type retryJob struct {
 		file     string
 		evidence []*match
-	}
-	type retryResult struct {
-		matches []*match
-		err     error
 	}
 	var retryJobs []retryJob
 	for _, file := range output.fileOrder {
@@ -545,9 +577,16 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 		}
 		retryJobs = append(retryJobs, retryJob{file: file, evidence: evidence})
 	}
-	retriedByFile := make(map[string]retryResult, len(retryJobs))
-	if len(retryJobs) > 1 {
-		results := make([]retryResult, len(retryJobs))
+	if len(retryJobs) == 0 {
+		return
+	}
+	output.retriedByFile = make(map[string]retryResult, len(retryJobs))
+	results := make([]retryResult, len(retryJobs))
+	if len(retryJobs) == 1 {
+		job := retryJobs[0]
+		retried, err := s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, job.file), job.evidence)
+		results[0] = retryResult{matches: retried, err: err}
+	} else {
 		workers := min(runtime.GOMAXPROCS(0), 8, len(retryJobs))
 		next := make(chan int, len(retryJobs))
 		for i := range retryJobs {
@@ -567,9 +606,34 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 			}()
 		}
 		wg.Wait()
-		for i, job := range retryJobs {
-			retriedByFile[job.file] = results[i]
+	}
+	for i, job := range retryJobs {
+		output.retriedByFile[job.file] = results[i]
+	}
+}
+
+// recordBatch is the recording half of scanBatch, in the JavaScript's order: unverified files, then each file's matches.
+func (s *scan) recordBatch(language *language, output *batchOutput) error {
+	s.prepareBatchRetries(language, output)
+	for _, file := range output.unverifiedOrder {
+		skipped := output.unverified[file]
+		if skipped == "fileTooLarge" && language.Name == "Go" {
+			res := output.largeGoByFile[file]
+			if res.err != nil {
+				return res.err
+			}
+			if res.matches != nil {
+				if err := s.recordFileMatches(language, file, res.matches, true); err != nil {
+					return err
+				}
+				continue
+			}
 		}
+		reason := "Could not verify this file with the " + language.Parser + " parser."
+		if skipped == "fileTooLarge" {
+			reason = "The file exceeds the " + language.Parser + " parser size limit."
+		}
+		s.unparsable = append(s.unparsable, unparsableFile{File: file, ParseError: file + ": " + reason})
 	}
 	incomplete := 0
 	for _, file := range output.fileOrder {
@@ -580,7 +644,7 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 		if !complete {
 			incomplete++
 		}
-		if res, ok := retriedByFile[file]; ok {
+		if res, ok := output.retriedByFile[file]; ok {
 			if res.err != nil {
 				return res.err
 			}

@@ -9,6 +9,8 @@ const (
 	// scanGCPercent trades memory for collector time: a scan's process exits when the scan ends (a session returns
 	// its heap between requests), and its live heap (parsed trees, checkers) is mostly garbage only at the end.
 	scanGCPercent = 400
+	// singleCheckGCPercent is used for one-shot `loadwise-engine check` runs on large-memory hosts, bounded by GOMEMLIMIT.
+	singleCheckGCPercent = 1000
 	// defaultGCPercent is Go's own default, for machines too small for scanGCPercent's heap growth.
 	defaultGCPercent   = 100
 	minimumMemoryLimit = 1 << 30
@@ -49,7 +51,11 @@ func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 		return scanGCPercent, 0
 	}
 	if total >= largeMemory {
-		return scanGCPercent, int64(min(total/2, total-memoryReserve) / uint64(engines))
+		percent = scanGCPercent
+		if engines == checkEngines {
+			percent = singleCheckGCPercent
+		}
+		return percent, int64(min(total/2, total-memoryReserve) / uint64(engines))
 	}
 	if total <= memoryReserve {
 		return defaultGCPercent, minimumMemoryLimit

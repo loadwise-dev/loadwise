@@ -137,6 +137,9 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if failure != nil {
 		return nil, failure
 	}
+	if options.Engine != nil && getenv(maintWorkersVariable) == "" {
+		workerLimit = max(1, min(runtime.NumCPU(), 16))
+	}
 
 	started := time.Now()
 	var ignored, ignoredSubtrees orderedSet

@@ -35,11 +35,15 @@ func (run *sourceRun) factFileReader(inputs []string) func(file string) (string,
 		})
 	}
 	group.Wait()
+	found := make(map[string]bool)
+	for _, set := range facts {
+		for _, file := range set.Values() {
+			found[file] = true
+		}
+	}
 	return func(file string) (string, bool) {
-		for _, set := range facts {
-			if set.Has(file) {
-				return run.readFile(file)
-			}
+		if found[file] {
+			return run.readFile(file)
 		}
 		return "", true
 	}

@@ -137,13 +137,28 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 	source := original
 	pending := evidence
 	if candidate := grammarGapCandidates[language]; candidate != nil && !containsMatch(evidence, isCandidate) {
-		probe, _ := json.Marshal(map[string]any{"id": candidate["id"], "rule": candidate["rule"], "language": language,
-			"severity": "hint", "message": candidateMessage})
-		probed, err := s.scanInput(string(probe), original)
-		if err != nil || probed == nil || (len(probed) == 0 && language != "Go") {
-			return nil, err
+		skipProbe := false
+		switch language {
+		case "Go":
+			skipProbe = !bytes.Contains(original, []byte("new"))
+		case "Kotlin":
+			skipProbe = !bytes.Contains(original, []byte("@"))
+		case "C":
+			skipProbe = !bytes.Contains(original, []byte("typeof"))
 		}
-		pending = append(append([]*match{}, evidence...), probed...)
+		if skipProbe {
+			if language != "Go" || !bytes.Contains(original, []byte("func ")) {
+				return nil, nil
+			}
+		} else {
+			probe, _ := json.Marshal(map[string]any{"id": candidate["id"], "rule": candidate["rule"], "language": language,
+				"severity": "hint", "message": candidateMessage})
+			probed, err := s.scanInput(string(probe), original)
+			if err != nil || probed == nil || (len(probed) == 0 && language != "Go") {
+				return nil, err
+			}
+			pending = append(append([]*match{}, evidence...), probed...)
+		}
 	}
 	inlineRules := rules
 	if language == "CSharp" {

@@ -79,7 +79,8 @@ const preparedSourcesPerWorker = 4
 
 func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
 	results := make([]model.SourceAnalysis, len(jsFiles))
-	count := min(host.WorkerLimit, maxPreparedSources, runtime.GOMAXPROCS(0), len(jsFiles))
+	maxSources := max(maxPreparedSources, min(runtime.GOMAXPROCS(0), 16))
+	count := min(host.WorkerLimit, maxSources, runtime.GOMAXPROCS(0), len(jsFiles))
 	if count < 2 || host.NewWorkerFS == nil || analysisOptions.CacheEnvironment != nil || analysisOptions.cachedFactsFor != nil {
 		resolve := host.CreateResolver(root, jsFiles, nil)
 		entries := ReadSourceFiles(fileSystem, root, jsFiles)
@@ -101,7 +102,11 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 
 	// Only the owner consults policy callbacks and the mutable project resolver.
 	running := make(chan struct{}, count)
-	count *= preparedSourcesPerWorker
+	perWorker := preparedSourcesPerWorker
+	if count > maxPreparedSources {
+		perWorker = 2
+	}
+	count *= perWorker
 	slots := make([]sourceSlot, count)
 	for index := range slots {
 		slots[index].running = running

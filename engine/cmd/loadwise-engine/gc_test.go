@@ -12,9 +12,9 @@ func TestScanGCSettings(t *testing.T) {
 	}{
 		{0, concurrentEngines, scanGCPercent, 0},
 		{64 * gib, concurrentEngines, scanGCPercent, 16 * gib},
-		{64 * gib, checkEngines, scanGCPercent, 32 * gib},
+		{64 * gib, checkEngines, singleCheckGCPercent, 32 * gib},
 		{32 * gib, concurrentEngines, scanGCPercent, 8 * gib},
-		{32 * gib, checkEngines, scanGCPercent, 16 * gib},
+		{32 * gib, checkEngines, singleCheckGCPercent, 16 * gib},
 		{30 * gib, concurrentEngines, scanGCPercent, 7.5 * gib},
 		{16 * gib, concurrentEngines, defaultGCPercent, 10.5 * gib},
 		{16 * gib, checkEngines, defaultGCPercent, 10.5 * gib},
