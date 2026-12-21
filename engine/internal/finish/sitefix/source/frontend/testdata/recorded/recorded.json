@@ -1,0 +1,574 @@
+[
+ {
+  "project": "frontend-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.component.ts",
+    "line": 5,
+    "column": 1,
+    "ruleId": "angular-default-change-detection",
+    "message": "This Angular `@Component` uses the default change detection strategy, re-checking the entire component subtree on every browser event. Set `changeDetection: ChangeDetectionStrategy.OnPush` where inputs are immutable or driven by observables/signals.",
+    "contextualReason": "OnPush skips checks for @Input objects that are mutated in place, so confirm the inputs are immutable or signal-driven first; zoneless apps do not need it.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "dd37787d90f1",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/app.component.ts",
+    "line": 7,
+    "column": 3,
+    "ruleId": "angular-ngfor-missing-trackby",
+    "message": "`*ngFor=\"let item of items\"` has no `trackBy`, so when the list is replaced with new objects Angular destroys and recreates the DOM for every item instead of moving the ones that stayed. Add `trackBy: trackById` with a function returning a stable identifier, or migrate to `@for (... ; track item.id)`.",
+    "angularTracking": {
+     "expression": "let item of items",
+     "list": "items",
+     "property": "id",
+     "end": 30,
+     "separator": "; "
+    },
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "16acf99faccb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 21,
+    "column": 5,
+    "ruleId": "node-event-listener-leak",
+    "message": "Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.",
+    "contextualReason": "This effect has an empty dependency array, so it registers once per mount. It only accumulates if the component is remounted; verify that it stays mounted.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "fca04b02efbc",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 26,
+    "column": 5,
+    "ruleId": "node-event-listener-leak",
+    "message": "Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.",
+    "contextualReason": "This effect has an empty dependency array, so it registers once per mount. It only accumulates if the component is remounted; verify that it stays mounted.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ea0efdae824b",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 21,
+    "column": 5,
+    "ruleId": "react-missing-cleanup",
+    "message": "`useEffect` allocates `addEventListener()` without matching teardown. Return a cleanup callback that disposes this resource.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "18795af90d26",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 26,
+    "column": 5,
+    "ruleId": "react-missing-cleanup",
+    "message": "`useEffect` allocates `addEventListener()` without matching teardown. Return a cleanup callback that disposes this resource.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "8fe84a8de2b1",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 5,
+    "column": 5,
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "message": "`fetch()` inside `useEffect` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "04b14c300695",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 9,
+    "column": 5,
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "message": "`fetch()` inside `useEffect` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2eca19cee58a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 16,
+    "column": 5,
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "message": "`fetch()` inside `useEffect` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
+    "contextualReason": "Fire-and-forget mutating request whose response is unused.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "d29007808082",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 21,
+    "column": 5,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `resize` listener directly on the main thread can cause frame drops and scroll jank. Throttle or debounce the `resize` handler (or schedule DOM work inside `requestAnimationFrame`) to avoid jank.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "e2bb91905395",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 26,
+    "column": 5,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `scroll` listener directly on the main thread can cause frame drops and scroll jank. Throttle or debounce the `scroll` handler (or schedule DOM work inside `requestAnimationFrame`) to avoid jank.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bf9aaa602575",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/listeners.ts",
+    "line": 3,
+    "column": 3,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `wheel` listener directly on the main thread can cause frame drops and scroll jank. Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2d76faa967e8",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/listeners.ts",
+    "line": 6,
+    "column": 3,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `touchmove` listener directly on the main thread can cause frame drops and scroll jank. Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "03738b1529fd",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/listeners.ts",
+    "line": 9,
+    "column": 3,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `touchstart` listener directly on the main thread can cause frame drops and scroll jank. Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`.",
+    "contextualReason": "Handler calls preventDefault(), so it cannot be passive and throttling would delay cancellation.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "88c85541a08a",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/List.vue",
+    "line": 3,
+    "column": 9,
+    "ruleId": "vue-v-for-missing-key",
+    "message": "This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes.",
+    "id": "a53ddb91161f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/List.vue",
+    "line": 4,
+    "column": 9,
+    "ruleId": "vue-v-for-missing-key",
+    "message": "This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes.",
+    "id": "e62db8877372",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.component.ts",
+    "line": 5,
+    "column": 1,
+    "ruleId": "angular-default-change-detection",
+    "message": "This Angular `@Component` uses the default change detection strategy, re-checking the entire component subtree on every browser event. Set `changeDetection: ChangeDetectionStrategy.OnPush` where inputs are immutable or driven by observables/signals.",
+    "contextualReason": "OnPush skips checks for @Input objects that are mutated in place, so confirm the inputs are immutable or signal-driven first; zoneless apps do not need it.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "dd37787d90f1",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.component.ts",
+       "line": 1,
+       "before": "import { Component, DestroyRef, inject } from '@angular/core';",
+       "after": "import { Component, DestroyRef, inject, ChangeDetectionStrategy } from '@angular/core';"
+      },
+      {
+       "file": "src/app.component.ts",
+       "line": 5,
+       "before": "@Component({",
+       "after": "// Loadwise angular-default-change-detection: OnPush re-checks the component\n// only when its inputs or events change, not on every event.\n@Component({ changeDetection: ChangeDetectionStrategy.OnPush,"
+      }
+     ],
+     "note": "OnPush skips change detection for @Input() objects mutated in place; confirm inputs are immutable or signal/observable-driven. Enabled `ChangeDetectionStrategy.OnPush`.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/app.component.ts",
+    "line": 7,
+    "column": 3,
+    "ruleId": "angular-ngfor-missing-trackby",
+    "message": "`*ngFor=\"let item of items\"` has no `trackBy`, so when the list is replaced with new objects Angular destroys and recreates the DOM for every item instead of moving the ones that stayed. Add `trackBy: trackById` with a function returning a stable identifier, or migrate to `@for (... ; track item.id)`.",
+    "angularTracking": {
+     "expression": "let item of items",
+     "list": "items",
+     "property": "id",
+     "end": 30,
+     "separator": "; "
+    },
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "16acf99faccb",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.component.ts",
+       "line": 7,
+       "before": "  template: `<div *ngFor=\"let item of items\" [id]=\"item.id\">{{ item.name }}</div>`,",
+       "after": "  template: `<div *ngFor=\"let item of items; trackBy: trackListItem\" [id]=\"item.id\">{{ item.name }}</div>`,"
+      },
+      {
+       "file": "src/app.component.ts",
+       "line": 20,
+       "before": "}",
+       "after": "\n  trackListItem(_index: number, item: { readonly id: string }) {\n    return item.id;\n  }\n}"
+      }
+     ],
+     "note": "Confirm this item identifier is unique and remains stable when the list is refreshed.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 21,
+    "column": 5,
+    "ruleId": "node-event-listener-leak",
+    "message": "Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.",
+    "contextualReason": "This effect has an empty dependency array, so it registers once per mount. It only accumulates if the component is remounted; verify that it stays mounted.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "fca04b02efbc",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 26,
+    "column": 5,
+    "ruleId": "node-event-listener-leak",
+    "message": "Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.",
+    "contextualReason": "This effect has an empty dependency array, so it registers once per mount. It only accumulates if the component is remounted; verify that it stays mounted.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ea0efdae824b",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 21,
+    "column": 5,
+    "ruleId": "react-missing-cleanup",
+    "message": "`useEffect` allocates `addEventListener()` without matching teardown. Return a cleanup callback that disposes this resource.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "18795af90d26",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 26,
+    "column": 5,
+    "ruleId": "react-missing-cleanup",
+    "message": "`useEffect` allocates `addEventListener()` without matching teardown. Return a cleanup callback that disposes this resource.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "8fe84a8de2b1",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 5,
+    "column": 5,
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "message": "`fetch()` inside `useEffect` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "04b14c300695",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/effect.tsx",
+       "line": 4,
+       "before": "  useEffect(() => {\n    fetch(url).then((r) => r.json());\n  }, [url]);",
+       "after": "  useEffect(() => {\n    const controller = new AbortController();\n    // Loadwise react-fetch-in-effect-no-abort: A fetch in an effect has no\n    // AbortController or cleanup, so dependency changes can race and apply stale\n    // results.\n    fetch(url, { signal: controller.signal }).then((r) => r.json());\n    return () => controller.abort();\n  }, [url]);"
+      }
+     ],
+     "note": "Creates an `AbortController`, passes `controller.signal` to `fetch()`, and aborts on unmount. Aborting rejects with `AbortError`; verify rejection handling so unmount does not trigger unhandled rejections.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 9,
+    "column": 5,
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "message": "`fetch()` inside `useEffect` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2eca19cee58a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/effect.tsx",
+       "line": 8,
+       "before": "  useEffect(() => {\n    fetch(url, { method: 'GET' }).catch((err) => {",
+       "after": "  useEffect(() => {\n    const controller = new AbortController();\n    // Loadwise react-fetch-in-effect-no-abort: A fetch in an effect has no\n    // AbortController or cleanup, so dependency changes can race and apply stale\n    // results.\n    fetch(url, { method: 'GET', signal: controller.signal }).catch((err) => {"
+      },
+      {
+       "file": "src/effect.tsx",
+       "line": 13,
+       "before": "  }, [url]);",
+       "after": "    return () => controller.abort();\n  }, [url]);"
+      }
+     ],
+     "note": "Creates an `AbortController`, passes `controller.signal` to `fetch()`, and aborts on unmount.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 16,
+    "column": 5,
+    "ruleId": "react-fetch-in-effect-no-abort",
+    "message": "`fetch()` inside `useEffect` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
+    "contextualReason": "Fire-and-forget mutating request whose response is unused.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "d29007808082",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 21,
+    "column": 5,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `resize` listener directly on the main thread can cause frame drops and scroll jank. Throttle or debounce the `resize` handler (or schedule DOM work inside `requestAnimationFrame`) to avoid jank.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "e2bb91905395",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/effect.tsx",
+    "line": 26,
+    "column": 5,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `scroll` listener directly on the main thread can cause frame drops and scroll jank. Throttle or debounce the `scroll` handler (or schedule DOM work inside `requestAnimationFrame`) to avoid jank.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "bf9aaa602575",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/listeners.ts",
+    "line": 3,
+    "column": 3,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `wheel` listener directly on the main thread can cause frame drops and scroll jank. Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2d76faa967e8",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/listeners.ts",
+       "line": 3,
+       "before": "  el.addEventListener('wheel', (event) => {",
+       "after": "  // Loadwise dom-unthrottled-scroll-resize: A passive or throttled listener keeps\n  // scrolling and input responsive on the main thread.\n  el.addEventListener('wheel', (event) => {"
+      },
+      {
+       "file": "src/listeners.ts",
+       "line": 5,
+       "before": "  });",
+       "after": "  }, { passive: true });"
+      }
+     ],
+     "note": "Added `{ passive: true }` so the browser does not block scrolling waiting for preventDefault().",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/listeners.ts",
+    "line": 6,
+    "column": 3,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `touchmove` listener directly on the main thread can cause frame drops and scroll jank. Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`.",
+    "contextualReason": "The handler measures no layout, so it may be cheap enough to run on every event; dismiss it if it is.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "03738b1529fd",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/listeners.ts",
+       "line": 6,
+       "before": "  el.addEventListener('touchmove', function (e) {",
+       "after": "  // Loadwise dom-unthrottled-scroll-resize: A passive or throttled listener keeps\n  // scrolling and input responsive on the main thread.\n  el.addEventListener('touchmove', function (e) {"
+      },
+      {
+       "file": "src/listeners.ts",
+       "line": 8,
+       "before": "  });",
+       "after": "  }, { passive: true });"
+      }
+     ],
+     "note": "Added `{ passive: true }` so the browser does not block scrolling waiting for preventDefault().",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/listeners.ts",
+    "line": 9,
+    "column": 3,
+    "ruleId": "dom-unthrottled-scroll-resize",
+    "message": "Attaching an unthrottled `touchstart` listener directly on the main thread can cause frame drops and scroll jank. Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`.",
+    "contextualReason": "Handler calls preventDefault(), so it cannot be passive and throttling would delay cancellation.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "88c85541a08a",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/List.vue",
+    "line": 3,
+    "column": 9,
+    "ruleId": "vue-v-for-missing-key",
+    "message": "This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes.",
+    "id": "a53ddb91161f",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/List.vue",
+       "line": 3,
+       "before": "    <li v-for=\"item in items\" :id=\"item.id\">{{ item.name }}</li>",
+       "after": "    <li v-for=\"item in items\" :key=\"item.id\" :id=\"item.id\">{{ item.name }}</li>"
+      }
+     ],
+     "note": "Confirm this item identifier is unique and remains stable when the list is refreshed.",
+     "requiresReview": true,
+     "safety": "unsafe"
+    }
+   },
+   {
+    "file": "src/List.vue",
+    "line": 4,
+    "column": 9,
+    "ruleId": "vue-v-for-missing-key",
+    "message": "This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes.",
+    "id": "e62db8877372",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   }
+  ]
+ }
+]
