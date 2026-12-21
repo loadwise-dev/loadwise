@@ -4,7 +4,6 @@ package analysis
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"hash"
 	"math"
 	"slices"
 	"strconv"
@@ -298,14 +297,14 @@ type keyChild struct {
 
 // keyEncoder reuses a scanner, visitor and work stacks for one source file.
 type keyEncoder struct {
-	file       *ast.SourceFile
-	digest     hash.Hash
-	scanner    *scanner.Scanner
-	visitor    *ast.NodeVisitor
-	children   []keyChild
-	pending    []encodeFrame
-	position   int
-	buffer     []byte
+	file     *ast.SourceFile
+	scanner  *scanner.Scanner
+	visitor  *ast.NodeVisitor
+	children []keyChild
+	pending  []encodeFrame
+	position int
+	// encoded is the key's UTF-16LE byte stream, hashed once at the end instead of through one hash call per unit.
+	encoded    []byte
 	length     int
 	forRewrite bool
 }
@@ -325,23 +324,20 @@ func spellingLength(text string) int {
 }
 
 func (encoder *keyEncoder) append(chunk string) {
-	encoder.buffer = encoder.buffer[:0]
 	for len(chunk) > 0 {
 		character, size := stringutil.DecodeJSStringRune(chunk)
 		chunk = chunk[size:]
 		if character > math.MaxUint16 {
 			high, low := utf16.EncodeRune(character)
-			encoder.buffer = append(encoder.buffer, byte(high), byte(high>>8))
+			encoder.encoded = append(encoder.encoded, byte(high), byte(high>>8))
 			character = low
 		}
-		encoder.buffer = append(encoder.buffer, byte(character), byte(character>>8))
+		encoder.encoded = append(encoder.encoded, byte(character), byte(character>>8))
 	}
-	encoder.digest.Write(encoder.buffer)
 }
 
 func (encoder *keyEncoder) appendUnit(unit uint16) {
-	encoder.buffer = append(encoder.buffer[:0], byte(unit), byte(unit>>8))
-	encoder.digest.Write(encoder.buffer)
+	encoder.encoded = append(encoder.encoded, byte(unit), byte(unit>>8))
 }
 
 // gapTokens is addSyntheticNodes of getChildren: the tokens between pos and end, which the parser keeps no node for.
@@ -552,14 +548,14 @@ func hasAsteriskToken(function *ast.Node) bool {
 }
 
 func newKeyEncoder(file *ast.SourceFile, forRewrite bool) *keyEncoder {
-	encoder := &keyEncoder{file: file, digest: sha256.New(), scanner: scanner.NewScanner(), forRewrite: forRewrite}
+	encoder := &keyEncoder{file: file, scanner: scanner.NewScanner(), forRewrite: forRewrite}
 	encoder.scanner.SetText(file.Text())
 	return encoder
 }
 
 // Each function has an independent key even when the previous encoding exceeded the size limit.
 func (encoder *keyEncoder) canonicalKey(function *ast.Node) (string, bool) {
-	encoder.digest.Reset()
+	encoder.encoded = encoder.encoded[:0]
 	encoder.length = 0
 	if hasAsyncModifier(function) {
 		encoder.append("a")
@@ -578,7 +574,8 @@ func (encoder *keyEncoder) canonicalKey(function *ast.Node) (string, bool) {
 	}
 	body := function.Body()
 	if body != nil && encoder.encode(body) {
-		return base64.StdEncoding.EncodeToString(encoder.digest.Sum(nil)), true
+		digest := sha256.Sum256(encoder.encoded)
+		return base64.StdEncoding.EncodeToString(digest[:]), true
 	}
 	return "", false
 }
