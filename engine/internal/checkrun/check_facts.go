@@ -90,15 +90,26 @@ func (c *Context) hasFixCoverageGap(directory string) (bool, error) {
 	return facts.CoverageGap, err
 }
 
+// checkedFolder is one checkFolder answer.
+type checkedFolder struct {
+	directory string
+	facts     workspace.CheckFolder
+	err       error
+}
+
 // checkFolder asks the planner's discovery about the folder; a listing that fails falls back to the JavaScript,
 // whose hasCompleteFixCoverage and usesReadOnlyProjects react to the thrown error differently.
 func (c *Context) checkFolder(directory string) (workspace.CheckFolder, error) {
 	if c.Plan.CheckFolder == nil {
 		return workspace.CheckFolder{}, unsupported("automatic fixes in a folder without a project config")
 	}
+	if known := c.folderFacts; known != nil && known.directory == directory {
+		return known.facts, known.err
+	}
 	facts, err := c.Plan.CheckFolder(directory)
 	if err != nil {
-		return facts, unsupported("a folder whose file listing failed (%s)", err.Error())
+		err = unsupported("a folder whose file listing failed (%s)", err.Error())
 	}
-	return facts, nil
+	c.folderFacts = &checkedFolder{directory: directory, facts: facts, err: err}
+	return facts, err
 }

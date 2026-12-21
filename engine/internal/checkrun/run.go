@@ -95,6 +95,8 @@ type Context struct {
 	maintRuns sync.Map
 	// earlyFailure receives the first of them that cannot be reproduced.
 	earlyFailure chan error
+	// folderFacts is the last checkFolder answer, since fixFacts asks it twice about the checked folder.
+	folderFacts *checkedFolder
 }
 
 // maintFinish is a maint child finishing in the background.
