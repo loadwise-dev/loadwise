@@ -101,6 +101,7 @@
   "engines": {
     "node": ">=22.24.0"
   },
+  "preferUnplugged": true,
   "scripts": {
     "format": "prettier --cache --log-level warn --write .",
     "format:check": "prettier --cache --check .",
