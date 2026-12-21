@@ -692,3 +692,15 @@ test('combining import edits leaves independently edited intervening imports out
     text: ["import { a, more } from 'a';", "import { next } from 'b';", "import { c, added } from 'c';"].join('\n'),
   });
 });
+
+test('a new import goes after the comment that shares a line with the last import or directive', () => {
+  const edit = [{ moduleSpecifier: 'other', defaultName: 'other' }];
+  assert.equal(
+    applyImportEdits("import a from 'a'; // eslint-disable-line\r\nrun(a);\r\n", edit),
+    "import a from 'a'; // eslint-disable-line\r\nimport other from 'other';\r\nrun(a);\r\n",
+  );
+  assert.equal(
+    applyImportEdits("'use client'; /* keep */\nrun();\n", edit),
+    "'use client'; /* keep */\nimport other from 'other';\nrun();\n",
+  );
+});

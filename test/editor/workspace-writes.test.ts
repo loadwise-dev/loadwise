@@ -1059,3 +1059,14 @@ test('editor quick fix and fix-all reject dirty buffers where the flagged line c
   const dupDoc = createEditorDocument(filename, dupPlusLaterEdit, { version: 9, isDirty: true });
   assert.match(String(fixEdit(fix, { ...workspace, documentFor: () => dupDoc }).error), /changed since the last scan/);
 });
+
+test('a dismissal file saved with a byte order mark is read', (context) => {
+  const root = tempDirectory(context, 'loadwise-writes-');
+  const stored = path.join(root, dismissalsPath);
+  fs.mkdirSync(path.dirname(stored), { recursive: true });
+  fs.writeFileSync(stored, '\uFEFF' + JSON.stringify([{ file: 'slow.ts', ruleId: 'r' }]));
+  const problems: string[] = [];
+  const store = createDismissals(root, { onProblem: (message) => problems.push(message) });
+  assert.deepEqual(problems, []);
+  assert.equal(store.has({ file: path.join(root, 'slow.ts'), ruleId: 'r' }), true);
+});

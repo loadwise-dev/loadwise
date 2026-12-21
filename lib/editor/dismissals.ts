@@ -81,7 +81,8 @@ function readEntries(filename: string, root: string): StoredDismissals {
       if (stat.size > maxDismissalBytes) {
         return { problem: 'is larger than ' + maxDismissalBytes / 1024 / 1024 + ' MB' };
       }
-      stored = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
+      // Windows editors may save the hand-editable file with a byte order mark.
+      stored = JSON.parse(fs.readFileSync(descriptor, 'utf8').replace(/^\uFEFF/, ''));
     } finally {
       fs.closeSync(descriptor);
     }

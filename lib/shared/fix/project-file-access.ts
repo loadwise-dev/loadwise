@@ -12,6 +12,7 @@ import { realTarget } from '../system/real-target.js';
 import { fileKey } from '../system/file-key.js';
 import { ReversalLockBusy, withReversalLock } from './reversal-lock.js';
 import { CliUsageError } from '../system/sentry.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import type { FileUpdate, ProjectEdit } from '../types/fix-run.js';
 
 const byteOrderMark = '\uFEFF';
@@ -241,7 +242,7 @@ function removeStagedFile(file: string): void {
   try {
     fs.rmSync(file, { force: true });
   } catch (error) {
-    console.error(`Could not remove ${file}: ${errorMessage(error)}`);
+    console.error(terminalSafe(`Could not remove ${file}: ${errorMessage(error)}`));
   }
 }
 

@@ -779,3 +779,13 @@ test(
     assert.deepEqual(readJson(project.home, settings), { mcpServers: {} });
   },
 );
+
+test('agent init keeps the CRLF endings of an existing JSON settings file', (context) => {
+  const project = installedProject(context, { folders: ['.cursor'] });
+  const file = path.join(project.root, '.cursor/mcp.json');
+  fs.writeFileSync(file, '{\r\n  "mcpServers": {\r\n    "other": { "command": "x" }\r\n  }\r\n}\r\n');
+  assert.equal(init(project).status, 0);
+  const written = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(written, /(?<!\r)\n/);
+  assert.ok(JSON.parse(written).mcpServers.loadwise);
+});

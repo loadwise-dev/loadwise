@@ -4,6 +4,7 @@ import { realTarget } from '../system/real-target.js';
 import { explainPassLimit } from './fix-safety.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
 import { CliUsageError } from '../system/sentry.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import { isPureImportChange } from './fix-imports.js';
 import { leftoverTemporaryFiles, leftoverTemporaryNote, typeCheckSkippedNote } from './fix-run-notes.js';
 import { checkStagedTypes } from './fix-typecheck.js';
@@ -595,10 +596,10 @@ export function writeFixes(
   // Trials also check edits that were later refused, which the note must not name.
   const finalReasons = new Set(finalUpdates.flatMap(({ file }) => uncheckedFiles.get(file) ?? []));
   const skippedNote = verifyTypes && finalUpdates.length ? typeCheckSkippedNote(finalReasons) : undefined;
-  if (skippedNote) console.error(skippedNote);
+  if (skippedNote) console.error(terminalSafe(skippedNote));
   if (finalUpdates.length && !dryRun) {
     const leftoverNote = leftoverTemporaryNote(leftoverTemporaryFiles(finalUpdates.map(({ file }) => file)));
-    if (leftoverNote) console.error(leftoverNote);
+    if (leftoverNote) console.error(terminalSafe(leftoverNote));
   }
   if (finalUpdates.length) {
     if (dryRun) validateSourceSnapshots(allApplied, directory);

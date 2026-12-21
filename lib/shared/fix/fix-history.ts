@@ -6,6 +6,7 @@ import { renameWithRetry, temporarySibling } from '../system/atomic-write.js';
 import type { Finding, FindingFix, FixChange } from '../types.js';
 import type { HistoryStorage, ReviewOutcome } from '../types/review-history.js';
 import { realTarget } from '../system/real-target.js';
+import { terminalSafe } from '../system/terminal-safe.js';
 import { toPosixPath } from '../system/posix-path.js';
 import { pillars } from '../reporting/pillars.js';
 import { CliUsageError } from '../system/sentry.js';
@@ -384,7 +385,9 @@ function currentAnchor(reviewed: ReviewOutcome, anchor: VerdictAnchor | undefine
   const contextChanged = reviewed.contextHash !== undefined && reviewed.contextHash !== anchor.contextHash;
   if (!lineChanged && !contextChanged) return anchor;
   console.error(
-    `Not remembering ${reviewed.checker}/${reviewed.id}: ${reviewed.file}:${reviewed.line} changed since the report was produced. Rescan and review it again.`,
+    terminalSafe(
+      `Not remembering ${reviewed.checker}/${reviewed.id}: ${reviewed.file}:${reviewed.line} changed since the report was produced. Rescan and review it again.`,
+    ),
   );
 }
 

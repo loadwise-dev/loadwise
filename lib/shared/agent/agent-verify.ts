@@ -430,4 +430,4 @@ function runAgentVerify(args: string[]): number {
   return result.complete ? 0 : 1;
 }
 
-export { runAgentVerify };
+export { readJson, runAgentVerify };

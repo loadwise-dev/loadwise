@@ -15,6 +15,8 @@ import { findProjectRoot } from '../fix/history-store.js';
 import { reasonPrefix, rememberedVerdicts, sourceFingerprint } from './remembered-verdicts.js';
 import { isCredentialRule, redactExcerpt, withheldExcerptReason } from './excerpt-redaction.js';
 import { relativePosix } from '../system/posix-path.js';
+import { terminalSafe } from '../system/terminal-safe.js';
+import { readJson } from './agent-verify.js';
 import { formatSuggestions, savedFalsePositives, siteKey, suggestModels } from './model-suggestions.js';
 import type { FalsePositiveVerdict, ModelSuggestion, TraceSite } from './model-suggestions.js';
 import type { Finding, Pillar } from '../types.js';
@@ -307,12 +309,12 @@ function formatTriage(triage: TriageReport): string {
     ') and evidence in outcomes.json. Save the JSON report with `loadwise agent triage --json > triage.json` and run `' +
     outcomeShape.record +
     '`.';
-  return [
-    ...lines,
-    summary,
-    ...(triage.findings.length ? [next] : []),
-    ...formatSuggestions(triage.modelSuggestions),
-  ].join('\n');
+  // Messages and file names quote scanned code, which must not reach the terminal as control characters.
+  return terminalSafe(
+    [...lines, summary, ...(triage.findings.length ? [next] : []), ...formatSuggestions(triage.modelSuggestions)].join(
+      '\n',
+    ),
+  );
 }
 
 function scopeArguments(values: { staged?: boolean; uncommitted?: boolean; 'changed-since'?: string }): string[] {
@@ -324,7 +326,7 @@ function scopeArguments(values: { staged?: boolean; uncommitted?: boolean; 'chan
 // The ids an outcomes file marks false-positive; a file that cannot be read adds nothing.
 function falsePositiveIds(outcomesFile: string | undefined): ReadonlySet<string> | undefined {
   if (outcomesFile === undefined) return;
-  const parsed: unknown = JSON.parse(fs.readFileSync(outcomesFile, 'utf8'));
+  const parsed = readJson(outcomesFile);
   const outcomes = isRecord(parsed) && Array.isArray(parsed.outcomes) ? parsed.outcomes : [];
   return new Set(
     outcomes.flatMap((outcome) =>
@@ -361,7 +363,7 @@ async function runAgentTriage(args: string[]): Promise<number> {
     process.cwd(),
   );
   if (!scan.stdout.trim()) throw new Error(scan.stderr.trim() || 'The scanner produced no report.');
-  if (scan.stderr.trim()) console.error(scan.stderr.trim());
+  if (scan.stderr.trim()) console.error(terminalSafe(scan.stderr.trim()));
   const scanned = path.resolve(directory);
   const findingRoots = Object.fromEntries(
     pillars

@@ -74,6 +74,11 @@ function mergeEditIntoParsed(target: ParsedImportLine, edit: ImportEdit): void {
   if (edit.named?.length) target.named.push(...edit.named);
 }
 
+// A comment after a statement on its line, such as a lint directive, belongs to it: insert after the comment.
+function endOfLineComments(text: string, statementEnd: number): number {
+  return ts.getTrailingCommentRanges(text, statementEnd)?.at(-1)?.end ?? statementEnd;
+}
+
 export function newImportInsertion(
   text: string,
   source: ts.SourceFile,
@@ -83,8 +88,8 @@ export function newImportInsertion(
   const lineBreak = text.includes('\r\n') ? '\r\n' : '\n';
   const joined = lines.join(lineBreak);
   if (existingImports.length) {
-    const last = existingImports[existingImports.length - 1];
-    return { start: last.end, end: last.end, text: lineBreak + joined };
+    const end = endOfLineComments(text, existingImports[existingImports.length - 1].end);
+    return { start: end, end, text: lineBreak + joined };
   }
   let lastDirective: ts.ExpressionStatement | undefined;
   for (const stmt of source.statements) {
@@ -92,7 +97,8 @@ export function newImportInsertion(
     lastDirective = stmt;
   }
   if (lastDirective) {
-    return { start: lastDirective.end, end: lastDirective.end, text: lineBreak + joined };
+    const end = endOfLineComments(text, lastDirective.end);
+    return { start: end, end, text: lineBreak + joined };
   }
   const start = /^(?:\uFEFF)?(?:#![^\r\n]*(?:\r\n|\n|\r))?/.exec(text)?.[0].length ?? 0;
   return { start, end: start, text: joined + lineBreak };

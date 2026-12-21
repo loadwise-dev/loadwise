@@ -396,3 +396,11 @@ test('a verdict for one of two same-rule findings on a line hides only one of th
     [30, undefined],
   ]);
 });
+
+test('the verdict list replaces control characters in saved evidence', () => {
+  const evidence = 'a\u001b]0;x';
+  const listed = formatVerdicts([
+    { id: 'f1', checker: 'perf', ruleId: 'r', file: 'src/app.ts', line: 1, status: 'intentional', evidence },
+  ]);
+  assert.ok(listed.includes('a\uFFFD]0;x'));
+});
