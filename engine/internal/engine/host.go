@@ -39,6 +39,28 @@ type sharedParses struct {
 
 func (s *sharedParses) get(options ast.SourceFileParseOptions, text string, scriptKind core.ScriptKind) *ast.SourceFile {
 	s.requests.Add(1)
+	if options.ExternalModuleIndicatorOptions != (ast.ExternalModuleIndicatorOptions{}) {
+		// The module indicator options only decide the indicator of a file without imports or exports (ast's
+		// getExternalModuleIndicator): a file the default options already find to be a module parses to the same tree
+		// under every option, so programs compiled with react-jsx or forced module detection share the tree that the
+		// maintainability scan and the other programs parse instead of parsing the file again.
+		defaultOptions := options
+		defaultOptions.ExternalModuleIndicatorOptions = ast.ExternalModuleIndicatorOptions{}
+		if file := s.parse(defaultOptions, text, scriptKind); indicatorIgnoresOptions(file) {
+			return file
+		}
+	}
+	return s.parse(options, text, scriptKind)
+}
+
+// indicatorIgnoresOptions says a tree parsed with the default module indicator options has the indicator every option
+// gives it. The parser writes the indicator once, before the tree is published, and nothing changes it afterwards.
+func indicatorIgnoresOptions(file *ast.SourceFile) bool {
+	// A nil tree is a parse that panicked: the caller parses with its own options and meets the panic itself.
+	return file != nil && (file.ExternalModuleIndicator != nil || file.IsDeclarationFile || file.ScriptKind == core.ScriptKindJSON)
+}
+
+func (s *sharedParses) parse(options ast.SourceFileParseOptions, text string, scriptKind core.ScriptKind) *ast.SourceFile {
 	loaded, _ := s.entries.LoadOrStore(parseKey{options, scriptKind}, &parseEntry{})
 	entry := loaded.(*parseEntry)
 	entry.once.Do(func() {

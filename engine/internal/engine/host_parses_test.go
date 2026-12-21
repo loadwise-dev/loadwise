@@ -1,0 +1,77 @@
+package engine
+
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+)
+
+func parseOptionsFor(fileName string, indicator ast.ExternalModuleIndicatorOptions) ast.SourceFileParseOptions {
+	return ast.SourceFileParseOptions{FileName: fileName, Path: tspath.Path(fileName), ExternalModuleIndicatorOptions: indicator}
+}
+
+var (
+	jsxIndicator   = ast.ExternalModuleIndicatorOptions{JSX: true}
+	forceIndicator = ast.ExternalModuleIndicatorOptions{Force: true}
+)
+
+func TestSharedParsesShareModuleTreesAcrossIndicatorOptions(t *testing.T) {
+	cases := []struct {
+		name     string
+		fileName string
+		text     string
+	}{
+		{"module with an import", "/project/view.tsx", "import { h } from './h';\nexport const view = () => <div />;\n"},
+		{"module through import.meta", "/project/meta.ts", "const url = import.meta.url;\n"},
+		{"declaration without exports", "/project/globals.d.ts", "declare const version: string;\n"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			parses := &sharedParses{}
+			scriptKind := core.GetScriptKindFromFileName(testCase.fileName)
+			defaultTree := parses.get(parseOptionsFor(testCase.fileName, ast.ExternalModuleIndicatorOptions{}), testCase.text, scriptKind)
+			for _, indicator := range []ast.ExternalModuleIndicatorOptions{jsxIndicator, forceIndicator} {
+				shared := parses.get(parseOptionsFor(testCase.fileName, indicator), testCase.text, scriptKind)
+				if shared != defaultTree {
+					t.Fatalf("options %+v parsed the file again instead of sharing the default tree", indicator)
+				}
+				fresh := parser.ParseSourceFile(parseOptionsFor(testCase.fileName, indicator), testCase.text, scriptKind)
+				if (fresh.ExternalModuleIndicator == nil) != (shared.ExternalModuleIndicator == nil) ||
+					(fresh.ExternalModuleIndicator != nil && fresh.ExternalModuleIndicator.Kind != shared.ExternalModuleIndicator.Kind) {
+					t.Fatalf("options %+v: shared indicator differs from a fresh parse", indicator)
+				}
+			}
+			if parsed := parses.parsed.Load(); parsed != 1 {
+				t.Fatalf("parsed %d times, want 1", parsed)
+			}
+		})
+	}
+}
+
+func TestSharedParsesParseScriptsAgainWhenOptionsDecideTheIndicator(t *testing.T) {
+	parses := &sharedParses{}
+	fileName := "/project/script.tsx"
+	text := "const view = <div />;\n"
+	scriptKind := core.GetScriptKindFromFileName(fileName)
+	defaultTree := parses.get(parseOptionsFor(fileName, ast.ExternalModuleIndicatorOptions{}), text, scriptKind)
+	if defaultTree.ExternalModuleIndicator != nil {
+		t.Fatal("a script without imports should not be a module under the default options")
+	}
+	jsxTree := parses.get(parseOptionsFor(fileName, jsxIndicator), text, scriptKind)
+	if jsxTree == defaultTree || jsxTree.ExternalModuleIndicator == nil {
+		t.Fatal("react-jsx options should make the JSX script a module in its own tree")
+	}
+	forcedTree := parses.get(parseOptionsFor(fileName, forceIndicator), text, scriptKind)
+	if forcedTree == defaultTree || forcedTree.ExternalModuleIndicator != forcedTree.AsNode() {
+		t.Fatal("forced module detection should make the script a module in its own tree")
+	}
+	if again := parses.get(parseOptionsFor(fileName, jsxIndicator), text, scriptKind); again != jsxTree {
+		t.Fatal("the react-jsx tree should be parsed once")
+	}
+	if parsed := parses.parsed.Load(); parsed != 3 {
+		t.Fatalf("parsed %d times, want 3", parsed)
+	}
+}
