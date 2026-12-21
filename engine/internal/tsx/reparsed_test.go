@@ -76,3 +76,19 @@ func TestIsReparsedCastIgnoresRealCasts(t *testing.T) {
 		t.Fatalf("the source has an as expression")
 	}
 }
+
+// ts.skipParentheses reaches the expression of a JSDoc cast: the cast typescript-go synthesizes is not in its tree.
+func TestSkipParenthesesPassesJSDocCasts(t *testing.T) {
+	for _, source := range []string{
+		"const text = /** @type {string} */ (value);\n",
+		"const text = (/** @type {string} */ ((value)));\n",
+		"const text = /** @satisfies {string} */ (value);\n",
+	} {
+		file := parseForTest("/project/cast.js", source)
+		declaration := file.Statements.Nodes[0].AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes[0]
+		skipped := SkipParentheses(declaration.Initializer())
+		if skipped.Kind != ast.KindIdentifier || Text(file, skipped) != "value" {
+			t.Errorf("SkipParentheses of %q gave kind %v, want the identifier `value`", source, skipped.Kind)
+		}
+	}
+}

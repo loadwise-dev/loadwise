@@ -15,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -33,71 +34,6 @@ type UnreadableSource string
 
 func (file UnreadableSource) Error() string {
 	return "Unable to read source: " + string(file)
-}
-
-// continuesUTF8 reports whether candidate lies in the continuation range lower to upper.
-func continuesUTF8(candidate byte, lower byte, upper byte) bool {
-	return candidate >= lower && candidate <= upper
-}
-
-// invalidUTF8Length is the length of the maximal subpart of an ill-formed UTF-8 sequence at the start of text, which
-// the WHATWG decoder behind Buffer.toString('utf8') replaces with one U+FFFD.
-func invalidUTF8Length(text string) int {
-	lead := text[0]
-	lowerSecond, upperSecond := byte(0x80), byte(0xBF)
-	needed := 0
-	switch {
-	case lead >= 0xC2 && lead <= 0xDF:
-		needed = 1
-	case lead >= 0xE0 && lead <= 0xEF:
-		needed = 2
-		if lead == 0xE0 {
-			lowerSecond = 0xA0
-		} else if lead == 0xED {
-			upperSecond = 0x9F
-		}
-	case lead >= 0xF0 && lead <= 0xF4:
-		needed = 3
-		if lead == 0xF0 {
-			lowerSecond = 0x90
-		} else if lead == 0xF4 {
-			upperSecond = 0x8F
-		}
-	default:
-		return 1
-	}
-	length := 1
-	for length <= needed && length < len(text) {
-		lower, upper := byte(0x80), byte(0xBF)
-		if length == 1 {
-			lower, upper = lowerSecond, upperSecond
-		}
-		if !continuesUTF8(text[length], lower, upper) {
-			break
-		}
-		length++
-	}
-	return length
-}
-
-// decodeUTF8Lossily is `buffer.toString('utf8')`: every maximal ill-formed subpart becomes one U+FFFD, where
-// strings.ToValidUTF8 would merge a run of them into one.
-func decodeUTF8Lossily(text string) string {
-	if utf8.ValidString(text) {
-		return text
-	}
-	var decoded strings.Builder
-	for index := 0; index < len(text); {
-		character, width := utf8.DecodeRuneInString(text[index:])
-		if character != utf8.RuneError || width != 1 {
-			decoded.WriteString(text[index : index+width])
-			index += width
-			continue
-		}
-		decoded.WriteString("\uFFFD")
-		index += invalidUTF8Length(text[index:])
-	}
-	return decoded.String()
 }
 
 // ReadSourceFiles returns one entry per input, including files that could not be read.
@@ -126,7 +62,10 @@ func readSourceFile(fileSystem vfs.FS, filename string) model.SourceRead {
 			return model.SourceRead{}
 		}
 	} else {
-		text = decodeUTF8Lossily(strings.TrimPrefix(text, utf8Mark))
+		text = strings.TrimPrefix(text, utf8Mark)
+		if !utf8.ValidString(text) {
+			text = system.DecodeUTF8([]byte(text))
+		}
 	}
 	return model.SourceRead{Text: &text, Size: &size, UTF16: utf16}
 }

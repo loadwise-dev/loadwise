@@ -5,6 +5,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // globCases is what Node's createGlobMatcher (lib/shared/system/glob.ts) answers for every pattern over every path,
@@ -35,7 +37,7 @@ func TestGlobMatcherAgreesWithNode(t *testing.T) {
 		if globCase.Pattern != nil {
 			patterns = []string{*globCase.Pattern}
 		}
-		matches := createGlobMatcher(patterns)
+		matches := system.CreateGlobMatcher(patterns)
 		for _, path := range expected.Paths {
 			want := slices.Contains(globCase.Matches, path)
 			if got := matches(path); got != want {

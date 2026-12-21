@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -141,7 +142,7 @@ func TestFilterMaintToChangedLines(t *testing.T) {
 }
 
 func TestTerminalSafe(t *testing.T) {
-	got := TerminalSafe("a\x1b[31mb\rc\r\nd\te\u202Ef")
+	got := system.TerminalSafe("a\x1b[31mb\rc\r\nd\te\u202Ef")
 	want := "a\uFFFD[31mb\uFFFDc\r\nd\te\uFFFDf"
 	if got != want {
 		t.Fatalf("TerminalSafe = %q, want %q", got, want)
@@ -157,5 +158,31 @@ func TestValidatedRef(t *testing.T) {
 	}
 	if got, err := ValidatedRef("origin/main"); err != nil || got != "origin/main" {
 		t.Fatalf("ValidatedRef(origin/main) = %q, %v", got, err)
+	}
+}
+
+func TestDeleteWhereKeepsOrder(t *testing.T) {
+	changes := Changes{Ranges: map[string][]LineRange{}}
+	for _, file := range []string{"a.d.ts", "b.ts", "c.d.ts", "d.ts"} {
+		setFile(&changes, file, WholeFile())
+	}
+	changes.DeleteWhere(declarationFilePattern.MatchString)
+	if want := []string{"b.ts", "d.ts"}; !reflect.DeepEqual(changes.Files, want) || len(changes.Ranges) != len(want) {
+		t.Errorf("files %v with %d ranges, want %v", changes.Files, len(changes.Ranges), want)
+	}
+}
+
+// A renamed directory lists every file without a changed line, and all of them are dropped.
+func BenchmarkDropRenamedFiles(b *testing.B) {
+	names := make([]string, 40_000)
+	for index := range names {
+		names[index] = "packages/renamed/src/module" + strconv.Itoa(index) + ".ts"
+	}
+	for range b.N {
+		changes := Changes{Ranges: map[string][]LineRange{}}
+		for _, name := range names {
+			setFile(&changes, name, nil)
+		}
+		changes.DeleteWhere(func(file string) bool { return len(changes.Ranges[file]) == 0 })
 	}
 }

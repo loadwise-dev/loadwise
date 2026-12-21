@@ -7,6 +7,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -97,7 +98,7 @@ func newRuleSettings(policy *protocol.Policy, fileSystem vfs.FS, currentDirector
 		parsed := settingsLayer{directory: settings.resolve(layer.Directory), rules: parseRuleSettings(layer.Rules)}
 		for _, override := range layer.Overrides {
 			parsed.overrides = append(parsed.overrides, settingsOverride{
-				matches: createGlobMatcher(override.Files),
+				matches: system.CreateGlobMatcher(override.Files),
 				rules:   parseRuleSettings(override.Rules),
 			})
 		}

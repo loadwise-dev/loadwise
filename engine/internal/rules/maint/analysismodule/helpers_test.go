@@ -3,6 +3,8 @@ package analysismodule
 import (
 	"reflect"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 func TestManifestFor(test *testing.T) {
@@ -139,8 +141,8 @@ func TestDecodeUTF8LossilyReplacesEachMaximalSubpart(test *testing.T) {
 		"ok\xf0\x90\x80\x80end": "ok\U00010000end",
 	}
 	for input, expected := range cases {
-		if got := decodeUTF8Lossily(input); got != expected {
-			test.Errorf("decodeUTF8Lossily(%q) = %q, want %q", input, got, expected)
+		if got := system.DecodeUTF8([]byte(input)); got != expected {
+			test.Errorf("DecodeUTF8(%q) = %q, want %q", input, got, expected)
 		}
 	}
 }

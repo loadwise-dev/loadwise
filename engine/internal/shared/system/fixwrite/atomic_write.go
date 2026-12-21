@@ -79,7 +79,7 @@ func WriteFileAtomic(filename string, text string, mode *int) error {
 	// Renaming over a symlink would replace the link itself, so write where it points, also when the
 	// link's target does not exist yet.
 	var target string
-	if resolved, err := filepath.EvalSymlinks(filename); err == nil {
+	if resolved, err := realpath(filename); err == nil {
 		target = resolved
 	} else {
 		resolved, err := RealTarget(filename)

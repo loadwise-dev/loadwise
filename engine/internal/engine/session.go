@@ -2,9 +2,9 @@ package engine
 
 import (
 	"sync"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -83,20 +83,10 @@ func (s *Session) ReadRawUTF8(path string) (string, bool) {
 	if !content.ok {
 		return "", false
 	}
-	raw := content.raw
-	if raw == nil {
+	if content.raw == nil {
 		return content.text, true
 	}
-	if utf8.Valid(raw) {
-		return string(raw), true
-	}
-	runes := make([]rune, 0, len(raw))
-	for len(raw) > 0 {
-		character, size := utf8.DecodeRune(raw)
-		runes = append(runes, character)
-		raw = raw[size:]
-	}
-	return string(runes), true
+	return system.DecodeUTF8(content.raw), true
 }
 
 // Realpath resolves path through the session's cached parent directory listings when path is a

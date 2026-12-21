@@ -4,6 +4,7 @@ package system
 import (
 	"fmt"
 	pathpkg "path"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -224,6 +225,23 @@ func SomeProjectFile(
 // lstat per file. The result is the same as the per-file lookup, which this port reads from one cached listing per
 // directory, so the batch is not ported.
 
+// entryNamed finds name in a listing sorted by direntsOf. Every file of a listing is looked up in it, so a scan of the
+// listing per lookup would be quadratic in the size of a directory.
+func entryNamed(entries []DirEntry, name string, caseSensitive bool) (DirEntry, bool) {
+	position, found := slices.BinarySearchFunc(entries, name, func(entry DirEntry, name string) int { return jskit.CompareStrings(entry.Name, name) })
+	if found {
+		return entries[position], true
+	}
+	if !caseSensitive {
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name, name) {
+				return entry, true
+			}
+		}
+	}
+	return DirEntry{}, false
+}
+
 // lstatKind is what `fs.lstatSync` tells about a path.
 type lstatKind int
 
@@ -258,27 +276,18 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 			entries = direntsOf(fileSystem.GetAccessibleEntries(parent))
 			listings[parent] = entries
 		}
-		name := pathpkg.Base(absolute)
-		for _, caseSensitive := range []bool{true, false} {
-			if !caseSensitive && fileSystem.UseCaseSensitiveFileNames() {
-				break
-			}
-			for _, entry := range entries {
-				if entry.Name != name && (caseSensitive || !strings.EqualFold(entry.Name, name)) {
-					continue
-				}
-				switch {
-				case entry.isSymbolicLink:
-					return lstatSymbolicLink
-				case entry.isFile:
-					return lstatFile
-				case entry.isDirectory:
-					return lstatDirectory
-				}
-				return lstatOther
-			}
+		entry, found := entryNamed(entries, pathpkg.Base(absolute), fileSystem.UseCaseSensitiveFileNames())
+		switch {
+		case !found:
+			return lstatMissing
+		case entry.isSymbolicLink:
+			return lstatSymbolicLink
+		case entry.isFile:
+			return lstatFile
+		case entry.isDirectory:
+			return lstatDirectory
 		}
-		return lstatMissing
+		return lstatOther
 	}
 	noteLink := func(kind lstatKind) {
 		if coverage != nil && kind == lstatSymbolicLink {

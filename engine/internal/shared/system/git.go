@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // GitRunOptions is GitRunOptions of git.ts. Pointer fields are `undefined` when nil.
@@ -44,6 +45,10 @@ type GitResult struct {
 const defaultGitBuffer = 1 << 20
 const gitPipeGrace = time.Second
 
+// realpath is fs.realpathSync.native. filepath.EvalSymlinks does not follow Windows junctions, so it would trust an
+// executable that a junction places inside the project. Tests stand in for links they cannot create.
+var realpath = nativepath.Realpath
+
 // Never use the child working directory or package binaries for executable lookup.
 func gitExecutable(directory string) string {
 	cwd, err := os.Getwd()
@@ -60,7 +65,7 @@ func gitExecutable(directory string) string {
 			continue
 		}
 		roots = append(roots, FileKey(absolute))
-		if real, err := filepath.EvalSymlinks(absolute); err == nil {
+		if real, err := realpath(absolute); err == nil {
 			roots = append(roots, FileKey(real))
 		}
 	}
@@ -89,7 +94,7 @@ func gitExecutable(directory string) string {
 			continue
 		}
 		candidate := filepath.Join(entry, filename)
-		real, err := filepath.EvalSymlinks(candidate)
+		real, err := realpath(candidate)
 		if err != nil {
 			continue
 		}

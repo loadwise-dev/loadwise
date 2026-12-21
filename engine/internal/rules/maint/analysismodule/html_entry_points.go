@@ -76,7 +76,7 @@ func xmlSectionEnd(text string, start int) (int, bool) {
 }
 
 // Markup inside raw text such as inline JavaScript or a textarea is not parsed as HTML.
-func skipRawText(text string, name string, offset int) int {
+func skipRawText(input *jsre.Input, text string, name string, offset int) int {
 	endTag, isRawText := rawTextEndTags[name]
 	if !isRawText || !rawTextTags[name] {
 		return offset
@@ -84,7 +84,7 @@ func skipRawText(text string, name string, offset int) int {
 	if offset > len(text) {
 		return len(text)
 	}
-	if match := endTag.ExecFrom(text, offset); match != nil {
+	if match := endTag.ExecInput(input, offset); match != nil {
 		return match.End()
 	}
 	return len(text)
@@ -112,8 +112,8 @@ func nextMarkup(text string, from int) int {
 }
 
 // stickyElement is `element.exec(text)` with lastIndex at start and the sticky flag.
-func stickyElement(text string, start int) *jsre.Match {
-	match := elementPattern.ExecFrom(text, start)
+func stickyElement(input *jsre.Input, start int) *jsre.Match {
+	match := elementPattern.ExecInput(input, start)
 	if match == nil || match.Index != start {
 		return nil
 	}
@@ -124,12 +124,14 @@ func stickyElement(text string, start int) *jsre.Match {
 func htmlScriptEntries(text string) []string {
 	entries := []string{}
 	inert := []string{}
+	// Every tag is matched against the same text, so it is decoded once.
+	input := jsre.NewInput(text)
 	for start := nextMarkup(text, 0); start != -1; start = nextMarkup(text, start+1) {
 		var next int
 		if sectionEnd, isSection := xmlSectionEnd(text, start); isSection {
 			next = sectionEnd
 		} else {
-			tag := stickyElement(text, start)
+			tag := stickyElement(input, start)
 			if tag == nil {
 				return []string{}
 			}
@@ -162,7 +164,7 @@ func htmlScriptEntries(text string) []string {
 							entries = append(entries, src)
 						}
 					}
-					next = skipRawText(text, name, next)
+					next = skipRawText(input, text, name, next)
 				}
 			}
 		}

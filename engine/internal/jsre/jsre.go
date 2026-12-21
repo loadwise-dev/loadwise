@@ -12,6 +12,7 @@ package jsre
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -218,6 +219,47 @@ func (r *Regexp) testWithoutFilter(text string) bool {
 // Exec is `pattern.exec(text)` from the start of the text; nil when there is no match.
 func (r *Regexp) Exec(text string) *Match {
 	return r.ExecFrom(text, 0)
+}
+
+// Input is a text decoded once for a caller that matches it from many offsets: ExecFrom decodes the whole text on
+// every call, which is quadratic in such a loop. It is not changed after NewInput.
+type Input struct {
+	text  string
+	runes []rune
+	// starts holds the byte offset of each rune; nil for ASCII text, where the two counts agree.
+	starts []int
+}
+
+// NewInput prepares text for ExecInput.
+func NewInput(text string) *Input {
+	input := &Input{text: text, runes: []rune(text)}
+	if len(input.runes) != len(text) {
+		input.starts = make([]int, 0, len(input.runes))
+		for offset := range text {
+			input.starts = append(input.starts, offset)
+		}
+	}
+	return input
+}
+
+// ExecInput is ExecFrom over a prepared text. It skips the literal prefilter, which reads the whole text.
+func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
+	from := byteOffset
+	if input.starts != nil {
+		from, _ = slices.BinarySearch(input.starts, byteOffset)
+	}
+	found, _ := r.inner.FindRunesMatchStartingAt(input.runes, from)
+	if found == nil {
+		return nil
+	}
+	index := found.Index
+	if input.starts != nil {
+		index = len(input.text)
+		if found.Index < len(input.starts) {
+			index = input.starts[found.Index]
+		}
+	}
+	return matchOf(index, found)
 }
 
 // ExecFrom is `pattern.exec(text)` with lastIndex at a byte offset.

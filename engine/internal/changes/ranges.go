@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // LineRange is [Start, End] on the new side; End == math.MaxInt means "to the end of the file" (JS Infinity).
@@ -129,19 +131,18 @@ func OverlapsChangedRange(ranges []LineRange, firstLine, lastLine int) bool {
 	return false
 }
 
-// Delete removes file from changes while preserving insertion order of remaining entries.
-func (c *Changes) Delete(file string) {
-	if _, exists := c.Ranges[file]; !exists {
-		return
-	}
-	delete(c.Ranges, file)
-	out := c.Files[:0]
-	for _, f := range c.Files {
-		if f != file {
-			out = append(out, f)
+// DeleteWhere removes every file drop accepts, preserving the insertion order of the rest. It is one pass: a renamed
+// directory lists tens of thousands of files to drop.
+func (c *Changes) DeleteWhere(drop func(file string) bool) {
+	kept := c.Files[:0]
+	for _, file := range c.Files {
+		if drop(file) {
+			delete(c.Ranges, file)
+			continue
 		}
+		kept = append(kept, file)
 	}
-	c.Files = out
+	c.Files = kept
 }
 
 // UnquoteGitPath unquotes a C-quoted git path, reassembling octal UTF-8 byte
@@ -173,7 +174,7 @@ func UnquoteGitPath(name string) string {
 			return name
 		}
 	}
-	return decodeUTF8WHATWG(bytes)
+	return system.DecodeUTF8(bytes)
 }
 
 func newSidePath(headerLine string) string {
@@ -214,82 +215,9 @@ func clampFloatToInt(f float64) int {
 	return int(f)
 }
 
-func normalizeUTF8(s string) string {
-	if utf8.ValidString(s) {
-		return s
+func normalizeUTF8(text string) string {
+	if utf8.ValidString(text) {
+		return text
 	}
-	return decodeUTF8WHATWG([]byte(s))
-}
-
-// decodeUTF8WHATWG decodes raw bytes into a valid UTF-8 string using the
-// WHATWG Encoding Standard's "maximal subpart of an ill-formed subsequence"
-// rules, matching Node.js Buffer.from(bytes).toString('utf8').
-func decodeUTF8WHATWG(b []byte) string {
-	var out strings.Builder
-	out.Grow(len(b))
-	var (
-		codePoint  rune
-		bytesSeen  int
-		bytesNeed  int
-		lowerBound byte = 0x80
-		upperBound byte = 0xBF
-	)
-	for i := 0; i < len(b); i++ {
-		byt := b[i]
-		if bytesNeed == 0 {
-			switch {
-			case byt <= 0x7F:
-				out.WriteByte(byt)
-			case byt >= 0xC2 && byt <= 0xDF:
-				bytesNeed = 1
-				codePoint = rune(byt & 0x1F)
-			case byt >= 0xE0 && byt <= 0xEF:
-				if byt == 0xE0 {
-					lowerBound = 0xA0
-				}
-				if byt == 0xED {
-					upperBound = 0x9F
-				}
-				bytesNeed = 2
-				codePoint = rune(byt & 0x0F)
-			case byt >= 0xF0 && byt <= 0xF4:
-				if byt == 0xF0 {
-					lowerBound = 0x90
-				}
-				if byt == 0xF4 {
-					upperBound = 0x8F
-				}
-				bytesNeed = 3
-				codePoint = rune(byt & 0x07)
-			default:
-				out.WriteRune(utf8.RuneError)
-			}
-			continue
-		}
-		if byt < lowerBound || byt > upperBound {
-			codePoint = 0
-			bytesNeed = 0
-			bytesSeen = 0
-			lowerBound = 0x80
-			upperBound = 0xBF
-			out.WriteRune(utf8.RuneError)
-			i--
-			continue
-		}
-		lowerBound = 0x80
-		upperBound = 0xBF
-		codePoint = (codePoint << 6) | rune(byt&0x3F)
-		bytesSeen++
-		if bytesSeen != bytesNeed {
-			continue
-		}
-		out.WriteRune(codePoint)
-		codePoint = 0
-		bytesNeed = 0
-		bytesSeen = 0
-	}
-	if bytesNeed != 0 {
-		out.WriteRune(utf8.RuneError)
-	}
-	return out.String()
+	return system.DecodeUTF8([]byte(text))
 }

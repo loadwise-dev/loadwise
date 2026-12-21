@@ -32,3 +32,26 @@ func TestAtomicWrite(t *testing.T) {
 		t.Errorf("temporary name: %q", short)
 	}
 }
+
+// The target of a write is where the native realpath points, which also follows a Windows junction.
+func TestAtomicWriteFollowsTheRealPath(t *testing.T) {
+	directory := t.TempDir()
+	alias, target := filepath.Join(directory, "alias.md"), filepath.Join(directory, "target.md")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	original := realpath
+	t.Cleanup(func() { realpath = original })
+	realpath = func(path string) (string, error) {
+		if path == alias {
+			return target, nil
+		}
+		return original(path)
+	}
+	if err := WriteFileAtomic(alias, "new", nil); err != nil {
+		t.Fatal(err)
+	}
+	if contents, _ := os.ReadFile(target); string(contents) != "new" {
+		t.Errorf("contents: %q", contents)
+	}
+}

@@ -6,8 +6,6 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -106,7 +104,7 @@ func ComparisonBase(directory, ref, flag string, noticed map[string]bool) (strin
 			if noticed != nil {
 				noticed[ref] = true
 			}
-			notice = TerminalSafe(fmt.Sprintf("%s: no merge base between %s and HEAD; comparing with %s itself.", flag, ref, ref))
+			notice = system.TerminalSafe(fmt.Sprintf("%s: no merge base between %s and HEAD; comparing with %s itself.", flag, ref, ref))
 		}
 		return ref, notice, nil
 	}
@@ -166,11 +164,7 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 	}
 	changes := ParseChangedRanges(diffText)
 	if !opts.KeepUnchangedRenames {
-		for _, file := range append([]string(nil), changes.Files...) {
-			if len(changes.Ranges[file]) == 0 {
-				changes.Delete(file)
-			}
-		}
+		changes.DeleteWhere(func(file string) bool { return len(changes.Ranges[file]) == 0 })
 	}
 	if !sel.Staged {
 		lsArgs := append([]string{"ls-files", "--others", "--exclude-standard", "-z", "--"}, opts.Pathspecs...)
@@ -185,36 +179,4 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 		}
 	}
 	return changes, notices, nil
-}
-
-// TerminalSafe replaces control and bidi-control characters except \n, \t, and CRLF \r with U+FFFD,
-// matching lib/shared/system/terminal-safe.ts.
-func TerminalSafe(text string) string {
-	var out strings.Builder
-	out.Grow(len(text))
-	for i := 0; i < len(text); {
-		r, size := utf8.DecodeRuneInString(text[i:])
-		if r == '\r' {
-			if i+1 == len(text) || text[i+1] == '\n' {
-				out.WriteByte('\r')
-			} else {
-				out.WriteRune(utf8.RuneError)
-			}
-			i += size
-			continue
-		}
-		if r == '\n' || r == '\t' {
-			out.WriteRune(r)
-			i += size
-			continue
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			out.WriteRune(utf8.RuneError)
-			i += size
-			continue
-		}
-		out.WriteString(text[i : i+size])
-		i += size
-	}
-	return out.String()
 }

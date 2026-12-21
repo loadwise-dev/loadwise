@@ -162,11 +162,7 @@ func ReadMaintChangedRanges(root string, sel Selection, noticed map[string]bool)
 	if err != nil {
 		return Changes{}, notices, err
 	}
-	for _, file := range append([]string(nil), changes.Files...) {
-		if declarationFilePattern.MatchString(file) {
-			changes.Delete(file)
-		}
-	}
+	changes.DeleteWhere(declarationFilePattern.MatchString)
 	return changes, notices, nil
 }
 

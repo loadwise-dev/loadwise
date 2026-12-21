@@ -54,10 +54,12 @@ func FindAncestor(node *ast.Node, test func(node *ast.Node) bool) *ast.Node {
 	return nil
 }
 
-// SkipParentheses is ts.skipParentheses(node) for expressions.
+// SkipParentheses is ts.skipParentheses(node) for expressions. The casts typescript-go synthesizes around or inside
+// the parentheses of `/** @type {T} */ (value)` are dropped too: TypeScript's tree has only the parentheses.
 func SkipParentheses(node *ast.Node) *ast.Node {
+	node = Unreparse(node)
 	for node != nil && node.Kind == ast.KindParenthesizedExpression {
-		node = node.Expression()
+		node = Unreparse(node.Expression())
 	}
 	return node
 }

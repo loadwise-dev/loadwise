@@ -9,9 +9,14 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 const maxSymbolicLinkDepth = 40
+
+// realpath is fs.realpathSync.native: unlike filepath.EvalSymlinks it follows Windows junctions. Tests stand in for
+// links they cannot create.
+var realpath = nativepath.Realpath
 
 // nativeResolve is path.resolve(file) on the platform's own separators. The write side runs for the CLI, whose working
 // directory is the process's, so a relative path resolves against it as in Node.
@@ -62,7 +67,7 @@ func RealTarget(filename string, depth ...int) (string, error) {
 	if currentDepth > maxSymbolicLinkDepth {
 		return "", errors.New("Too many levels of symbolic links")
 	}
-	resolved, err := filepath.EvalSymlinks(filename)
+	resolved, err := realpath(filename)
 	if err == nil {
 		return nativeResolve(resolved), nil
 	}
