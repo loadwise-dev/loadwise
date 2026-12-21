@@ -49,6 +49,7 @@ func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler,
 	}
 	offset := blockMap.Offset
 	commentEnd, hasCommentEnd := 0, false
+	var keys seenKeys
 	for _, collItem := range blockMap.Items {
 		start, key, separator, value := collItem.Start, collItem.Key, collItem.Sep, collItem.Value
 		// key properties
@@ -92,7 +93,7 @@ func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler,
 			keyNode = composeEmptyNode(ctx, keyStart, start, -1, keyProps, onError)
 		}
 		ctx.atKey = false
-		if mapIncludes(ctx.options, collection.Items, keyNode) {
+		if keys.includes(ctx.options, keyNode) {
 			onError(offsetPos(keyStart), CodeDuplicateKey, "Map keys must be unique", false)
 		}
 		// value properties
@@ -224,6 +225,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 		ctx.atKey = false
 	}
 	offset := flowCollection.Offset + UTF16Length(flowCollection.FlowStart.Source)
+	var keys seenKeys
 	for index := 0; index < len(flowCollection.Items); index++ {
 		collItem := flowCollection.Items[index]
 		start, key, separator, value := collItem.Start, collItem.Key, collItem.Sep, collItem.Value
@@ -353,7 +355,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 		}
 		pair := &Pair{Key: keyNode, Value: valueNode}
 		if isMap {
-			if mapIncludes(ctx.options, mapCollection.Items, keyNode) {
+			if keys.includes(ctx.options, keyNode) {
 				onError(offsetPos(keyStart), CodeDuplicateKey, "Map keys must be unique", false)
 			}
 			mapCollection.Items = append(mapCollection.Items, pair)

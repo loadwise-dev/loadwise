@@ -2,6 +2,8 @@
 package yamlkit
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
@@ -10,7 +12,7 @@ func parsePrelude(prelude []string) struct {
 	comment        string
 	afterEmptyLine bool
 } {
-	comment := ""
+	var comment strings.Builder
 	atComment := false
 	afterEmptyLine := false
 	for index := 0; index < len(prelude); index++ {
@@ -21,18 +23,17 @@ func parsePrelude(prelude []string) struct {
 		}
 		switch first {
 		case '#':
-			separator := ""
-			if comment != "" {
-				separator = "\n"
+			if comment.Len() > 0 {
+				comment.WriteByte('\n')
 				if afterEmptyLine {
-					separator = "\n\n"
+					comment.WriteByte('\n')
 				}
 			}
 			body := source[1:]
 			if body == "" {
 				body = " "
 			}
-			comment += separator + body
+			comment.WriteString(body)
 			atComment = true
 			afterEmptyLine = false
 		case '%':
@@ -51,7 +52,7 @@ func parsePrelude(prelude []string) struct {
 	return struct {
 		comment        string
 		afterEmptyLine bool
-	}{comment, afterEmptyLine}
+	}{comment.String(), afterEmptyLine}
 }
 
 // composer composes a stream of CST nodes into a stream of Documents.

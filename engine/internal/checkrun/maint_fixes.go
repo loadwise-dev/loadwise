@@ -1,8 +1,10 @@
 package checkrun
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -202,18 +204,14 @@ func (p maintProject) CompilerOptions(absolute string) *core.CompilerOptions {
 	return entry.options
 }
 
-// notes are the notes projectOptions printed; false when they differ, since the concurrent builders do not keep the
-// order the JavaScript printed them in.
-func (options *fixOptions) notes() ([]string, bool) {
+// notes are the notes projectOptions printed, in file order: the builders run concurrently, so the order they asked in
+// changes between runs. The parent prints each distinct note once.
+func (options *fixOptions) notes() []string {
 	var lines []string
-	distinct := map[string]bool{}
-	for _, entry := range options.byFile {
-		for _, note := range entry.notes {
-			lines = append(lines, note)
-			distinct[note] = true
-		}
+	for _, name := range slices.Sorted(maps.Keys(options.byFile)) {
+		lines = append(lines, options.byFile[name].notes...)
 	}
-	return lines, len(distinct) <= 1
+	return lines
 }
 
 func (p maintProject) ListFiles() ([]string, bool) { return p.scan.ListProject() }

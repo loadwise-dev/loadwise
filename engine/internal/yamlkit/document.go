@@ -48,6 +48,8 @@ type Document struct {
 	// Range is `[start, valueEnd, end]` in UTF-16 code units.
 	Range    [3]int
 	HasRange bool
+	// aliasTargets is built by the first alias lookup; a document is not edited after that.
+	aliasTargets map[*Alias]Node
 }
 
 // Stream is the result of ParseAllDocuments. For an empty stream Documents is empty and Empty is true, and the
@@ -156,11 +158,18 @@ func parseOptions(options *Options) (*LineCounter, bool) {
 	return lineCounter, prettyErrors
 }
 
-func prettifyAll(source string, lineCounter *LineCounter, errorLists ...[]*YAMLError) {
-	units := utf16.Encode([]rune(source))
-	for _, list := range errorLists {
-		for _, yamlError := range list {
-			prettifyError(units, lineCounter, yamlError)
+// prettifyAll adds positions and excerpts to the errors and warnings of docs. The source is encoded once, and only when
+// there is something to report.
+func prettifyAll(source string, lineCounter *LineCounter, docs []*Document) {
+	var units []uint16
+	for _, doc := range docs {
+		for _, list := range [][]*YAMLError{doc.Errors, doc.Warnings} {
+			for _, yamlError := range list {
+				if units == nil {
+					units = utf16.Encode([]rune(source))
+				}
+				prettifyError(units, lineCounter, yamlError)
+			}
 		}
 	}
 }
@@ -183,9 +192,7 @@ func ParseAllDocuments(source string, options *Options) *Stream {
 	composer := newComposer(options)
 	docs := composer.compose(tokens, false, -1)
 	if prettyErrors && lineCounter != nil {
-		for _, doc := range docs {
-			prettifyAll(source, lineCounter, doc.Errors, doc.Warnings)
-		}
+		prettifyAll(source, lineCounter, docs)
 	}
 	if len(docs) > 0 {
 		return &Stream{Documents: docs}
@@ -213,7 +220,7 @@ func ParseDocument(source string, options *Options) *Document {
 			"Source contains multiple documents; please use YAML.parseAllDocuments()"))
 	}
 	if prettyErrors && lineCounter != nil {
-		prettifyAll(source, lineCounter, doc.Errors, doc.Warnings)
+		prettifyAll(source, lineCounter, docs[:1])
 	}
 	return doc
 }

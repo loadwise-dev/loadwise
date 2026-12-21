@@ -88,12 +88,8 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	if len(outcome.Fallback) > 0 {
 		return nil, unsupported("maintainability fixes only JavaScript builds (%s)", strings.Join(outcome.Fallback, ", "))
 	}
-	fixNotes, ordered := options.notes()
-	if !ordered {
-		return nil, unsupported("maintainability fixes that note different missing tsconfig bases")
-	}
 	var stderr strings.Builder
-	for _, line := range append(append([]string{}, scan.Stderr...), fixNotes...) {
+	for _, line := range append(append([]string{}, scan.Stderr...), options.notes()...) {
 		stderr.WriteString(line + "\n")
 	}
 	stderr.WriteString(outcome.Stderr)

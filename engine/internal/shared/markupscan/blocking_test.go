@@ -40,3 +40,14 @@ func TestSvelteOmittedAttributes(t *testing.T) {
 		t.Fatalf("expected only second script, got %v", findings)
 	}
 }
+
+func TestPerfMarkupFiles(t *testing.T) {
+	for file, want := range map[string]bool{
+		"/app/A.VUE": true, "/app/a.svelte": true, "/app/.vue": false, "/app/.svelte": false,
+		"/app/Index.html": true, "/app/src/app.html": true, "/app/app.html": false,
+	} {
+		if got := IsPerfMarkupFile(file); got != want {
+			t.Errorf("IsPerfMarkupFile(%q) = %v, want %v", file, got, want)
+		}
+	}
+}

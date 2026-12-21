@@ -156,7 +156,7 @@ var (
 		Collection: "seq", Tag: "tag:yaml.org,2002:omap", nodeClass: nodeClassOMap,
 		resolveCollection: func(collection Node, onError func(string)) Node {
 			resolved := resolvePairs(collection, onError)
-			seen := []any{}
+			seen := keyPositions{}
 			if seq := AsSeq(resolved); seq != nil {
 				for _, item := range seq.Items {
 					pair, _ := item.(*Pair)
@@ -164,17 +164,10 @@ var (
 						continue
 					}
 					if scalar := AsScalar(pair.Key); scalar != nil {
-						duplicate := false
-						for _, previous := range seen {
-							if sameValueZero(previous, scalar.Value) {
-								duplicate = true
-								break
-							}
-						}
-						if duplicate {
+						if _, duplicate := seen[positionKey(scalar.Value)]; duplicate {
 							onError("Ordered maps must not include duplicate keys: " + jsString(scalar.Value))
 						} else {
-							seen = append(seen, scalar.Value)
+							seen.add(scalar.Value, len(seen))
 						}
 					}
 				}
@@ -291,16 +284,6 @@ func resolvePairs(collection Node, onError func(string)) Node {
 		seq.Items[index] = &Pair{Key: node}
 	}
 	return collection
-}
-
-// sameValueZero is the equality of Map keys and `Array.prototype.includes`.
-func sameValueZero(left, right any) bool {
-	leftNumber, leftIsNumber := left.(float64)
-	rightNumber, rightIsNumber := right.(float64)
-	if leftIsNumber && rightIsNumber && math.IsNaN(leftNumber) && math.IsNaN(rightNumber) {
-		return true
-	}
-	return strictEquals(left, right)
 }
 
 // jsString is `String(value)` for a scalar value.

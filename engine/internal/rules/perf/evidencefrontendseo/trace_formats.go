@@ -394,11 +394,11 @@ func finalizeLegacyBatch(batch model.OtlpRecord, spans *[]any) {
 }
 
 type legacyGroupKey struct {
-	kind  int // 0=absent, 1=null, 2=string, 3=number, 4=bool, 5=other
+	kind  int // 0=absent, 1=null, 2=string, 3=number, 4=bool, 5=object or array
 	str   string
 	num   float64
 	flag  bool
-	other any
+	other *int
 }
 
 func makeLegacyGroupKey(value any, present bool) legacyGroupKey {
@@ -416,7 +416,8 @@ func makeLegacyGroupKey(value any, present bool) legacyGroupKey {
 	case bool:
 		return legacyGroupKey{kind: 4, flag: typed}
 	default:
-		return legacyGroupKey{kind: 5, other: typed}
+		// Each parsed object or array equals only itself, and an array cannot be hashed.
+		return legacyGroupKey{kind: 5, other: new(int)}
 	}
 }
 
@@ -425,50 +426,60 @@ type legacyGroupEntry struct {
 	spans *[]any
 }
 
-func jaegerBatches(traces []model.OtlpRecord) ([]model.OtlpRecord, error) {
-	var result []model.OtlpRecord
+// emitGroups hands over the batches of one trace, in the order their groups first appeared.
+func emitGroups(groups *jskit.Map[legacyGroupKey, *legacyGroupEntry], emit func(model.OtlpRecord) error) error {
+	for _, entry := range groups.Values() {
+		finalizeLegacyBatch(entry.batch, entry.spans)
+		if err := emit(entry.batch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func jaegerBatches(traces []model.OtlpRecord, emit func(model.OtlpRecord) error) error {
 	for _, trace := range traces {
 		traceIDRaw, _ := trace.Get("traceID")
 		normalizedTraceID, err := legacyTraceID(traceIDRaw, legacyFormatJaeger)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		processesRaw, hasProcesses := trace.Get("processes")
 		if hasProcesses {
 			if _, ok := isRecord(processesRaw); !ok {
-				return nil, fmt.Errorf("Invalid Jaeger processes.")
+				return fmt.Errorf("Invalid Jaeger processes.")
 			}
 		}
 		spansRaw, _ := trace.Get("spans")
 		spans, err := legacyRecords(spansRaw, "Jaeger spans")
 		if err != nil {
-			return nil, err
+			return err
 		}
 		groups := jskit.NewMap[legacyGroupKey, *legacyGroupEntry]()
 		for _, span := range spans {
 			startRaw, hasStart := span.Get("startTime")
 			startMicro, err := legacyMicroseconds(startRaw, hasStart, "Jaeger startTime")
 			if err != nil {
-				return nil, err
+				return err
 			}
 			durRaw, hasDur := span.Get("duration")
 			durMicro, err := legacyMicroseconds(durRaw, hasDur, "Jaeger duration")
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if spanTraceRaw, hasSpanTrace := span.Get("traceID"); hasSpanTrace {
 				spanTrace, err := legacyTraceID(spanTraceRaw, legacyFormatJaeger)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				if spanTrace != normalizedTraceID {
-					return nil, fmt.Errorf("Jaeger span trace ID does not match its containing trace.")
+					return fmt.Errorf("Jaeger span trace ID does not match its containing trace.")
 				}
 			}
 			tagsRaw, hasTags := span.Get("tags")
 			attributes, err := jaegerTags(tagsRaw, hasTags)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			processIDRaw, hasProcessID := span.Get("processID")
 			groupKey := makeLegacyGroupKey(processIDRaw, hasProcessID)
@@ -476,7 +487,7 @@ func jaegerBatches(traces []model.OtlpRecord) ([]model.OtlpRecord, error) {
 			if !exists {
 				resTags, err := jaegerResourceTags(processesRaw, processIDRaw)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				batch, batchSpans := makeLegacyBatch(resTags)
 				group = &legacyGroupEntry{batch: batch, spans: batchSpans}
@@ -485,12 +496,12 @@ func jaegerBatches(traces []model.OtlpRecord) ([]model.OtlpRecord, error) {
 			spanIDRaw, _ := span.Get("spanID")
 			sid, err := legacySpanID(spanIDRaw, legacyFormatJaeger)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			refsRaw, hasRefs := span.Get("references")
 			parent, hasParent, err := jaegerParent(refsRaw, hasRefs, normalizedTraceID)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			var kindAttr any
 			var hasKindAttr bool
@@ -505,7 +516,7 @@ func jaegerBatches(traces []model.OtlpRecord) ([]model.OtlpRecord, error) {
 			}
 			kindVal, hasKind, err := legacyKind(kindAttr, hasKindAttr, legacyFormatJaeger)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			failed := false
 			for _, tag := range attributes {
@@ -540,15 +551,14 @@ func jaegerBatches(traces []model.OtlpRecord) ([]model.OtlpRecord, error) {
 			legacyTiming(otlpSpan, startMicro, durMicro)
 			*group.spans = append(*group.spans, otlpSpan)
 		}
-		groups.Each(func(_ legacyGroupKey, entry *legacyGroupEntry) {
-			finalizeLegacyBatch(entry.batch, entry.spans)
-			result = append(result, entry.batch)
-		})
+		if err := emitGroups(groups, emit); err != nil {
+			return err
+		}
 	}
-	return result, nil
+	return nil
 }
 
-func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
+func zipkinBatches(document []any, emit func(model.OtlpRecord) error) error {
 	allArrays := true
 	for _, item := range document {
 		if _, ok := item.([]any); !ok {
@@ -562,11 +572,10 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 	} else {
 		batches = []any{document}
 	}
-	var result []model.OtlpRecord
 	for _, input := range batches {
 		spans, err := legacyRecords(input, "Zipkin spans")
 		if err != nil {
-			return nil, err
+			return err
 		}
 		groups := jskit.NewMap[legacyGroupKey, *legacyGroupEntry]()
 		for _, span := range spans {
@@ -575,7 +584,7 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			if hasLocalEndpoint && localEndpointRaw != nil {
 				rec, ok := isRecord(localEndpointRaw)
 				if !ok {
-					return nil, fmt.Errorf("Invalid Zipkin local endpoint.")
+					return fmt.Errorf("Invalid Zipkin local endpoint.")
 				}
 				localEndpoint = rec
 			}
@@ -589,7 +598,7 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			if !exists {
 				resTags, err := legacyService(serviceName, hasServiceName, legacyFormatZipkin)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				batch, batchSpans := makeLegacyBatch(resTags)
 				group = &legacyGroupEntry{batch: batch, spans: batchSpans}
@@ -598,7 +607,7 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			tagsRaw, hasTags := span.Get("tags")
 			attributes, err := zipkinTags(tagsRaw, hasTags)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			var errorTag string
 			hasErrorTag := false
@@ -614,12 +623,12 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			traceIDRaw, _ := span.Get("traceId")
 			tid, err := legacyTraceID(traceIDRaw, legacyFormatZipkin)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			idRaw, _ := span.Get("id")
 			sid, err := legacySpanID(idRaw, legacyFormatZipkin)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			parentRaw, hasParentRaw := span.Get("parentId")
 			var parent string
@@ -627,14 +636,14 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			if hasParentRaw && parentRaw != nil {
 				parent, err = legacySpanID(parentRaw, legacyFormatZipkin)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				hasParent = true
 			}
 			kindRaw, hasKindRaw := span.Get("kind")
 			kindVal, hasKind, err := legacyKind(kindRaw, hasKindRaw, legacyFormatZipkin)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			status := legacyStatus(attributes, hasErrorTag && errorTag != "false")
 			filteredAttrs := make([]any, 0, len(attributes))
@@ -646,12 +655,12 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			tsRaw, hasTs := span.Get("timestamp")
 			tsMicro, err := legacyMicroseconds(tsRaw, hasTs, "Zipkin timestamp")
 			if err != nil {
-				return nil, err
+				return err
 			}
 			durRaw, hasDur := span.Get("duration")
 			durMicro, err := legacyMicroseconds(durRaw, hasDur, "Zipkin duration")
 			if err != nil {
-				return nil, err
+				return err
 			}
 			otlpSpan := jskit.NewMap[string, any]()
 			otlpSpan.Set("traceId", tid)
@@ -672,36 +681,33 @@ func zipkinBatches(document []any) ([]model.OtlpRecord, error) {
 			legacyTiming(otlpSpan, tsMicro, durMicro)
 			*group.spans = append(*group.spans, otlpSpan)
 		}
-		groups.Each(func(_ legacyGroupKey, entry *legacyGroupEntry) {
-			finalizeLegacyBatch(entry.batch, entry.spans)
-			result = append(result, entry.batch)
-		})
+		if err := emitGroups(groups, emit); err != nil {
+			return err
+		}
 	}
-	return result, nil
+	return nil
 }
 
-// legacyTraceBatches is legacyTraceBatches(document) of trace-formats.ts.
+// legacyTraceBatches is legacyTraceBatches(document) of trace-formats.ts. Batches are handed over one trace at a
+// time, so an error in a later trace never hides one from inspecting an earlier trace.
 // matched is false when document is not a Jaeger or Zipkin export.
-func legacyTraceBatches(document any) (batches []model.OtlpRecord, matched bool, err error) {
+func legacyTraceBatches(document any, emit func(model.OtlpRecord) error) (matched bool, err error) {
 	if arr, ok := document.([]any); ok {
-		batches, err = zipkinBatches(arr)
-		return batches, true, err
+		return true, zipkinBatches(arr, emit)
 	}
 	record, ok := isRecord(document)
 	if !ok || record.Has("resourceSpans") {
-		return nil, false, nil
+		return false, nil
 	}
 	if dataRaw, hasData := record.Get("data"); hasData {
 		traces, err := legacyRecords(dataRaw, "Jaeger data")
 		if err != nil {
-			return nil, true, err
+			return true, err
 		}
-		batches, err = jaegerBatches(traces)
-		return batches, true, err
+		return true, jaegerBatches(traces, emit)
 	}
 	if record.Has("traceID") {
-		batches, err = jaegerBatches([]model.OtlpRecord{record})
-		return batches, true, err
+		return true, jaegerBatches([]model.OtlpRecord{record}, emit)
 	}
-	return nil, false, nil
+	return false, nil
 }

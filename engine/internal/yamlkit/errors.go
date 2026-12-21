@@ -94,7 +94,8 @@ func prettifyError(source []uint16, lineCounter *LineCounter, yamlError *YAMLErr
 	// Trim to max 80 chars, keeping col position near the middle
 	if columnIndex >= 60 && len(lineUnits) > 80 {
 		trimStart := min(columnIndex-39, len(lineUnits)-79)
-		lineUnits = append([]uint16{'…'}, utf16Substring(lineUnits, trimStart, -1)...)
+		// One unit more than is kept, so that the check below still sees a line that goes on.
+		lineUnits = append([]uint16{'…'}, utf16Substring(lineUnits, trimStart, trimStart+80)...)
 		columnIndex -= trimStart - 1
 	}
 	if len(lineUnits) > 80 {

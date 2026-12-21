@@ -221,7 +221,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	if extension == ".py" {
 		source, err := os.ReadFile(absolute)
 		if err != nil {
-			return decline("maintainability checks of an unreadable Python file (" + file + ")")
+			return err
 		}
 		lines := lineBreak.Split(string(source), -1)
 		kept := candidates[:0]
@@ -237,7 +237,7 @@ func (s *scan) recordParameterLists(file string, matches []*match) error {
 	}
 	generated, err := hasGeneratedHeader(absolute, extension == ".rs")
 	if err != nil {
-		return decline("maintainability checks of an unreadable file (" + file + ")")
+		return err
 	}
 	if !generated {
 		s.findings = append(s.findings, candidates...)

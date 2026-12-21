@@ -870,21 +870,6 @@ func InspectTraces(document any, threshold int) (*TraceInspection, error) {
 	if threshold < 2 {
 		return nil, fmt.Errorf("Trace threshold must be an integer of at least 2.")
 	}
-	batches, isLegacy, err := legacyTraceBatches(document)
-	if err != nil {
-		return nil, err
-	}
-	if !isLegacy {
-		docRec, ok := isRecord(document)
-		if !ok {
-			return nil, fmt.Errorf("Expected an OTLP, Jaeger, or Zipkin trace export.")
-		}
-		rsRaw, hasRS := docRec.Get("resourceSpans")
-		batches, err = otlpRecords(rsRaw, hasRS, "resourceSpans")
-		if err != nil {
-			return nil, err
-		}
-	}
 	duplicateReads := datastoresevidence.NewDuplicateReads()
 	state := &model.TraceState{
 		Seen:           jskit.NewSet[string](),
@@ -894,28 +879,49 @@ func InspectTraces(document any, threshold int) (*TraceInspection, error) {
 		DuplicateReads: duplicateReads,
 	}
 	scannedSpans := 0
-	for _, batch := range batches {
+	inspectBatch := func(batch model.OtlpRecord) error {
 		resRaw, hasRes := batch.Get("resource")
 		resource, err := resourceIdentity(resRaw, hasRes)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		scopeRaw, hasScope := batch.Get("scopeSpans")
 		scopes, err := otlpRecords(scopeRaw, hasScope, "scopeSpans")
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, scope := range scopes {
 			spansRaw, hasSpans := scope.Get("spans")
 			spans, err := otlpRecords(spansRaw, hasSpans, "spans")
 			if err != nil {
-				return nil, err
+				return err
 			}
 			scannedSpans += len(spans)
 			for _, span := range spans {
 				if err := addTraceSpan(span, resource, state); err != nil {
-					return nil, err
+					return err
 				}
+			}
+		}
+		return nil
+	}
+	isLegacy, err := legacyTraceBatches(document, inspectBatch)
+	if err != nil {
+		return nil, err
+	}
+	if !isLegacy {
+		docRec, ok := isRecord(document)
+		if !ok {
+			return nil, fmt.Errorf("Expected an OTLP, Jaeger, or Zipkin trace export.")
+		}
+		rsRaw, hasRS := docRec.Get("resourceSpans")
+		batches, err := otlpRecords(rsRaw, hasRS, "resourceSpans")
+		if err != nil {
+			return nil, err
+		}
+		for _, batch := range batches {
+			if err := inspectBatch(batch); err != nil {
+				return nil, err
 			}
 		}
 	}

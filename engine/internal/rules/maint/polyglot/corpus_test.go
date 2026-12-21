@@ -43,10 +43,6 @@ func TestCorpusMatchesJavaScript(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result.Unsupported != "" {
-				t.Logf("unsupported: %s", result.Unsupported)
-				return
-			}
 			var want, got any
 			_ = json.Unmarshal(capture.Analysis, &want)
 			if err := json.Unmarshal(result.Analysis, &got); err != nil {

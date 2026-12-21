@@ -48,8 +48,8 @@ func resolveProps(tokens []*Token, options propsOptions, onError errorHandler) p
 	spaceBefore := false
 	atNewline := options.startOnNewline
 	hasSpace := options.startOnNewline
-	comment := ""
-	commentSep := ""
+	var comment strings.Builder
+	var commentSep []byte
 	hasNewline := false
 	requireSpace := false
 	var tab, anchor, tag, newlineAfterProp, comma, found *Token
@@ -86,22 +86,21 @@ func resolveProps(tokens []*Token, options propsOptions, onError errorHandler) p
 			if commentBody == "" {
 				commentBody = " "
 			}
-			if comment == "" {
-				comment = commentBody
-			} else {
-				comment += commentSep + commentBody
+			if comment.Len() > 0 {
+				comment.Write(commentSep)
 			}
-			commentSep = ""
+			comment.WriteString(commentBody)
+			commentSep = commentSep[:0]
 			atNewline = false
 		case token.Type == TypeNewline:
 			if atNewline {
-				if comment != "" {
-					comment += token.Source
+				if comment.Len() > 0 {
+					comment.WriteString(token.Source)
 				} else if found == nil || options.indicator != TypeSeqItemInd {
 					spaceBefore = true
 				}
 			} else {
-				commentSep += token.Source
+				commentSep = append(commentSep, token.Source...)
 			}
 			atNewline = true
 			hasNewline = true
@@ -180,17 +179,17 @@ func resolveProps(tokens []*Token, options propsOptions, onError errorHandler) p
 		start = end
 	}
 	return props{
-		comma: comma, found: found, spaceBefore: spaceBefore, comment: comment, hasNewline: hasNewline,
+		comma: comma, found: found, spaceBefore: spaceBefore, comment: comment.String(), hasNewline: hasNewline,
 		anchor: anchor, tag: tag, newlineAfterProp: newlineAfterProp, end: end, start: start,
 	}
 }
 
 // resolveEnd is `resolveEnd(end, offset, reqSpace, onError)`; the first result is the comment.
 func resolveEnd(end []*Token, offset int, requireSpace bool, onError errorHandler) (string, int) {
-	comment := ""
+	var comment strings.Builder
 	if end != nil {
 		hasSpace := false
-		separator := ""
+		var separator []byte
 		for _, token := range end {
 			switch token.Type {
 			case TypeSpace:
@@ -203,15 +202,14 @@ func resolveEnd(end []*Token, offset int, requireSpace bool, onError errorHandle
 				if commentBody == "" {
 					commentBody = " "
 				}
-				if comment == "" {
-					comment = commentBody
-				} else {
-					comment += separator + commentBody
+				if comment.Len() > 0 {
+					comment.Write(separator)
 				}
-				separator = ""
+				comment.WriteString(commentBody)
+				separator = separator[:0]
 			case TypeNewline:
-				if comment != "" {
-					separator += token.Source
+				if comment.Len() > 0 {
+					separator = append(separator, token.Source...)
 				}
 				hasSpace = true
 			default:
@@ -220,7 +218,7 @@ func resolveEnd(end []*Token, offset int, requireSpace bool, onError errorHandle
 			offset += UTF16Length(token.Source)
 		}
 	}
-	return comment, offset
+	return comment.String(), offset
 }
 
 // containsNewline is `containsNewline(key)`; a nil key and the JS null are false.
@@ -287,19 +285,46 @@ func emptyScalarPosition(offset int, before []*Token, pos int) int {
 	return offset
 }
 
-// mapIncludes is `mapIncludes(ctx, items, search)`.
-func mapIncludes(options *Options, items []*Pair, search Node) bool {
-	if !options.UniqueKeys {
+// seenKeys remembers the scalar keys of one map, so that `mapIncludes(ctx, items, search)` stays linear in the number
+// of keys. The zero value is ready to use.
+type seenKeys struct {
+	values map[any]struct{}
+	// few holds the first keys: most maps are too small to be worth a hash table.
+	few []any
+}
+
+const maxListedKeys = 16
+
+// includes reports whether an equal key was seen before, and records this one.
+func (seen *seenKeys) includes(options *Options, search Node) bool {
+	scalar := AsScalar(search)
+	if !options.UniqueKeys || scalar == nil {
 		return false
 	}
-	searchScalar := AsScalar(search)
-	for _, pair := range items {
-		if pair.Key == search {
-			return true
+	switch scalar.Value.(type) {
+	case nil, bool, float64, string:
+	default:
+		// Symbols, dates and buffers compare by identity in JavaScript.
+		return false
+	}
+	if seen.values == nil {
+		for _, value := range seen.few {
+			if value == scalar.Value {
+				return true
+			}
 		}
-		if scalar := AsScalar(pair.Key); scalar != nil && searchScalar != nil && strictEquals(scalar.Value, searchScalar.Value) {
-			return true
+		if len(seen.few) < maxListedKeys {
+			seen.few = append(seen.few, scalar.Value)
+			return false
+		}
+		seen.values = make(map[any]struct{}, 2*maxListedKeys)
+		for _, value := range seen.few {
+			seen.values[value] = struct{}{}
 		}
 	}
+	if _, found := seen.values[scalar.Value]; found {
+		return true
+	}
+	seen.values[scalar.Value] = struct{}{}
 	return false
 }

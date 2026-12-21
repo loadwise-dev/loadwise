@@ -12,11 +12,14 @@ import (
 
 func IsPerfMarkupFile(file string) bool {
 	normalized := strings.ReplaceAll(file, "\\", "/")
-	switch strings.ToLower(path.Ext(normalized)) {
-	case ".vue", ".svelte":
-		return true
-	}
 	name := strings.ToLower(path.Base(normalized))
+	switch extension := path.Ext(name); extension {
+	case ".vue", ".svelte":
+		// A file named just `.vue` has no extension in Node.
+		if name != extension {
+			return true
+		}
+	}
 	return name == "index.html" || name == "app.html" && path.Base(path.Dir(normalized)) == "src"
 }
 

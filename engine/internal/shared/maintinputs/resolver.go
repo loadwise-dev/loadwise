@@ -300,6 +300,8 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 		configDiagnostics = append(configDiagnostics, parsed.Errors...)
 	}
 	const emptyFileList, noInputs = 18002, 18003
+	// Every missing base is noted before the first error stops the scan.
+	var invalid *ConfigError
 	for _, reported := range configDiagnostics {
 		diagnostic := validateImportsNotUsedAsValues(reported)
 		if diagnostic == nil || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
@@ -314,11 +316,17 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 			}
 			continue
 		}
+		if invalid != nil {
+			continue
+		}
 		message := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), " ", locale.Default)
 		if diagnostic.Code() == diagnostics.Property_assignment_expected.Code() && diagnostic.File() != nil && unfinishedShorthand(diagnostic.File().Text()) {
 			message = "'}' expected."
 		}
-		panic(ConfigError{Filename: config, Message: message})
+		invalid = &ConfigError{Filename: config, Message: message}
+	}
+	if invalid != nil {
+		panic(*invalid)
 	}
 	// A generated config can disappear between discovery and reading. Keep
 	// the normal resolver defaults when its only diagnostic was a missing base.
@@ -374,7 +382,9 @@ func (project *projectResolver) fileSettings(filename string) *resolutionSetting
 }
 
 func (project *projectResolver) existingAsset(specifier, filename string) bool {
-	if (!strings.HasPrefix(specifier, "./") && !strings.HasPrefix(specifier, "../")) || path.Ext(specifier) == "" || moduleExtension.MatchString(specifier) {
+	// A name such as `.env` has no extension in Node.
+	if (!strings.HasPrefix(specifier, "./") && !strings.HasPrefix(specifier, "../")) || path.Ext(specifier) == "" ||
+		path.Ext(specifier) == path.Base(specifier) || moduleExtension.MatchString(specifier) {
 		return false
 	}
 	target := tspath.GetNormalizedAbsolutePath(specifier, tspath.GetDirectoryPath(filename))

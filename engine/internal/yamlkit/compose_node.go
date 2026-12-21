@@ -13,7 +13,13 @@ type composeContext struct {
 	directives *Directives
 	options    *Options
 	schema     *Schema
+	// depth counts the collections being composed.
+	depth int
 }
+
+// maxCollectionDepth stands for the call stack of the JS, where npm yaml gives up on a collection somewhere between
+// 1,000 and 2,000 levels. A Go stack overflow cannot be recovered from: it would end the process.
+const maxCollectionDepth = 1000
 
 // composeFailure stands for an exception of the JS composer that composeNode reports as RESOURCE_EXHAUSTION.
 type composeFailure struct{ message string }
@@ -52,7 +58,6 @@ func composeDoc(options *Options, directives *Directives, token *Token, onError 
 func composeNode(ctx *composeContext, token *Token, nodeProps props, onError errorHandler) Node {
 	atKey := ctx.atKey
 	var node Node
-	isSourceToken := true
 	switch token.Type {
 	case TypeAlias:
 		node = composeAlias(ctx, token, onError)
@@ -67,7 +72,9 @@ func composeNode(ctx *composeContext, token *Token, nodeProps props, onError err
 		}
 	case TypeBlockMap, TypeBlockSeq, TypeFlowCollection:
 		func() {
+			ctx.depth++
 			defer func() {
+				ctx.depth--
 				// Almost certainly here due to a stack overflow
 				if recovered := recover(); recovered != nil {
 					failure, isFailure := recovered.(composeFailure)
@@ -78,6 +85,9 @@ func composeNode(ctx *composeContext, token *Token, nodeProps props, onError err
 					onError(tokenPos(token), CodeResourceExhaustion, failure.message, false)
 				}
 			}()
+			if ctx.depth > maxCollectionDepth {
+				panic(composeFailure{message: "Maximum call stack size exceeded"})
+			}
 			node = composeCollection(ctx, token, nodeProps, onError)
 			if nodeProps.anchor != nil {
 				node.Base().Anchor = nodeProps.anchor.Source[1:]
@@ -89,9 +99,7 @@ func composeNode(ctx *composeContext, token *Token, nodeProps props, onError err
 			message = token.Message
 		}
 		onError(tokenPos(token), CodeUnexpectedToken, message, false)
-		isSourceToken = false
 	}
-	_ = isSourceToken
 	if node == nil {
 		node = composeEmptyNode(ctx, token.Offset, nil, -1, nodeProps, onError)
 	}

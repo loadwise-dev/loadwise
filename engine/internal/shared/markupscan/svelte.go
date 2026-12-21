@@ -25,23 +25,42 @@ type eachBlock struct {
 	start, bodyStart, bodyEnd int
 }
 
-// The template parser uses byte offsets. Limit the UTF-16 conversion to a
-// growing window so a small attribute doesn't re-encode the whole file.
+// expressionEnd is closingBracket or closingQuote of list-identity.ts on bytes: the offset just past the bracket or
+// quote that closes the one at start, -1 when it never closes or the brackets do not pair up. Every character it
+// compares is ASCII, so no UTF-16 conversion is needed.
 func expressionEnd(text string, start int) int {
-	closeExpression := collections.ClosingBracket
-	if strings.IndexByte("'\"`", text[start]) >= 0 {
-		closeExpression = collections.ClosingQuote
-	}
-	const initialWindow = 64
-	for window := initialWindow; ; window *= 2 {
-		fragment := text[start:min(len(text), start+window)]
-		if end := closeExpression(fragment, 0); end >= 0 {
-			return start + tsx.ByteOffset(fragment, end)
+	var expected []byte
+	var quote byte
+	for index := start; index < len(text); index++ {
+		character := text[index]
+		switch {
+		case quote != 0 && character == '\\':
+			index++
+		case quote != 0 && character == quote:
+			quote = 0
+			if len(expected) == 0 {
+				return index + 1
+			}
+		case quote != 0:
+		case character == '"' || character == '\'' || character == '`':
+			quote = character
+		case character == '(':
+			expected = append(expected, ')')
+		case character == '[':
+			expected = append(expected, ']')
+		case character == '{':
+			expected = append(expected, '}')
+		case character == ')' || character == ']' || character == '}':
+			if len(expected) == 0 || expected[len(expected)-1] != character {
+				return -1
+			}
+			expected = expected[:len(expected)-1]
+			if len(expected) == 0 {
+				return index + 1
+			}
 		}
-		if start+window >= len(text) {
-			return -1
-		}
 	}
+	return -1
 }
 
 // Only the last top-level " as " separates the list from its bindings.
@@ -229,9 +248,14 @@ func SvelteEachFindings(document *template.MarkupDocument, tags []template.Svelt
 	}
 	starts := template.LineStartOffsets(text)
 	var stateful []int
+	// Continue from the previous element of the same line: a minified file has all of them on one.
+	line, column, offset := 0, 0, 0
 	for _, element := range template.WalkElements(document.Roots) {
-		start := starts[element.Line-1]
-		offset := start + tsx.ByteOffset(text[start:], element.Column-1)
+		if element.Line != line || element.Column < column {
+			line, column, offset = element.Line, 1, starts[element.Line-1]
+		}
+		offset += tsx.ByteOffset(text[offset:], element.Column-column)
+		column = element.Column
 		if holdsRowState(element.TagName, text, offset) {
 			stateful = append(stateful, offset)
 		}

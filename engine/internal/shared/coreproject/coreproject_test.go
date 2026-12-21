@@ -182,7 +182,7 @@ func TestProviderCredentials(t *testing.T) {
 		}
 	}
 	// A Twilio key SID is an identifier: it needs a Twilio word nearby, and then it is still not confirmed.
-	if HasProviderCredential("twilio SK" + "0123456789abcdef0123456789abcdef", nil, false) {
+	if HasProviderCredential("twilio SK"+"0123456789abcdef0123456789abcdef", nil, false) {
 		t.Errorf("a sample-looking Twilio key was reported")
 	}
 }

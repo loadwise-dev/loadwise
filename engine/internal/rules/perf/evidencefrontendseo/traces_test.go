@@ -50,3 +50,33 @@ func TestInspectTracesOTLPAndLegacy(t *testing.T) {
 		t.Fatal("expected threshold < 2 error")
 	}
 }
+
+func inspectText(t *testing.T, text string) (*TraceInspection, error) {
+	t.Helper()
+	document, err := jskit.JSONParse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return InspectTraces(document, 5)
+}
+
+// A processID that is an array names no process; it used to panic as an unhashable map key.
+func TestInspectTracesWithArrayGroupKeys(t *testing.T) {
+	jaeger := `{"data": [{"traceID": "eb1cb651c7564c96a743b9304d229afe", "spans": [{"spanID": "0000000000000001", "processID": [1]}]}]}`
+	if inspection, err := inspectText(t, jaeger); err != nil || inspection.ScannedSpans != 1 {
+		t.Errorf("Jaeger: %+v, %v", inspection, err)
+	}
+	zipkin := `[{"traceId": "eb1cb651c7564c96a743b9304d229afe", "id": "0000000000000001", "localEndpoint": {"serviceName": []}}]`
+	if _, err := inspectText(t, zipkin); err == nil || err.Error() != "Invalid Zipkin service name." {
+		t.Errorf("Zipkin: %v", err)
+	}
+}
+
+func TestInspectTracesReportsTheFirstTraceError(t *testing.T) {
+	duplicateAttribute := `{"traceID": "eb1cb651c7564c96a743b9304d229afe", "spans": [{"spanID": "0000000000000001", "tags": [` +
+		`{"key": "a", "type": "string", "value": ""}, {"key": "a", "type": "string", "value": ""}]}]}`
+	_, err := inspectText(t, `{"data": [`+duplicateAttribute+`, {"traceID": "bad"}]}`)
+	if err == nil || err.Error() != "Duplicate OTLP attribute at span.attributes." {
+		t.Errorf("got %v", err)
+	}
+}

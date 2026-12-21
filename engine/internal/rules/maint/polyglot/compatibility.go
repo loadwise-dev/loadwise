@@ -1,9 +1,9 @@
 package polyglot
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -50,7 +50,7 @@ var (
 	goGenericMethod          = regexp.MustCompile(`^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*(\[([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)\])`)
 	goGenericMethodCandidate = regexp.MustCompile(`(?m)^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*\[[A-Za-z_]\w*[ \t]+[A-Za-z_]\w*\][ \t]*\(`)
 	goGenericMethodTail      = regexp.MustCompile(`^[ \t]*\(`)
-	goReserved          = wordSet("break default func interface select case defer go map struct chan else goto package " +
+	goReserved               = wordSet("break default func interface select case defer go map struct chan else goto package " +
 		"switch const fallthrough if range type continue for import return var")
 	assignmentFollows = regexp.MustCompile(`^` + latin1Space + `*=`)
 )
@@ -88,20 +88,42 @@ func latin1(source []byte, start int, end int) string {
 
 func runeCount(text string) int { return utf8.RuneCountInString(text) }
 
-// utf8Slice is Buffer.toString('utf8', start, end) for valid UTF-8; ok is false where the decoders could differ.
-func utf8Slice(source []byte, start int, end int) (string, bool) {
+// utf8Slice is Buffer.toString('utf8', start, end). ast-grep reports matches only in valid UTF-8 files, at the offsets
+// of tokens, so the slice needs no replacement characters.
+func utf8Slice(source []byte, start int, end int) string {
 	start, end = max(0, min(start, len(source))), max(0, min(end, len(source)))
 	if start > end {
-		return "", true
+		return ""
 	}
-	slice := source[start:end]
-	return string(slice), utf8.Valid(slice)
+	return string(source[start:end])
 }
 
 func fill(input []byte, value byte, start int, end int) {
 	for index := max(0, start); index < min(end, len(input)); index++ {
 		input[index] = value
 	}
+}
+
+// readRetrySource is readBoundedSourceBytes: nil for a file over the size limit, which keeps its parse error.
+func readRetrySource(filename string, language string) ([]byte, error) {
+	info, err := os.Stat(filename)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New(language + " source is not a regular file")
+	}
+	if info.Size() > maxComponentSourceBytes {
+		return nil, nil
+	}
+	source, err := os.ReadFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(source)) != info.Size() {
+		return nil, errors.New(language + " source changed size while being read")
+	}
+	return source, nil
 }
 
 func (s *scan) retryCompatibility(rules string, filename string, evidence []*match) ([]*match, error) {
@@ -115,16 +137,9 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 	if language != "Java" && language != "CSharp" && language != "Php" && grammarGapCandidates[language] == nil {
 		return nil, nil
 	}
-	info, err := os.Stat(filename)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, decline("maintainability checks of a rejected file that could not be reread (" + filename + ")")
-	}
-	if info.Size() > maxComponentSourceBytes {
-		return nil, nil
-	}
-	original, err := os.ReadFile(filename)
-	if err != nil || int64(len(original)) != info.Size() {
-		return nil, decline("maintainability checks of a rejected file that could not be reread (" + filename + ")")
+	original, err := readRetrySource(filename, language)
+	if err != nil || original == nil {
+		return nil, err
 	}
 	if language == "Php" {
 		input := maskPhpTemplate(original)
@@ -135,7 +150,7 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 		if err != nil || matches == nil || containsMatch(matches, isSyntaxError) {
 			return nil, err
 		}
-		return withOriginalText(matches, original)
+		return withOriginalText(matches, original), nil
 	}
 	source := original
 	pending := evidence
@@ -168,16 +183,16 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 		inlineRules += "\n---\n" + csharpMissingAssignmentValue
 	}
 	for range maxRetryRounds {
-		input, err := applyRewrites(language, pending, source)
-		if err != nil || input == nil {
-			return nil, err
+		input := applyRewrites(language, pending, source)
+		if input == nil {
+			return nil, nil
 		}
 		matches, err := s.scanInput(inlineRules, input)
 		if err != nil || matches == nil {
 			return nil, err
 		}
 		if !containsMatch(matches, isSyntaxError) {
-			return withOriginalText(matches, original)
+			return withOriginalText(matches, original), nil
 		}
 		source = input
 		pending = pending[:0:0]
@@ -233,34 +248,26 @@ func hasGoNewCallCandidate(original []byte) bool {
 	return false
 }
 
-func withOriginalText(matches []*match, original []byte) ([]*match, error) {
+func withOriginalText(matches []*match, original []byte) []*match {
 	kept := []*match{}
 	for _, parsed := range matches {
-		text, ok := utf8Slice(original, parsed.Range.ByteOffset.Start, parsed.Range.ByteOffset.End)
-		if !ok {
-			return nil, decline("maintainability checks of a retried file with invalid UTF-8")
-		}
-		parsed.Text = text
+		parsed.Text = utf8Slice(original, parsed.Range.ByteOffset.Start, parsed.Range.ByteOffset.End)
 		if !isCompatibilityMatch(parsed) {
 			kept = append(kept, parsed)
 		}
 	}
-	return kept, nil
+	return kept
 }
 
 // applyRewrites returns source with every rewrite the evidence supports, or nil when none applies or the evidence is
 // stale.
-func applyRewrites(language string, evidence []*match, source []byte) ([]byte, error) {
+func applyRewrites(language string, evidence []*match, source []byte) []byte {
 	input := bytes.Clone(source)
 	changed := false
 	for _, parsed := range evidence {
 		start, end := parsed.Range.ByteOffset.Start, parsed.Range.ByteOffset.End
-		text, ok := utf8Slice(source, start, end)
-		if !ok {
-			return nil, decline("maintainability checks of a retried file with invalid UTF-8")
-		}
-		if text != parsed.Text {
-			return nil, nil
+		if utf8Slice(source, start, end) != parsed.Text {
+			return nil
 		}
 		if rewriteGrammarGap(parsed, source, input) {
 			changed = true
@@ -298,9 +305,9 @@ func applyRewrites(language string, evidence []*match, source []byte) ([]byte, e
 		}
 	}
 	if !changed {
-		return nil, nil
+		return nil
 	}
-	return input, nil
+	return input
 }
 
 // rewriteGrammarGap rewrites one grammar-gap candidate in place, keeping every byte offset.
@@ -559,7 +566,7 @@ func maskPhpTemplate(source []byte) []byte {
 
 // scanInput rescans one rewritten file from stdin; nil matches when ast-grep exits with an error.
 func (s *scan) scanInput(inlineRules string, input []byte) ([]*match, error) {
-	command := exec.Command(s.binary, "scan", "--config", s.config, "--inline-rules", inlineRules, "--custom-languages",
+	command := exec.CommandContext(s.ctx, s.binary, "scan", "--config", s.config, "--inline-rules", inlineRules, "--custom-languages",
 		"ignore", "--json=stream", "--stdin")
 	command.Stdin = bytes.NewReader(input)
 	command.Stderr = io.Discard
@@ -568,26 +575,13 @@ func (s *scan) scanInput(inlineRules string, input []byte) ([]*match, error) {
 		return nil, err
 	}
 	if err := command.Start(); err != nil {
-		return nil, decline("maintainability checks of non-JavaScript sources: could not start ast-grep (" + err.Error() + ")")
+		return nil, newStartError(s.binary, err)
 	}
 	matches := []*match{}
-	var parseErr error
-	reader := bufio.NewReaderSize(stdout, 1<<20)
-	for {
-		line, readErr := reader.ReadString('\n')
-		line = strings.TrimRight(line, "\r\n")
-		if parseErr == nil && strings.HasPrefix(jskit.TrimStart(line), "{") {
-			parsed := &match{}
-			if err := json.Unmarshal([]byte(line), parsed); err != nil || parsed.Range.Start == nil {
-				parseErr = decline("maintainability checks of non-JavaScript sources: ast-grep returned an unreadable match")
-			} else {
-				matches = append(matches, parsed)
-			}
-		}
-		if readErr != nil {
-			break
-		}
-	}
+	parseErr := readMatches(stdout, func(parsed *match) error {
+		matches = append(matches, parsed)
+		return nil
+	})
 	waitErr := command.Wait()
 	if parseErr != nil {
 		return nil, parseErr
@@ -608,11 +602,12 @@ type compatRetryJob struct {
 }
 
 // scanBatchTemp scans multiple rewritten in-memory files with a single ast-grep process per chunk,
-// eliminating per-file process spawn overhead on Windows. Returns nil, nil when ast-grep exits non-zero.
-func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[string][]byte) (map[string][]*match, error) {
+// eliminating per-file process spawn overhead on Windows. Returns nil after any failure, such as an unwritable temporary
+// folder: the caller then rescans each file from stdin, as the JavaScript does, and reports what fails there.
+func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[string][]byte) map[string][]*match {
 	tmpDir, err := os.MkdirTemp("", "loadwise-polyglot-*")
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -622,7 +617,7 @@ func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[strin
 		ext := extname(key)
 		name := strconv.Itoa(i) + ext
 		if err := os.WriteFile(filepath.Join(tmpDir, name), inputs[key], 0o600); err != nil {
-			return nil, err
+			return nil
 		}
 		keyByName[name] = key
 		names = append(names, name)
@@ -652,48 +647,28 @@ func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[strin
 		}
 		chunk := names[start:end]
 		start = end
-		command := exec.Command(s.binary, append(append([]string{}, baseArgs...), chunk...)...)
+		command := exec.CommandContext(s.ctx, s.binary, append(append([]string{}, baseArgs...), chunk...)...)
 		command.Dir = tmpDir
 		command.Stderr = io.Discard
 		stdout, err := command.StdoutPipe()
 		if err != nil {
-			return nil, err
+			return nil
 		}
 		if err := command.Start(); err != nil {
-			return nil, decline("maintainability checks of non-JavaScript sources: could not start ast-grep (" + err.Error() + ")")
+			return nil
 		}
-		var parseErr error
-		reader := bufio.NewReaderSize(stdout, 1<<20)
-		for {
-			line, readErr := reader.ReadString('\n')
-			line = strings.TrimRight(line, "\r\n")
-			if parseErr == nil && strings.HasPrefix(jskit.TrimStart(line), "{") {
-				parsed := &match{}
-				if err := json.Unmarshal([]byte(line), parsed); err != nil || parsed.Range.Start == nil {
-					parseErr = decline("maintainability checks of non-JavaScript sources: ast-grep returned an unreadable match")
-				} else {
-					base := filepath.Base(parsed.File)
-					if key, ok := keyByName[base]; ok {
-						results[key] = append(results[key], parsed)
-					}
-				}
+		parseErr := readMatches(stdout, func(parsed *match) error {
+			if key, ok := keyByName[filepath.Base(parsed.File)]; ok {
+				results[key] = append(results[key], parsed)
 			}
-			if readErr != nil {
-				break
-			}
-		}
+			return nil
+		})
 		waitErr := command.Wait()
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		if waitErr != nil {
-			if _, exited := waitErr.(*exec.ExitError); exited {
-				return nil, nil
-			}
-			return nil, waitErr
+		if parseErr != nil || waitErr != nil {
+			return nil
 		}
 	}
-	return results, nil
+	return results
 }
 
 // retryCompatibilityBatch runs compatibility retries for a group of files in one language using
@@ -728,18 +703,9 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 			out[job.file] = retryResult{}
 			continue
 		}
-		info, err := os.Stat(job.filename)
-		if err != nil || !info.Mode().IsRegular() {
-			out[job.file] = retryResult{err: decline("maintainability checks of a rejected file that could not be reread (" + job.filename + ")")}
-			continue
-		}
-		if info.Size() > maxComponentSourceBytes {
-			out[job.file] = retryResult{}
-			continue
-		}
-		original, err := os.ReadFile(job.filename)
-		if err != nil || int64(len(original)) != info.Size() {
-			out[job.file] = retryResult{err: decline("maintainability checks of a rejected file that could not be reread (" + job.filename + ")")}
+		original, err := readRetrySource(job.filename, language)
+		if err != nil || original == nil {
+			out[job.file] = retryResult{err: err}
 			continue
 		}
 		if batchLang == "" {
@@ -789,12 +755,8 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 	}
 
 	if len(phpKeys) > 0 {
-		batched, err := s.scanBatchTemp(rules, phpKeys, phpInputs)
-		if err != nil {
-			for _, st := range states {
-				out[st.job.file] = retryResult{err: err}
-			}
-		} else if batched == nil {
+		batched := s.scanBatchTemp(rules, phpKeys, phpInputs)
+		if batched == nil {
 			for _, st := range states {
 				m, e := s.retryCompatibility(rules, st.job.filename, st.job.evidence)
 				out[st.job.file] = retryResult{matches: m, err: e}
@@ -806,8 +768,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 					out[st.job.file] = retryResult{}
 					continue
 				}
-				kept, e := withOriginalText(matches, st.original)
-				out[st.job.file] = retryResult{matches: kept, err: e}
+				out[st.job.file] = retryResult{matches: withOriginalText(matches, st.original)}
 			}
 		}
 		for _, job := range fallback {
@@ -818,17 +779,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 	}
 
 	if len(probeKeys) > 0 {
-		probed, err := s.scanBatchTemp(probeRule, probeKeys, probeInputs)
-		if err != nil {
-			for _, st := range states {
-				out[st.job.file] = retryResult{err: err}
-			}
-			for _, job := range fallback {
-				m, e := s.retryCompatibility(rules, job.filename, job.evidence)
-				out[job.file] = retryResult{matches: m, err: e}
-			}
-			return out
-		}
+		probed := s.scanBatchTemp(probeRule, probeKeys, probeInputs)
 		if probed == nil {
 			for _, st := range states {
 				m, e := s.retryCompatibility(rules, st.job.filename, st.job.evidence)
@@ -867,11 +818,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 		roundInputs := map[string][]byte{}
 		var nextStates []*state
 		for _, st := range states {
-			input, err := applyRewrites(st.language, st.pending, st.source)
-			if err != nil {
-				out[st.job.file] = retryResult{err: err}
-				continue
-			}
+			input := applyRewrites(st.language, st.pending, st.source)
 			if input == nil {
 				out[st.job.file] = retryResult{}
 				continue
@@ -884,15 +831,9 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 		if len(roundKeys) == 0 {
 			break
 		}
-		batched, err := s.scanBatchTemp(inlineRules, roundKeys, roundInputs)
-		if err != nil {
-			for _, st := range nextStates {
-				out[st.job.file] = retryResult{err: err}
-			}
-			break
-		}
+		batched := s.scanBatchTemp(inlineRules, roundKeys, roundInputs)
 		if batched == nil {
-			// Batch exited non-zero; fall back per file for exact semantics.
+			// The batch failed; fall back per file for exact semantics.
 			for _, st := range nextStates {
 				m, e := s.retryCompatibility(rules, st.job.filename, st.job.evidence)
 				out[st.job.file] = retryResult{matches: m, err: e}
@@ -907,8 +848,7 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 				continue
 			}
 			if !containsMatch(matches, isSyntaxError) {
-				kept, e := withOriginalText(matches, st.original)
-				out[st.job.file] = retryResult{matches: kept, err: e}
+				out[st.job.file] = retryResult{matches: withOriginalText(matches, st.original)}
 				continue
 			}
 			st.pending = st.pending[:0:0]

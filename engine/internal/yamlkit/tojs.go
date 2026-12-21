@@ -80,18 +80,45 @@ type JSMapEntry struct {
 	Value any
 }
 
-// JSMap is a JavaScript Map as `toJS` returns it for `!!omap`: keys of any value in insertion order.
+// JSMap is a JavaScript Map as `toJS` returns it for `!!omap`: keys of any value in insertion order. Only Set adds
+// entries.
 type JSMap struct {
-	Entries []JSMapEntry
+	Entries   []JSMapEntry
+	positions keyPositions
 }
 
 func (jsMap *JSMap) index(key any) int {
-	for index, entry := range jsMap.Entries {
-		if sameValueZero(entry.Key, key) {
-			return index
-		}
+	if position, found := jsMap.positions[positionKey(key)]; found {
+		return position
 	}
 	return -1
+}
+
+// keyPositions finds the keys of a JavaScript Map or Set (SameValueZero equality) by hash.
+type keyPositions map[any]int
+
+type notANumberKey struct{}
+
+// positionKey is a Go map key that is equal when the JavaScript values are the same key: primitives by value, objects
+// by identity. Arrays, buffers, symbols and dates have no identity here and never match.
+func positionKey(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		if math.IsNaN(typed) {
+			return notANumberKey{}
+		}
+	case nil, bool, string, *Object, *JSMap, *JSSet:
+	default:
+		return new(byte)
+	}
+	return value
+}
+
+func (positions *keyPositions) add(value any, position int) {
+	if *positions == nil {
+		*positions = keyPositions{}
+	}
+	(*positions)[positionKey(value)] = position
 }
 
 // Has reports whether the key is present.
@@ -103,21 +130,22 @@ func (jsMap *JSMap) Set(key any, value any) {
 		jsMap.Entries[index].Value = value
 		return
 	}
+	jsMap.positions.add(key, len(jsMap.Entries))
 	jsMap.Entries = append(jsMap.Entries, JSMapEntry{Key: key, Value: value})
 }
 
-// JSSet is a JavaScript Set as `toJS` returns it for `!!set`.
+// JSSet is a JavaScript Set as `toJS` returns it for `!!set`. Only Add adds values.
 type JSSet struct {
-	Values []any
+	Values    []any
+	positions keyPositions
 }
 
 // Add is Set.prototype.add.
 func (jsSet *JSSet) Add(value any) {
-	for _, existing := range jsSet.Values {
-		if sameValueZero(existing, value) {
-			return
-		}
+	if _, found := jsSet.positions[positionKey(value)]; found {
+		return
 	}
+	jsSet.positions.add(value, len(jsSet.Values))
 	jsSet.Values = append(jsSet.Values, value)
 }
 
@@ -150,12 +178,10 @@ type anchorData struct {
 
 // toJSContext is the `ctx` of toJS.
 type toJSContext struct {
-	anchors           map[Node]*anchorData
-	doc               *Document
-	maxAliasCount     int
-	aliasResolveCache []Node
-	hasAliasCache     bool
-	onCreate          func(res any)
+	anchors       map[Node]*anchorData
+	doc           *Document
+	maxAliasCount int
+	onCreate      func(res any)
 }
 
 func newToJSContext(doc *Document, options *ToJSOptions) *toJSContext {
@@ -422,30 +448,10 @@ func (alias *Alias) resolve(doc *Document, ctx *toJSContext) Node {
 	if ctx != nil && ctx.maxAliasCount == 0 {
 		throwJS("ReferenceError", "Alias resolution is disabled")
 	}
-	var nodes []Node
-	if ctx != nil && ctx.hasAliasCache {
-		nodes = ctx.aliasResolveCache
-	} else {
-		Visit(doc, func(_ VisitKey, item Item, _ []Item) VisitResult {
-			if node, isNode := item.(Node); isNode && !isNilItem(item) && (IsAlias(node) || HasAnchor(node)) {
-				nodes = append(nodes, node)
-			}
-			return VisitResult{}
-		})
-		if ctx != nil {
-			ctx.aliasResolveCache = nodes
-			ctx.hasAliasCache = true
-		}
+	if doc.aliasTargets == nil {
+		doc.indexAliases()
 	}
-	var found Node
-	for _, node := range nodes {
-		if node == Node(alias) {
-			break
-		}
-		if node.Base().Anchor == alias.Source && !IsAlias(node) {
-			found = node
-		}
-	}
+	found := doc.aliasTargets[alias]
 	if found != nil && ctx != nil {
 		data := ctx.anchors[found]
 		if data == nil {
@@ -467,6 +473,24 @@ func (alias *Alias) resolve(doc *Document, ctx *toJSContext) Node {
 		}
 	}
 	return found
+}
+
+// indexAliases finds, in one walk, the node each alias of the document stands for: the last one before the alias that
+// has its anchor. npm yaml walks the document again for every alias.
+func (doc *Document) indexAliases() {
+	doc.aliasTargets = map[*Alias]Node{}
+	latest := map[string]Node{}
+	Visit(doc, func(_ VisitKey, item Item, _ []Item) VisitResult {
+		if alias := AsAlias(item); alias != nil {
+			if target := latest[alias.Source]; target != nil {
+				doc.aliasTargets[alias] = target
+			}
+		} else if HasAnchor(item) {
+			node := item.(Node)
+			latest[node.Base().Anchor] = node
+		}
+		return VisitResult{}
+	})
 }
 
 // Resolve resolves the value of this alias within doc, finding the last instance of the source anchor before this

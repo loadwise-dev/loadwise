@@ -4,10 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/wrapvfs"
 )
@@ -19,6 +21,7 @@ func TestResolverTargets(t *testing.T) {
 		"/repo/types.d.ts":                       "",
 		"/repo/ignored.ts":                       "",
 		"/repo/style.css":                        "",
+		"/repo/.env":                             "",
 		"/repo/node_modules/external/index.d.ts": "",
 	}
 	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "lib/index.ts", "types.d.ts", "../outside.ts"}, []string{"types.d.ts"})
@@ -32,6 +35,7 @@ func TestResolverTargets(t *testing.T) {
 		{"main.ts", "./ignored", "", model.UnscannedLocationProject},
 		{"main.ts", "./types", "", model.UnscannedLocationProject},
 		{"main.ts", "./style.css", "", model.UnscannedLocationProject},
+		{"main.ts", "./.env", "", ""},
 		{"main.ts", "external", "", model.UnscannedLocationPackage},
 		{"main.ts", "./missing", "", ""},
 	} {
@@ -113,6 +117,33 @@ func TestResolverRejectsInvalidConfig(t *testing.T) {
 		failure, ok := recover().(error)
 		if !ok || !strings.Contains(failure.Error(), "Invalid compiler configuration /repo/tsconfig.json") {
 			t.Errorf("unexpected error: %v", failure)
+		}
+	}()
+	resolver.OptionsFor("/repo/main.ts")
+}
+
+// programFS gives the resolver a program to print its notes with.
+type programFS struct {
+	vfs.FS
+	program *rule.Program
+}
+
+func (fileSystem programFS) LoadwiseProgram() *rule.Program { return fileSystem.program }
+
+// The note about a base that is not installed is printed even when the config is also invalid.
+func TestResolverNotesMissingBaseBeforeAnError(t *testing.T) {
+	files := map[string]string{
+		"/repo/main.ts":       "",
+		"/repo/tsconfig.json": `{"compilerOptions":{"unknownOption":true},"extends":"not-installed/tsconfig.json"}`,
+	}
+	program := &rule.Program{}
+	resolver := CreateResolver(programFS{vfstest.FromMap(files, true), program}, "/repo", []string{"main.ts"}, nil)
+	defer func() {
+		if failure, ok := recover().(ConfigError); !ok || failure.Message != "Unknown compiler option 'unknownOption'." {
+			t.Errorf("unexpected failure %v", failure)
+		}
+		if program.NoteCount() != 1 {
+			t.Errorf("got %d notes", program.NoteCount())
 		}
 	}()
 	resolver.OptionsFor("/repo/main.ts")

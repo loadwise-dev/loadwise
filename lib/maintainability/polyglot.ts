@@ -643,6 +643,9 @@ async function analyzePolyglot({
       left.column - right.column ||
       left.ruleId.localeCompare(right.ruleId),
   );
+  // ast-grep reports files in the order its threads finish, so list the skipped ones in input order.
+  const inputPosition = new Map(files.map((file, index) => [file, index]));
+  unparsable.sort((left, right) => (inputPosition.get(left.file) ?? 0) - (inputPosition.get(right.file) ?? 0));
   return { findings, languageCounts, unparsable };
 }
 

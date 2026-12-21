@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"math"
 	"os"
@@ -53,21 +52,22 @@ type sarifResult struct {
 	} `json:"locations"`
 }
 
-// retryLargeGo returns the matches of an oversized Go file, or nil where the JavaScript keeps it unparsable.
-func (s *scan) retryLargeGo(rules string, filename string) ([]*match, error) {
+// retryLargeGo returns the matches of an oversized Go file, or nil after any failure or past the time budget: the file
+// then stays listed as over the parser's size limit.
+func (s *scan) retryLargeGo(rules string, filename string) []*match {
 	s.largeGoOnce.Do(func() { s.largeGoDeadline = time.Now().Add(largeGoRetryBudget) })
 	info, err := os.Stat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > largeGoMaxInputBytes || info.Size() == 0 {
-		return nil, nil
+		return nil
 	}
 	source, err := os.ReadFile(filename)
 	if err != nil || int64(len(source)) != info.Size() {
-		return nil, nil
+		return nil
 	}
 	if longestLine(source) > largeGoMaxLineBytes {
-		return nil, nil
+		return nil
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), s.largeGoDeadline)
+	ctx, cancel := context.WithDeadline(s.ctx, s.largeGoDeadline)
 	defer cancel()
 	command := exec.CommandContext(ctx, s.binary, "scan", "--config", s.config, "--inline-rules",
 		rules+"\n---\n"+largeGoPackageRuleJSON, "--custom-languages", "ignore", "--format=sarif",
@@ -76,27 +76,20 @@ func (s *scan) retryLargeGo(rules string, filename string) ([]*match, error) {
 	command.Stderr = io.Discard
 	stdout, err := command.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	if err := command.Start(); err != nil {
-		return nil, decline("maintainability checks of an oversized Go file: could not start ast-grep")
+		return nil
 	}
 	output, readErr := io.ReadAll(io.LimitReader(stdout, largeGoMaxOutputBytes+1))
 	if len(output) > largeGoMaxOutputBytes {
 		_ = command.Process.Kill()
 	}
 	waitErr := command.Wait()
-	if ctx.Err() != nil {
-		return nil, decline("maintainability checks of an oversized Go file past the retry time budget (" + filename + ")")
+	if readErr != nil || waitErr != nil || len(output) > largeGoMaxOutputBytes {
+		return nil
 	}
-	var exit *exec.ExitError
-	if readErr != nil || len(output) > largeGoMaxOutputBytes || errors.As(waitErr, &exit) {
-		return nil, nil
-	}
-	if waitErr != nil {
-		return nil, waitErr
-	}
-	return readGoMatches(output, len(source)), nil
+	return readGoMatches(output, len(source))
 }
 
 func longestLine(source []byte) int {
@@ -173,9 +166,12 @@ func readGoMatches(output []byte, sourceBytes int) []*match {
 	return kept
 }
 
-// largeGoEarlyLines is the line count above which ast-grep 0.51 skips a file as fileTooLarge, whatever its size in
-// bytes; a file with that many line breaks is the only kind worth retrying before the batch reports it.
-const largeGoEarlyLines = 200_000
+// ast-grep 0.51 skips a file as fileTooLarge when it is over both limits, so only such a file is worth retrying before
+// the batch reports it.
+const (
+	largeGoEarlyLines = 200_000
+	largeGoEarlyBytes = 3_000_000
+)
 
 // startEarlyLargeGo starts retryLargeGo for the Go files ast-grep will skip as too large while the batches still run,
 // so the single long ast-grep run overlaps the other scans. Results are only used for files reported too large.
@@ -184,7 +180,7 @@ func (s *scan) startEarlyLargeGo(rules string, files []string) {
 	for _, file := range files {
 		filename := filepath.Join(s.request.Root, file)
 		info, err := os.Stat(filename)
-		if err != nil || !info.Mode().IsRegular() || info.Size() < largeGoEarlyLines || info.Size() > largeGoMaxInputBytes {
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= largeGoEarlyBytes || info.Size() > largeGoMaxInputBytes {
 			continue
 		}
 		content, err := os.ReadFile(filename)
@@ -199,18 +195,16 @@ func (s *scan) startEarlyLargeGo(rules string, files []string) {
 		go func() {
 			slots <- struct{}{}
 			defer func() { <-slots; close(early.done) }()
-			matches, err := s.retryLargeGo(rules, filename)
-			early.result = retryResult{matches: matches, err: err}
+			early.matches = s.retryLargeGo(rules, filename)
 		}()
 	}
 }
 
 // largeGoRetry returns the early result of a file when one was started, else runs the retry now.
-func (s *scan) largeGoRetry(rules string, file string) retryResult {
+func (s *scan) largeGoRetry(rules string, file string) []*match {
 	if early := s.largeGoEarly[file]; early != nil {
 		<-early.done
-		return early.result
+		return early.matches
 	}
-	matches, err := s.retryLargeGo(rules, filepath.Join(s.request.Root, file))
-	return retryResult{matches: matches, err: err}
+	return s.retryLargeGo(rules, filepath.Join(s.request.Root, file))
 }

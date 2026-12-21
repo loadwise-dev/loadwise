@@ -51,10 +51,7 @@ func TestApplyRewrites(t *testing.T) {
 			start := strings.Index(test.source, evidence.Text)
 			evidence.Range.Start = &position{Column: start}
 			evidence.Range.ByteOffset.Start, evidence.Range.ByteOffset.End = start, start+len(evidence.Text)
-			got, err := applyRewrites(test.language, []*match{&evidence}, []byte(test.source))
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := applyRewrites(test.language, []*match{&evidence}, []byte(test.source))
 			if string(got) != test.want {
 				t.Fatalf("got %q, want %q", got, test.want)
 			}

@@ -667,6 +667,20 @@ test('explicit files are accounted for and unparsable files are returned for ski
   await assert.rejects(analyzePolyglot({ root, files: ['absent.py'] }), /absent.py/);
 });
 
+test('skipped files are listed in input order across languages', nativeOnly, async (context) => {
+  const { root, files, write } = fixture(context);
+  for (let index = 20; index > 0; index--) {
+    write('broken' + index + '.py', 'def @@@:\n'.repeat(index));
+    write('clean' + index + '.py', 'pass\n');
+    write('broken' + index + '.go', 'package main\n\nfunc broken( {\n\tif {{{\n');
+  }
+  const { unparsable } = await analyzePolyglot({ root, files });
+  assert.deepEqual(
+    unparsable.map(({ file }) => file),
+    files.filter((file) => file.startsWith('broken')),
+  );
+});
+
 test(
   'explicit selection supports header extensions, scripts, uppercase names and multiple input batches',
   nativeOnly,
