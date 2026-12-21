@@ -8,6 +8,33 @@ import { listFiles } from './common.mjs';
 const compilerModule = 'github.com/loadwise-dev/loadwise/engine/internal/tsgo';
 const rootFiles = ['go.mod', 'go.sum', 'LICENSE', 'NOTICE.txt'];
 const inventoryName = '.loadwise-compiler.json';
+const generatedNodes = 'ast/ast_generated.go';
+
+// NodeFactory keeps one generic core.Arena per node type. Go compiles a generic type again in every package that can
+// reach it, with the method wrappers of its type argument, so each package that used ast.Node grew by 32 MB. A plain
+// type per node type allocates the same way and is compiled once.
+export function withPlainNodePools(text) {
+  const nodeTypes = new Set();
+  const rewritten = text.replaceAll(/\bcore\.Arena\[(\w+)\]/g, (_, nodeType) => {
+    nodeTypes.add(nodeType);
+    return 'poolOf' + nodeType;
+  });
+  return rewritten + [...nodeTypes].map(plainNodePool).join('');
+}
+
+const plainNodePool = (nodeType) => `
+type poolOf${nodeType} struct{ data []${nodeType} }
+
+func (pool *poolOf${nodeType}) New() *${nodeType} {
+	if len(pool.data) == cap(pool.data) {
+		// The compiler turns this into a single allocation, rounded up to a full size class like slices.Grow.
+		pool.data = append([]${nodeType}(nil), make([]${nodeType}, min(max(len(pool.data), 1)*2, 256))...)[:0]
+	}
+	index := len(pool.data)
+	pool.data = pool.data[:index+1]
+	return &pool.data[index]
+}
+`;
 
 export function compilerFiles(source) {
   const modules = fs.readFileSync(path.join(source, 'go.mod'), 'utf8');
@@ -18,14 +45,15 @@ export function compilerFiles(source) {
   const names = listFiles(internal);
   if (!names.length) throw new Error('Missing compiler internal packages');
   const files = new Map(rootFiles.map((name) => [name, fs.readFileSync(path.join(source, name))]));
+  const rewriteSource = (name, text) => {
+    const imported = text.replaceAll(importPrefix, '"' + compilerModule + '/');
+    return name === generatedNodes ? withPlainNodePools(imported) : imported;
+  };
   files.set('go.mod', Buffer.from(modules.replace(declaration[0], 'module ' + compilerModule)));
   for (const name of names) {
     if (files.has(name) || name === inventoryName) throw new Error('Duplicate compiler file: ' + name);
     const bytes = fs.readFileSync(path.join(internal, name));
-    const rewritten = name.endsWith('.go')
-      ? Buffer.from(bytes.toString('utf8').replaceAll(importPrefix, '"' + compilerModule + '/'))
-      : bytes;
-    files.set(name, rewritten);
+    files.set(name, name.endsWith('.go') ? Buffer.from(rewriteSource(name, bytes.toString('utf8'))) : bytes);
   }
   return files;
 }

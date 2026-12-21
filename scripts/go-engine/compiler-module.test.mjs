@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { compilerDigest, compilerFiles, prepareCompilerModule } from './compiler-module.mjs';
+import { compilerDigest, compilerFiles, prepareCompilerModule, withPlainNodePools } from './compiler-module.mjs';
 
 const moduleName = 'github.com/loadwise-dev/loadwise/engine/internal/tsgo';
 const upstream = 'example.test/upstream';
@@ -90,4 +90,20 @@ test('pin updates retire only files from the previous generation', (context) => 
   fs.writeFileSync(unknown, 'unmanaged');
   assert.throws(() => prepareCompilerModule(source, target, digest()), /Unexpected file/);
   assert.equal(fs.readFileSync(unknown, 'utf8'), 'unmanaged');
+});
+
+test('every generic node pool becomes one plain type with the same New method', () => {
+  const upstreamFactory = [
+    'type NodeFactory struct {',
+    '\ttokenPool core.Arena[Token]',
+    '\tidentifierPool core.Arena[Identifier]',
+    '\tunusedTokenPool core.Arena[Token]',
+    '}',
+    '',
+  ].join('\n');
+  const rewritten = withPlainNodePools(upstreamFactory);
+  assert.doesNotMatch(rewritten, /core\.Arena/);
+  assert.match(rewritten, /tokenPool poolOfToken\n\tidentifierPool poolOfIdentifier\n\tunusedTokenPool poolOfToken\n/);
+  assert.equal(rewritten.match(/^type poolOfToken struct/gm).length, 1);
+  assert.match(rewritten, /func \(pool \*poolOfIdentifier\) New\(\) \*Identifier/);
 });

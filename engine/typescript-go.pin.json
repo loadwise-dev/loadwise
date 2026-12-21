@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/microsoft/typescript-go",
   "commit": "2bd066d87f5bafd315be9f40889d0a60b9e58e0b",
-  "compilerSha256": "f75be7983002ab08b7ee61a40a624e43e12d631b1a45de458f07b251cb71c842",
+  "compilerSha256": "1a6764db60e15cf0c1288cb75432e1456e277d080d8fd26897939c9fb6e7e577",
   "tag": "typescript/v7.0.2",
   "typescript": "7.0.2"
 }
