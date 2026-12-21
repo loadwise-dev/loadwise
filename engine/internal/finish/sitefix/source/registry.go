@@ -8,10 +8,18 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/frontend"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/integrity"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/queryloops"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/secinput"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/serviceloops"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/shapes"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/smallfixes"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/syncio"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/typeorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/writes"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -72,6 +80,14 @@ func BuildersWith(options Options) sitefix.Registry {
 	maps.Copy(registry, rel.Builders())
 	maps.Copy(registry, smallfixes.Builders())
 	maps.Copy(registry, secinput.Builders())
+	maps.Copy(registry, queryloops.Builders())
+	maps.Copy(registry, syncio.Builders())
+	maps.Copy(registry, typeorm.Builders())
+	maps.Copy(registry, writes.Builders())
+	maps.Copy(registry, shapes.Builders())
+	maps.Copy(registry, integrity.Builders())
+	maps.Copy(registry, frontend.Builders())
+	maps.Copy(registry, secexposure.Builders())
 	return registry
 }
 
