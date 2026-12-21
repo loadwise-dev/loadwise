@@ -3,7 +3,9 @@ package architecture
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -14,14 +16,15 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/module"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var sourceExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+
+var cachedResolutionSuffixes = resolutionSuffixes()
 
 func resolutionSuffixes() []string {
 	suffixes := []string{""}
@@ -167,7 +170,7 @@ func resolveRelativeImport(fromFile string, specifier string, knownFiles map[str
 		return "", false
 	}
 	base := tspath.ResolvePath(tspath.GetDirectoryPath(fromFile), specifier)
-	for _, suffix := range resolutionSuffixes() {
+	for _, suffix := range cachedResolutionSuffixes {
 		candidate := system.FileKey(base + suffix)
 		if knownFiles[candidate] {
 			return candidate, true
@@ -197,6 +200,7 @@ func (host moduleResolutionHost) GetCurrentDirectory() string { return host.curr
 // aliasResolver stands for the TS's `aliasOptions` (compiler options that carry paths or a baseUrl) with the host
 // module resolution reads through.
 type aliasResolver struct {
+	mu       sync.Mutex
 	resolver *module.Resolver
 }
 
@@ -230,7 +234,9 @@ func resolveAliasImport(fromFile string, specifier string, knownFiles map[string
 	if aliasOptions == nil || strings.HasPrefix(specifier, ".") {
 		return "", false
 	}
+	aliasOptions.mu.Lock()
 	resolved, _ := aliasOptions.resolver.ResolveModuleName(specifier, tspath.NormalizePath(fromFile), core.ResolutionModeNone, nil)
+	aliasOptions.mu.Unlock()
 	if !resolved.IsResolved() || resolved.IsExternalLibraryImport {
 		return "", false
 	}
@@ -265,94 +271,214 @@ func addImporterEdge(importersByTarget map[string][]string, targetKey string, im
 	importersByTarget[targetKey] = append(importers, importerKey)
 }
 
-// importedFiles is `ts.preProcessFile(text, true, true).importedFiles` in source order. typescript-go has no
-// token-level pre-processor, so the file is parsed and the module specifiers an import, export-from, import-equals,
-// `import()` call, `import("x")` type, `require("x")` call or AMD `define([...])` dependency list names are collected.
-// preProcessFile matches the tokens `require ( "x"` and `define (` after any `.` too, so `module.require("x")` counts;
-// a call with type arguments or `?.(` does not match them.
+// importedFiles is `ts.preProcessFile(text, true, true).importedFiles` in source order.
+// It uses typescript-go's lexer directly to avoid building a full AST for every file in a package.
 func importedFiles(filePath string, text string) []string {
-	normalized := tspath.NormalizePath(filePath)
-	sourceFile := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: normalized, Path: tspath.Path(normalized)}, text, core.GetScriptKindFromFileName(normalized))
-	specifiers := []string{}
-	tsx.ForEachDescendant(sourceFile.AsNode(), func(node *ast.Node) {
-		switch {
-		case ast.IsImportDeclaration(node):
-			if ast.IsStringLiteral(node.ModuleSpecifier()) {
-				specifiers = append(specifiers, node.ModuleSpecifier().Text())
+	if !strings.Contains(text, "import") && !strings.Contains(text, "export") &&
+		!strings.Contains(text, "require") && !strings.Contains(text, "define") {
+		return nil
+	}
+	scriptKind := core.GetScriptKindFromFileName(tspath.NormalizePath(filePath))
+	s := scanner.NewScanner()
+	s.SetSkipTrivia(true)
+	if scriptKind == core.ScriptKindJSX || scriptKind == core.ScriptKindTSX {
+		s.SetLanguageVariant(core.LanguageVariantJSX)
+	} else {
+		s.SetLanguageVariant(core.LanguageVariantStandard)
+	}
+	s.SetText(text)
+
+	var specifiers []string
+	var templateDepths []int
+	tok := s.Scan()
+	prev := ast.KindUnknown
+	next := func() ast.Kind {
+		prev = tok
+		if tok == ast.KindTemplateHead {
+			templateDepths = append(templateDepths, 0)
+		} else if tok == ast.KindOpenBraceToken && len(templateDepths) > 0 {
+			templateDepths[len(templateDepths)-1]++
+		} else if tok == ast.KindCloseBraceToken && len(templateDepths) > 0 {
+			if templateDepths[len(templateDepths)-1] == 0 {
+				tok = s.ReScanTemplateToken(false)
+				if tok == ast.KindTemplateTail {
+					templateDepths = templateDepths[:len(templateDepths)-1]
+				}
+				return tok
 			}
-		case ast.IsExportDeclaration(node):
-			if specifier := node.ModuleSpecifier(); specifier != nil && ast.IsStringLiteral(specifier) {
-				specifiers = append(specifiers, specifier.Text())
-			}
-		case ast.IsImportEqualsDeclaration(node):
-			reference := node.AsImportEqualsDeclaration().ModuleReference
-			if ast.IsExternalModuleReference(reference) && reference.Expression() != nil && ast.IsStringLiteral(reference.Expression()) {
-				specifiers = append(specifiers, reference.Expression().Text())
-			}
-		case ast.IsCallExpression(node):
-			specifiers = append(specifiers, callImportedFiles(node)...)
-		case ast.IsImportTypeNode(node):
-			argument := node.AsImportTypeNode().Argument
-			if argument != nil && ast.IsLiteralTypeNode(argument) && ast.IsStringLiteralLike(argument.AsLiteralTypeNode().Literal) {
-				specifiers = append(specifiers, argument.AsLiteralTypeNode().Literal.Text())
+			templateDepths[len(templateDepths)-1]--
+		}
+		tok = s.Scan()
+		return tok
+	}
+
+	isStringLike := func(kind ast.Kind) bool {
+		return kind == ast.KindStringLiteral || kind == ast.KindNoSubstitutionTemplateLiteral
+	}
+
+	// scanFromClause scans after `import`/`export` header tokens until a `from "x"` specifier or header boundary.
+	// When `allowSideEffect` is true, an immediate string literal matches `import "x"`.
+	scanFromClause := func(allowSideEffect bool) {
+		if allowSideEffect && tok == ast.KindStringLiteral {
+			specifiers = append(specifiers, s.TokenValue())
+			next()
+			return
+		}
+		braceDepth := 0
+		for tok != ast.KindEndOfFile {
+			switch tok {
+			case ast.KindOpenBraceToken:
+				braceDepth++
+				next()
+			case ast.KindCloseBraceToken:
+				if braceDepth > 0 {
+					braceDepth--
+					next()
+					continue
+				}
+				return
+			case ast.KindFromKeyword:
+				if braceDepth == 0 {
+					next()
+					if tok == ast.KindStringLiteral {
+						specifiers = append(specifiers, s.TokenValue())
+						next()
+					}
+					return
+				}
+				next()
+			case ast.KindSemicolonToken:
+				return
+			case ast.KindRequireKeyword:
+				// `import x = require("...")`
+				if braceDepth == 0 {
+					next()
+					if tok == ast.KindOpenParenToken {
+						next()
+						if isStringLike(tok) {
+							specifiers = append(specifiers, s.TokenValue())
+							next()
+						}
+					}
+					return
+				}
+				next()
+			case ast.KindImportKeyword, ast.KindExportKeyword:
+				if braceDepth == 0 {
+					return
+				}
+				next()
+			default:
+				if braceDepth == 0 && (tok == ast.KindFunctionKeyword || tok == ast.KindClassKeyword ||
+					tok == ast.KindConstKeyword || tok == ast.KindLetKeyword || tok == ast.KindVarKeyword ||
+					tok == ast.KindInterfaceKeyword || tok == ast.KindEnumKeyword || tok == ast.KindNamespaceKeyword ||
+					tok == ast.KindDefaultKeyword || tok == ast.KindAsyncKeyword || tok == ast.KindDeclareKeyword) {
+					return
+				}
+				next()
 			}
 		}
-	})
+	}
+
+	for tok != ast.KindEndOfFile {
+		switch tok {
+		case ast.KindImportKeyword:
+			if prev == ast.KindDotToken || prev == ast.KindQuestionDotToken {
+				next()
+				continue
+			}
+			next()
+			if tok == ast.KindOpenParenToken {
+				next()
+				if isStringLike(tok) {
+					specifiers = append(specifiers, s.TokenValue())
+					next()
+				}
+				continue
+			}
+			if tok == ast.KindDotToken {
+				// `import.meta`
+				next()
+				continue
+			}
+			scanFromClause(true)
+			continue
+		case ast.KindExportKeyword:
+			if prev == ast.KindDotToken || prev == ast.KindQuestionDotToken {
+				next()
+				continue
+			}
+			next()
+			if tok == ast.KindTypeKeyword {
+				next()
+			}
+			if tok == ast.KindAsteriskToken || tok == ast.KindOpenBraceToken {
+				scanFromClause(false)
+			}
+			continue
+		case ast.KindRequireKeyword:
+			if prev == ast.KindQuestionDotToken {
+				next()
+				continue
+			}
+			next()
+			if tok == ast.KindOpenParenToken {
+				next()
+				if isStringLike(tok) {
+					specifiers = append(specifiers, s.TokenValue())
+					next()
+				}
+			}
+			continue
+		case ast.KindIdentifier:
+			name := s.TokenValue()
+			if (name == "require" || name == "define") && prev != ast.KindQuestionDotToken {
+				next()
+				if tok == ast.KindOpenParenToken {
+					next()
+					if name == "require" {
+						if isStringLike(tok) {
+							specifiers = append(specifiers, s.TokenValue())
+							next()
+						}
+					} else {
+						// define(["a", "b"], ...) or define("id", ["a", "b"], ...)
+						if isStringLike(tok) {
+							next()
+							if tok == ast.KindCommaToken {
+								next()
+							} else {
+								continue
+							}
+						}
+						if tok == ast.KindOpenBracketToken {
+							next()
+							for tok != ast.KindCloseBracketToken && tok != ast.KindEndOfFile {
+								if isStringLike(tok) {
+									specifiers = append(specifiers, s.TokenValue())
+									next()
+									if tok == ast.KindCommaToken {
+										next()
+										continue
+									}
+									break
+								}
+								break
+							}
+						}
+					}
+				}
+				continue
+			}
+		}
+		next()
+	}
 	return specifiers
-}
-
-// callImportedFiles is the specifiers of an `import("x")`, `require("x")` or `define(["x"])` call.
-func callImportedFiles(call *ast.Node) []string {
-	arguments := tsx.Arguments(call)
-	callee := tsx.Unreparse(call.Expression())
-	if callee.Kind == ast.KindImportKeyword {
-		if len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0]) {
-			return []string{arguments[0].Text()}
-		}
-		return nil
-	}
-	if call.AsCallExpression().QuestionDotToken != nil || len(call.TypeArguments()) > 0 {
-		return nil
-	}
-	name := callee
-	if ast.IsPropertyAccessExpression(callee) {
-		name = callee.Name()
-	}
-	if !ast.IsIdentifier(name) {
-		return nil
-	}
-	switch name.Text() {
-	case "require":
-		if len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0]) {
-			return []string{arguments[0].Text()}
-		}
-	case "define":
-		return defineDependencies(arguments)
-	}
-	return nil
-}
-
-// defineDependencies is the module names of `define([ "a", "b" ], ...)` or `define("name", [ "a" ], ...)`.
-func defineDependencies(arguments []*ast.Node) []string {
-	dependencyList := 0
-	if len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0]) {
-		dependencyList = 1
-	}
-	if len(arguments) <= dependencyList || !ast.IsArrayLiteralExpression(arguments[dependencyList]) {
-		return nil
-	}
-	names := []string{}
-	for _, element := range arguments[dependencyList].Elements() {
-		if ast.IsStringLiteralLike(element) {
-			names = append(names, element.Text())
-		}
-	}
-	return names
 }
 
 func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph {
 	files := collectPackageSources(fileSystem, root)
-	knownFiles := map[string]bool{}
+	knownFiles := make(map[string]bool, len(files))
 	for _, filePath := range files {
 		knownFiles[system.FileKey(filePath)] = true
 	}
@@ -360,28 +486,79 @@ func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph
 	cliEntrypoints := map[string]bool{}
 	aliasOptions := loadAliasCompilerOptions(fileSystem, root)
 
-	for _, filePath := range files {
+	type fileEdges struct {
+		key     string
+		isCli   bool
+		targets []string
+	}
+	scanOne := func(filePath string) (fileEdges, bool) {
 		text, readable := fileSystem.ReadFile(fileSystemPath(filePath))
 		if !readable {
-			continue
+			return fileEdges{}, false
 		}
 		key := system.FileKey(filePath)
 		relative := system.NormalizeSlashes(system.RelativePosix(root, filePath))
-		if isCliEntrypointSource(fileSystem, filePath, relative, text) {
-			cliEntrypoints[key] = true
-		}
-
+		isCli := cliPathPattern.Test(relative) || strings.HasPrefix(text, "#!") || processArgvPattern.Test(text)
+		var targets []string
 		for _, specifier := range importedFiles(filePath, text) {
 			targetKey, resolved := resolveRelativeImport(filePath, specifier, knownFiles)
 			if !resolved {
 				targetKey, resolved = resolveAliasImport(filePath, specifier, knownFiles, aliasOptions)
 			}
 			if resolved && targetKey != "" && targetKey != key {
-				addImporterEdge(importersByTarget, targetKey, key)
+				targets = append(targets, targetKey)
 			}
 		}
+		return fileEdges{key: key, isCli: isCli, targets: targets}, true
 	}
 
+	if len(files) < 16 {
+		for _, filePath := range files {
+			edge, ok := scanOne(filePath)
+			if !ok {
+				continue
+			}
+			if edge.isCli || sharedmisc.IsPackageToolingEntry(fileSystem, filePath) {
+				cliEntrypoints[edge.key] = true
+			}
+			for _, targetKey := range edge.targets {
+				addImporterEdge(importersByTarget, targetKey, edge.key)
+			}
+		}
+		return &packageImportGraph{importersByTarget: importersByTarget, cliEntrypoints: cliEntrypoints}
+	}
+
+	results := make([]fileEdges, len(files))
+	valid := make([]bool, len(files))
+	workers := min(runtime.GOMAXPROCS(0), len(files))
+	jobs := make(chan int, len(files))
+	for i := range files {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				results[i], valid[i] = scanOne(files[i])
+			}
+		}()
+	}
+	wg.Wait()
+	for i, filePath := range files {
+		if !valid[i] {
+			continue
+		}
+		edge := results[i]
+		if edge.isCli || sharedmisc.IsPackageToolingEntry(fileSystem, filePath) {
+			cliEntrypoints[edge.key] = true
+		}
+		for _, targetKey := range edge.targets {
+			addImporterEdge(importersByTarget, targetKey, edge.key)
+		}
+	}
 	return &packageImportGraph{importersByTarget: importersByTarget, cliEntrypoints: cliEntrypoints}
 }
 
