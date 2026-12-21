@@ -1,9 +1,5 @@
 // `loadwise rel ...`: the reliability checker. Source checks run the shared perf engine and report the
 // reliability findings; migrations, contracts and polyglot keep their own scanners.
-import { extractBaselineFlags } from '../shared/reporting/baseline.js';
-import { checkCode } from '../performance/cli/cli-scan.js';
-import { printResult } from '../performance/cli/cli-output.js';
-import { reliabilityCommand } from '../performance/analysis/source-pillars.js';
 
 async function main(args: readonly string[]): Promise<number> {
   // Resolve subcommand dependencies only after selecting the command.
@@ -15,6 +11,12 @@ async function main(args: readonly string[]): Promise<number> {
     case 'polyglot':
       return (await import('../performance/cli.js')).runPolyglot(args.slice(1), 'reliability');
   }
+  const [{ extractBaselineFlags }, { checkCode }, { printResult }, { reliabilityCommand }] = await Promise.all([
+    import('../shared/reporting/baseline.js'),
+    import('../performance/cli/cli-scan.js'),
+    import('../performance/cli/cli-output.js'),
+    import('../performance/analysis/source-pillars.js'),
+  ]);
   const { args: sourceArgs, ...baselineOptions } = extractBaselineFlags(args);
   return checkCode(sourceArgs, printResult, baselineOptions, reliabilityCommand);
 }
