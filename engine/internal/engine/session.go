@@ -22,6 +22,12 @@ func NewSession() *Session {
 	return &Session{fs: newDiskScanFS(), parses: &sharedParses{}}
 }
 
+// SetOmitInputs disables SHA-256 input digest calculation for session-level file reads
+// when the caller runs a single-shot check that does not cache job outcomes.
+func (s *Session) SetOmitInputs(omit bool) {
+	s.fs.omitInputs = omit
+}
+
 // Run answers request as Run does and returns its replies in the order the engine produced them.
 func (s *Session) Run(request *protocol.Request) ([]*protocol.Reply, error) {
 	var mutex sync.Mutex

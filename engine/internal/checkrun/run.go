@@ -132,6 +132,7 @@ func Run(options Options) (*Result, error) {
 		getenv = os.Getenv
 	}
 	session := engine.NewSession()
+	session.SetOmitInputs(true)
 	var engineMutex sync.Mutex
 	var maintTime, programTime time.Duration
 	run := func(request []byte) ([]*protocol.Reply, error) {

@@ -89,7 +89,7 @@ func newScanFS(inner vfs.FS) *scanFS {
 
 // sibling is a file system over the same files and caches that serves another scan.
 func (fileSystem *scanFS) sibling() *scanFS {
-	return &scanFS{observedFS: observedFS{FS: fileSystem.FS}, scanCaches: fileSystem.scanCaches, onDisk: fileSystem.onDisk}
+	return &scanFS{observedFS: observedFS{FS: fileSystem.FS}, scanCaches: fileSystem.scanCaches, onDisk: fileSystem.onDisk, omitInputs: fileSystem.omitInputs}
 }
 
 // newDiskScanFS is the file system of a real scan.
