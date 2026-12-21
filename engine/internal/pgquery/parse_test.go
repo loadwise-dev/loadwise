@@ -98,7 +98,12 @@ func TestParseGrowsHeap(t *testing.T) {
 	if err := Load(); err != nil {
 		t.Fatal(err)
 	}
-	before := shared.current.memory.Size()
+	inst, err := shared.acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.release(inst)
+	before := inst.memory.Size()
 	var query bytes.Buffer
 	query.WriteString("SELECT ")
 	const columns = 40000
@@ -108,18 +113,22 @@ func TestParseGrowsHeap(t *testing.T) {
 		}
 		query.WriteString("column_" + strconv.Itoa(index))
 	}
-	result, err := Parse(query.String())
+	text, err := inst.parseSync(query.String())
 	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
 		t.Fatal(err)
 	}
 	statements, _ := result["stmts"].([]any)
 	if len(statements) != 1 {
 		t.Fatalf("got %d statements", len(statements))
 	}
-	if after := shared.current.memory.Size(); after <= before {
+	if after := inst.memory.Size(); after <= before {
 		t.Errorf("memory did not grow: %d -> %d", before, after)
 	}
-	if _, err := ParseSync("SELECT 1"); err != nil {
+	if _, err := inst.parseSync("SELECT 1"); err != nil {
 		t.Fatal(err)
 	}
 }

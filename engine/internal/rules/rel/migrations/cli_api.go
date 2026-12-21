@@ -3,11 +3,15 @@ package migrations
 import (
 	"fmt"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/pgquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -307,6 +311,87 @@ func LoadMigrations(fileSystem vfs.FS, files []MigrationFile, root string, selec
 	migrations := []LoadedMigration{}
 	skippedOrder := []string{}
 	skippedCounts := map[string]int{}
+	if isOSFS(fileSystem) && len(files) > 16 {
+		type loadResult struct {
+			migration LoadedMigration
+			loaded    bool
+			skipped   bool
+			err       error
+		}
+		results := make([]loadResult, len(files))
+		workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+		var wg sync.WaitGroup
+		chunk := (len(files) + workers - 1) / workers
+		for start := 0; start < len(files); start += chunk {
+			end := min(start+chunk, len(files))
+			wg.Add(1)
+			go func(lo, hi int) {
+				defer wg.Done()
+				for i := lo; i < hi; i++ {
+					file := files[i]
+					readPath := file.Path
+					if file.RequireContainedRead || file.Dialect == "sqlite" || file.Dialect == "sqlserver" {
+						readPath = fileSystem.Realpath(file.Path)
+						allowed := false
+						if pathExists(fileSystem, readPath) {
+							for _, allowedRoot := range allowedRoots {
+								if isInside(allowedRoot, readPath) {
+									allowed = true
+									break
+								}
+							}
+						}
+						if !allowed {
+							results[i] = loadResult{skipped: true}
+							continue
+						}
+					}
+					text, ok := fileSystem.ReadFile(readPath)
+					if !ok {
+						results[i] = loadResult{err: rule.Unsupported("migration %s cannot be read", file.Path)}
+						continue
+					}
+					if !utf8.ValidString(text) {
+						results[i] = loadResult{err: rule.Unsupported("migration %s is not valid UTF-8", file.Path)}
+						continue
+					}
+					if file.Framework == "code" && !definesUpFunction(text, file.Path) {
+						continue
+					}
+					results[i] = loadResult{
+						loaded: true,
+						migration: LoadedMigration{
+							MigrationFile: file,
+							Text:          text,
+							DisplayPath:   migrationDisplayPath(file.Path, root),
+						},
+					}
+				}
+			}(start, end)
+		}
+		wg.Wait()
+		for i, res := range results {
+			if res.err != nil {
+				return nil, nil, res.err
+			}
+			if res.skipped {
+				dialect := files[i].Dialect
+				if _, seen := skippedCounts[dialect]; !seen {
+					skippedOrder = append(skippedOrder, dialect)
+				}
+				skippedCounts[dialect]++
+				continue
+			}
+			if res.loaded {
+				migrations = append(migrations, res.migration)
+			}
+		}
+		skipped := make([]SkippedExternal, 0, len(skippedOrder))
+		for _, dialect := range skippedOrder {
+			skipped = append(skipped, SkippedExternal{Dialect: dialect, Count: skippedCounts[dialect]})
+		}
+		return migrations, skipped, nil
+	}
 	for _, file := range files {
 		readPath := file.Path
 		if file.RequireContainedRead || file.Dialect == "sqlite" || file.Dialect == "sqlserver" {
@@ -400,12 +485,75 @@ func CheckMigrations(
 	migrations []LoadedMigration,
 	contextualReason func(LoadedMigration) (string, bool),
 ) ([]*rule.Finding, []string, error) {
-	registry := newPostgresRegistry()
-	findings := []*rule.Finding{}
-	notes := []string{}
 	for _, migration := range migrations {
 		if migration.Dialect == "sqlserver" {
 			return nil, nil, rule.Unsupported("checkSqlServerUnit is not ported")
+		}
+	}
+	type extractedFile struct {
+		isSQLFile      bool
+		sqlExtraction  sqlExtraction
+		codeExtraction *codeExtraction
+		err            error
+	}
+	extracted := make([]extractedFile, len(migrations))
+	extractOne := func(migration LoadedMigration) extractedFile {
+		loaded := loadedMigration{
+			migrationFile: migrationFile{
+				path:                 migration.Path,
+				framework:            migration.Framework,
+				dialect:              migration.Dialect,
+				requireContainedRead: migration.RequireContainedRead,
+			},
+			text:        migration.Text,
+			displayPath: migration.DisplayPath,
+		}
+		if migration.Framework != "code" {
+			ex, err := extractSQLText(loaded.text, loaded.dialect, loaded.displayPath)
+			return extractedFile{isSQLFile: true, sqlExtraction: ex, err: err}
+		}
+		ex, err := extractCodeFile(loaded.text, loaded.displayPath, loaded.dialect)
+		return extractedFile{isSQLFile: false, codeExtraction: ex, err: err}
+	}
+	if len(migrations) > 8 {
+		for _, migration := range migrations {
+			if migration.Dialect == "postgres" {
+				if err := pgquery.Load(); err != nil {
+					return nil, nil, rule.Unsupported("the PostgreSQL parser does not load: %v", err)
+				}
+				break
+			}
+		}
+		workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					i := int(next.Add(1) - 1)
+					if i >= len(migrations) {
+						return
+					}
+					extracted[i] = extractOne(migrations[i])
+				}
+			}()
+		}
+		wg.Wait()
+	} else {
+		for i, migration := range migrations {
+			extracted[i] = extractOne(migration)
+		}
+	}
+
+	registry := newPostgresRegistry()
+	findings := []*rule.Finding{}
+	notes := []string{}
+	for i, migration := range migrations {
+		ex := extracted[i]
+		if ex.err != nil {
+			return nil, nil, ex.err
 		}
 		loaded := loadedMigration{
 			migrationFile: migrationFile{
@@ -417,16 +565,22 @@ func CheckMigrations(
 			text:        migration.Text,
 			displayPath: migration.DisplayPath,
 		}
-		isSQLFile := migration.Framework != "code"
+		isSQLFile := ex.isSQLFile
 		var fileFindings []*rule.Finding
 		var err error
 		if isSQLFile {
-			fileFindings, err = sqlFileFindings(loaded, registry)
-		} else {
-			extraction, extractErr := extractCodeFile(loaded.text, loaded.displayPath, loaded.dialect)
-			if extractErr != nil {
-				return nil, nil, extractErr
+			for position, operation := range ex.sqlExtraction.operations {
+				operation.position = position
 			}
+			inTransaction := loaded.dialect != "sqlite" && sqlFileInTransaction(loaded.framework, ex.sqlExtraction.statementCount)
+			annotateUnit(ex.sqlExtraction.operations, inTransaction, loaded.dialect)
+			fileFindings, err = checkMigrationUnit(&unit{
+				framework:  loaded.framework,
+				dialect:    loaded.dialect,
+				operations: ex.sqlExtraction.operations,
+			}, registry)
+		} else {
+			extraction := ex.codeExtraction
 			if extraction.helpersTruncated {
 				notes = append(notes, fmt.Sprintf(
 					"Skipped some helper calls in %s: its helpers expand to more than %d migration operations, so operations in the remaining helper calls were not checked.",
@@ -438,15 +592,15 @@ func CheckMigrations(
 				framework = "sql"
 			}
 			fileFindings = []*rule.Finding{}
-			for _, extracted := range extraction.units {
-				for position, operation := range extracted.operations {
+			for _, extractedUnit := range extraction.units {
+				for position, operation := range extractedUnit.operations {
 					operation.position = position
 				}
-				annotateUnit(extracted.operations, extracted.inTransaction, loaded.dialect)
+				annotateUnit(extractedUnit.operations, extractedUnit.inTransaction, loaded.dialect)
 				found, checkErr := checkMigrationUnit(&unit{
 					framework:  framework,
 					dialect:    loaded.dialect,
-					operations: extracted.operations,
+					operations: extractedUnit.operations,
 				}, registry)
 				if checkErr != nil {
 					return nil, nil, checkErr

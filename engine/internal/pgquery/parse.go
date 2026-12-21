@@ -9,6 +9,9 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -50,18 +53,20 @@ type instance struct {
 	free            api.Function
 	parseQueryRaw   api.Function
 	freeParseResult api.Function
+	invalid         bool
 }
 
-// loader compiles the module once per process and keeps the live instance. libpg_query is single-threaded, so
-// calls take the mutex.
+// loader compiles the module once per process and pools live instances. libpg_query is single-threaded per instance,
+// so each concurrent ParseSync borrows an instance from the pool.
 type loader struct {
 	once     sync.Once
 	err      error
 	runtime  wazero.Runtime
 	compiled wazero.CompiledModule
+	cache    wazero.CompilationCache
 
-	mutex   sync.Mutex
-	current *instance
+	mutex sync.Mutex
+	idle  []*instance
 	// failures counts invalidated instances, like the glue's `failures`.
 	failures int
 	loaded   bool
@@ -76,19 +81,35 @@ func Load() error {
 	shared.once.Do(func() {
 		shared.err = shared.compile()
 		if shared.err == nil {
+			inst, err := shared.newInstance()
+			if err != nil {
+				shared.err = err
+				return
+			}
 			shared.mutex.Lock()
-			defer shared.mutex.Unlock()
-			_, shared.err = shared.ensureInstance()
-			shared.loaded = shared.err == nil
+			shared.idle = append(shared.idle, inst)
+			shared.loaded = true
+			shared.mutex.Unlock()
 		}
 	})
 	return shared.err
 }
 
-// runtimeConfig chooses wazero's interpreter: compiling the 1.7 MB module ahead of time costs close to a second at
-// start-up, more than a scan spends parsing SQL in the interpreter.
-func runtimeConfig() wazero.RuntimeConfig {
-	return wazero.NewRuntimeConfigInterpreter()
+// runtimeConfig uses wazero's compiler backed by a persistent disk cache so compiled native code is reused across
+// invocations. If the cache directory is unavailable, it falls back to the interpreter to avoid paying AOT compile
+// cost on every process start-up.
+func runtimeConfig() (wazero.RuntimeConfig, wazero.CompilationCache) {
+	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
+		if baseDir, err := os.UserCacheDir(); err == nil && baseDir != "" {
+			cacheDir := filepath.Join(baseDir, "loadwise", "pgquery-wazero")
+			if err := os.MkdirAll(cacheDir, 0o755); err == nil {
+				if cache, err := wazero.NewCompilationCacheWithDir(cacheDir); err == nil {
+					return wazero.NewRuntimeConfigCompiler().WithCompilationCache(cache), cache
+				}
+			}
+		}
+	}
+	return wazero.NewRuntimeConfigInterpreter(), nil
 }
 
 // IsLoaded says whether Load has succeeded.
@@ -103,7 +124,9 @@ func (state *loader) compile() error {
 	if err != nil {
 		return errors.New("libpg-query.wasm is not embedded in this engine build (build it with scripts/go-engine/build.mjs)")
 	}
-	state.runtime = wazero.NewRuntimeWithConfig(background, runtimeConfig())
+	cfg, cache := runtimeConfig()
+	state.cache = cache
+	state.runtime = wazero.NewRuntimeWithConfig(background, cfg)
 	if err := instantiateHost(background, state.runtime); err != nil {
 		return err
 	}
@@ -111,11 +134,8 @@ func (state *loader) compile() error {
 	return err
 }
 
-// ensureInstance is the glue's ensureLoaded: a fresh instance replaces an invalidated one.
-func (state *loader) ensureInstance() (*instance, error) {
-	if state.current != nil {
-		return state.current, nil
-	}
+// newInstance creates a fresh WASM instance from the compiled module (initRuntime runs the constructors).
+func (state *loader) newInstance() (*instance, error) {
 	module, err := state.runtime.InstantiateModule(background, state.compiled,
 		wazero.NewModuleConfig().WithName("").WithStartFunctions())
 	if err != nil {
@@ -126,24 +146,45 @@ func (state *loader) ensureInstance() (*instance, error) {
 		_ = module.Close(background)
 		return nil, err
 	}
-	state.current = &instance{
+	return &instance{
 		module:          module,
 		memory:          module.ExportedMemory(exportMemory),
 		malloc:          module.ExportedFunction(exportMalloc),
 		free:            module.ExportedFunction(exportFree),
 		parseQueryRaw:   module.ExportedFunction(exportParseQueryRaw),
 		freeParseResult: module.ExportedFunction(exportFreeParseResult),
-	}
-	return state.current, nil
+	}, nil
 }
 
-// invalidate is invalidateModule: the instance is dropped after an exception left it corrupt.
-func (state *loader) invalidate() {
-	state.failures++
-	if state.current != nil {
-		_ = state.current.module.Close(background)
-		state.current = nil
+func (state *loader) acquire() (*instance, error) {
+	state.mutex.Lock()
+	if n := len(state.idle); n > 0 {
+		inst := state.idle[n-1]
+		state.idle[n-1] = nil
+		state.idle = state.idle[:n-1]
+		state.mutex.Unlock()
+		return inst, nil
 	}
+	state.mutex.Unlock()
+	return state.newInstance()
+}
+
+func (state *loader) release(inst *instance) {
+	if inst.invalid {
+		_ = inst.module.Close(background)
+		state.mutex.Lock()
+		state.failures++
+		state.mutex.Unlock()
+		return
+	}
+	state.mutex.Lock()
+	state.idle = append(state.idle, inst)
+	state.mutex.Unlock()
+}
+
+// invalidate marks an instance corrupt so release closes and discards it.
+func (inst *instance) invalidate() {
+	inst.invalid = true
 }
 
 // trapMessages are V8's texts for the WebAssembly traps wazero reports, so a trap fails with the message Node gives.
@@ -160,7 +201,7 @@ var trapMessages = map[string]string{
 const stackOverflowTrap = "stack overflow"
 
 // callWasm is callWasm of the glue: an exception out of a WASM call leaves the instance corrupt, so it is replaced.
-func (state *loader) callWasm(function api.Function, arguments ...uint64) (uint32, error) {
+func (inst *instance) callWasm(function api.Function, arguments ...uint64) (uint32, error) {
 	results, err := function.Call(background, arguments...)
 	if err == nil {
 		if len(results) == 0 {
@@ -170,10 +211,10 @@ func (state *loader) callWasm(function api.Function, arguments ...uint64) (uint3
 	}
 	if exit, ok := errors.AsType[*exitStatus](err); ok {
 		wrapped := errors.New("libpg_query terminated (" + exit.Error() + "), most likely out of WASM memory; parse large inputs in smaller pieces")
-		state.invalidate()
+		inst.invalidate()
 		return 0, wrapped
 	}
-	state.invalidate()
+	inst.invalidate()
 	if aborted, ok := errors.AsType[*abortError](err); ok {
 		return 0, aborted
 	}
@@ -193,9 +234,9 @@ func (state *loader) callWasm(function api.Function, arguments ...uint64) (uint3
 }
 
 // outOfMemoryError of the glue.
-func (state *loader) outOfMemoryError() error {
+func (inst *instance) outOfMemoryError() error {
 	failure := errors.New("libpg_query ran out of WASM memory (heap limit is WASM_MAXIMUM_MEMORY, 1 GiB); parse large inputs in smaller pieces")
-	state.invalidate()
+	inst.invalidate()
 	return failure
 }
 
@@ -254,7 +295,7 @@ func invalidSubpartLength(text string) int {
 	return length
 }
 
-func (state *loader) stringToPtr(current *instance, query string) (uint32, error) {
+func (inst *instance) stringToPtr(query string) (uint32, error) {
 	// libpg_query takes a NUL-terminated C string: an embedded NUL would end the
 	// parse early and silently drop everything after it.
 	if strings.Contains(query, "\x00") {
@@ -263,15 +304,15 @@ func (state *loader) stringToPtr(current *instance, query string) (uint32, error
 	// Unpaired surrogates (here: ill-formed UTF-8) are written as U+FFFD, the same bytes a Postgres driver sends.
 	wellFormed := decodeUTF8(query)
 	size := uint64(len(wellFormed) + 1)
-	pointer, err := state.callWasm(current.malloc, size)
+	pointer, err := inst.callWasm(inst.malloc, size)
 	if err != nil {
 		return 0, err
 	}
 	if pointer == 0 {
 		return 0, errors.New("Failed to allocate memory for query")
 	}
-	current.memory.WriteString(pointer, wellFormed)
-	current.memory.WriteByte(pointer+uint32(len(wellFormed)), 0)
+	inst.memory.WriteString(pointer, wellFormed)
+	inst.memory.WriteByte(pointer+uint32(len(wellFormed)), 0)
 	return pointer, nil
 }
 
@@ -281,46 +322,44 @@ func readUint32(memory api.Memory, pointer uint32) uint32 {
 }
 
 // ParseSync is parseSync of libpg-query's index.js, returning the JSON text of the parse result instead of its
-// JSON.parse. Load must have succeeded.
+// JSON.parse. Load must have succeeded. Safe for concurrent calls.
 func ParseSync(query string) (string, error) {
 	if err := Load(); err != nil {
 		return "", err
 	}
-	shared.mutex.Lock()
-	defer shared.mutex.Unlock()
-	return shared.parseSync(query)
-}
-
-func (state *loader) parseSync(query string) (parseTree string, failure error) {
-	current, err := state.ensureInstance()
+	inst, err := shared.acquire()
 	if err != nil {
 		return "", err
 	}
+	defer shared.release(inst)
+	return inst.parseSync(query)
+}
+
+func (inst *instance) parseSync(query string) (parseTree string, failure error) {
 	// Input validation
 	if query == "" {
 		return "", errors.New("Query cannot be empty")
 	}
-	queryPointer, err := state.stringToPtr(current, query)
+	queryPointer, err := inst.stringToPtr(query)
 	if err != nil {
 		return "", err
 	}
-	failuresBefore := state.failures
 	resultPointer := uint32(0)
 	defer func() {
-		if state.failures != failuresBefore {
+		if inst.invalid {
 			return
 		}
-		if _, err := state.callWasm(current.free, uint64(queryPointer)); err != nil && failure == nil {
+		if _, err := inst.callWasm(inst.free, uint64(queryPointer)); err != nil && failure == nil {
 			parseTree, failure = "", err
 			return
 		}
 		if resultPointer != 0 {
-			if _, err := state.callWasm(current.freeParseResult, uint64(resultPointer)); err != nil && failure == nil {
+			if _, err := inst.callWasm(inst.freeParseResult, uint64(resultPointer)); err != nil && failure == nil {
 				parseTree, failure = "", err
 			}
 		}
 	}()
-	resultPointer, err = state.callWasm(current.parseQueryRaw, uint64(queryPointer))
+	resultPointer, err = inst.callWasm(inst.parseQueryRaw, uint64(queryPointer))
 	if err != nil {
 		return "", err
 	}
@@ -328,7 +367,7 @@ func (state *loader) parseSync(query string) (parseTree string, failure error) {
 		return "", errors.New("Failed to parse query: memory allocation failed")
 	}
 	// Read the PgQueryParseResult struct
-	memory := current.memory
+	memory := inst.memory
 	parseTreePointer := readUint32(memory, resultPointer)
 	errorPointer := readUint32(memory, resultPointer+8)
 	if errorPointer != 0 {
@@ -343,7 +382,7 @@ func (state *loader) parseSync(query string) (parseTree string, failure error) {
 			message = readCString(memory, messagePointer)
 		}
 		if message == "out of memory" {
-			return "", state.outOfMemoryError()
+			return "", inst.outOfMemoryError()
 		}
 		sqlError := &SqlError{Message: message}
 		if functionNamePointer != 0 {

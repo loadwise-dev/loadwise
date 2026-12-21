@@ -1,15 +1,19 @@
 package migrations
 
 import (
+	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // discoverMigrations of lib/performance/migrations/discover.ts: the migration files of the Prisma and Drizzle
@@ -68,9 +72,32 @@ type migrationEntry struct {
 	linked bool
 }
 
+func isOSFS(fileSystem vfs.FS) bool {
+	return fileSystem == osvfs.FS()
+}
+
 // migrationEntries lists a folder as readdirSync(directory, { withFileTypes: true }) does: a symbolic link is neither
 // a file nor a directory. An unreadable folder has no entries.
 func migrationEntries(fileSystem vfs.FS, directory string) []migrationEntry {
+	if isOSFS(fileSystem) {
+		dirEntries, err := os.ReadDir(directory)
+		if err != nil {
+			return []migrationEntry{}
+		}
+		listed := make([]migrationEntry, 0, len(dirEntries))
+		for _, entry := range dirEntries {
+			mode := entry.Type()
+			linked := mode&os.ModeSymlink != 0
+			listed = append(listed, migrationEntry{
+				name:   entry.Name(),
+				isDir:  !linked && mode.IsDir(),
+				isFile: !linked && mode.IsRegular(),
+				linked: linked,
+			})
+		}
+		slices.SortStableFunc(listed, func(left, right migrationEntry) int { return jskit.CompareStrings(left.name, right.name) })
+		return listed
+	}
 	entries := fileSystem.GetAccessibleEntries(directory)
 	listed := []migrationEntry{}
 	for _, name := range entries.Directories {
@@ -110,22 +137,80 @@ func listMigrationFiles(fileSystem vfs.FS, directory string) []string {
 }
 
 func findMigrationDirectories(fileSystem vfs.FS, root string) []string {
-	found := []string{}
-	var walk func(directory string, depth int)
-	walk = func(directory string, depth int) {
-		for _, entry := range migrationEntries(fileSystem, directory) {
-			if !entry.isDir || isSkippedMigrationDirectory(entry.name) || skippedSearchDirectories[entry.name] {
+	if !isOSFS(fileSystem) {
+		found := []string{}
+		var walk func(directory string, depth int)
+		walk = func(directory string, depth int) {
+			for _, entry := range migrationEntries(fileSystem, directory) {
+				if !entry.isDir || isSkippedMigrationDirectory(entry.name) || skippedSearchDirectories[entry.name] {
+					continue
+				}
+				target := path.Join(directory, entry.name)
+				if strings.ToLower(entry.name) == "migrations" {
+					found = append(found, target)
+				} else if depth < maxMigrationSearchDepth {
+					walk(target, depth+1)
+				}
+			}
+		}
+		walk(root, 0)
+		return found
+	}
+	type dirItem struct {
+		directory string
+		depth     int
+	}
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+	var (
+		mu    sync.Mutex
+		wg    sync.WaitGroup
+		found []string
+		sem   = make(chan struct{}, workers)
+		walk  func(item dirItem)
+	)
+	walk = func(item dirItem) {
+		defer wg.Done()
+		var subdirs []dirItem
+		dirEntries, err := os.ReadDir(item.directory)
+		if err != nil {
+			return
+		}
+		for _, entry := range dirEntries {
+			mode := entry.Type()
+			if mode&os.ModeSymlink != 0 || !mode.IsDir() {
 				continue
 			}
-			target := path.Join(directory, entry.name)
-			if strings.ToLower(entry.name) == "migrations" {
+			name := entry.Name()
+			if isSkippedMigrationDirectory(name) || skippedSearchDirectories[name] {
+				continue
+			}
+			target := path.Join(item.directory, name)
+			if strings.ToLower(name) == "migrations" {
+				mu.Lock()
 				found = append(found, target)
-			} else if depth < maxMigrationSearchDepth {
-				walk(target, depth+1)
+				mu.Unlock()
+			} else if item.depth < maxMigrationSearchDepth {
+				subdirs = append(subdirs, dirItem{directory: target, depth: item.depth + 1})
+			}
+		}
+		for _, sub := range subdirs {
+			select {
+			case sem <- struct{}{}:
+				wg.Add(1)
+				go func(next dirItem) {
+					defer func() { <-sem }()
+					walk(next)
+				}(sub)
+			default:
+				wg.Add(1)
+				walk(sub)
 			}
 		}
 	}
-	walk(root, 0)
+	wg.Add(1)
+	walk(dirItem{directory: root, depth: 0})
+	wg.Wait()
+	slices.Sort(found)
 	return found
 }
 
@@ -134,6 +219,10 @@ func normalizeDialect(name string) string {
 }
 
 func pathExists(fileSystem vfs.FS, target string) bool {
+	if isOSFS(fileSystem) {
+		_, err := os.Stat(target)
+		return err == nil
+	}
 	return fileSystem.FileExists(target) || fileSystem.DirectoryExists(target)
 }
 
@@ -193,11 +282,42 @@ func prismaGroups(fileSystem vfs.FS, root string) []migrationGroup {
 			continue
 		}
 		provider := prismaProvider(fileSystem, migrations)
+		entries := migrationEntries(fileSystem, migrations)
 		files := []string{}
-		for _, entry := range migrationEntries(fileSystem, migrations) {
-			file := path.Join(migrations, entry.name, "migration.sql")
-			if entry.isDir && pathExists(fileSystem, file) {
-				files = append(files, file)
+		if isOSFS(fileSystem) && len(entries) > 16 {
+			present := make([]string, len(entries))
+			workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
+			var wg sync.WaitGroup
+			chunk := (len(entries) + workers - 1) / workers
+			for start := 0; start < len(entries); start += chunk {
+				end := min(start+chunk, len(entries))
+				wg.Add(1)
+				go func(lo, hi int) {
+					defer wg.Done()
+					for i := lo; i < hi; i++ {
+						entry := entries[i]
+						if !entry.isDir {
+							continue
+						}
+						file := path.Join(migrations, entry.name, "migration.sql")
+						if _, err := os.Stat(file); err == nil {
+							present[i] = file
+						}
+					}
+				}(start, end)
+			}
+			wg.Wait()
+			for _, file := range present {
+				if file != "" {
+					files = append(files, file)
+				}
+			}
+		} else {
+			for _, entry := range entries {
+				file := path.Join(migrations, entry.name, "migration.sql")
+				if entry.isDir && pathExists(fileSystem, file) {
+					files = append(files, file)
+				}
 			}
 		}
 		return []migrationGroup{{framework: "prisma", directory: migrations, provider: provider, dialect: normalizeDialect(provider), files: files}}
