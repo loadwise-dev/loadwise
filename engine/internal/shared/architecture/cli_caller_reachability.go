@@ -70,8 +70,10 @@ type packageImportGraph struct {
 }
 
 // A resolver belongs to one scan. Reuse graphs for the duration of that scan only: the engine's file system carries
-// the scan, so the scan-level state stands for the TS WeakMap keyed by the resolver.
-var packageGraphCaches = rule.NewKey[*rule.Memo[string, *packageImportGraph]]("architecture.packageGraphCaches")
+// the scan, so the scan-level state stands for the TS WeakMap keyed by the resolver. Each entry builds its graph once:
+// the programs of a scan run concurrently and reach the same package together, and rule.Memo alone would let every
+// one of them build it.
+var packageGraphCaches = rule.NewKey[*rule.Memo[string, func() *packageImportGraph]]("architecture.packageGraphCaches")
 
 // `relativeFile` is the path the scan reports, so removing its segments leaves the scan root.
 func scanRootOf(fileName string, relativeFile string) string {
@@ -124,8 +126,9 @@ func scanPackageDir(fileSystem vfs.FS, directory string, root string, stack *[]s
 			continue
 		}
 		fullPath := tspath.CombinePaths(directory, name)
-		relative := system.NormalizeSlashes(system.RelativePosix(root, fullPath))
-		if sharedmisc.TestPathKindInProject(fileSystem, fullPath, func(file string) string { return relative }) == sharedmisc.TestPathNone {
+		// Only a file outside every package needs its scan-relative path, so it is computed on demand.
+		relativeToRoot := func(string) string { return system.NormalizeSlashes(system.RelativePosix(root, fullPath)) }
+		if sharedmisc.TestPathKindInProject(fileSystem, fullPath, relativeToRoot) == sharedmisc.TestPathNone {
 			*files = append(*files, fullPath)
 		}
 	}
@@ -198,9 +201,9 @@ func (host moduleResolutionHost) FS() vfs.FS                  { return host.file
 func (host moduleResolutionHost) GetCurrentDirectory() string { return host.currentDirectory }
 
 // aliasResolver stands for the TS's `aliasOptions` (compiler options that carry paths or a baseUrl) with the host
-// module resolution reads through.
+// module resolution reads through. The resolver is safe for concurrent use: typescript-go's program loader resolves
+// from many goroutines, and its caches are sync maps keyed by directory and specifier.
 type aliasResolver struct {
-	mu       sync.Mutex
 	resolver *module.Resolver
 }
 
@@ -234,9 +237,7 @@ func resolveAliasImport(fromFile string, specifier string, knownFiles map[string
 	if aliasOptions == nil || strings.HasPrefix(specifier, ".") {
 		return "", false
 	}
-	aliasOptions.mu.Lock()
 	resolved, _ := aliasOptions.resolver.ResolveModuleName(specifier, tspath.NormalizePath(fromFile), core.ResolutionModeNone, nil)
-	aliasOptions.mu.Unlock()
 	if !resolved.IsResolved() || resolved.IsExternalLibraryImport {
 		return "", false
 	}
@@ -476,7 +477,25 @@ func importedFiles(filePath string, text string) []string {
 	return specifiers
 }
 
+// aliasLoad is loadAliasCompilerOptions run beside the source walk: its resolver, or the panic it raised.
+type aliasLoad struct {
+	resolver *aliasResolver
+	panicked any
+}
+
 func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph {
+	// Parsing the tsconfig lists its include specs across the tree; it reads only the file system, so it overlaps the
+	// source walk, whose test-path checks share per-program maps and stay on this goroutine.
+	aliasOptionsReady := make(chan aliasLoad, 1)
+	go func() {
+		// A panic is handed to the caller, where it would have surfaced when the parse ran on this goroutine.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				aliasOptionsReady <- aliasLoad{panicked: recovered}
+			}
+		}()
+		aliasOptionsReady <- aliasLoad{resolver: loadAliasCompilerOptions(fileSystem, root)}
+	}()
 	files := collectPackageSources(fileSystem, root)
 	knownFiles := make(map[string]bool, len(files))
 	for _, filePath := range files {
@@ -484,7 +503,11 @@ func buildPackageImportGraph(fileSystem vfs.FS, root string) *packageImportGraph
 	}
 	importersByTarget := map[string][]string{}
 	cliEntrypoints := map[string]bool{}
-	aliasOptions := loadAliasCompilerOptions(fileSystem, root)
+	loaded := <-aliasOptionsReady
+	if loaded.panicked != nil {
+		panic(loaded.panicked)
+	}
+	aliasOptions := loaded.resolver
 
 	type fileEdges struct {
 		key     string
@@ -566,12 +589,12 @@ func getPackageImportGraph(fileSystem vfs.FS, root string, scanResolver model.Sp
 	if scanResolver == nil {
 		return buildPackageImportGraph(fileSystem, root)
 	}
-	packageGraphCache := packageGraphCaches.InScan(rule.ScanOf(fileSystem), func() *rule.Memo[string, *packageImportGraph] {
-		return &rule.Memo[string, *packageImportGraph]{}
+	packageGraphCache := packageGraphCaches.InScan(rule.ScanOf(fileSystem), func() *rule.Memo[string, func() *packageImportGraph] {
+		return &rule.Memo[string, func() *packageImportGraph]{}
 	})
-	return packageGraphCache.Get(system.FileKey(root), func() *packageImportGraph {
-		return buildPackageImportGraph(fileSystem, root)
-	})
+	return packageGraphCache.Get(system.FileKey(root), func() func() *packageImportGraph {
+		return sync.OnceValue(func() *packageImportGraph { return buildPackageImportGraph(fileSystem, root) })
+	})()
 }
 
 type reachabilityStep struct {
