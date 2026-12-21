@@ -11,11 +11,20 @@ import (
 // by kind and name, so a type that prints a union is used only when both orders provably agree for every union in
 // it; any other makes the fix undecided (see Options.Undecided).
 func checkedTypeText(typeChecker *checker.Checker, t *checker.Type, enclosing *ast.Node, flags checker.TypeFormatFlags) string {
-	text := typeChecker.TypeToStringEx(t, enclosing, flags, nil)
-	if strings.Contains(text, "|") && !(&unionOrder{typeChecker, enclosing, flags}).agrees(t, text, 0) {
+	text, ordered := orderedTypeText(typeChecker, t, enclosing, flags)
+	if !ordered {
 		panic(undecidedTypeOrder{})
 	}
 	return text
+}
+
+// orderedTypeText is the text checkedTypeText prints, and false when TypeScript could list the members of a union in
+// it in another order. The two texts then differ only in that order, so they have the same length and lines, and a
+// union member that holds `any`, `import(` or `...` holds it in both.
+func orderedTypeText(typeChecker *checker.Checker, t *checker.Type, enclosing *ast.Node, flags checker.TypeFormatFlags) (string, bool) {
+	text := typeChecker.TypeToStringEx(t, enclosing, flags, nil)
+	ordered := !strings.Contains(text, "|") || (&unionOrder{typeChecker, enclosing, flags}).agrees(t, text, 0)
+	return text, ordered
 }
 
 // Kinds whose union order the two checkers share. Both print null and then undefined last. Before them the order is
