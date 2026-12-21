@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -36,15 +37,103 @@ type batchPlanInput struct {
 	retainedBytes int
 }
 
-var projectFactPatterns = []*jsre.Regexp{
-	jsre.MustCompile(`['"](?:express-rate-limit|rate-limiter-flexible|express-slow-down|@fastify\/rate-limit|fastify-rate-limit|hono-rate-limiter|@nestjs\/throttler)['"]`, ""),
-	jsre.MustCompile(`['"](?:helmet|@fastify\/helmet|fastify-helmet|koa-helmet|lusca)(?:\/[^'"]*)?['"]`, ""),
-	jsre.MustCompile(`x-content-type-options|strict-transport-security`, "i"),
-	jsre.MustCompile(`['"]express-async-(?:errors|handler)['"]`, ""),
-	jsre.MustCompile(`\bValidationPipe\b`, ""),
-	jsre.MustCompile(`\b_id\s*:\s*(?:\{[^{}]*\btype\s*:\s*)?(?:(?:mongoose\.)?(?:Schema\.Types\.)?String\b|['"]String['"])`, ""),
-	jsre.MustCompile(`\b(?:toJSON|toObject)\s*:|\.set\(\s*['"](?:toJSON|toObject)['"]|\bmethods\.(?:toJSON|toObject)\b`, ""),
-	jsre.MustCompile(`\b(?:bootstrapApplication|provideZonelessChangeDetection|provideExperimentalZonelessChangeDetection|provideZoneChangeDetection)\b`, ""),
+type projectFactPattern struct {
+	pattern *jsre.Regexp
+	mayHave func(text string) bool
+}
+
+var projectFactPatterns = []projectFactPattern{
+	{
+		pattern: jsre.MustCompile(`['"](?:express-rate-limit|rate-limiter-flexible|express-slow-down|@fastify\/rate-limit|fastify-rate-limit|hono-rate-limiter|@nestjs\/throttler)['"]`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "rate-limit") ||
+				strings.Contains(text, "express-slow-down") ||
+				strings.Contains(text, "@nestjs/throttler")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`['"](?:helmet|@fastify\/helmet|fastify-helmet|koa-helmet|lusca)(?:\/[^'"]*)?['"]`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "helmet") || strings.Contains(text, "lusca")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`x-content-type-options|strict-transport-security`, "i"),
+		mayHave: func(text string) bool {
+			return containsFoldASCII(text, "x-content-type-options") ||
+				containsFoldASCII(text, "strict-transport-security")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`['"]express-async-(?:errors|handler)['"]`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "express-async-")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`\bValidationPipe\b`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "ValidationPipe")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`\b_id\s*:\s*(?:\{[^{}]*\btype\s*:\s*)?(?:(?:mongoose\.)?(?:Schema\.Types\.)?String\b|['"]String['"])`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "_id") && strings.Contains(text, "String")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`\b(?:toJSON|toObject)\s*:|\.set\(\s*['"](?:toJSON|toObject)['"]|\bmethods\.(?:toJSON|toObject)\b`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "toJSON") || strings.Contains(text, "toObject")
+		},
+	},
+	{
+		pattern: jsre.MustCompile(`\b(?:bootstrapApplication|provideZonelessChangeDetection|provideExperimentalZonelessChangeDetection|provideZoneChangeDetection)\b`, ""),
+		mayHave: func(text string) bool {
+			return strings.Contains(text, "bootstrapApplication") ||
+				strings.Contains(text, "provideZonelessChangeDetection") ||
+				strings.Contains(text, "provideExperimentalZonelessChangeDetection") ||
+				strings.Contains(text, "provideZoneChangeDetection")
+		},
+	},
+}
+
+// containsFoldASCII reports whether text contains lower (all lowercase ASCII bytes) ignoring ASCII case, without allocating.
+func containsFoldASCII(text, lower string) bool {
+	if len(lower) == 0 {
+		return true
+	}
+	if len(text) < len(lower) {
+		return false
+	}
+	first := lower[0]
+	firstUpper := first - ('a' - 'A')
+	if first < 'a' || first > 'z' {
+		firstUpper = first
+	}
+	limit := len(text) - len(lower)
+	for i := 0; i <= limit; i++ {
+		c := text[i]
+		if c != first && c != firstUpper {
+			continue
+		}
+		matched := true
+		for j := 1; j < len(lower); j++ {
+			b := text[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lower[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }
 
 func isProjectFactFile(file string, readFile func(filename string) (string, bool)) bool {
@@ -52,8 +141,8 @@ func isProjectFactFile(file string, readFile func(filename string) (string, bool
 	if !ok {
 		return false
 	}
-	for _, pattern := range projectFactPatterns {
-		if pattern.Test(text) {
+	for _, entry := range projectFactPatterns {
+		if entry.mayHave(text) && entry.pattern.Test(text) {
 			return true
 		}
 	}
