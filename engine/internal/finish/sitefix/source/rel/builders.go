@@ -1,6 +1,5 @@
 // Package rel ports the reliability site-fix builders under lib/reliability/site-fixes/ (except unreachable-code, which
-// lives in package source, and error-rethrown-without-cause / throw-non-error, which depend on in-process symbol-keyed
-// plans attached by the JS checker).
+// lives in package source).
 package rel
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -18,5 +17,7 @@ func Builders() sitefix.Registry {
 		"query-runner-not-released":       wrapInFinally,
 		"browser-not-closed":              wrapInFinally,
 		"pool-without-connection-timeout": poolTimeoutFix,
+		"error-rethrown-without-cause":    errorCauseFix,
+		"throw-non-error":                 throwNonErrorFix,
 	}
 }
