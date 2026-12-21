@@ -43,6 +43,15 @@ import (
 	"strings"
 )
 
+var pgoFinish func()
+
+func pgoExit(code int) {
+	if pgoFinish != nil {
+		pgoFinish()
+	}
+	os.Exit(code)
+}
+
 func main() {
 	directory := os.Getenv("${profileDirectoryVariable}")
 	if directory == "" {
@@ -58,10 +67,16 @@ func main() {
 	if err := pprof.StartCPUProfile(file); err != nil {
 		panic(err)
 	}
+	pgoFinish = func() {
+		pgoFinish = nil
+		pprof.StopCPUProfile()
+		_ = file.Close()
+		_ = os.Rename(name+".partial", name+".pprof")
+	}
 	loadwiseMain()
-	pprof.StopCPUProfile()
-	_ = file.Close()
-	_ = os.Rename(name+".partial", name+".pprof")
+	if pgoFinish != nil {
+		pgoFinish()
+	}
 }
 `;
 
@@ -70,9 +85,12 @@ function buildProfilingEngine(go, work) {
   const source = fs.readFileSync(mainFile, 'utf8');
   const renamed = source.replace(/^func main\(\) \{$/m, 'func loadwiseMain() {');
   if (renamed === source) throw new Error(`No "func main() {" line in ${mainFile}.`);
+  const checkFile = path.join(mainPackage, 'check.go');
+  const checkSource = fs.readFileSync(checkFile, 'utf8').replaceAll('os.Exit(', 'pgoExit(');
   const overlayDirectory = path.join(work, 'overlay');
   fs.mkdirSync(overlayDirectory, { recursive: true });
   fs.writeFileSync(path.join(overlayDirectory, 'main.go'), renamed);
+  fs.writeFileSync(path.join(overlayDirectory, 'check.go'), checkSource);
   fs.writeFileSync(path.join(overlayDirectory, 'pgo_main.go'), profilingMain);
   const overlay = path.join(work, 'overlay.json');
   fs.writeFileSync(
@@ -80,6 +98,7 @@ function buildProfilingEngine(go, work) {
     JSON.stringify({
       Replace: {
         [mainFile]: path.join(overlayDirectory, 'main.go'),
+        [checkFile]: path.join(overlayDirectory, 'check.go'),
         [path.join(mainPackage, 'pgo_main.go')]: path.join(overlayDirectory, 'pgo_main.go'),
       },
     }),
