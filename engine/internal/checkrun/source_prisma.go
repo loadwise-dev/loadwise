@@ -25,6 +25,19 @@ type scanCarrier struct {
 
 func (carrier *scanCarrier) LoadwiseScan() *rule.Scan       { return carrier.scan }
 func (carrier *scanCarrier) LoadwiseProgram() *rule.Program { return carrier.program }
+func (carrier *scanCarrier) LoadwiseMigrationCache() *schema.MigrationCache {
+	if provider, ok := carrier.FS.(schema.MigrationCacheProvider); ok {
+		return provider.LoadwiseMigrationCache()
+	}
+	return nil
+}
+func (carrier *scanCarrier) ReadFileBytes(path string) ([]byte, bool) {
+	if reader, ok := carrier.FS.(interface{ ReadFileBytes(string) ([]byte, bool) }); ok {
+		return reader.ReadFileBytes(path)
+	}
+	text, ok := carrier.FS.ReadFile(path)
+	return []byte(text), ok
+}
 
 // startSchemaScan starts the Prisma schema checks of the source child that runs argv, so they read migrations beside
 // its program scans; plan.Options.StartSchemaScan.
@@ -66,7 +79,11 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	if redundant == nil || schemaFile == nil {
 		return nil, unsupported("the Prisma schema checks")
 	}
-	carrier := &scanCarrier{FS: osvfs.FS()}
+	baseFS := vfs.FS(osvfs.FS())
+	if c.Session != nil {
+		baseFS = c.Session.FS()
+	}
+	carrier := &scanCarrier{FS: baseFS}
 	carrier.scan = &rule.Scan{CurrentDirectory: system.NormalizeSlashes(c.Env.Cwd), FS: carrier, SQLParser: true}
 	carrier.program = &rule.Program{Scan: carrier.scan, FS: carrier}
 	roots := jskit.NewSet[string]()

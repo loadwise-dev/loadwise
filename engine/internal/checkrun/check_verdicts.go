@@ -426,18 +426,30 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 		g.cacheMu.Unlock()
 
 		visited = append(visited, candidate)
-		if real, ok := g.cachedRealpath(candidate); ok && home != "" && real == home {
-			g.cacheMu.Lock()
-			if configRoot != "" {
-				for _, d := range visited[:configIdx+1] {
-					g.exactProjectByDir[d] = configRoot
-				}
-				g.cacheMu.Unlock()
-				return configRoot
+		// Only resolve symlinks to detect the home boundary when the cleaned path could match home;
+		// avoids expensive per-component EvalSymlinks calls on Windows for every ancestor directory.
+		couldBeHome := false
+		if home != "" {
+			if runtime.GOOS == "windows" {
+				couldBeHome = strings.EqualFold(filepath.Clean(candidate), home)
+			} else {
+				couldBeHome = filepath.Clean(candidate) == home
 			}
-			g.exactProjectByDir[dir] = dir
-			g.cacheMu.Unlock()
-			return dir
+		}
+		if couldBeHome {
+			if real, ok := g.cachedRealpath(candidate); ok && real == home {
+				g.cacheMu.Lock()
+				if configRoot != "" {
+					for _, d := range visited[:configIdx+1] {
+						g.exactProjectByDir[d] = configRoot
+					}
+					g.cacheMu.Unlock()
+					return configRoot
+				}
+				g.exactProjectByDir[dir] = dir
+				g.cacheMu.Unlock()
+				return dir
+			}
 		}
 		if pathExists(filepath.Join(candidate, "package.json")) || pathExists(filepath.Join(candidate, ".git")) {
 			g.cacheMu.Lock()

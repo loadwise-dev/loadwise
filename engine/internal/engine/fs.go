@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -45,6 +46,12 @@ func (fileSystem *scanFS) LoadwiseScan() *rule.Scan {
 	return fileSystem.scan
 }
 
+// LoadwiseMigrationCache lets schema.MigrationIndexes and schema.MigrationDeclarations share
+// migration parses and directory scans across concurrent requests in one Session.
+func (fileSystem *scanFS) LoadwiseMigrationCache() *schema.MigrationCache {
+	return fileSystem.migrations
+}
+
 type fileContent struct {
 	once   sync.Once
 	text   string
@@ -70,13 +77,14 @@ type directoryListing struct {
 
 // scanCaches are what a scanFS read: a Session's requests share them, each through its own scanFS.
 type scanCaches struct {
-	contents  sync.Map // path -> *fileContent
-	listings  sync.Map // directory -> *directoryListing
-	realpaths sync.Map // path -> *resolvedPath
+	contents   sync.Map // path -> *fileContent
+	listings   sync.Map // directory -> *directoryListing
+	realpaths  sync.Map // path -> *resolvedPath
+	migrations *schema.MigrationCache
 }
 
 func newScanFS(inner vfs.FS) *scanFS {
-	return &scanFS{observedFS: observedFS{FS: inner}, scanCaches: &scanCaches{}}
+	return &scanFS{observedFS: observedFS{FS: inner}, scanCaches: &scanCaches{migrations: schema.NewMigrationCache()}}
 }
 
 // sibling is a file system over the same files and caches that serves another scan.

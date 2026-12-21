@@ -341,8 +341,9 @@ func indexIncludesColumn(index model.LiveIndex, columns []string) bool {
 	return false
 }
 
-// The indexes live after one migration step. Returns a new list for a create or drop and mutates
-// `opaqueTables` for steps that hide a table's indexes.
+// applyMigrationEvent updates live indexes for one migration step, keeping creation order.
+// When create replaces an existing index of the same name on the same table and directory,
+// it removes the earlier entry before appending the new one.
 func applyMigrationEvent(
 	live []model.LiveIndex,
 	event migrationEvent,
@@ -367,19 +368,25 @@ func applyMigrationEvent(
 	}
 	if create != nil {
 		// An index of the same name on the table is replaced, not added next to itself.
-		kept := live
 		if create.Name != "" {
-			kept = []model.LiveIndex{}
-			for _, index := range live {
-				if index.Name != create.Name || !sameDirectory(index) || TableKey(index.Table) != TableKey(create.Table) {
-					kept = append(kept, index)
+			tableKey := TableKey(create.Table)
+			found := -1
+			for i := len(live) - 1; i >= 0; i-- {
+				index := live[i]
+				if index.Name == create.Name && sameDirectory(index) && TableKey(index.Table) == tableKey {
+					found = i
+					break
 				}
 			}
+			if found >= 0 {
+				copy(live[found:], live[found+1:])
+				live = live[:len(live)-1]
+			}
 		}
-		return append(kept, model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory})
+		return append(live, model.LiveIndex{IndexCreation: *create, File: filename, At: event.at, Directory: directory})
 	}
 	if event.dropTables != nil {
-		kept := []model.LiveIndex{}
+		n := 0
 		for _, index := range live {
 			dropped := false
 			for _, table := range event.dropTables {
@@ -389,20 +396,24 @@ func applyMigrationEvent(
 				}
 			}
 			if !dropped {
-				kept = append(kept, index)
+				live[n] = index
+				n++
 			}
 		}
-		return kept
+		clear(live[n:])
+		return live[:n]
 	}
 	if event.dropColumns != nil {
 		table, columns := event.dropColumns.table, event.dropColumns.columns
-		kept := []model.LiveIndex{}
+		n := 0
 		for _, index := range live {
 			if !onTable(index, table) || !indexIncludesColumn(index, columns) {
-				kept = append(kept, index)
+				live[n] = index
+				n++
 			}
 		}
-		return kept
+		clear(live[n:])
+		return live[:n]
 	}
 	if event.rename != nil {
 		for position := range live {
@@ -412,10 +423,14 @@ func applyMigrationEvent(
 		}
 		return live
 	}
-	kept := []model.LiveIndex{}
+	if len(event.drop) == 0 {
+		return live
+	}
+	n := 0
 	for _, index := range live {
 		if index.Name == "" {
-			kept = append(kept, index)
+			live[n] = index
+			n++
 			continue
 		}
 		dropped := false
@@ -426,10 +441,12 @@ func applyMigrationEvent(
 			}
 		}
 		if !dropped {
-			kept = append(kept, index)
+			live[n] = index
+			n++
 		}
 	}
-	return kept
+	clear(live[n:])
+	return live[:n]
 }
 
 // decodeUTF8 is buffer.toString('utf8'): each byte that is not valid UTF-8 becomes U+FFFD.
@@ -448,15 +465,62 @@ type migrationRead struct {
 	failure any
 }
 
+// MigrationCache caches migration file parses and directory scans across concurrent programs
+// and schema checks within one session. Zero value is ready to use.
+type MigrationCache struct {
+	scans sync.Map // root -> *migrationScanEntry
+	reads sync.Map // filename -> *migrationReadEntry
+}
+
+// NewMigrationCache returns an empty session-scoped migration cache.
+func NewMigrationCache() *MigrationCache { return &MigrationCache{} }
+
+type migrationScanEntry struct {
+	once sync.Once
+	scan *MigrationScan
+}
+
+type migrationReadEntry struct {
+	once sync.Once
+	read migrationRead
+}
+
+// MigrationCacheProvider lets a session-scoped file system share a MigrationCache.
+type MigrationCacheProvider interface {
+	LoadwiseMigrationCache() *MigrationCache
+}
+
+func migrationCacheOf(fileSystem vfs.FS) *MigrationCache {
+	if provider, ok := fileSystem.(MigrationCacheProvider); ok {
+		return provider.LoadwiseMigrationCache()
+	}
+	return nil
+}
+
 // readMigrations reads and analyzes files concurrently; the results keep the files' order.
 func readMigrations(fileSystem vfs.FS, files []string) []migrationRead {
+	cache := migrationCacheOf(fileSystem)
+	readOne := func(filename string) migrationRead {
+		if cache == nil {
+			return readMigration(fileSystem, filename)
+		}
+		loaded, found := cache.reads.Load(filename)
+		if !found {
+			loaded, _ = cache.reads.LoadOrStore(filename, &migrationReadEntry{})
+		}
+		entry := loaded.(*migrationReadEntry)
+		entry.once.Do(func() {
+			entry.read = readMigration(fileSystem, filename)
+		})
+		return entry.read
+	}
 	results := make([]migrationRead, len(files))
 	next := make(chan int)
 	var group sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), len(files)) {
 		group.Go(func() {
 			for index := range next {
-				results[index] = readMigration(fileSystem, files[index])
+				results[index] = readOne(files[index])
 			}
 		})
 	}
@@ -521,6 +585,17 @@ func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 }
 
 func migrationScan(context *rule.Context, root string) *MigrationScan {
+	if sessionCache := migrationCacheOf(context.FS()); sessionCache != nil {
+		loaded, found := sessionCache.scans.Load(root)
+		if !found {
+			loaded, _ = sessionCache.scans.LoadOrStore(root, &migrationScanEntry{})
+		}
+		entry := loaded.(*migrationScanEntry)
+		entry.once.Do(func() {
+			entry.scan = scanMigrations(context.FS(), root)
+		})
+		return entry.scan
+	}
 	var cache *jskit.Map[string, *MigrationScan]
 	if inventory := SchemaInventory(context.Program); inventory != nil {
 		cache = inventory.Migrations

@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Session answers the requests of one `loadwise check` in this process. Its requests read through one set of file
@@ -36,4 +37,9 @@ func (s *Session) Run(request *protocol.Request) ([]*protocol.Reply, error) {
 // ReadFile is the text of a file a request of the session read, read now when none has; false when it cannot be read.
 func (s *Session) ReadFile(path string) (string, bool) {
 	return s.fs.sibling().ReadFile(path)
+}
+
+// FS returns a sibling file system sharing the session's file, directory, realpath, and migration caches.
+func (s *Session) FS() vfs.FS {
+	return s.fs.sibling()
 }
