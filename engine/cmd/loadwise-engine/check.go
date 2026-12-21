@@ -37,6 +37,7 @@ func runCheck(args []string) {
 			return
 		}
 	}
+	avoidPowerThrottling()
 	tuneGC(checkEngines)
 	started := time.Now()
 	cwd, err := os.Getwd()
