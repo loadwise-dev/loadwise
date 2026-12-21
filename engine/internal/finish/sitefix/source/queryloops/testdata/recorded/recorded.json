@@ -1,0 +1,556 @@
+[
+ {
+  "project": "queryloops-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/pg-redis.ts",
+    "line": 10,
+    "column": 33,
+    "ruleId": "pg-query-in-loop",
+    "message": "This pg query can run once per iteration, adding a round trip per item. Batch independent reads into one query such as `WHERE id = ANY($1)` and map rows by key; keep scope predicates and the transaction client.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "f2b7ad867cf9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 27,
+    "column": 29,
+    "ruleId": "redis-command-in-loop",
+    "message": "`redis.get` runs once per item, one network round trip each. Batch them with `redis.mget(keys)`, or queue the commands on `redis.pipeline()` and `exec()` once. Ignore if each command depends on the previous reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ba9dc141314c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 34,
+    "column": 45,
+    "ruleId": "redis-command-in-loop",
+    "message": "`redis.del` runs once per item, one network round trip each. Batch them with `redis.del(...keys)`, or queue the commands on `redis.pipeline()` and `exec()` once. Ignore if each command depends on the previous reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "adf77c537fe6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 38,
+    "column": 47,
+    "ruleId": "redis-command-in-loop",
+    "message": "`redis.set` runs once per item, one network round trip each. Batch them with `redis.mset(entries)`, or queue the commands on `redis.pipeline()` and `exec()` once. Ignore if each command depends on the previous reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "c84a9fe114d0",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 17,
+    "column": 59,
+    "ruleId": "pg-first-materialization",
+    "message": "This SELECT transfers every matching row but only the first is read. Add `LIMIT 1` to the query and keep a deterministic `ORDER BY` when the chosen row matters.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "021cd4ef2bc0",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 21,
+    "column": 59,
+    "ruleId": "pg-count-materialization",
+    "message": "This SELECT transfers every matching row just to count them. Use `SELECT count(*) AS total ...` and convert the bigint string result with `Number()` or `BigInt()`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "665da2f41ab3",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 8,
+    "column": 36,
+    "ruleId": "prisma-query-in-loop",
+    "message": "Prisma findUnique() runs once per iteration, adding a round trip per item. Prisma may batch same-tick findUnique calls, but a single `findMany({ where: { id: { in: ids } } })` guarantees one query.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "d076a1d927e4",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 17,
+    "column": 37,
+    "ruleId": "prisma-query-in-loop",
+    "message": "Prisma count() runs once per iteration, adding a round trip per item. Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "0bb6ac04bb42",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 25,
+    "column": 23,
+    "ruleId": "prisma-query-in-loop",
+    "message": "Prisma create() runs once per iteration, adding a round trip per item. Use `createMany`, `updateMany` or `deleteMany` with an `in` filter if validation, ordering and transaction semantics allow it.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "7f579559cd99",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 30,
+    "column": 29,
+    "ruleId": "prisma-count-materialization",
+    "message": "findMany() loads every matching row only to read its length. Use `prisma.model.count({ where })` with the same filter.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "65aa91bde08c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 34,
+    "column": 29,
+    "ruleId": "prisma-first-materialization",
+    "message": "findMany() loads every matching row but only the first is read. Use `findFirst({ where, orderBy, select })` with a deterministic orderBy; it returns null (not undefined) when empty.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0910d6820535",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 38,
+    "column": 41,
+    "ruleId": "prisma-filter-materialization",
+    "message": "findMany() loads rows that JavaScript then filters by one field. Move the test into the query with `where: { AND: [where, { field: value }] }`; check NULL handling and comparison semantics.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2d1d5718af93",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/pg-redis.ts",
+    "line": 10,
+    "column": 33,
+    "ruleId": "pg-query-in-loop",
+    "message": "This pg query can run once per iteration, adding a round trip per item. Batch independent reads into one query such as `WHERE id = ANY($1)` and map rows by key; keep scope predicates and the transaction client.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "f2b7ad867cf9",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/pg-redis.ts",
+       "line": 9,
+       "before": "  for (const userId of userIds) {\n    const { rows } = await pool.query('SELECT id, user_id FROM orders WHERE user_id = $1', [userId]);",
+       "after": "  const { rows: orders } = await pool.query('SELECT id, user_id FROM orders WHERE user_id = ANY($1)', [userIds]);\n  const ordersByUserId = new Map();\n  for (const row of orders) { const group = ordersByUserId.get(String(row.user_id)); if (group) group.push(row); else ordersByUserId.set(String(row.user_id), [row]); }\n  for (const userId of userIds) {\n    // Loadwise pg-query-in-loop: One query for all the items replaces one query per\n    // loop iteration.\n    const rows = ordersByUserId.get(String(userId)) ?? [];"
+      }
+     ],
+     "note": "Rows are grouped by String(key) because pg returns bigint and numeric columns as strings; check date or case-insensitive keys.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 27,
+    "column": 29,
+    "ruleId": "redis-command-in-loop",
+    "message": "`redis.get` runs once per item, one network round trip each. Batch them with `redis.mget(keys)`, or queue the commands on `redis.pipeline()` and `exec()` once. Ignore if each command depends on the previous reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "ba9dc141314c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/pg-redis.ts",
+       "line": 26,
+       "before": "  for (const id of ids) {\n    const val = await redis.get(`user:${id}`);",
+       "after": "  const keys2 = ids.map((id) => `user:${id}`);\n  const values = keys2.length ? await redis.mget(keys2) : [];\n  const valByKey = new Map(keys2.map((key, index) => [key, values[index]] as const));\n  for (const id of ids) {\n    // Loadwise redis-command-in-loop: The commands are sent together, so the loop\n    // costs one round trip instead of one per key.\n    const val = valByKey.get(`user:${id}`) ?? null;"
+      }
+     ],
+     "note": "On Redis Cluster every key must hash to the same slot (use a {hash tag}), or keep one command per slot.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 34,
+    "column": 45,
+    "ruleId": "redis-command-in-loop",
+    "message": "`redis.del` runs once per item, one network round trip each. Batch them with `redis.del(...keys)`, or queue the commands on `redis.pipeline()` and `exec()` once. Ignore if each command depends on the previous reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "adf77c537fe6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/pg-redis.ts",
+       "line": 34,
+       "before": "  await Promise.all(keys.map((key) => redis.del(key)));",
+       "after": "  // Loadwise redis-command-in-loop: The commands are sent together, so the loop\n  // costs one round trip instead of one per key.\n  const keysToDelete = keys;\n  for (let deleteOffset = 0; deleteOffset < keysToDelete.length; deleteOffset += 1000) await redis.del(...keysToDelete.slice(deleteOffset, deleteOffset + 1000));"
+      }
+     ],
+     "note": "On Redis Cluster every key must hash to the same slot (use a {hash tag}), or keep one command per slot.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 38,
+    "column": 47,
+    "ruleId": "redis-command-in-loop",
+    "message": "`redis.set` runs once per item, one network round trip each. Batch them with `redis.mset(entries)`, or queue the commands on `redis.pipeline()` and `exec()` once. Ignore if each command depends on the previous reply.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "c84a9fe114d0",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/pg-redis.ts",
+       "line": 38,
+       "before": "  await Promise.all(items.map((item) => redis.set(item.key, item.value)));",
+       "after": "  // Loadwise redis-command-in-loop: The commands are sent together, so the loop\n  // costs one round trip instead of one per key.\n  await redis.pipeline(items.map((item) => ['set', item.key, item.value])).exec().then((replies) => (replies ?? []).map(([error, reply]) => { if (error) throw error; return reply; }));"
+      }
+     ],
+     "note": "A pipeline sends every command in one round trip; it resolves to unknown[] replies, so retype any use of the result.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 17,
+    "column": 59,
+    "ruleId": "pg-first-materialization",
+    "message": "This SELECT transfers every matching row but only the first is read. Add `LIMIT 1` to the query and keep a deterministic `ORDER BY` when the chosen row matters.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "021cd4ef2bc0",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/pg-redis.ts",
+       "line": 17,
+       "before": "  return (await pool.query('SELECT id FROM orders')).rows[0];",
+       "after": "  // Loadwise pg-first-materialization: LIMIT 1 returns only the first row instead\n  // of every match.\n  return (await pool.query('SELECT id FROM orders LIMIT 1')).rows[0];"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/pg-redis.ts",
+    "line": 21,
+    "column": 59,
+    "ruleId": "pg-count-materialization",
+    "message": "This SELECT transfers every matching row just to count them. Use `SELECT count(*) AS total ...` and convert the bigint string result with `Number()` or `BigInt()`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "665da2f41ab3",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/pg-redis.ts",
+       "line": 21,
+       "before": "  return (await pool.query('SELECT id FROM orders')).rows.length;",
+       "after": "  // Loadwise pg-count-materialization: COUNT(*) makes the database count the rows\n  // instead of sending them all to be counted here.\n  return Number((await pool.query('SELECT COUNT(*) AS total FROM orders')).rows[0].total);"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 8,
+    "column": 36,
+    "ruleId": "prisma-query-in-loop",
+    "message": "Prisma findUnique() runs once per iteration, adding a round trip per item. Prisma may batch same-tick findUnique calls, but a single `findMany({ where: { id: { in: ids } } })` guarantees one query.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "d076a1d927e4",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/prisma-loops.ts",
+       "line": 7,
+       "before": "  for (const id of ids) {\n    const user = await prisma.user.findUnique({ where: { id } });",
+       "after": "  const existingUsers = await prisma.user.findMany({ where: { id: { in: ids } } });\n  const existingUsersById = new Map(existingUsers.map((user) => [user.id, user] as const));\n  for (const id of ids) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const user = existingUsersById.get(id) ?? null;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 17,
+    "column": 37,
+    "ruleId": "prisma-query-in-loop",
+    "message": "Prisma count() runs once per iteration, adding a round trip per item. Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "0bb6ac04bb42",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/prisma-loops.ts",
+       "line": 16,
+       "before": "  for (const userId of userIds) {\n    const count = await prisma.post.count({ where: { userId } });",
+       "after": "  const postCounts = await prisma.post.groupBy({ by: ['userId'], where: { userId: { in: userIds } }, _count: { _all: true } });\n  const postCountByUserId = new Map(postCounts.map((row) => [row.userId, row._count._all] as const));\n  for (const userId of userIds) {\n    // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n    // per loop iteration.\n    const count = postCountByUserId.get(userId) ?? 0;"
+      }
+     ],
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 25,
+    "column": 23,
+    "ruleId": "prisma-query-in-loop",
+    "message": "Prisma create() runs once per iteration, adding a round trip per item. Use `createMany`, `updateMany` or `deleteMany` with an `in` filter if validation, ordering and transaction semantics allow it.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "impact": {
+     "kind": "estimated",
+     "before": "N",
+     "after": 1,
+     "unit": "round trips",
+     "method": "query count model"
+    },
+    "id": "7f579559cd99",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/prisma-loops.ts",
+       "line": 24,
+       "before": "  for (const name of names) {\n    await prisma.user.create({ data: { name } });\n  }",
+       "after": "  // Loadwise prisma-query-in-loop: One query for all the items replaces one query\n  // per loop iteration.\n  await prisma.user.createMany({ data: names.map((name) => ({ name })) });"
+      }
+     ],
+     "note": "createMany inserts every row in one statement: it returns only a count, runs no nested writes, and one failing row now rejects the whole batch.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."
+    }
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 30,
+    "column": 29,
+    "ruleId": "prisma-count-materialization",
+    "message": "findMany() loads every matching row only to read its length. Use `prisma.model.count({ where })` with the same filter.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "65aa91bde08c",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/prisma-loops.ts",
+       "line": 30,
+       "before": "  return (await prisma.user.findMany()).length;",
+       "after": "  // Loadwise prisma-count-materialization: count() makes the database count the\n  // rows instead of loading them all to take the length.\n  return await prisma.user.count();"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 34,
+    "column": 29,
+    "ruleId": "prisma-first-materialization",
+    "message": "findMany() loads every matching row but only the first is read. Use `findFirst({ where, orderBy, select })` with a deterministic orderBy; it returns null (not undefined) when empty.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "0910d6820535",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/prisma-loops.ts",
+       "line": 34,
+       "before": "  return (await prisma.user.findMany())[0].name;",
+       "after": "  // Loadwise prisma-first-materialization: The query reads only the first row\n  // instead of loading every match.\n  return (await prisma.user.findFirst()).name;"
+      }
+     ],
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/prisma-loops.ts",
+    "line": 38,
+    "column": 41,
+    "ruleId": "prisma-filter-materialization",
+    "message": "findMany() loads rows that JavaScript then filters by one field. Move the test into the query with `where: { AND: [where, { field: value }] }`; check NULL handling and comparison semantics.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "2d1d5718af93",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/prisma-loops.ts",
+       "line": 38,
+       "before": "  return (await prisma.user.findMany()).filter((u) => u.active === true);",
+       "after": "  // Loadwise prisma-filter-materialization: The equality filter runs in the\n  // database, so only matching rows are loaded.\n  return await prisma.user.findMany({ where: { active: true } });"
+      }
+     ],
+     "note": "The database now compares the value: check case-insensitive collations, and Decimal, BigInt or DateTime fields that JavaScript `===` never matched.",
+     "safety": "safe"
+    }
+   }
+  ]
+ }
+]
