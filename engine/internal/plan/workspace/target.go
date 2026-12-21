@@ -75,9 +75,14 @@ func (p *planner) rootCoverage(directory string) rootCoverage {
 			allowsJavaScript = true
 		}
 	}
+	// Every source and folder above one, so that each workspace is one lookup and not a pass over all sources.
+	var holdsSources map[string]bool
 	coverage := rootCoverage{
 		leavesOut: func(workspace Directory) bool {
-			return !slices.ContainsFunc(sources, func(file string) bool { return insideOrEqual(workspace.Directory, file) })
+			if holdsSources == nil {
+				holdsSources = foldersHolding(sources)
+			}
+			return !holdsSources[fileKey(filepath.Clean(workspace.Directory))]
 		},
 	}
 	if len(configs) == 1 && filepath.Base(configs[0]) == "jsconfig.json" {
@@ -99,6 +104,17 @@ func (p *planner) rootCoverage(directory string) rootCoverage {
 		return !slices.ContainsFunc(exclusions, func(isExcluded func(string) bool) bool { return isExcluded(file) })
 	}
 	return coverage
+}
+
+// foldersHolding are the keys of files and of every folder above one of them.
+func foldersHolding(files []string) map[string]bool {
+	holding := map[string]bool{}
+	for _, file := range files {
+		for current := fileKey(filepath.Clean(file)); !holding[current]; current = filepath.Dir(current) {
+			holding[current] = true
+		}
+	}
+	return holding
 }
 
 // listsSources: a left-out package config that lists no sources adds nothing to check.

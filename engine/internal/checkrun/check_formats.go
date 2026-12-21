@@ -4,7 +4,6 @@ import (
 	"errors"
 	iofs "io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/formats"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -37,8 +36,7 @@ func (c *Context) renderReport(check *lwconfig.CheckOptions, selected []text.Che
 	return output, nil
 }
 
-// osFS answers the formats' file system questions from the disk. What Node would answer differently (a Windows
-// junction) is an error, which makes the check fall back.
+// osFS answers the formats' file system questions from the disk.
 type osFS struct{}
 
 func (osFS) Exists(path string) bool {
@@ -52,10 +50,7 @@ func (osFS) IsFile(path string) bool {
 }
 
 func (osFS) Realpath(path string) (string, error) {
-	if _, err := os.Stat(path); err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(path)
+	return nativeRealpath(path)
 }
 
 func (osFS) Readlink(path string) (string, bool, error) {
@@ -66,13 +61,14 @@ func (osFS) Readlink(path string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	if info.Mode()&os.ModeIrregular != 0 {
-		return "", false, errors.New("an irregular file such as a junction: " + path)
-	}
-	if info.Mode()&os.ModeSymlink == 0 {
+	// Go reports a junction as irregular; lstat in Node reports it as a link.
+	if info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
 		return "", false, nil
 	}
 	target, err := os.Readlink(path)
+	if err != nil && info.Mode()&os.ModeSymlink == 0 {
+		return "", false, nil
+	}
 	return target, err == nil, err
 }
 

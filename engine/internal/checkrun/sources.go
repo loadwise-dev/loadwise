@@ -8,6 +8,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // sessionSources hands the finisher the texts and syntax trees the scans already read.
@@ -60,11 +61,11 @@ func sessionRealpath(session *engine.Session) func(string) (string, bool) {
 	}
 }
 
+// nativeRealpath is fs.realpathSync.native. filepath.EvalSymlinks does not follow a Windows junction.
+var nativeRealpath = nativepath.Realpath
+
 func realpath(path string) (string, bool) {
-	if _, err := os.Lstat(path); err != nil {
-		return "", false
-	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := nativeRealpath(path)
 	if err != nil {
 		return "", false
 	}

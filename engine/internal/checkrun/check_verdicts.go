@@ -20,6 +20,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -33,7 +34,6 @@ var (
 	verdictStoreSuffixes = [...]string{"", ".agent", ".reversal"}
 	allHistorySuffixes   = [...]string{"", ".agent", ".reversal", ".pending"}
 	reviewFilePattern    = regexp.MustCompile(`^\d{13}-\d{20}-[0-9a-f-]{36}\.review\.json$`)
-	whitespaceCollapse   = regexp.MustCompile(`\s+`)
 	lineSplitPattern     = regexp.MustCompile(`\r\n|\n|\r`)
 	rememberedStatuses   = map[string]bool{
 		"false-positive": true,
@@ -94,6 +94,9 @@ type verdictGuard struct {
 	mu              sync.Mutex
 	hiddenByVerdict map[string]bool
 
+	// temporaryDirectory is os.tmpdir() of Node, where the project root walk stops.
+	temporaryDirectory string
+
 	cacheMu           sync.Mutex
 	homeResolved      bool
 	home              string
@@ -106,14 +109,15 @@ type verdictGuard struct {
 
 func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdictGuard {
 	guard := &verdictGuard{
-		flavor:            flavor,
-		realpathFn:        realpath,
-		hiddenByVerdict:   make(map[string]bool),
-		realpathCache:     make(map[string]realpathEntry),
-		exactProjectByDir: make(map[string]string),
-		markerRootByDir:   make(map[string]string),
-		storesByProject:   make(map[string][]verdictStore),
-		storesByHistory:   make(map[string][]verdictStore),
+		temporaryDirectory: nodeTemporaryDirectory(getenv),
+		flavor:             flavor,
+		realpathFn:         realpath,
+		hiddenByVerdict:    make(map[string]bool),
+		realpathCache:      make(map[string]realpathEntry),
+		exactProjectByDir:  make(map[string]string),
+		markerRootByDir:    make(map[string]string),
+		storesByProject:    make(map[string][]verdictStore),
+		storesByHistory:    make(map[string][]verdictStore),
 	}
 	base := stateHome(getenv)
 	if base == "" {
@@ -172,6 +176,14 @@ func (g *verdictGuard) cachedRealpath(p string) (string, bool) {
 	return r, ok
 }
 
+// realDirectory is realDirectory of lib/shared/project-root.ts.
+func (g *verdictGuard) realDirectory(directory string) string {
+	if real, ok := g.cachedRealpath(directory); ok {
+		return real
+	}
+	return g.flavor.Resolve(directory)
+}
+
 func (g *verdictGuard) homeDir() string {
 	g.cacheMu.Lock()
 	if g.homeResolved {
@@ -218,7 +230,8 @@ func stateHome(getenv func(string) string) string {
 
 // hashVerdictLine mirrors hashLine() in lib/shared/agent/remembered-verdicts.ts.
 func hashVerdictLine(text string) string {
-	normalized := strings.TrimSpace(whitespaceCollapse.ReplaceAllString(text, " "))
+	// `replaceAll(/\s+/g, ' ').trim()`: JavaScript's \s includes a byte order mark and the Unicode spaces.
+	normalized := strings.Join(strings.FieldsFunc(text, jskit.IsWhitespace), " ")
 	sum := sha1.Sum([]byte(normalized))
 	return hex.EncodeToString(sum[:])[:verdictLineHashLen]
 }
@@ -459,30 +472,19 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 		g.cacheMu.Unlock()
 
 		visited = append(visited, candidate)
-		// Only resolve symlinks to detect the home boundary when the cleaned path could match home;
-		// avoids expensive per-component EvalSymlinks calls on Windows for every ancestor directory.
-		couldBeHome := false
-		if home != "" {
-			if runtime.GOOS == "windows" {
-				couldBeHome = strings.EqualFold(filepath.Clean(candidate), home)
-			} else {
-				couldBeHome = filepath.Clean(candidate) == home
-			}
-		}
-		if couldBeHome {
-			if real, ok := g.cachedRealpath(candidate); ok && real == home {
-				g.cacheMu.Lock()
-				if configRoot != "" {
-					for _, d := range visited[:configIdx+1] {
-						g.exactProjectByDir[d] = configRoot
-					}
-					g.cacheMu.Unlock()
-					return configRoot
+		// Neither the temporary folder nor the home folder, or anything above them, is a project.
+		real := g.realDirectory(candidate)
+		if real == g.realDirectory(g.temporaryDirectory) || real == home {
+			g.cacheMu.Lock()
+			defer g.cacheMu.Unlock()
+			if configRoot != "" {
+				for _, d := range visited[:configIdx+1] {
+					g.exactProjectByDir[d] = configRoot
 				}
-				g.exactProjectByDir[dir] = dir
-				g.cacheMu.Unlock()
-				return dir
+				return configRoot
 			}
+			g.exactProjectByDir[dir] = dir
+			return dir
 		}
 		if g.pathExists(filepath.Join(candidate, "package.json")) || g.pathExists(filepath.Join(candidate, ".git")) {
 			g.cacheMu.Lock()
@@ -627,6 +629,22 @@ func mayContainRememberedVerdict(raw []byte) bool {
 		bytes.Contains(raw, verdictUnicodeEscapeBytes)
 }
 
+// orderedVerdicts is a JavaScript Map of verdicts: the latest one of each key, keys in first-set order.
+type orderedVerdicts struct {
+	keys   []string
+	latest map[string]*reviewOutcome
+}
+
+func (index *orderedVerdicts) set(key string, outcome *reviewOutcome) {
+	if index.latest == nil {
+		index.latest = map[string]*reviewOutcome{}
+	}
+	if _, known := index.latest[key]; !known {
+		index.keys = append(index.keys, key)
+	}
+	index.latest[key] = outcome
+}
+
 func loadVerdictStores(histories []historyStorage) []verdictStore {
 	if len(histories) == 0 {
 		return nil
@@ -724,8 +742,8 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 		return records[i].name < records[j].name
 	})
 
-	byLine := make(map[string]*reviewOutcome)
-	byContext := make(map[string]*reviewOutcome)
+	// The candidates of a file are tried in the order of the JavaScript Maps: by when a key was first set.
+	var byLine, byContext orderedVerdicts
 	for _, rec := range records {
 		for i := range rec.outcomes {
 			outcome := rec.outcomes[i]
@@ -734,39 +752,27 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 			}
 			copy := outcome
 			if outcome.LineHash != "" {
-				byLine[outcome.RuleID+"\x00"+outcome.RootFile+"\x00"+outcome.LineHash] = &copy
+				byLine.set(outcome.RuleID+"\x00"+outcome.RootFile+"\x00"+outcome.LineHash, &copy)
 			}
 			if outcome.ContextHash != nil && *outcome.ContextHash != "" {
-				byContext["context\x00"+outcome.RuleID+"\x00"+outcome.RootFile+"\x00"+*outcome.ContextHash] = &copy
+				byContext.set("context\x00"+outcome.RuleID+"\x00"+outcome.RootFile+"\x00"+*outcome.ContextHash, &copy)
 			}
 		}
 	}
-	for k, v := range byLine {
-		if !rememberedStatuses[v.Status] {
-			delete(byLine, k)
-		}
-	}
-	for k, v := range byContext {
-		if !rememberedStatuses[v.Status] {
-			delete(byContext, k)
-		}
-	}
-
 	seen := make(map[*reviewOutcome]bool)
 	byFile := make(map[string][]*reviewOutcome)
 	addOutcome := func(o *reviewOutcome) {
-		if o.RuleID == "" || o.RootFile == "" || seen[o] {
+		if !rememberedStatuses[o.Status] || seen[o] {
 			return
 		}
 		seen[o] = true
 		key := o.RuleID + "\x00" + o.RootFile
 		byFile[key] = append(byFile[key], o)
 	}
-	for _, o := range byLine {
-		addOutcome(o)
-	}
-	for _, o := range byContext {
-		addOutcome(o)
+	for _, index := range []orderedVerdicts{byLine, byContext} {
+		for _, key := range index.keys {
+			addOutcome(index.latest[key])
+		}
 	}
 	if len(byFile) == 0 {
 		return nil

@@ -1,10 +1,11 @@
 package checkrun
 
 import (
-	"math"
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -142,7 +143,14 @@ func diagnosticOffset(source *ast.SourceFile, line, column int, hasColumn bool) 
 	if line < len(starts) {
 		lineEnd = int(starts[line])
 	}
-	return int(math.Min(float64(int(starts[line-1])+column-1), float64(lineEnd))), true
+	// The column counts UTF-16 code units, the offsets here count bytes.
+	offset, text := int(starts[line-1]), source.Text()
+	for units := column - 1; units > 0 && offset < lineEnd; {
+		character, size := utf8.DecodeRuneInString(text[offset:])
+		units -= utf16.RuneLen(character)
+		offset += size
+	}
+	return offset, true
 }
 
 func withoutTrailingCommas(tokens []string) []string {

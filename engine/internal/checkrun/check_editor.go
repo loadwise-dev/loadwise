@@ -64,7 +64,7 @@ func (c *Context) signalDirectory(root string) (string, bool) {
 			user, _ = os.UserHomeDir()
 		}
 	}
-	temp, ok := realpath(c.nodeTempDir())
+	temp, ok := realpath(nodeTemporaryDirectory(c.Getenv))
 	if !ok {
 		return "", false
 	}
@@ -72,18 +72,18 @@ func (c *Context) signalDirectory(root string) (string, bool) {
 	return filepath.Join(temp, "loadwise-"+hex.EncodeToString(key[:])), true
 }
 
-// nodeTempDir is os.tmpdir() of Node.
-func (c *Context) nodeTempDir() string {
+// nodeTemporaryDirectory is os.tmpdir() of Node.
+func nodeTemporaryDirectory(getenv func(string) string) string {
 	var path string
 	if runtime.GOOS == "windows" {
-		path = c.Getenv("TEMP")
+		path = getenv("TEMP")
 		if path == "" {
-			path = c.Getenv("TMP")
+			path = getenv("TMP")
 		}
 		if path == "" {
-			root := c.Getenv("SystemRoot")
+			root := getenv("SystemRoot")
 			if root == "" {
-				root = c.Getenv("windir")
+				root = getenv("windir")
 			}
 			path = root + `\temp`
 		}
@@ -93,7 +93,7 @@ func (c *Context) nodeTempDir() string {
 		return path
 	}
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
-		if path = c.Getenv(name); path != "" {
+		if path = getenv(name); path != "" {
 			break
 		}
 	}

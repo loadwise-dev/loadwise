@@ -12,6 +12,7 @@ import (
 
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // Paths keep Node's native spelling: backslashes on Windows, as path.join and path.resolve return them there.
@@ -220,6 +221,9 @@ func isWindowsNotDirectory(err error) bool {
 	return runtime.GOOS == "windows" && errors.As(err, &errno) && (errno == 267 || errno == 123)
 }
 
+// nativeRealpath follows Windows junctions, which filepath.EvalSymlinks leaves in place.
+var nativeRealpath = nativepath.Realpath
+
 // realpath is fs.realpathSync.native.
 func (cache *files) realpath(filename string) (string, error) {
 	if known, ok := cache.reals[filename]; ok {
@@ -229,7 +233,7 @@ func (cache *files) realpath(filename string) (string, error) {
 		cache.reals[filename] = real
 		return real, nil
 	}
-	real, err := filepath.EvalSymlinks(filename)
+	real, err := nativeRealpath(filename)
 	if err != nil {
 		return "", err
 	}
@@ -243,8 +247,7 @@ func (cache *files) realpath(filename string) (string, error) {
 
 // realListedChild resolves an entry whose parent folder's real path and listing are already known. A plain file or
 // folder entry is no link, so its real path is the parent's plus its listed name. A workspace pattern such as `**`
-// visits every folder top-down, and EvalSymlinks would otherwise stat and, on Windows, case-normalize every
-// component of each one.
+// visits every folder top-down, and each one would otherwise be opened to ask the system for its real path.
 func (cache *files) realListedChild(filename string) (string, bool) {
 	parent := filepath.Dir(filename)
 	if parent == filename {
@@ -299,12 +302,15 @@ func (cache *files) realTarget(filename string, depth int) string {
 		throw(err.Error())
 	}
 	parent := cache.realTarget(filepath.Dir(filename), depth)
-	if info, lstatErr := os.Lstat(filename); lstatErr == nil && info.Mode()&fs.ModeSymlink != 0 {
+	// Go reports a junction as irregular; lstat in Node reports it as a link.
+	if info, lstatErr := os.Lstat(filename); lstatErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 		target, readErr := os.Readlink(filename)
-		if readErr != nil {
+		if readErr == nil {
+			return cache.realTarget(resolveFrom(parent, target), depth+1)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
 			throw(readErr.Error())
 		}
-		return cache.realTarget(resolveFrom(parent, target), depth+1)
 	}
 	return filepath.Join(parent, filepath.Base(filename))
 }

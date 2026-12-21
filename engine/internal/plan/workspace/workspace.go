@@ -220,13 +220,16 @@ func DiscoverSource(cwd string, options Options, commands []string) (*Source, er
 	return source, err
 }
 
-// WorkspacePackagesAround is the ordered [name, directory] pairs of the monorepo around a folder, as
-// workspacePackagesAround of workspaces.ts maps them.
-func WorkspacePackagesAround(directory string) ([][2]string, error) {
-	p := newPlanner(directory, Options{})
-	var packages [][2]string
-	err := run(func() { packages = p.workspacePackagesAround(directory) })
-	return packages, err
+// PackagesAround returns a lookup of the ordered [name, directory] pairs of the monorepo around a folder, as
+// workspacePackagesAround of workspaces.ts maps them. It reads each monorepo's packages once, and is not safe for
+// concurrent use.
+func PackagesAround(directories *planfiles.Directories) func(directory string) ([][2]string, error) {
+	p := newPlanner("", Options{Directories: directories})
+	return func(directory string) ([][2]string, error) {
+		var packages [][2]string
+		err := run(func() { packages = p.workspacePackagesAround(directory) })
+		return packages, err
+	}
 }
 
 func (p *planner) isConfiglessDirectory(project string) bool {

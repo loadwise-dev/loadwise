@@ -67,35 +67,6 @@ func isSourceInput(file string) bool {
 	return analyzableSource.MatchString(file) && !declarationFile.MatchString(file)
 }
 
-// terminalSafe is lib/shared/system/terminal-safe.ts: control characters other than a newline, a tab and a
-// line-ending carriage return, and bidi controls, become U+FFFD.
-func terminalSafe(text string) string {
-	runes := []rune(text)
-	var builder strings.Builder
-	for index, character := range runes {
-		switch {
-		case character == '\r':
-			if index+1 == len(runes) || runes[index+1] == '\n' {
-				builder.WriteRune(character)
-			} else {
-				builder.WriteRune('\uFFFD')
-			}
-		case character == '\n' || character == '\t':
-			builder.WriteRune(character)
-		case character < 0x20 || (character >= 0x7f && character <= 0x9f) || isBidiControl(character):
-			builder.WriteRune('\uFFFD')
-		default:
-			builder.WriteRune(character)
-		}
-	}
-	return builder.String()
-}
-
-func isBidiControl(character rune) bool {
-	return character == 0x061C || character == 0x200E || character == 0x200F ||
-		(character >= 0x202A && character <= 0x202E) || (character >= 0x2066 && character <= 0x2069)
-}
-
 // escapeLineBreaks is the replacement config-root-files.ts makes so a note stays on one line.
 func escapeLineBreaks(text string) string {
 	return lineBreaks.ReplaceAllStringFunc(text, func(lineBreak string) string {

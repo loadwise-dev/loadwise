@@ -240,6 +240,9 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 		checked[run.standaloneKey(skipped.File)] = true
 	}
 	filesIn := run.sweepFiles
+	// A carrier that is its own program's file system, so that every file shares one cache of project roots.
+	paths := run.newCarrier()
+	paths.program.FS = paths
 	var files []string
 	for _, root := range run.standaloneRoots.Values() {
 		for _, relative := range filesIn(root) {
@@ -253,7 +256,7 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 			}
 			checked[key] = true
 			if (run.onlyFiles != nil && !run.onlyFiles(absolute)) ||
-				sharedmisc.IsGeneratedPath(requestnode.RelativeToProject(run.carrier, absolute, false)) {
+				sharedmisc.IsGeneratedPath(requestnode.RelativeToProject(paths, absolute, false)) {
 				coverage.Excluded++
 				continue
 			}

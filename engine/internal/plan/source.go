@@ -25,6 +25,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
@@ -74,6 +75,8 @@ type sourceRun struct {
 	packages       map[string][][2]string
 	stats          *statCache
 	packageOf      func(string) string
+	// packagesAround finds the monorepo of a folder discovery did not plan a program for.
+	packagesAround func(directory string) ([][2]string, error)
 
 	configs                  map[string]bool
 	notedBases               map[string]bool
@@ -450,9 +453,13 @@ func (run *sourceRun) standaloneOptions() *tsconfig.Object {
 	return options
 }
 
+// nativeRealpath identifies a config reached through a link or a Windows junction, which filepath.EvalSymlinks
+// leaves in place.
+var nativeRealpath = nativepath.Realpath
+
 func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	filename := entry.Config
-	canonical, err := filepath.EvalSymlinks(filename)
+	canonical, err := nativeRealpath(filename)
 	if err != nil {
 		throw(err.Error())
 	}
@@ -655,7 +662,7 @@ func (run *sourceRun) existingRootFiles(config string, fileNames []string) []str
 		}
 		run.notedRootFiles[file] = true
 		note := "Note: " + file + `, listed in the "files" of ` + resolveNative(config) + ", does not exist; checked the project without it."
-		run.note(terminalSafe(escapeLineBreaks(note)))
+		run.note(system.TerminalSafe(escapeLineBreaks(note)))
 	}
 	return existing
 }
