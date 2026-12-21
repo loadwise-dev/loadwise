@@ -66,18 +66,18 @@ func circleRunCommands(root *yamlkit.Map) []*yamlkit.Scalar {
 	return commands
 }
 
-func reportCirclePipelineValues(command *yamlkit.Scalar, text string, report secmisc.Report) {
+func reportCirclePipelineValues(command *yamlkit.Scalar, text *secmisc.UnitText, report secmisc.Report) {
 	if !command.HasRange {
 		return
 	}
 	start, end := command.Range[0], command.Range[1]
-	source := jskit.Slice(text, start, end)
+	source := text.Slice(start, end)
 	for _, m := range circlePipelineValue.All(source) {
 		full, _ := m.Group(0)
 		expr, _ := m.Group(1)
 		report(
 			"circleci-script-injection",
-			start+jskit.Length(source[:m.Index]),
+			text.UnitOffset(start, m.Index),
 			fmt.Sprintf("`%s` pastes %s, text the commit or branch author controls, into the command before it runs, so the author can inject commands. Set it under `environment:` and read the variable instead.", full, expr),
 		)
 	}
@@ -89,14 +89,15 @@ func reportCircleOrbs(node any, report secmisc.Report) {
 		if orb == nil || !orb.HasRange {
 			continue
 		}
-		trimmed := strings.TrimSpace(orb.Value.(string))
-		parts := strings.SplitN(trimmed, "@", 2)
+		trimmed := jskit.Trim(orb.Value.(string))
+		// `const [name, version = ''] = ...split('@')`: the version ends at a second `@`.
+		parts := strings.Split(trimmed, "@")
 		name := parts[0]
 		version := ""
 		if len(parts) > 1 {
 			version = parts[1]
 		}
-		namespace := strings.ToLower(strings.Split(name, "/")[0])
+		namespace := jskit.ToLowerCase(strings.Split(name, "/")[0])
 		if namespace == circleFirstPartyNS || (version != "volatile" && !strings.HasPrefix(version, "dev:")) {
 			continue
 		}
@@ -136,12 +137,13 @@ func CheckCircleci(file string, text string) []model.FileFinding {
 	if parsed == nil {
 		return nil
 	}
+	source := secmisc.NewUnitText(text)
 	for _, root := range parsed.Roots {
 		commands := circleRunCommands(root)
 		for _, command := range commands {
-			reportCirclePipelineValues(command, text, parsed.Report)
+			reportCirclePipelineValues(command, source, parsed.Report)
 		}
-		secmisc.ReportShellInjections(commands, text, circleUntrustedVar, "circleci-script-injection", parsed.Report)
+		secmisc.ReportShellInjectionsIn(commands, source, circleUntrustedVar, "circleci-script-injection", parsed.Report)
 		reportCircleOrbs(root.Get("orbs", true), parsed.Report)
 		reportCircleImages(root, parsed.Report)
 	}

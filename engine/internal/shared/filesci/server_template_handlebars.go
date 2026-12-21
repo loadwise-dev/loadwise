@@ -10,7 +10,6 @@ import (
 
 // Handlebars raw output for template-raw-html-binding: `{{{value}}}` and `{{& value}}`.
 
-var rawBlockMarker = jsre.MustCompile(`\{\{\{\{(?:\/([^{}\s]+)\}\}\}\}|(?!\/))`, "g")
 var simpleRawBlockName = jsre.MustCompile(`^\s*([\w$-]+)(?=\s|$)`, "")
 var leadingTilde = jsre.MustCompile(`^~`, "")
 var trailingTilde = jsre.MustCompile(`~$`, "")
@@ -73,6 +72,33 @@ func endAfter(text string, closer string, from int) int {
 	return close + len(closer)
 }
 
+// rawBlockMarker is a `{{{{name}}}}` opener, or a `{{{{/name}}}}` closer with its name.
+type rawBlockMarker struct {
+	end     int
+	name    string
+	closing bool
+}
+
+// nextRawBlockMarker is the first match of `/\{\{\{\{(?:\/([^{}\s]+)\}\}\}\}|(?!\/))/g` at or after `from`, or nil. A block
+// usually ends at its first closer, so the markers are read one at a time: collecting every marker up to the end of the
+// file for each block is quadratic.
+func nextRawBlockMarker(text string, from int) *rawBlockMarker {
+	for start := indexFrom(text, "{{{{", from); start >= 0; start = indexFrom(text, "{{{{", start+1) {
+		nameStart := start + 4
+		if !strings.HasPrefix(text[nameStart:], "/") {
+			return &rawBlockMarker{end: nameStart}
+		}
+		nameStart++
+		length := strings.IndexFunc(text[nameStart:], func(character rune) bool {
+			return character == '{' || character == '}' || jskit.IsWhitespace(character)
+		})
+		if length > 0 && strings.HasPrefix(text[nameStart+length:], "}}}}") {
+			return &rawBlockMarker{end: nameStart + length + 4, name: text[nameStart : nameStart+length], closing: true}
+		}
+	}
+	return nil
+}
+
 // The end of a `{{{{name}}}}` raw block, whose content Handlebars copies verbatim up to `{{{{/name}}}}`.
 func rawBlockTagEnd(text string, open int) int {
 	header := unquotedIndexOf(text, "}}}}", open+4, defaultQuotes)
@@ -85,20 +111,18 @@ func rawBlockTagEnd(text string, open int) int {
 		name, hasName = match.Group(1)
 	}
 	depth := 1
-	tail := header + 4
-	for _, marker := range rawBlockMarker.All(text[tail:]) {
-		markerName, closing := marker.Group(1)
-		if !closing {
+	for marker := nextRawBlockMarker(text, header+4); marker != nil; marker = nextRawBlockMarker(text, marker.end) {
+		if !marker.closing {
 			depth++
-		} else {
-			depth--
-			if depth == 0 {
-				// Handlebars checks the outer name and treats inner raw delimiters as literal content.
-				if !hasName || name == markerName {
-					return tail + marker.Index + len(marker.Groups[0])
-				}
-				return -1
+			continue
+		}
+		depth--
+		if depth == 0 {
+			// Handlebars checks the outer name and treats inner raw delimiters as literal content.
+			if !hasName || name == marker.name {
+				return marker.end
 			}
+			return -1
 		}
 	}
 	return -1

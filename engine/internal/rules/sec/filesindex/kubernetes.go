@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
 )
 
@@ -79,12 +80,12 @@ func kubernetesMapValue(node any, key string) any {
 
 // hasUnrenderedHelmMap reports a map token that starts a Helm action. Bare Helm actions can parse as nested flow
 // maps, so the check is restricted to YAML map tokens: comments and quoted text elsewhere do not mask coverage.
-func hasUnrenderedHelmMap(document *yamlkit.Document, text string) bool {
+func hasUnrenderedHelmMap(document *yamlkit.Document, source *secmisc.UnitText) bool {
 	found := false
 	yamlkit.VisitWith(document, yamlkit.Visitor{Map: func(_ yamlkit.VisitKey, item yamlkit.Item, _ []yamlkit.Item) yamlkit.VisitResult {
 		base := item.(*yamlkit.Map).Base()
-		if base.HasRange && strings.HasPrefix(jskit.SliceFrom(text, base.Range[0]), "{{") &&
-			helmMarker.Test(jskit.Slice(text, base.Range[0], base.Range[1])) {
+		if base.HasRange && source.Slice(base.Range[0], base.Range[0]+2) == "{{" &&
+			helmMarker.Test(source.Slice(base.Range[0], base.Range[1])) {
 			found = true
 			return yamlkit.VisitResult{Action: yamlkit.VisitBreak}
 		}
@@ -126,6 +127,7 @@ func CheckKubernetes(text string) KubernetesResult {
 	options.PrettyErrors = false
 	// Operate only on the parse tree. Alias expansion and construction of tagged objects are unnecessary.
 	documents := yamlkit.ParseAllDocuments(text, options).Documents
+	source := secmisc.NewUnitText(text)
 	mayContainTemplate := strings.Contains(text, "{{")
 	findings := []model.FileFinding{}
 	needsRendering := false
@@ -182,16 +184,16 @@ func CheckKubernetes(text string) KubernetesResult {
 		inspectPod(kubernetesAt(node, definition.path), kindText)
 	}
 	for index, document := range documents {
-		templated := mayContainTemplate && hasUnrenderedHelmMap(document, text)
+		templated := mayContainTemplate && hasUnrenderedHelmMap(document, source)
 		// A parse error can end the document range early, so read its source up to the next document.
-		start, end := 0, jskit.Length(text)
+		start, end := 0, source.Length()
 		if document.HasRange {
 			start = document.Range[0]
 		}
 		if index+1 < len(documents) && documents[index+1].HasRange {
 			end = documents[index+1].Range[0]
 		}
-		if (templated || len(document.Errors) > 0) && namesWorkload(document, jskit.Slice(text, start, end)) {
+		if (templated || len(document.Errors) > 0) && namesWorkload(document, source.Slice(start, end)) {
 			needsRendering = needsRendering || templated
 			hasInvalidDocument = hasInvalidDocument || !templated
 		}

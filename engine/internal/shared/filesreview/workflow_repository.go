@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
@@ -49,14 +50,13 @@ var scpLikeRemote = jsre.MustCompile(`^(?:[^@/:]+@)?([^/:]+):\/*([^/\s]+)\/`, ""
 
 const githubHost = "github.com"
 
-// readText is fs.readFileSync(file, 'utf8') in a try: nil is `undefined`. The decoder is the standard library's, so a
-// file with invalid UTF-8 gets one U+FFFD per run of bad bytes where Node gives one per maximal subpart.
+// readText is fs.readFileSync(file, 'utf8') in a try: nil is `undefined`.
 func readText(fileSystem vfs.FS, file string) *string {
 	bytes, ok := rule.ReadFileBytes(fileSystem, file)
 	if !ok {
 		return nil
 	}
-	text := strings.ToValidUTF8(string(bytes), "\uFFFD")
+	text := system.DecodeUTF8(bytes)
 	return &text
 }
 

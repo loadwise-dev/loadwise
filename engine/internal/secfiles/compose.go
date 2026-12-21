@@ -1,6 +1,7 @@
 package secfiles
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -249,9 +250,32 @@ func entryOf(line string) (composeEntry, bool) {
 	return composeEntry{key, value}, true
 }
 
+// serviceRegion is the lines around an environment header that belong to its service, up to the line `end`.
+type serviceRegion struct {
+	end       int
+	datastore bool
+}
+
+// serviceImages answers runsDatastoreImage. Headers of one indent in one service share its region, so the service's
+// lines are read once instead of once per header.
+type serviceImages struct {
+	lines []string
+	// byIndent is the last region read for each header indent; the headers come in line order.
+	byIndent map[int]serviceRegion
+}
+
 // runsDatastoreImage is true when the service that owns the environment block at headerIndex runs a stock datastore
 // image.
-func runsDatastoreImage(lines []string, headerIndex int, headerIndent int) bool {
+func (services *serviceImages) runsDatastoreImage(headerIndex int, headerIndent int) bool {
+	region, known := services.byIndent[headerIndent]
+	if !known || headerIndex >= region.end {
+		region = readServiceRegion(services.lines, headerIndex, headerIndent)
+		services.byIndent[headerIndent] = region
+	}
+	return region.datastore
+}
+
+func readServiceRegion(lines []string, headerIndex int, headerIndent int) serviceRegion {
 	// A comment line, even at column 0, does not end the service.
 	isServiceBoundary := func(line string) bool {
 		return jskit.Trim(line) != "" && !strings.HasPrefix(jskit.TrimStart(line), "#") && indentOf(line) < headerIndent
@@ -259,17 +283,14 @@ func runsDatastoreImage(lines []string, headerIndex int, headerIndent int) bool 
 	isSiblingImage := func(line string) bool {
 		return indentOf(line) == headerIndent && datastoreImage.Test(line)
 	}
-	for index := headerIndex - 1; index >= 0 && !isServiceBoundary(lines[index]); index-- {
-		if isSiblingImage(lines[index]) {
-			return true
-		}
+	first, end := headerIndex, headerIndex+1
+	for first > 0 && !isServiceBoundary(lines[first-1]) {
+		first--
 	}
-	for index := headerIndex + 1; index < len(lines) && !isServiceBoundary(lines[index]); index++ {
-		if isSiblingImage(lines[index]) {
-			return true
-		}
+	for end < len(lines) && !isServiceBoundary(lines[end]) {
+		end++
 	}
-	return false
+	return serviceRegion{end: end, datastore: slices.ContainsFunc(lines[first:end], isSiblingImage)}
 }
 
 func contextualReasonFor(value string, datastoreService bool, file string) string {
@@ -300,6 +321,7 @@ func CheckCompose(text string, file string) []*rule.Finding {
 	}
 
 	lines := lineBreak.Split(text)
+	services := &serviceImages{lines: lines, byIndent: map[int]serviceRegion{}}
 	environmentIndent := -1
 	datastoreService := false
 	multilineIndent := -1
@@ -330,7 +352,7 @@ func CheckCompose(text string, file string) []*rule.Finding {
 			}
 			isDatastore := datastoreService
 			if flow {
-				isDatastore = runsDatastoreImage(lines, index, indent)
+				isDatastore = services.runsDatastoreImage(index, indent)
 			}
 			for _, entry := range yamlEntries(lines, index, indent, flow) {
 				checkEntry(entry, isDatastore)
@@ -342,7 +364,7 @@ func CheckCompose(text string, file string) []*rule.Finding {
 		}
 		if header := environmentHeader.Exec(line); header != nil {
 			environmentIndent = tsx.UTF16Len(header.Groups[1])
-			datastoreService = runsDatastoreImage(lines, index, environmentIndent)
+			datastoreService = services.runsDatastoreImage(index, environmentIndent)
 			continue
 		}
 		if environmentIndent < 0 {

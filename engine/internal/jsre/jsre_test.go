@@ -2,6 +2,7 @@ package jsre
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -126,5 +127,84 @@ func TestAnchorsFollowJavaScriptLineTerminators(t *testing.T) {
 	}
 	if got := MustCompile(`$`, "").Replace("x\n", func(*Match) string { return "!" }); got != "x\n!" {
 		t.Errorf("replace at the end of input gave %q", got)
+	}
+}
+
+func TestWordBoundaryKnowsAsciiOnly(t *testing.T) {
+	for _, testCase := range []struct {
+		pattern, flags, text string
+		want                 []int
+	}{
+		{`\bhref\b`, "g", "éhref hrefé href", []int{2, 7, 14}},
+		{`\bhref\b`, "g", "xhref href_ href", []int{12}},
+		{`\bhref\b`, "gi", "ÉHREF", []int{2}},
+		{`\Ba`, "g", "éa aa", []int{5}},
+		{`[\b]é`, "g", "\bé", []int{0}},
+	} {
+		got := []int{}
+		for _, match := range MustCompile(testCase.pattern, testCase.flags).All(testCase.text) {
+			got = append(got, match.Index)
+		}
+		if !slices.Equal(got, testCase.want) {
+			t.Errorf("/%s/%s on %q matches at %v, want %v", testCase.pattern, testCase.flags, testCase.text, got, testCase.want)
+		}
+	}
+	if !MustCompile(`\beval\b`, "").Test("évaluer éeval()") {
+		t.Error("Test does not see the word that follows a non-ASCII letter")
+	}
+}
+
+// An invalid byte is one byte of the text, although the engine reads it as the three-byte U+FFFD.
+func TestOffsetsAfterInvalidBytes(t *testing.T) {
+	text := "\xff\xffab\xffab\xff"
+	pattern := MustCompile(`\W?ab\W?`, "g")
+	matches := pattern.All(text)
+	if len(matches) != 2 || matches[0].Index != 1 || matches[0].End() != 5 || matches[1].Index != 5 || matches[1].End() != 8 {
+		t.Errorf("matches %+v", matches)
+	}
+	if got := pattern.Replace(text, func(*Match) string { return "-" }); got != "\xff--" {
+		t.Errorf("Replace returned %q", got)
+	}
+	if got := MustCompile(`a`, "g").Split(text); !slices.Equal(got, []string{"\xff\xff", "b\xff", "b\xff"}) {
+		t.Errorf("Split returned %q", got)
+	}
+	if match := MustCompile(`b`, "").ExecFrom(text, 4); match == nil || match.Index != 6 || match.End() != 7 {
+		t.Errorf("ExecFrom returned %+v", match)
+	}
+}
+
+// The line break fast path splits as the engine does.
+func TestSplitLinesAgreesWithTheEngine(t *testing.T) {
+	fast, engine := MustCompile(lineBreakSource, ""), MustCompile(`(?:\r?\n)`, "")
+	for _, text := range []string{"", "\n", "\r", "\r\n", "\r\r\n", "a", "a\r", "a\nb", "a\r\nb\n\n\r\nc\r", "\n\r", "é\r\n\xff\n"} {
+		if got, want := fast.Split(text), engine.Split(text); !slices.Equal(got, want) {
+			t.Errorf("%q splits into %q, want %q", text, got, want)
+		}
+	}
+}
+
+// The expected matches are Node's.
+func TestIgnoreCaseKeepsNonAsciiLettersApart(t *testing.T) {
+	for _, testCase := range []struct {
+		pattern, flags, text string
+		want                 []string
+	}{
+		{`\bunique\b`, "gi", "UNIQUE\u0130 unique\u212A \u0130unique", []string{"UNIQUE", "unique", "unique"}},
+		{`[a-z]+`, "gi", "D\u0130L \u212Ak", []string{"D", "L", "k"}},
+		{`key`, "gi", "\u212Aey KEY", []string{"KEY"}},
+		{`key`, "giu", "\u212Aey KEY", []string{"\u212Aey", "KEY"}},
+		{`<a[^>]*>`, "gi", "<A \u0130\u212A>", []string{"<A \u0130\u212A>"}},
+	} {
+		expression := MustCompile(testCase.pattern, testCase.flags)
+		got := []string{}
+		for _, match := range expression.All(testCase.text) {
+			got = append(got, match.Groups[0])
+		}
+		if !slices.Equal(got, testCase.want) {
+			t.Errorf("/%s/%s on %q: want %q, got %q", testCase.pattern, testCase.flags, testCase.text, testCase.want, got)
+		}
+	}
+	if MustCompile(`^[a-z]$`, "i").Test("\u0130") {
+		t.Error("/^[a-z]$/i matched the capital dotted i")
 	}
 }

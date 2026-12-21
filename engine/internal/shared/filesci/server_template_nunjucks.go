@@ -12,11 +12,6 @@ import (
 
 var nunjucksLiteralBlock = jsre.MustCompile(`^-?\s*(raw|verbatim)\s*-?$`, "")
 
-// The end tags of the two literal blocks: `new RegExp(String.raw`\{%-?\s*end${literalBlock}\s*-?%\}`, 'g')`.
-var nunjucksEndTags = map[string]*jsre.Regexp{
-	"raw":      jsre.MustCompile(`\{%-?\s*endraw\s*-?%\}`, "g"),
-	"verbatim": jsre.MustCompile(`\{%-?\s*endverbatim\s*-?%\}`, "g"),
-}
 var safeFilterPattern = jsre.MustCompile(`\|\s*safe\b`, "")
 var leadingDash = jsre.MustCompile(`^-`, "")
 var trailingDash = jsre.MustCompile(`-$`, "")
@@ -27,6 +22,22 @@ func nextNunjucksTagStart(text string, from int) int {
 	for position := indexByteFrom(text, '{', from); position >= 0; position = indexByteFrom(text, '{', position+1) {
 		if position+1 < len(text) && strings.IndexByte("{%#", text[position+1]) >= 0 {
 			return position
+		}
+	}
+	return -1
+}
+
+// literalBlockEnd is where the first `/\{%-?\s*end<literalBlock>\s*-?%\}/g` at or after `from` ends, or -1. It reads forward
+// from `from`: a pattern match would convert the whole text again for each of the file's blocks.
+func literalBlockEnd(text string, literalBlock string, from int) int {
+	for open := indexFrom(text, "{%", from); open >= 0; open = indexFrom(text, "{%", open+1) {
+		rest := jskit.TrimStart(strings.TrimPrefix(text[open+2:], "-"))
+		rest, isEndTag := strings.CutPrefix(rest, "end"+literalBlock)
+		if !isEndTag {
+			continue
+		}
+		if rest, closed := strings.CutPrefix(strings.TrimPrefix(jskit.TrimStart(rest), "-"), "%}"); closed {
+			return len(text) - len(rest)
 		}
 	}
 	return -1
@@ -45,11 +56,7 @@ func nunjucksStatementEnd(text string, bodyStart int) int {
 	if !isLiteralBlock || literalBlock == "" {
 		return close + 2
 	}
-	end := nunjucksEndTags[literalBlock].ExecFrom(text, close+2)
-	if end != nil {
-		return end.Index + len(end.Groups[0])
-	}
-	return -1
+	return literalBlockEnd(text, literalBlock, close+2)
 }
 
 // One forward pass over `{{ }}` output, `{% %}` statements and `{# #}` comments, as Nunjucks' lexer reads

@@ -16,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesreview"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -971,10 +972,10 @@ func spreadCanBeOverridden(attributes []*rawAttribute, spread *rawAttribute, nam
 // elementUrlContext is one element's attributes and the file evidence the URL checks read for it.
 type elementUrlContext struct {
 	element    *template.MarkupElement
-	text       string
 	attributes []*rawAttribute
 	evidence   filesreview.ComponentEvidence
 	starts     []int
+	units      *secmisc.UnitText
 	noteSkip   func(reason string)
 }
 
@@ -1040,9 +1041,9 @@ func spreadUrlFindings(spread *spreadOf, context *elementUrlContext) []model.Fil
 
 // elementUrlFindings are the URL bindings of one element: its written attributes plus the URL properties of a single
 // literal spread.
-func elementUrlFindings(element *template.MarkupElement, text string, evidence filesreview.ComponentEvidence, starts []int, noteSkip func(reason string)) []model.FileFinding {
+func elementUrlFindings(element *template.MarkupElement, text string, evidence filesreview.ComponentEvidence, starts []int, units *secmisc.UnitText, noteSkip func(reason string)) []model.FileFinding {
 	lineStart := starts[element.Line-1]
-	start := lineStart + tsx.ByteOffset(text[lineStart:], element.Column-1)
+	start := units.ByteOffset(units.UnitOffset(0, lineStart) + element.Column - 1)
 	attributes, unclosedBrace := openingAttributes(text, start)
 	if unclosedBrace {
 		if evidence.IsSvelte && noteSkip != nil {
@@ -1050,7 +1051,7 @@ func elementUrlFindings(element *template.MarkupElement, text string, evidence f
 		}
 		return []model.FileFinding{}
 	}
-	context := &elementUrlContext{element: element, text: text, attributes: attributes, evidence: evidence, starts: starts, noteSkip: noteSkip}
+	context := &elementUrlContext{element: element, attributes: attributes, evidence: evidence, starts: starts, units: units, noteSkip: noteSkip}
 	spread := literalSpread(attributes, evidence.IsSvelte)
 	if spread == nil {
 		return directUrlFindings(context)
@@ -1080,7 +1081,7 @@ func (context *elementUrlContext) finding(attribute *rawAttribute, name string, 
 	}
 	lineIndex := tsx.LineIndex(context.starts, attribute.offset)
 	lineStart := context.starts[lineIndex]
-	column := tsx.UTF16Len(context.text[lineStart:attribute.offset]) + 1
+	column := context.units.UnitOffset(0, attribute.offset) - context.units.UnitOffset(0, lineStart) + 1
 	finding := rule.EmptyFinding().Set("ruleId", templateUrlRule).Set("line", lineIndex+1).Set("column", column).
 		Set("message", origin+" decides the scheme of `"+name+"`, so a `javascript:` URL runs script when the link or form is used (XSS). Allow only http(s) or relative URLs before binding it.")
 	finding.SetIf(resolved == sourceUnknown, "contextualReason", "The value source could not be traced from the template, so it may already be a safe URL.")
@@ -1151,6 +1152,7 @@ func CheckTemplateUrlBindings(fileSystem vfs.FS, file string, text string, noteS
 	}
 	evidence := filesreview.TemplateUrlEvidenceComponentEvidence(file, text, collected)
 	starts := tsx.NewlineStarts(text)
+	units := secmisc.NewUnitText(text)
 	findings = []model.FileFinding{}
 	defer func() {
 		recovered := recover()
@@ -1166,7 +1168,7 @@ func CheckTemplateUrlBindings(fileSystem vfs.FS, file string, text string, noteS
 		}
 	}()
 	for _, element := range urlElements(document.Roots) {
-		findings = append(findings, elementUrlFindings(element, text, evidence, starts, noteSkip)...)
+		findings = append(findings, elementUrlFindings(element, text, evidence, starts, units, noteSkip)...)
 	}
 	return findings
 }

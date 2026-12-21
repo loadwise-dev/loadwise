@@ -234,7 +234,7 @@ func heredocDelimiters(instruction *dockerInstruction) []heredocDelimiter {
 
 type pendingInstruction struct {
 	line int
-	text string
+	text strings.Builder
 }
 
 func logicalInstructions(text string) []*dockerInstruction {
@@ -248,12 +248,13 @@ func logicalInstructions(text string) []*dockerInstruction {
 		if pending == nil {
 			return
 		}
-		if name := instructionWord.Exec(pending.text); name != nil {
+		text := pending.text.String()
+		if name := instructionWord.Exec(text); name != nil {
 			word := name.Groups[0]
 			instruction := &dockerInstruction{
 				line: pending.line,
 				name: jskit.ToUpperCase(word),
-				args: jskit.TrimStart(pending.text[len(word):]),
+				args: jskit.TrimStart(text[len(word):]),
 			}
 			delimiters = heredocDelimiters(instruction)
 			if len(delimiters) > 0 && instruction.name == "RUN" {
@@ -298,10 +299,11 @@ func logicalInstructions(text string) []*dockerInstruction {
 			content = trimmed[:len(trimmed)-1]
 		}
 		if pending != nil {
-			pending.text += " " + content
+			pending.text.WriteByte(' ')
 		} else {
-			pending = &pendingInstruction{line: index + 1, text: content}
+			pending = &pendingInstruction{line: index + 1}
 		}
+		pending.text.WriteString(content)
 		if !continued {
 			finishPending()
 		}
@@ -346,26 +348,31 @@ func parseStages(instructions []*dockerInstruction) []*dockerStage {
 	return stages
 }
 
-func hasAlias(stage *dockerStage, name string) bool {
-	return stage.alias != nil && *stage.alias == name
-}
-
-func isStageName(image string, stages []*dockerStage) bool {
-	lowered := jskit.ToLowerCase(image)
+// stagesByAlias is the first stage of each alias, which `stages.find((stage) => stage.alias === name)` returns. A file
+// can hold thousands of stages, and each one looks up its base.
+func stagesByAlias(stages []*dockerStage) map[string]*dockerStage {
+	byAlias := map[string]*dockerStage{}
 	for _, stage := range stages {
-		if hasAlias(stage, lowered) {
-			return true
+		if stage.alias == nil {
+			continue
+		}
+		if _, known := byAlias[*stage.alias]; !known {
+			byAlias[*stage.alias] = stage
 		}
 	}
-	return false
+	return byAlias
 }
 
-func unpinnedFinding(stage *dockerStage, earlierStages []*dockerStage) *rule.Finding {
+func stageBase(stage *dockerStage, byAlias map[string]*dockerStage) *dockerStage {
+	return byAlias[jskit.ToLowerCase(stage.image)]
+}
+
+func unpinnedFinding(stage *dockerStage, buildsOnEarlierStage bool) *rule.Finding {
 	image := stage.image
 	if image == "" || image == "scratch" || strings.Contains(image, "$") || strings.Contains(image, "@") {
 		return nil
 	}
-	if isStageName(image, earlierStages) {
+	if buildsOnEarlierStage {
 		return nil
 	}
 	tag := ""
@@ -383,18 +390,8 @@ func unpinnedFinding(stage *dockerStage, earlierStages []*dockerStage) *rule.Fin
 		Set("message", `Base image "`+image+`" `+problem+". Pin a version tag, or a digest for reproducible builds.")
 }
 
-func stageBase(stage *dockerStage, stages []*dockerStage) *dockerStage {
-	lowered := jskit.ToLowerCase(stage.image)
-	for _, candidate := range stages {
-		if hasAlias(candidate, lowered) {
-			return candidate
-		}
-	}
-	return nil
-}
-
 // effectiveUser: the last USER wins; a stage without one inherits from its base stage.
-func effectiveUser(stage *dockerStage, stages []*dockerStage, visited map[*dockerStage]bool) *dockerInstruction {
+func effectiveUser(stage *dockerStage, byAlias map[string]*dockerStage, visited map[*dockerStage]bool) *dockerInstruction {
 	var users []*dockerInstruction
 	for _, instruction := range stage.instructions {
 		if instruction.name == "USER" {
@@ -404,22 +401,22 @@ func effectiveUser(stage *dockerStage, stages []*dockerStage, visited map[*docke
 	if len(users) > 0 {
 		return users[len(users)-1]
 	}
-	base := stageBase(stage, stages)
+	base := stageBase(stage, byAlias)
 	if base == nil || visited[base] {
 		return nil
 	}
 	visited[stage] = true
-	return effectiveUser(base, stages, visited)
+	return effectiveUser(base, byAlias, visited)
 }
 
 // registryImage is the registry image a stage ultimately builds on, following FROM <earlier stage> links.
-func registryImage(stage *dockerStage, stages []*dockerStage, visited map[*dockerStage]bool) string {
-	base := stageBase(stage, stages)
+func registryImage(stage *dockerStage, byAlias map[string]*dockerStage, visited map[*dockerStage]bool) string {
+	base := stageBase(stage, byAlias)
 	if base == nil || visited[base] {
 		return stage.image
 	}
 	visited[stage] = true
-	return registryImage(base, stages, visited)
+	return registryImage(base, byAlias, visited)
 }
 
 func userName(user *dockerInstruction) string {
@@ -427,7 +424,7 @@ func userName(user *dockerInstruction) string {
 }
 
 // dynamicBaseRunsAsNonRoot: every stage the dynamic name can select ends as a non-root user.
-func dynamicBaseRunsAsNonRoot(final *dockerStage, stages []*dockerStage, instructions []*dockerInstruction) bool {
+func dynamicBaseRunsAsNonRoot(final *dockerStage, stages []*dockerStage, byAlias map[string]*dockerStage, instructions []*dockerInstruction) bool {
 	argumentInstructions := make([]filesci.ArgumentInstruction, 0, len(instructions))
 	for _, instruction := range instructions {
 		argumentInstructions = append(argumentInstructions, filesci.ArgumentInstruction{Line: instruction.line, Name: instruction.name, Args: instruction.args})
@@ -438,7 +435,7 @@ func dynamicBaseRunsAsNonRoot(final *dockerStage, stages []*dockerStage, instruc
 		return false
 	}
 	for _, candidate := range candidates {
-		user := effectiveUser(candidate, stages, map[*dockerStage]bool{})
+		user := effectiveUser(candidate, byAlias, map[*dockerStage]bool{})
 		if user == nil {
 			return false
 		}
@@ -461,15 +458,15 @@ func inheritedRootReason(image string) string {
 	return ""
 }
 
-func rootFinding(stages []*dockerStage, instructions []*dockerInstruction) *rule.Finding {
+func rootFinding(stages []*dockerStage, byAlias map[string]*dockerStage, instructions []*dockerInstruction) *rule.Finding {
 	final := stages[len(stages)-1]
-	user := effectiveUser(final, stages, map[*dockerStage]bool{})
+	user := effectiveUser(final, byAlias, map[*dockerStage]bool{})
 	if user == nil {
-		image := registryImage(final, stages, map[*dockerStage]bool{})
+		image := registryImage(final, byAlias, map[*dockerStage]bool{})
 		if image == "scratch" || nonRootImage.Test(image) {
 			return nil
 		}
-		if dynamicBaseRunsAsNonRoot(final, stages, instructions) {
+		if dynamicBaseRunsAsNonRoot(final, stages, byAlias, instructions) {
 			return nil
 		}
 		contextualReason := inheritedRootReason(image)
@@ -656,31 +653,42 @@ func unquoted(word string) string {
 	return body
 }
 
+// isShellScriptCommand: the command so far is `sh -c`, whose next quoted word is a script. A UTF-16 unit takes up to
+// three bytes, so a longer head cannot be within the limit and needs no copy.
+func isShellScriptCommand(command []byte) bool {
+	const maximumUnitBytes = 3
+	if len(command) > commandHeadLimit*maximumUnitBytes {
+		return false
+	}
+	head := string(command)
+	return tsx.UTF16Len(head) <= commandHeadLimit && shellScriptCommand.Test(head)
+}
+
 // simpleCommands are the simple commands of a shell line, split at unquoted `;`, `&`, `|`, `(`, `)` and newlines.
 // Quoted text becomes the placeholder word `_`, so `echo "cd app && npm install"` stays one echo, except the script of
 // `sh -c "..."`, which that shell runs and is split the same way.
 func simpleCommands(line string, nested bool) []string {
 	commands := []string{}
-	current := ""
+	current := []byte{}
 	for _, match := range shellPiece.All(line) {
 		piece := match.Groups[0]
 		// `2>&1` and `&> file` are redirections, not a background `&`.
 		inRedirection := piece == "&" &&
-			((current != "" && (current[len(current)-1] == '<' || current[len(current)-1] == '>')) ||
+			((len(current) > 0 && (current[len(current)-1] == '<' || current[len(current)-1] == '>')) ||
 				(match.Index+1 < len(line) && line[match.Index+1] == '>'))
 		if commandSeparator.Test(piece) && !inRedirection {
-			commands = append(commands, current)
-			current = ""
+			commands = append(commands, string(current))
+			current = current[:0]
 		} else if !quotedStart.Test(piece) {
-			current += piece
-		} else if !nested && tsx.UTF16Len(current) <= commandHeadLimit && shellScriptCommand.Test(current) {
+			current = append(current, piece...)
+		} else if !nested && isShellScriptCommand(current) {
 			commands = append(commands, simpleCommands(unquoted(piece), true)...)
-			current = ""
+			current = current[:0]
 		} else {
-			current += "_"
+			current = append(current, '_')
 		}
 	}
-	return append(commands, current)
+	return append(commands, string(current))
 }
 
 const (
@@ -733,6 +741,11 @@ type runLine struct {
 	command string
 }
 
+type pendingRunLine struct {
+	line    int
+	command strings.Builder
+}
+
 // runCommands are the shell commands a RUN executes, each with the line it is on.
 func runCommands(instruction *dockerInstruction) []runLine {
 	command := runCommand(instruction.args)
@@ -741,7 +754,7 @@ func runCommands(instruction *dockerInstruction) []runLine {
 	}
 	// A body line ending in a backslash continues on the next one, as in the shell.
 	commands := []runLine{}
-	var pending *runLine
+	var pending *pendingRunLine
 	for _, body := range instruction.heredocLines {
 		continued := strings.HasSuffix(body.text, "\\")
 		part := body.text
@@ -749,18 +762,19 @@ func runCommands(instruction *dockerInstruction) []runLine {
 			part = body.text[:len(body.text)-1]
 		}
 		if pending != nil {
-			pending = &runLine{line: pending.line, command: pending.command + " " + part}
+			pending.command.WriteByte(' ')
 		} else {
-			pending = &runLine{line: body.line, command: part}
+			pending = &pendingRunLine{line: body.line}
 		}
+		pending.command.WriteString(part)
 		if continued {
 			continue
 		}
-		commands = append(commands, runLine{line: pending.line, command: withoutShellComment(pending.command)})
+		commands = append(commands, runLine{line: pending.line, command: withoutShellComment(pending.command.String())})
 		pending = nil
 	}
 	if pending != nil {
-		commands = append(commands, runLine{line: pending.line, command: withoutShellComment(pending.command)})
+		commands = append(commands, runLine{line: pending.line, command: withoutShellComment(pending.command.String())})
 	}
 	return commands
 }
@@ -896,9 +910,14 @@ func CheckDockerfile(fileSystem vfs.FS, file string, text string, lockfileBeside
 	if len(stages) == 0 {
 		return []model.FileFinding{}
 	}
-	findings := []*rule.Finding{rootFinding(stages, instructions)}
-	for index, stage := range stages {
-		findings = append(findings, unpinnedFinding(stage, stages[:index]))
+	byAlias := stagesByAlias(stages)
+	findings := []*rule.Finding{rootFinding(stages, byAlias, instructions)}
+	earlierAliases := map[string]bool{}
+	for _, stage := range stages {
+		findings = append(findings, unpinnedFinding(stage, earlierAliases[jskit.ToLowerCase(stage.image)]))
+		if stage.alias != nil {
+			earlierAliases[*stage.alias] = true
+		}
 	}
 	stagesWithLockfile := map[string]bool{}
 	for _, stage := range stages {

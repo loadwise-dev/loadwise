@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/syntax"
 )
 
 // Regexp is a compiled JavaScript regular expression. It is safe for concurrent use.
@@ -26,6 +27,12 @@ type Regexp struct {
 	source string
 	inner  *regexp2.Regexp
 	global bool
+	// ignoreCase and unicode are the i and u flags. See engineInput.
+	ignoreCase bool
+	unicode    bool
+	// asciiBoundaries is the pattern with `\b` and `\B` spelled out for JavaScript's ASCII word characters; nil when it
+	// has neither. See engineFor.
+	asciiBoundaries func() *regexp2.Regexp
 	// filter is nil when the pattern guarantees no literal.
 	filter *prefilter
 }
@@ -93,16 +100,81 @@ func compile(pattern string, flags string) (*Regexp, error) {
 	if dotAll {
 		options |= regexp2.Singleline
 	}
-	inner, err := regexp2.Compile(withJavaScriptLines(pattern, dotAll, multiline), options)
+	inner, err := regexp2.Compile(withJavaScriptLines(pattern, dotAll, multiline, false), options)
 	if err != nil {
 		return nil, err
 	}
-	return &Regexp{
-		source: pattern,
-		inner:  inner,
-		global: strings.Contains(flags, "g"),
-		filter: newPrefilter(pattern, flags),
-	}, nil
+	compiled := &Regexp{
+		source:     pattern,
+		inner:      inner,
+		global:     strings.Contains(flags, "g"),
+		ignoreCase: strings.Contains(flags, "i"),
+		unicode:    strings.Contains(flags, "u"),
+		filter:     newPrefilter(pattern, flags),
+	}
+	if strings.Contains(pattern, `\b`) || strings.Contains(pattern, `\B`) {
+		compiled.asciiBoundaries = sync.OnceValue(func() *regexp2.Regexp {
+			return regexp2.MustCompile(withJavaScriptLines(pattern, dotAll, multiline, true), options)
+		})
+	}
+	return compiled, nil
+}
+
+// engineFor picks the engine for a text. The regexp2 `\b` counts every Unicode letter, mark and digit as a word
+// character, where JavaScript counts ASCII ones only: `\bhref` matches in `éhref`. The two agree on a text without such
+// a character, which is nearly every text, so only the others pay for the slower spelled-out pattern.
+func (r *Regexp) engineFor(text string) *regexp2.Regexp {
+	if r.asciiBoundaries != nil && hasNonASCIIWordCharacter(text) {
+		return r.asciiBoundaries()
+	}
+	return r.inner
+}
+
+func hasNonASCIIWordCharacter(text string) bool {
+	for index := 0; index < len(text); {
+		if text[index] < utf8.RuneSelf {
+			index++
+			continue
+		}
+		character, size := utf8.DecodeRuneInString(text[index:])
+		if syntax.IsWordChar(character) {
+			return true
+		}
+		index += size
+	}
+	return false
+}
+
+// The two characters outside ASCII that the regexp2 engine lowercases to an ASCII letter (i and k).
+const (
+	dottedCapitalI = '\u0130'
+	kelvinSign     = '\u212A'
+)
+
+// Letters next to the two above that fold to no ASCII letter.
+const (
+	dotlessSmallI = '\u0131'
+	alefSymbol    = '\u2135'
+)
+
+// engineInput is the text as the engine reads it. Under the i flag JavaScript never folds a character outside ASCII
+// onto an ASCII one (with the u flag, only the Kelvin sign), so `/[a-z]/i` does not match the Turkish capital dotted i.
+// Characters are replaced one for one, so offsets hold; captures are read from the characters themselves.
+func (r *Regexp) engineInput(text string, characters []rune) []rune {
+	hasDottedI := r.ignoreCase && strings.ContainsRune(text, dottedCapitalI)
+	hasKelvin := r.ignoreCase && !r.unicode && strings.ContainsRune(text, kelvinSign)
+	if !hasDottedI && !hasKelvin {
+		return characters
+	}
+	input := slices.Clone(characters)
+	for index, character := range input {
+		if character == dottedCapitalI {
+			input[index] = dotlessSmallI
+		} else if character == kelvinSign && hasKelvin {
+			input[index] = alefSymbol
+		}
+	}
+	return input
 }
 
 // javaScriptDot is what `.` matches in JavaScript without the s flag: anything but the four line terminators. The
@@ -117,15 +189,27 @@ const (
 	javaScriptLineEnd   = `(?=[\n\r\u2028\u2029]|(?![\s\S]))`
 )
 
+// asciiWordBoundary and asciiNoWordBoundary are `\b` and `\B` with ASCII word characters.
+const (
+	asciiWordBoundary   = `(?:(?<=[A-Za-z0-9_])(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]))`
+	asciiNoWordBoundary = `(?:(?<=[A-Za-z0-9_])(?=[A-Za-z0-9_])|(?<![A-Za-z0-9_])(?![A-Za-z0-9_]))`
+)
+
 // withJavaScriptLines replaces what depends on JavaScript's line terminators and is neither escaped nor inside a
 // character class: every `.` that stands for "any character" (without the s flag) and every `^` and `$` (with the
-// m flag).
-func withJavaScriptLines(pattern string, dotAll bool, multiline bool) string {
+// m flag). With asciiBoundaries it also spells out `\b` and `\B`.
+func withJavaScriptLines(pattern string, dotAll bool, multiline bool, asciiBoundaries bool) string {
 	var translated strings.Builder
 	inClass := false
 	for index := 0; index < len(pattern); index++ {
 		character := pattern[index]
 		switch {
+		case asciiBoundaries && !inClass && strings.HasPrefix(pattern[index:], `\b`):
+			translated.WriteString(asciiWordBoundary)
+			index++
+		case asciiBoundaries && !inClass && strings.HasPrefix(pattern[index:], `\B`):
+			translated.WriteString(asciiNoWordBoundary)
+			index++
 		case character == '\\' && index+1 < len(pattern):
 			translated.WriteByte(character)
 			index++
@@ -158,6 +242,7 @@ type Match struct {
 	Groups  []string
 	Matched []bool
 	named   map[string]int
+	end     int
 }
 
 // Group returns a capture group by number, with false when it did not take part in the match (undefined).
@@ -179,7 +264,7 @@ func (m *Match) Named(name string) (string, bool) {
 
 // End is the byte offset just past the match.
 func (m *Match) End() int {
-	return m.Index + len(m.Groups[0])
+	return m.end
 }
 
 // A boolean match never returns a capture that could outlive the call. Reuse its
@@ -200,7 +285,7 @@ func (r *Regexp) Test(text string) bool {
 
 func (r *Regexp) testWithoutFilter(text string) bool {
 	if len(text) > maxPooledTextBytes {
-		matched, _ := r.inner.MatchString(text)
+		matched, _ := r.engineFor(text).MatchRunes(r.engineInput(text, []rune(text)))
 		return matched
 	}
 	buffer := matchBuffers.Get().(*[]rune)
@@ -211,7 +296,7 @@ func (r *Regexp) testWithoutFilter(text string) bool {
 	for _, character := range text {
 		runes = append(runes, character)
 	}
-	matched, _ := r.inner.MatchRunes(runes)
+	matched, _ := r.engineFor(text).MatchRunes(r.engineInput(text, runes))
 	matchBuffers.Put(buffer)
 	return matched
 }
@@ -221,13 +306,15 @@ func (r *Regexp) Exec(text string) *Match {
 	return r.ExecFrom(text, 0)
 }
 
-// Input is a text decoded once for a caller that matches it from many offsets: ExecFrom decodes the whole text on
-// every call, which is quadratic in such a loop. It is not changed after NewInput.
+// Input is a text decoded once for a caller that matches it from many offsets: ExecFrom decodes and inspects the whole
+// text on every call, which is quadratic in such a loop. It is not changed after NewInput.
 type Input struct {
 	text  string
 	runes []rune
-	// starts holds the byte offset of each rune; nil for ASCII text, where the two counts agree.
+	// starts holds the byte offset of each character; nil for ASCII text, where the two counts agree.
 	starts []int
+	// needsASCIIBoundaries and hasFoldingLetters are what engineFor and engineInput look for in the text.
+	needsASCIIBoundaries, hasFoldingLetters bool
 }
 
 // NewInput prepares text for ExecInput.
@@ -238,17 +325,25 @@ func NewInput(text string) *Input {
 		for offset := range text {
 			input.starts = append(input.starts, offset)
 		}
+		input.needsASCIIBoundaries = hasNonASCIIWordCharacter(text)
+		input.hasFoldingLetters = strings.ContainsRune(text, dottedCapitalI) || strings.ContainsRune(text, kelvinSign)
 	}
 	return input
 }
 
 // ExecInput is ExecFrom over a prepared text. It skips the literal prefilter, which reads the whole text.
 func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
-	from := byteOffset
+	engine, characters, from := r.inner, input.runes, byteOffset
 	if input.starts != nil {
 		from, _ = slices.BinarySearch(input.starts, byteOffset)
 	}
-	found, _ := r.inner.FindRunesMatchStartingAt(input.runes, from)
+	if input.needsASCIIBoundaries {
+		engine = r.engineFor(input.text)
+	}
+	if input.hasFoldingLetters {
+		characters = r.engineInput(input.text, characters)
+	}
+	found, _ := engine.FindRunesMatchStartingAt(characters, from)
 	if found == nil {
 		return nil
 	}
@@ -259,7 +354,7 @@ func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 			index = input.starts[found.Index]
 		}
 	}
-	return matchOf(index, found)
+	return matchOf(index, input.text, input.runes, found)
 }
 
 // ExecFrom is `pattern.exec(text)` with lastIndex at a byte offset.
@@ -268,32 +363,40 @@ func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
 		return nil
 	}
 	runes := []rune(text)
-	found, _ := r.inner.FindRunesMatchStartingAt(runes, utf8.RuneCountInString(text[:byteOffset]))
+	found, _ := r.engineFor(text).FindRunesMatchStartingAt(r.engineInput(text, runes), utf8.RuneCountInString(text[:byteOffset]))
 	if found == nil {
 		return nil
 	}
-	return matchOf(byteLength(runes[:found.Index]), found)
+	return matchOf(byteLength(text, found.Index), text, runes, found)
 }
 
-func byteLength(runes []rune) int {
+// byteLength is the length of the first `characters` characters of the text. It is read from the text itself: an
+// invalid byte is one character to the engine, which reads it as U+FFFD, and is still one byte long.
+func byteLength(text string, characters int) int {
 	size := 0
-	for _, character := range runes {
-		size += utf8.RuneLen(character)
+	for ; characters > 0; characters-- {
+		if text[size] < utf8.RuneSelf {
+			size++
+			continue
+		}
+		_, width := utf8.DecodeRuneInString(text[size:])
+		size += width
 	}
 	return size
 }
 
-func matchOf(byteOffset int, found *regexp2.Match) *Match {
+func matchOf(byteOffset int, text string, characters []rune, found *regexp2.Match) *Match {
 	groups := found.Groups()
 	match := &Match{
 		Index:   byteOffset,
 		Groups:  make([]string, len(groups)),
 		Matched: make([]bool, len(groups)),
+		end:     byteOffset + byteLength(text[byteOffset:], found.Length),
 	}
 	for number, group := range groups {
 		match.Matched[number] = len(group.Captures) > 0
 		if match.Matched[number] {
-			match.Groups[number] = group.String()
+			match.Groups[number] = string(characters[group.Index : group.Index+group.Length])
 		}
 		// An unnamed group is named by its number.
 		if group.Name != strconv.Itoa(number) {
@@ -318,14 +421,15 @@ func (r *Regexp) All(text string) []*Match {
 func (r *Regexp) allWithoutFilter(text string) []*Match {
 	runes := []rune(text)
 	var matches []*Match
-	found, _ := r.inner.FindRunesMatch(runes)
+	engine := r.engineFor(text)
+	found, _ := engine.FindRunesMatch(r.engineInput(text, runes))
 	// Matches advance in rune order. Recounting the entire prefix for each line makes large splits quadratic.
 	runeOffset, byteOffset := 0, 0
 	for found != nil {
-		byteOffset += byteLength(runes[runeOffset:found.Index])
+		byteOffset += byteLength(text[byteOffset:], found.Index-runeOffset)
 		runeOffset = found.Index
-		matches = append(matches, matchOf(byteOffset, found))
-		found, _ = r.inner.FindNextMatch(found)
+		matches = append(matches, matchOf(byteOffset, text, runes, found))
+		found, _ = engine.FindNextMatch(found)
 	}
 	return matches
 }
@@ -333,9 +437,11 @@ func (r *Regexp) allWithoutFilter(text string) []*Match {
 // Replace is `text.replace(pattern, replacer)`: every match for a g pattern, otherwise the first. The replacer gets
 // the match and returns the replacement text literally (no `$1` expansion; build it from match.Groups).
 func (r *Regexp) Replace(text string, replacer func(match *Match) string) string {
-	matches := r.All(text)
-	if !r.global && len(matches) > 1 {
-		matches = matches[:1]
+	var matches []*Match
+	if r.global {
+		matches = r.All(text)
+	} else if first := r.Exec(text); first != nil {
+		matches = []*Match{first}
 	}
 	var result strings.Builder
 	position := 0
@@ -348,8 +454,24 @@ func (r *Regexp) Replace(text string, replacer func(match *Match) string) string
 	return result.String()
 }
 
+// lineBreakSource is the pattern most callers split whole files with.
+const lineBreakSource = `\r?\n`
+
+// splitLines is `text.split(/\r?\n/)`.
+func splitLines(text string) []string {
+	lines := strings.Split(text, "\n")
+	for index := range lines[:len(lines)-1] {
+		lines[index] = strings.TrimSuffix(lines[index], "\r")
+	}
+	return lines
+}
+
 // Split is `text.split(pattern)` for a pattern without capture groups.
 func (r *Regexp) Split(text string) []string {
+	// The regexp2 engine reads a few megabytes a second, which is too slow for every line of every file.
+	if r.source == lineBreakSource {
+		return splitLines(text)
+	}
 	var parts []string
 	position := 0
 	for _, match := range r.All(text) {

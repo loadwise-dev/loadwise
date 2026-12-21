@@ -40,7 +40,7 @@ func azureTaskScripts(step *yamlkit.Map) []any {
 		return nil
 	}
 	taskVal, _ := taskNode.Value.(string)
-	task := strings.ToLower(strings.TrimSpace(strings.Split(taskVal, "@")[0]))
+	task := jskit.ToLowerCase(jskit.Trim(strings.Split(taskVal, "@")[0]))
 	inputNames, ok := azureScriptTaskInputs[task]
 	inputs := secmisc.MapNode(step.Get("inputs", true))
 	if !ok || inputs == nil {
@@ -52,7 +52,7 @@ func azureTaskScripts(step *yamlkit.Map) []any {
 		if kn := secmisc.StringNode(pair.Key); kn != nil {
 			keyStr, _ = kn.Value.(string)
 		}
-		lowerKey := strings.ToLower(keyStr)
+		lowerKey := jskit.ToLowerCase(keyStr)
 		for _, want := range inputNames {
 			if lowerKey == want {
 				out = append(out, pair.Value)
@@ -82,24 +82,24 @@ func reportAzure(reportAt secmisc.Report, offset int, variable string, form stri
 	)
 }
 
-func reportAzureScript(node any, text string, reportAt secmisc.Report) {
+func reportAzureScript(node any, text *secmisc.UnitText, reportAt secmisc.Report) {
 	script := secmisc.StringNode(node)
 	if script == nil || !script.HasRange {
 		return
 	}
 	start, end := script.Range[0], script.Range[1]
-	source := jskit.Slice(text, start, end)
+	source := text.Slice(start, end)
 	for _, m := range azureUntrustedMacro.All(source) {
 		full, _ := m.Group(0)
 		v, _ := m.Group(1)
-		reportAzure(reportAt, start+jskit.Length(source[:m.Index]), v, full)
+		reportAzure(reportAt, text.UnitOffset(start, m.Index), v, full)
 	}
 	for _, m := range azureExpression.All(source) {
 		full, _ := m.Group(0)
 		inner, _ := m.Group(1)
 		if variable := azureUntrustedTemplateVariable.Exec(inner); variable != nil {
 			v, _ := variable.Group(1)
-			reportAzure(reportAt, start+jskit.Length(source[:m.Index]), v, full)
+			reportAzure(reportAt, text.UnitOffset(start, m.Index), v, full)
 		}
 	}
 }
@@ -113,10 +113,11 @@ func CheckAzurePipelines(file string, text string) []model.FileFinding {
 	if parsed == nil {
 		return nil
 	}
+	source := secmisc.NewUnitText(text)
 	for _, root := range parsed.Roots {
 		for _, step := range secmisc.ListItemMaps(root) {
 			for _, script := range azureScriptsOf(step) {
-				reportAzureScript(script, text, parsed.Report)
+				reportAzureScript(script, source, parsed.Report)
 			}
 		}
 	}

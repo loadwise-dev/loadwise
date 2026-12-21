@@ -2,6 +2,7 @@
 package filesci
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -12,7 +13,6 @@ import (
 var argumentReference = jsre.MustCompile(`\$\{([A-Za-z_]\w*)(?::?[-+][^}]*)?\}|\$([A-Za-z_]\w*)`, "g")
 var keyValuePair = jsre.MustCompile(`(?<![\w.])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)`, "g")
 var quotedDefault = jsre.MustCompile(`^(["'])(.*)\1$`, "")
-var escapedCharacters = jsre.MustCompile(`[.*+?^${}()|[\]\\]`, "g")
 
 // ArgumentInstruction is the ArgumentInstruction interface of the TS file.
 type ArgumentInstruction struct {
@@ -41,12 +41,8 @@ func ArgumentDefaults(instructions []ArgumentInstruction, line int) *jskit.Map[s
 	return defaults
 }
 
-// escapeRegExp: `\$&` puts a backslash before each matched character.
-func escapeRegExp(text string) string {
-	return escapedCharacters.Replace(text, func(match *jsre.Match) string {
-		return `\` + match.Groups[0]
-	})
-}
+// anyText is `.+` with the characters JavaScript's `.` matches.
+const anyText = `[^\n\r\x{2028}\x{2029}]+`
 
 // CandidateBaseStages is candidateBaseStages: arguments with a default are replaced by it; each remaining one matches
 // any text. A name made only of unresolved arguments says nothing about which stage it selects, so it matches none.
@@ -69,25 +65,31 @@ func CandidateBaseStages[Stage any](image string, stages []Stage, defaults *jski
 		if hasDefault {
 			literal.WriteString(resolved)
 		}
-		parts.WriteString(escapeRegExp(before))
+		parts.WriteString(regexp.QuoteMeta(before))
 		if hasDefault {
-			parts.WriteString(escapeRegExp(resolved))
+			parts.WriteString(regexp.QuoteMeta(resolved))
 		} else {
-			parts.WriteString(".+")
+			parts.WriteString(anyText)
 		}
 		lastIndex = reference.Index + len(reference.Groups[0])
 	}
 	rest := image[lastIndex:]
 	literal.WriteString(rest)
-	parts.WriteString(escapeRegExp(rest))
+	parts.WriteString(regexp.QuoteMeta(rest))
 	if literal.Len() == 0 {
 		return []Stage{}
 	}
-	matcher := jsre.MustCompile("^"+parts.String()+"$", "i")
 	matching := []Stage{}
+	// The name comes from the scanned file. Go's regexp matches in linear time; the backtracking engine of jsre never
+	// finishes a few unresolved arguments in a row against a long alias. The pattern is literals and anyText only, which
+	// both read alike.
+	matcher, err := regexp.Compile("(?i)^" + parts.String() + "$")
+	if err != nil {
+		return matching
+	}
 	for _, candidate := range stages {
 		candidateAlias := alias(candidate)
-		if candidateAlias != nil && matcher.Test(*candidateAlias) {
+		if candidateAlias != nil && matcher.MatchString(*candidateAlias) {
 			matching = append(matching, candidate)
 		}
 	}

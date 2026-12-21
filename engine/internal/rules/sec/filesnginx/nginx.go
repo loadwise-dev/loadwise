@@ -24,8 +24,6 @@ const (
 	proxyHostRule        = "nginx-proxy-pass-request-host"
 )
 
-// The patterns that end in `$` are tested through endsAtTextEnd: the regexp engine lets `$` match before a final line
-// feed, JavaScript's `$` (without the m flag) does not.
 var (
 	configName       = jsre.MustCompile(`(?:^|\/)(?:(?:nginx|httpd|apache2?)(?:\.[\w-]+)*\.conf(?:\.template)?|\.htaccess)$`, "i")
 	configFolderFile = jsre.MustCompile(`(?:^|\/)(?:nginx|conf\.d|sites-(?:available|enabled)|apache2?|httpd)\/(?:[^/]+\/)*[^/]+\.conf(?:\.template)?$`, "i")
@@ -62,15 +60,10 @@ var (
 // Real configurations nest a few levels; deeper braces are not tracked as blocks.
 const maxBlockDepth = 64
 
-// endsAtTextEnd is pattern.test(text) for a pattern whose `$` must mean the very end of the text.
-func endsAtTextEnd(pattern *jsre.Regexp, text string) bool {
-	return pattern.Test(text) && !strings.HasSuffix(text, "\n")
-}
-
 // IsWebServerConfig is isWebServerConfig of nginx.ts.
 func IsWebServerConfig(file string) bool {
 	normalized := system.NormalizeSlashes(file)
-	return endsAtTextEnd(configName, normalized) || endsAtTextEnd(configFolderFile, normalized)
+	return configName.Test(normalized) || configFolderFile.Test(normalized)
 }
 
 // directive is the Directive of nginx.ts.
@@ -86,6 +79,8 @@ type directive struct {
 	// no check walks up a deeply nested file.
 	server   *directive
 	location *directive
+	// listedHostsOnly is matchesListedHostsOnly of a server block, nil until a proxy_pass in it asks.
+	listedHostsOnly *bool
 }
 
 func childOf(block *directive, name string, args []string, line int, column int) *directive {
@@ -317,6 +312,17 @@ func hostReason(current *directive) (string, bool) {
 	if server == nil {
 		return "", false
 	}
+	if server.listedHostsOnly == nil {
+		listedHostsOnly := matchesListedHostsOnly(server)
+		server.listedHostsOnly = &listedHostsOnly
+	}
+	if !*server.listedHostsOnly {
+		return "", false
+	}
+	return "The server block matches only its listed server_name values unless it is the default server for its port.", true
+}
+
+func matchesListedHostsOnly(server *directive) bool {
 	var names []string
 	for _, child := range server.children {
 		if child.name == "server_name" {
@@ -329,19 +335,19 @@ func hostReason(current *directive) (string, bool) {
 		}
 		for _, argument := range child.args {
 			if argument == "default_server" || argument == "default" {
-				return "", false
+				return false
 			}
 		}
 	}
 	if len(names) == 0 {
-		return "", false
+		return false
 	}
 	for _, name := range names {
-		if !endsAtTextEnd(literalServerName, name) {
-			return "", false
+		if !literalServerName.Test(name) {
+			return false
 		}
 	}
-	return "The server block matches only its listed server_name values unless it is the default server for its port.", true
+	return true
 }
 
 // regexCapture is /^\$\{?([1-9])\}?(?=$|[/:$?])/.exec(host)?.[1]: a numbered capture such as `$1` or `${2}`, followed
@@ -378,7 +384,7 @@ func pathCapture(current *directive, host string) (string, bool) {
 	if current.location != nil {
 		locationKind = current.location.argument(0)
 	}
-	if endsAtTextEnd(tildePattern, locationKind) {
+	if tildePattern.Test(locationKind) {
 		return capture, true
 	}
 	return "", false
@@ -405,7 +411,7 @@ func checkProxyPass(current *directive) model.FileFinding {
 		variable = captured
 	}
 	contextualReason := ""
-	if endsAtTextEnd(hostVariablePattern, variable) {
+	if hostVariablePattern.Test(variable) {
 		contextualReason, _ = hostReason(current)
 	}
 	finding := rule.EmptyFinding().Set("ruleId", proxyHostRule).Set("line", current.line).Set("column", current.column)
@@ -522,11 +528,11 @@ func wordAt(words []string, index int) string {
 // with `=` or an anchored regex.
 func testsListedOrigins(words []string, negated bool) bool {
 	subject, operator, pattern := wordAt(words, 0), wordAt(words, 1), wordAt(words, 2)
-	if !endsAtTextEnd(originVariable, subject) || pattern == "" || strings.HasPrefix(operator, "!") != negated {
+	if !originVariable.Test(subject) || pattern == "" || strings.HasPrefix(operator, "!") != negated {
 		return false
 	}
 	comparison := strings.TrimPrefix(operator, "!")
-	return comparison == "=" || (endsAtTextEnd(tildePattern, comparison) && isAnchoredOriginRegex(pattern))
+	return comparison == "=" || (tildePattern.Test(comparison) && isAnchoredOriginRegex(pattern))
 }
 
 // originVariables holds the variables that reflect the request origin and the variables that only a listed origin
@@ -558,7 +564,7 @@ func classifyOriginMap(mapDirective *directive, variables *originVariables) {
 		}
 	}
 	for _, value := range values {
-		if endsAtTextEnd(originVariable, value) {
+		if originVariable.Test(value) {
 			variables.reflecting[target] = true
 			return
 		}
@@ -663,7 +669,7 @@ func flagPass(directives []*directive, variables *originVariables, guarded map[*
 func nginxHeaderFindings(directives []*directive) []model.FileFinding {
 	variables := &originVariables{reflecting: map[string]bool{}, trusted: map[string]bool{}}
 	for _, current := range directives {
-		if current.name == "map" && endsAtTextEnd(originVariable, current.argument(0)) {
+		if current.name == "map" && originVariable.Test(current.argument(0)) {
 			classifyOriginMap(current, variables)
 		}
 	}
@@ -679,7 +685,7 @@ func nginxHeaderFindings(directives []*directive) []model.FileFinding {
 		byBlock.Set(current.parent, headers)
 	}
 	reflects := func(value string) bool {
-		if endsAtTextEnd(originVariable, value) {
+		if originVariable.Test(value) {
 			return true
 		}
 		name, _ := variableName(value)
@@ -787,10 +793,10 @@ func checkApacheDirective(words []string, line int, column int, headers *[]files
 	if directiveName == "options" {
 		enablesIndexes, disablesIndexes := false, false
 		for _, argument := range args {
-			if endsAtTextEnd(apacheIndexesPattern, argument) {
+			if apacheIndexesPattern.Test(argument) {
 				enablesIndexes = true
 			}
-			if endsAtTextEnd(apacheNoIndexes, argument) {
+			if apacheNoIndexes.Test(argument) {
 				disablesIndexes = true
 			}
 		}
@@ -812,7 +818,7 @@ func checkApacheDirective(words []string, line int, column int, headers *[]files
 	}
 	if directiveName == "header" {
 		rest := args
-		if endsAtTextEnd(apacheHeaderScope, wordAt(args, 0)) {
+		if apacheHeaderScope.Test(wordAt(args, 0)) {
 			rest = args[1:]
 		}
 		if len(rest) >= 3 && apacheHeaderActions.Has(jskit.ToLowerCase(rest[0])) {

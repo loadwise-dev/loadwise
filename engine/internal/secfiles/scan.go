@@ -19,7 +19,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesinjection"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesnginx"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesci"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesreview"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -190,7 +189,7 @@ func isSkippedFile(absolute string) bool {
 // nodeExtension is path.extname of a base name.
 func nodeExtension(baseName string) string {
 	index := strings.LastIndex(baseName, ".")
-	if index <= 0 || strings.Trim(baseName[:index], ".") == "" {
+	if index <= 0 || baseName == ".." {
 		return ""
 	}
 	return baseName[index:]
@@ -228,15 +227,6 @@ func (s *scanner) templateChecksFor(file string) templateChecks {
 		checks.readCheck = "url"
 	}
 	return checks
-}
-
-// tokenSearchPattern is tokenSearchPattern of secrets.ts: the git grep pattern of every token format.
-func tokenSearchPattern() string {
-	parts := []string{"-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----"}
-	for _, format := range coreproject.ProviderCredentialFormats() {
-		parts = append(parts, format.Body)
-	}
-	return strings.Join(parts, "|")
 }
 
 // filesToRead is filesToRead: in git, candidate files come from the file checks and
@@ -302,7 +292,7 @@ func (s *scanner) filesToRead(root string, unverifiedPaths *jskit.Set[string], l
 		if listed.Exclusions != nil {
 			exclusions = listed.Exclusions.Values()
 		}
-		withTokens = filesci.SearchTrackedText(root, tokenSearchPattern(), exclusions)
+		withTokens = filesci.SearchTrackedText(root, filesindex.TokenSearchPattern, exclusions)
 	}
 	projectFiles := listed.Files
 	// A failed prefilter gives no information about the files it would have matched.
@@ -375,7 +365,7 @@ func readScannedFile(absolute string, noteSkip func(string), templateCheck strin
 	if slices.Contains(buffer[:min(len(buffer), binarySniffSize)], 0) {
 		return "", false
 	}
-	return strings.ToValidUTF8(string(buffer), "\uFFFD"), true
+	return system.DecodeUTF8(buffer), true
 }
 
 // scanRootOf is the deepest requested root that holds the file; "" for none.

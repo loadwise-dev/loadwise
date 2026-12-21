@@ -29,6 +29,7 @@ func CheckBitbucketPipelines(file string, text string) []model.FileFinding {
 	if parsed == nil {
 		return nil
 	}
+	source := secmisc.NewUnitText(text)
 	for _, root := range parsed.Roots {
 		secmisc.ReportMutableImage(root.Get("image", true), "bitbucket-pipelines-unpinned-image", "Build", parsed.Report)
 		for _, item := range secmisc.ListItemMaps(root) {
@@ -40,7 +41,7 @@ func CheckBitbucketPipelines(file string, text string) []model.FileFinding {
 			for _, key := range bitbucketScriptKeys {
 				scripts = append(scripts, secmisc.ScriptStrings(step.Get(key, true))...)
 			}
-			secmisc.ReportShellInjections(scripts, text, bitbucketUntrustedVar, "bitbucket-pipelines-script-injection", parsed.Report)
+			secmisc.ReportShellInjectionsIn(scripts, source, bitbucketUntrustedVar, "bitbucket-pipelines-script-injection", parsed.Report)
 			secmisc.ReportMutableImage(step.Get("image", true), "bitbucket-pipelines-unpinned-image", "Step", parsed.Report)
 		}
 	}

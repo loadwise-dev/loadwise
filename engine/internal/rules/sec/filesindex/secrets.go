@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposuremass"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesci"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -72,6 +73,7 @@ func tokenFindings(line string, lineNumber int, nearby func() string, confirmabl
 		return []*rule.Finding{}
 	}
 	found := []*rule.Finding{}
+	source := secmisc.NewUnitText(line)
 	for _, format := range coreproject.ProviderCredentialFormats() {
 		for _, match := range format.Pattern.All(line) {
 			token := match.Groups[0]
@@ -82,7 +84,7 @@ func tokenFindings(line string, lineNumber int, nearby func() string, confirmabl
 			if markerMatch := format.MarkerPattern.Exec(token); markerMatch != nil {
 				marker = markerMatch.Groups[0]
 			}
-			finding := rule.EmptyFinding().Set("line", lineNumber).Set("column", tsx.UTF16Offset(line, match.Index)+1).
+			finding := rule.EmptyFinding().Set("line", lineNumber).Set("column", source.UnitOffset(0, match.Index)+1).
 				Set("message", format.Label+" ("+marker+filesci.WithheldPrefix+") is stored in a project file.")
 			if format.Label == coreproject.GoogleApiKeyLabel && firebaseKey != nil && token == *firebaseKey {
 				finding.Set("contextualReason", firebaseWebReason)
@@ -116,7 +118,7 @@ func privateKeyFindings(text string, confirmable bool) []*rule.Finding {
 		// other keys on that line (`{ stakeholder: 0, privateKey: "`) say nothing about the block.
 		bindingName := coreproject.BindingNameBefore(text[lineStart:match.Index])
 		confirmed := confirmable &&
-			coreproject.IsCompletePrivateKeyAt(text, tsx.UTF16Offset(text, match.Index)) &&
+			coreproject.IsCompletePrivateKeyAt(text[match.Index:], 0) &&
 			!(bindingName != nil && *bindingName != "" && coreproject.IsPlaceholderBindingName(*bindingName))
 		finding := rule.EmptyFinding().Set("line", line).Set("column", tsx.UTF16Len(text[lineStart:match.Index])+1).
 			Set("message", "A private key block is stored in a project file.")
@@ -196,27 +198,38 @@ func firebaseBrowserApiKey(line string) *string {
 	return nil
 }
 
-// paragraphComments: the comment block of the entry's paragraph: comment lines above it, through other entries, up to
-// a blank line.
-func paragraphComments(lines []string, index int) string {
-	comments := []string{}
-	for above := index - 1; above >= 0 && jskit.Trim(lines[above]) != ""; above-- {
-		if strings.HasPrefix(jskit.TrimStart(lines[above]), "#") {
-			comments = append(comments, lines[above])
+// paragraphComments reads the comment block of an entry's paragraph: comment lines above it, through other entries, up
+// to a blank line. The entries are asked for in line order, so the lines are read once: a paragraph can be the file.
+type paragraphComments struct {
+	lines []string
+	// next is the first line that is not read yet; callSample says whether a comment of the paragraph that reaches it
+	// calls the values a sample.
+	next       int
+	callSample bool
+}
+
+// callSampleAbove tests the comments one by one: sampleValueComment cannot match across a line break.
+func (comments *paragraphComments) callSampleAbove(index int) bool {
+	for ; comments.next < index; comments.next++ {
+		line := jskit.TrimStart(comments.lines[comments.next])
+		if line == "" {
+			comments.callSample = false
+		} else if strings.HasPrefix(line, "#") && !comments.callSample {
+			comments.callSample = sampleValueComment.Test(line)
 		}
 	}
-	return strings.Join(comments, "\n")
+	return comments.callSample
 }
 
 // templateSampleEntry: in a template, an app-generated secret or a value its comment calls a sample is replaced on
 // every install.
-func templateSampleEntry(key string, lines []string, index int) bool {
-	return appGeneratedSecretKey.Test(key) || sampleValueComment.Test(paragraphComments(lines, index))
+func templateSampleEntry(key string, comments *paragraphComments, index int) bool {
+	return appGeneratedSecretKey.Test(key) || comments.callSampleAbove(index)
 }
 
 // envEntryFinding: fileReason is "" when undefined.
-func envEntryFinding(lines []string, index int, fileReason string, template bool) *rule.Finding {
-	line := lines[index]
+func envEntryFinding(comments *paragraphComments, index int, fileReason string, template bool) *rule.Finding {
+	line := comments.lines[index]
 	lineNumber := index + 1
 	match := envLine.Exec(line)
 	if match == nil {
@@ -226,7 +239,7 @@ func envEntryFinding(lines []string, index int, fileReason string, template bool
 	value := unquote(match.Groups[2])
 	credentials := filesci.UrlCredentials(value, template)
 	isDefault := (credentials != nil && credentials.Local) || filesci.IsDefaultPassword(value)
-	sample := template && !isDefault && templateSampleEntry(key, lines, index)
+	sample := template && !isDefault && templateSampleEntry(key, comments, index)
 	contextualReason := fileReason
 	if isDefault {
 		contextualReason = localCredentialsReason
@@ -317,6 +330,7 @@ func CheckSecrets(file string, text string, samplePath *string) []model.FileFind
 		findings = append(findings, keyBlock)
 	}
 	lines := lineBreak.Split(text)
+	comments := &paragraphComments{lines: lines}
 	for index, line := range lines {
 		var firebaseKey *string
 		if readsEntries && !template && strings.Contains(line, "AIza") {
@@ -330,7 +344,7 @@ func CheckSecrets(file string, text string, samplePath *string) []model.FileFind
 		if !readsEntries {
 			continue
 		}
-		if entry := envEntryFinding(lines, index, fileReason, template); entry != nil {
+		if entry := envEntryFinding(comments, index, fileReason, template); entry != nil {
 			findings = append(findings, entry)
 		}
 	}

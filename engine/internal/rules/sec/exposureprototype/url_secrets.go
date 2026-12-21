@@ -694,7 +694,8 @@ func hasCredentialInUrl(urlExpression *ast.Node) bool {
 				return true
 			}
 		}
-		precedingText += " "
+		// The TypeScript adds a space here, which no query name crosses: only the text after this value can match.
+		precedingText = ""
 	}
 	return false
 }

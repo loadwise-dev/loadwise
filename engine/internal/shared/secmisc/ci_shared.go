@@ -54,14 +54,20 @@ var (
 		"",
 	)
 	quotingPrintf = jsre.MustCompile(`^\s*printf\s+(?:-v\b|["']?[^"'\s]*%q)`, "")
-	otherStream   = jsre.MustCompile(`[02-9]`, "")
-	whitespaceRe  = jsre.MustCompile(`\s`, "")
 	whitespaceRun = jsre.MustCompile(`\s+`, "g")
-	cmdSepRe      = jsre.MustCompile(`[;&|({]`, "")
 )
 
 func isCommandEnd(ch uint16) bool {
 	return ch == ';' || ch == '&' || ch == '|' || ch == ')'
+}
+
+// startsNewCommand is `/[;&|({]/`.
+func startsNewCommand(ch uint16) bool {
+	return ch == ';' || ch == '&' || ch == '|' || ch == '(' || ch == '{'
+}
+
+func isWhitespace(ch uint16) bool {
+	return jskit.IsWhitespace(rune(ch))
 }
 
 func isWordEnd(ch uint16) bool {
@@ -200,35 +206,25 @@ type scriptLine struct {
 	placed bool
 }
 
-func scriptLines(node *yamlkit.Scalar, text string) []scriptLine {
+func scriptLines(node *yamlkit.Scalar, source *UnitText) []scriptLine {
 	start, end := 0, 0
 	if node.HasRange {
 		start, end = node.Range[0], node.Range[1]
 	}
 	value, _ := node.Value.(string)
 	lines := strings.Split(value, "\n")
-	if node.Type != yamlkit.ScalarBlockLiteral && len(lines) > 1 {
-		out := make([]scriptLine, len(lines))
-		for i, line := range lines {
-			out[i] = scriptLine{line: line, offset: start, placed: false}
-		}
-		return out
-	}
-	source := jskit.Slice(text, start, end)
-	cursor := 0
 	out := make([]scriptLine, len(lines))
+	canPlace := node.Type == yamlkit.ScalarBlockLiteral || len(lines) == 1
+	scalar := source.Slice(start, end)
+	cursor := 0
 	for i, line := range lines {
-		found := -1
-		if line != "" {
-			if idx := jskit.IndexOf(jskit.SliceFrom(source, cursor), line); idx >= 0 {
-				found = cursor + idx
-			}
+		out[i] = scriptLine{line: line, offset: start, placed: false}
+		if !canPlace || line == "" {
+			continue
 		}
-		if found < 0 {
-			out[i] = scriptLine{line: line, offset: start, placed: false}
-		} else {
-			cursor = found + jskit.Length(line)
-			out[i] = scriptLine{line: line, offset: start + found, placed: true}
+		if found := strings.Index(scalar[cursor:], line); found >= 0 {
+			out[i] = scriptLine{line: line, offset: source.UnitOffset(start, cursor+found), placed: true}
+			cursor += found + len(line)
 		}
 	}
 	return out
@@ -382,20 +378,19 @@ func IsUnquoted(states []uint8, index int) bool {
 	return index >= 0 && index < len(states) && states[index] == unquoted
 }
 
+// isOtherStream is `/[02-9]/`: the descriptor before `>`. 2> and other numbered streams leave standard output in place.
+func isOtherStream(ch int) bool {
+	return ch >= '0' && ch <= '9' && ch != '1'
+}
+
 func printsTextOut(command string, states []uint8) bool {
 	if !PrintsArguments.Test(command) || quotingPrintf.Test(command) {
 		return false
 	}
 	units := utf16.Encode([]rune(command))
 	for index := 0; index < len(units); index++ {
-		if units[index] == '>' && IsUnquoted(states, index) {
-			prev := ""
-			if index > 0 {
-				prev = string(utf16.Decode(units[index-1 : index]))
-			}
-			if !otherStream.Test(prev) {
-				return false
-			}
+		if units[index] == '>' && IsUnquoted(states, index) && !isOtherStream(unitAt(units, index-1)) {
+			return false
 		}
 	}
 	return true
@@ -415,10 +410,10 @@ func startsCommand(units []uint16, states []uint8, index int) bool {
 		return false
 	}
 	for index > 0 {
-		for index > 0 && whitespaceRe.Test(string(utf16.Decode(units[index-1:index]))) {
+		for index > 0 && isWhitespace(units[index-1]) {
 			index--
 		}
-		if index == 0 || (IsUnquoted(states, index-1) && cmdSepRe.Test(string(utf16.Decode(units[index-1:index])))) {
+		if index == 0 || (IsUnquoted(states, index-1) && startsNewCommand(units[index-1])) {
 			return true
 		}
 		end := index
@@ -437,7 +432,7 @@ func endOfCommand(units []uint16, states []uint8, from int) int {
 		if !IsUnquoted(states, index) {
 			continue
 		}
-		if isCommandEnd(units[index]) || (units[index] == '#' && index > 0 && whitespaceRe.Test(string(utf16.Decode(units[index-1:index])))) {
+		if isCommandEnd(units[index]) || (units[index] == '#' && index > 0 && isWhitespace(units[index-1])) {
 			return index
 		}
 	}
@@ -446,7 +441,7 @@ func endOfCommand(units []uint16, states []uint8, from int) int {
 
 func nextWord(units []uint16, states []uint8, from int) (int, int) {
 	start := from
-	for start < len(units) && whitespaceRe.Test(string(utf16.Decode(units[start:start+1]))) {
+	for start < len(units) && isWhitespace(units[start]) {
 		start++
 	}
 	end := start
@@ -462,34 +457,6 @@ type shellInjection struct {
 	sink     string
 }
 
-func byteToUTF16(text string, byteOffset int) int {
-	if byteOffset <= 0 {
-		return 0
-	}
-	if byteOffset >= len(text) {
-		return jskit.Length(text)
-	}
-	return jskit.Length(text[:byteOffset])
-}
-
-func utf16ToByte(text string, utf16Offset int) int {
-	if utf16Offset <= 0 {
-		return 0
-	}
-	units := 0
-	for idx, r := range text {
-		if units >= utf16Offset {
-			return idx
-		}
-		if r > 0xFFFF {
-			units += 2
-		} else {
-			units++
-		}
-	}
-	return len(text)
-}
-
 func expandedVariables(text string, offset int, untrustedVariable *jsre.Regexp, states []uint8) []struct {
 	index int
 	name  string
@@ -497,13 +464,13 @@ func expandedVariables(text string, offset int, untrustedVariable *jsre.Regexp, 
 	if states == nil {
 		states = QuoteStates(text, nil)
 	}
-	matches := untrustedVariable.All(text)
+	source := NewUnitText(text)
 	var out []struct {
 		index int
 		name  string
 	}
-	for _, m := range matches {
-		idx := byteToUTF16(text, m.Index)
+	for _, m := range untrustedVariable.All(text) {
+		idx := source.UnitOffset(0, m.Index)
 		if idx < len(states) && (states[idx] == unquoted || states[idx] == doubleQuoted) {
 			name, _ := m.Group(1)
 			out = append(out, struct {
@@ -516,24 +483,23 @@ func expandedVariables(text string, offset int, untrustedVariable *jsre.Regexp, 
 }
 
 func shellInjections(line string, untrustedVariable *jsre.Regexp) []shellInjection {
+	sinks := codeSink.All(line)
+	if len(sinks) == 0 {
+		return nil
+	}
 	var substitutions []Substitution
 	states := QuoteStates(line, &substitutions)
 	units := utf16.Encode([]rune(line))
+	source := NewUnitText(line)
 	var injections []shellInjection
 	nextSubstitution := 0
-	lastByte := 0
-	for {
-		m := codeSink.ExecFrom(line, lastByte)
-		if m == nil {
-			break
-		}
+	// Later sinks inside the same command are already covered. The TypeScript moves lastIndex past the command; no sink
+	// starts inside another one's text, so skipping the matches before that point finds the same ones.
+	coveredUntil := 0
+	for _, m := range sinks {
 		full, _ := m.Group(0)
-		lastByte = m.End()
-		if full == "" {
-			lastByte++
-		}
-		matchUTF16 := byteToUTF16(line, m.Index)
-		if !IsUnquoted(states, matchUTF16) || !startsCommand(units, states, matchUTF16) {
+		matchUTF16 := source.UnitOffset(0, m.Index)
+		if matchUTF16 < coveredUntil || !IsUnquoted(states, matchUTF16) || !startsCommand(units, states, matchUTF16) {
 			continue
 		}
 		afterSink := matchUTF16 + jskit.Length(full)
@@ -564,9 +530,7 @@ func shellInjections(line string, untrustedVariable *jsre.Regexp) []shellInjecti
 				}
 			}
 		}
-		if endByte := utf16ToByte(line, end); endByte > lastByte {
-			lastByte = endByte
-		}
+		coveredUntil = end
 	}
 	return injections
 }
@@ -577,8 +541,13 @@ func shellInjectionMessage(inj shellInjection) string {
 
 // ReportShellInjections reports each untrusted variable that a script line hands to eval or inline code.
 func ReportShellInjections(scripts []*yamlkit.Scalar, text string, untrustedVariable *jsre.Regexp, ruleID string, report Report) {
+	ReportShellInjectionsIn(scripts, NewUnitText(text), untrustedVariable, ruleID, report)
+}
+
+// ReportShellInjectionsIn is ReportShellInjections for a caller that has read the text's positions.
+func ReportShellInjectionsIn(scripts []*yamlkit.Scalar, source *UnitText, untrustedVariable *jsre.Regexp, ruleID string, report Report) {
 	for _, script := range scripts {
-		for _, sl := range scriptLines(script, text) {
+		for _, sl := range scriptLines(script, source) {
 			for _, inj := range shellInjections(sl.line, untrustedVariable) {
 				offset := sl.offset
 				if sl.placed {
@@ -625,7 +594,7 @@ func ReportMutableImage(node any, ruleID string, platform string, report Report)
 	if image == nil || !image.HasRange {
 		return
 	}
-	trimmed := strings.TrimSpace(image.Value.(string))
+	trimmed := jskit.Trim(image.Value.(string))
 	problem := mutableImageProblem(trimmed)
 	if problem == "" {
 		return
