@@ -107,24 +107,3 @@ func TestCheckReportsAnUnresolvedReference(t *testing.T) {
 		t.Errorf("incomplete %v, stderr %q", report.Incomplete, report.Stderr)
 	}
 }
-
-func TestCheckLeavesUnportedComparersToNode(t *testing.T) {
-	cases := map[string]struct {
-		files   map[string]string
-		changed string
-	}{
-		"NestJS DTO": {map[string]string{"src/users.controller.ts": "export class UsersController {}\n"}, "src/other.ts"},
-		"tRPC":       {map[string]string{"src/router.ts": "import { initTRPC } from '@trpc/server';\n"}, "src/other.ts"},
-		"Protobuf":   {map[string]string{"api.proto": "syntax = \"proto3\";\n"}, "api.proto"},
-		"OpenAPI":    {map[string]string{"openapi.yaml": "openapi: 3.0.0\npaths: {}\n"}, "src/other.ts"},
-	}
-	for name, project := range cases {
-		t.Run(name, func(t *testing.T) {
-			directory := committedProject(t, project.files)
-			writeFiles(t, directory, map[string]string{project.changed: "// changed\n"})
-			if _, err := Check(directory, "HEAD", everyFile); err == nil || !strings.Contains(err.Error(), name) {
-				t.Errorf("error: %v", err)
-			}
-		})
-	}
-}

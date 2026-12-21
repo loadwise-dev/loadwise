@@ -143,7 +143,7 @@ func requestBodySchema(document *openAPISources, item *pathItem, operation any, 
 		segments   []string
 	}{{memberOf(operation, "parameters"), operationSegments}, {item.member("parameters"), pathSegments}}
 	for _, owner := range owners {
-		for index, parameter := range listOf(owner.parameters) {
+		for index, parameter := range parameterList(owner.parameters, "entries") {
 			body := resolveNode(document, parameter, appendSegments(owner.segments, "parameters", strconv.Itoa(index)))
 			if body.schema == nil {
 				return unknownBody()
@@ -170,6 +170,18 @@ type operationSource struct {
 	operationSegments []string
 }
 
+// parameterList is `owner.parameters ?? []`, failing as JavaScript does where the value is not a list.
+func parameterList(value any, method string) []any {
+	if list, ok := value.([]any); ok || nullish(value) {
+		return list
+	}
+	suffix := " is not a function"
+	if method == "entries" {
+		suffix += " or its return value is not iterable"
+	}
+	panic(contractError{message: "(owner.parameters ?? [])." + method + suffix})
+}
+
 func parameterMap(source operationSource, pathPositions *jskit.Map[string, int]) *jskit.Map[string, parameterPart] {
 	parameters := jskit.NewMap[string, parameterPart]()
 	owners := []struct {
@@ -177,7 +189,7 @@ func parameterMap(source operationSource, pathPositions *jskit.Map[string, int])
 		segments   []string
 	}{{source.item.member("parameters"), source.pathSegments}, {memberOf(source.operation, "parameters"), source.operationSegments}}
 	for _, owner := range owners {
-		for index, raw := range listOf(owner.parameters) {
+		for index, raw := range parameterList(owner.parameters, "forEach") {
 			segments := appendSegments(owner.segments, "parameters", strconv.Itoa(index))
 			resolved := resolveNode(source.document, raw, segments)
 			parameter := resolved.schema
@@ -628,11 +640,5 @@ func compareOpenApi(oldText string, newText string, options *referenceOptions) (
 			return nil, err
 		}
 	}
-	findings = reporter.locateFindings()
-	for _, document := range []*openAPISources{oldDocument, newDocument} {
-		if document.unsupported != nil {
-			return nil, document.unsupported
-		}
-	}
-	return findings, nil
+	return reporter.locateFindings(), nil
 }

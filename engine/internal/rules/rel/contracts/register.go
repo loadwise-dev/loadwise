@@ -1,4 +1,4 @@
-// Package contracts ports the OpenAPI and GraphQL contract comparers of lib/performance/contracts.
+// Package contracts ports the contract comparers of lib/performance/contracts.
 package contracts
 
 import (

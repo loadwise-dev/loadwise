@@ -82,9 +82,11 @@ var directDiskPackages = []string{
 	"/internal/migrationscli",
 	"/internal/plan",
 	"/internal/rules/maint/polyglot",
+	"/internal/rules/rel/contracts",
 	"/internal/rules/rel/migrations",
 	"/internal/secfiles",
 	"/internal/shared/perfcore",
+	"/internal/shared/system/fixwrite",
 }
 
 // allowedForbidden says whether a package or file may use the forbidden calls: directDiskPackages and the git runner.

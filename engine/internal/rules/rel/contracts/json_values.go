@@ -20,6 +20,9 @@ var null = jsonNull{}
 
 // parseDocument is JSON.parse with null kept apart from undefined.
 func parseDocument(text string) (any, error) {
+	if err := checkJSON(text); err != nil {
+		return nil, err
+	}
 	value, err := jskit.JSONParse(text)
 	if err != nil {
 		return nil, err
@@ -183,11 +186,21 @@ func jsString(value any) string {
 	return "[object Object]"
 }
 
+// jsonNumber is a number as JSON.stringify writes it: a YAML .nan or .inf becomes null.
+func jsonNumber(number float64) any {
+	if math.IsNaN(number) || math.IsInf(number, 0) {
+		return nil
+	}
+	return number
+}
+
 // jsonValue makes a parsed value writable by jskit.JSONStringify, keys in their JavaScript order.
 func jsonValue(value any) any {
 	switch typed := value.(type) {
 	case jsonNull:
 		return nil
+	case float64:
+		return jsonNumber(typed)
 	case record:
 		object := rule.NewObject()
 		typed.Each(func(key string, item any) { object.Set(key, jsonValue(item)) })
@@ -216,6 +229,8 @@ func sortedKeyValue(value any) any {
 	switch typed := value.(type) {
 	case jsonNull:
 		return nil
+	case float64:
+		return jsonNumber(typed)
 	case record:
 		keys := typed.Keys()
 		sort.SliceStable(keys, func(left, right int) bool { return jskit.CompareStrings(keys[left], keys[right]) < 0 })

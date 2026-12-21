@@ -31,9 +31,6 @@ var referenceMetadata = map[string]bool{
 
 var yamlDocumentName = jsre.MustCompile(`\.ya?ml$`, "i")
 
-// errYAMLDocument stops a replay that would need the YAML reader, which is not ported.
-var errYAMLDocument = rule.Unsupported("YAML OpenAPI documents are not ported")
-
 type openAPISource struct {
 	value   any
 	text    string
@@ -72,7 +69,6 @@ type openAPISources struct {
 	options      *referenceOptions
 	sources      map[string]*openAPISource
 	read         func(file string) *openAPISource
-	unsupported  error
 }
 
 func newRecord() record {
@@ -111,7 +107,7 @@ func isOpenAPIDocument(value any) bool {
 
 func parseSource(text string, file string) (*openAPISource, error) {
 	if yamlDocumentName.Test(file) {
-		return nil, errYAMLDocument
+		return parseYAML(text)
 	}
 	value, err := parseDocument(text)
 	if err != nil {
@@ -152,11 +148,7 @@ func (d *openAPISources) readFile(file string) *openAPISource {
 	var source *openAPISource
 	if d.options != nil && d.options.readDocument != nil {
 		if text, ok := d.options.readDocument(d.side, file); ok {
-			parsed, err := parseSource(text, file)
-			if errors.Is(err, errYAMLDocument) {
-				d.unsupported = err
-			}
-			source = parsed
+			source, _ = parseSource(text, file)
 		}
 	}
 	d.sources[file] = source
