@@ -1,5 +1,95 @@
 [
  {
+  "project": "page-counts-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/paging.ts",
+    "line": 48,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "071eed0108d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   },
+   {
+    "file": "src/paging.ts",
+    "line": 55,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "f81a4c57726a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/paging.ts",
+    "line": 48,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "071eed0108d6",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/paging.ts",
+       "line": 48,
+       "before": "  const total = await prisma.user.count({ where: { active: true } });\n  const rows = await prisma.user.findMany({ where: { active: true }, skip, take });",
+       "after": "  // Loadwise count-then-page-serial: Promise.all runs the count and the page\n  // query concurrently, since neither needs the other result.\n  const [total, rows] = await Promise.all([\n    prisma.user.count({ where: { active: true } }),\n    prisma.user.findMany({ where: { active: true }, skip, take }),\n  ]);"
+      }
+     ],
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   },
+   {
+    "file": "src/paging.ts",
+    "line": 55,
+    "column": 35,
+    "ruleId": "count-then-page-serial",
+    "message": "count() and findMany() with the same `where` run one after the other, so the page waits for the count and costs two round trips. Start both together with `const [total, rows] = await Promise.all([model.count({ where }), model.findMany({ where, skip, take })])`. Ignore inside an interactive transaction, where both share one connection.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "f81a4c57726a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "low",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/paging.ts",
+       "line": 55,
+       "before": "  const total = await prisma.user.count({ where: { active: true, organizationId } });\n  const rows = await prisma.user.findMany({ where: { active: true, organizationId }, skip, take });",
+       "after": "  // Loadwise count-then-page-serial: Promise.all runs the count and the page\n  // query concurrently, since neither needs the other result.\n  const [total, rows] = await Promise.all([\n    prisma.user.count({ where: { active: true, organizationId } }),\n    prisma.user.findMany({ where: { active: true, organizationId }, skip, take }),\n  ]);"
+      }
+     ],
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It changes the order, timing or concurrency of the calls, which can change results."
+    }
+   }
+  ]
+ },
+ {
   "project": "small-app",
   "stderr": "",
   "findings": [

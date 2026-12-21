@@ -14,5 +14,6 @@ func Builders() sitefix.Registry {
 		"upload-without-size-limit":         uploadLimitFix,
 		"dockerfile-add-remote-url":         dockerfileAddRemoteUrlFix,
 		"dockerfile-runs-as-root":           dockerfileRunsAsRootFix,
+		"count-then-page-serial":            pageCountFix,
 	}
 }
