@@ -137,6 +137,14 @@ type scan struct {
 	// largeGoDeadline is the shared time budget of oversized Go retries, set by the first one.
 	largeGoOnce     sync.Once
 	largeGoDeadline time.Time
+	// largeGoEarly holds oversized-Go retries started before the batches report, keyed by file.
+	largeGoEarly map[string]*earlyRetry
+}
+
+// earlyRetry is one retryLargeGo started speculatively; a file ast-grep does not skip as too large ignores it.
+type earlyRetry struct {
+	done   chan struct{}
+	result retryResult
 }
 
 // Analyze is analyzePolyglot for a full scan (duplicates included).
@@ -234,6 +242,12 @@ func analyze(request Request) (Result, error) {
 			current += units
 		}
 		flush()
+	}
+
+	for _, group := range groups {
+		if group.language.Name == "Go" {
+			s.startEarlyLargeGo(group.language.Rules, group.files)
+		}
 	}
 
 	slots := make(chan struct{}, max(batchWorkers, min(runtime.GOMAXPROCS(0)/2, 6)))
@@ -551,8 +565,7 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 			defer largeGoWG.Done()
 			results := make([]retryResult, len(largeGoFiles))
 			if len(largeGoFiles) == 1 {
-				matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[0]))
-				results[0] = retryResult{matches: matches, err: err}
+				results[0] = s.largeGoRetry(language.Rules, largeGoFiles[0])
 			} else {
 				workers := min(runtime.GOMAXPROCS(0), 6, len(largeGoFiles))
 				next := make(chan int, len(largeGoFiles))
@@ -566,8 +579,7 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 					go func() {
 						defer wg.Done()
 						for i := range next {
-							matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[i]))
-							results[i] = retryResult{matches: matches, err: err}
+							results[i] = s.largeGoRetry(language.Rules, largeGoFiles[i])
 						}
 					}()
 				}
