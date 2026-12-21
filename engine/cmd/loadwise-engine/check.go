@@ -43,12 +43,18 @@ func runCheck(args []string) {
 	if err != nil {
 		fail(err)
 	}
+	stdoutTTY := isTerminal(os.Stdout)
+	var stdoutColumns int
+	if stdoutTTY {
+		stdoutColumns = terminalColumns(os.Stdout)
+	}
 	result, err := checkrun.Run(checkrun.Options{
-		Cwd:         cwd,
-		Argv:        append([]string{"check"}, args...),
-		PackageRoot: packageRoot(),
-		StdoutTTY:   isTerminal(os.Stdout),
-		StderrTTY:   isTerminal(os.Stderr),
+		Cwd:           cwd,
+		Argv:          append([]string{"check"}, args...),
+		PackageRoot:   packageRoot(),
+		StdoutTTY:     stdoutTTY,
+		StdoutColumns: stdoutColumns,
+		StderrTTY:     isTerminal(os.Stderr),
 	})
 	var failure *plan.Error
 	switch {

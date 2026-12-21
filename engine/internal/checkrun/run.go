@@ -36,6 +36,8 @@ type Options struct {
 	PackageRoot string
 	// StdoutTTY and StderrTTY say whether the streams are terminals (process.stdout.isTTY).
 	StdoutTTY, StderrTTY bool
+	// StdoutColumns is process.stdout.columns when stdout is a terminal (0 uses the default width).
+	StdoutColumns int
 }
 
 // Result is what the check prints and its exit status.

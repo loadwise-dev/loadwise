@@ -306,3 +306,73 @@ func TestCheckOutputDeduplicatesNoFrontendSourcesNote(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckSupportedAllowsColorAndStdoutTTYButNotEditorSetup(t *testing.T) {
+	root := t.TempDir()
+	argv := []string{"check", "--only", "perf"}
+	check, err := lwconfig.ParseCommandLine(argv, root, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name      string
+		stdoutTTY bool
+		stderrTTY bool
+		env       map[string]string
+		wantErr   bool
+	}{
+		{
+			name:    "FORCE_COLOR=1 piped stays in Go",
+			env:     map[string]string{"FORCE_COLOR": "1"},
+			wantErr: false,
+		},
+		{
+			name:    "NO_COLOR=1 piped stays in Go",
+			env:     map[string]string{"NO_COLOR": "1"},
+			wantErr: false,
+		},
+		{
+			name:      "StdoutTTY only stays in Go",
+			stdoutTTY: true,
+			stderrTTY: false,
+			wantErr:   false,
+		},
+		{
+			name:      "StdoutTTY and StderrTTY with CI=1 stays in Go",
+			stdoutTTY: true,
+			stderrTTY: true,
+			env:       map[string]string{"CI": "1"},
+			wantErr:   false,
+		},
+		{
+			name:      "StdoutTTY and StderrTTY interactive falls back for editor setup hint",
+			stdoutTTY: true,
+			stderrTTY: true,
+			wantErr:   true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := tc.env
+			getenv := func(name string) string { return env[name] }
+			ctx := &Context{
+				Options: Options{
+					Cwd:       root,
+					Argv:      argv,
+					Getenv:    getenv,
+					StdoutTTY: tc.stdoutTTY,
+					StderrTTY: tc.stderrTTY,
+				},
+				Plan:   &plan.Plan{Check: check, Directory: check.Directory},
+				Getenv: getenv,
+			}
+			err := ctx.checkSupported(check)
+			if tc.wantErr && err == nil {
+				t.Fatal("expected unsupported error, got nil")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}

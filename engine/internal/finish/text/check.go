@@ -78,6 +78,8 @@ type CheckOptions struct {
 	Windows bool
 	// Columns is the terminal width; 0 when stdout is not a terminal.
 	Columns int
+	// Color enables ANSI terminal styling (supportsColor of lib/shared/system/terminal-style.ts).
+	Color bool
 
 	// UsesReadOnlyProjects is usesReadOnlyProjects(options): a source checker runs, no --config or --workspace was
 	// given, and the directory holds conventional (inferred) projects.
@@ -203,9 +205,9 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 			out.WriteByte('\n')
 		}
 		printedSection = true
-		out.WriteString(sectionHeader(checker.Title) + "\n")
+		out.WriteString(StyleSectionHeader(checker.Title, options.Color) + "\n")
 		if run.NotApplicable == "" {
-			writeSection(&out, checker.Title, run, hasPreview || !complete, options.Columns)
+			writeSection(&out, checker.Title, run, hasPreview || !complete, options.Columns, options.Color)
 		}
 		errors.WriteString(TerminalSafe(run.Stderr))
 	}
@@ -255,7 +257,7 @@ func runAt(runs []*ChildRun, index int) *ChildRun {
 }
 
 // writeSection is printSection after its header: the checker's text laid out for the combined report.
-func writeSection(out *strings.Builder, title string, run *ChildRun, hideBulkFix bool, columns int) {
+func writeSection(out *strings.Builder, title string, run *ChildRun, hideBulkFix bool, columns int, color bool) {
 	if checkerFailed(run) && jsTrimmedEmpty(run.Stdout) {
 		out.WriteString("No result: the " + jskit.ToLowerCase(title) + " checker failed (exit code " +
 			jskit.NumberToString(float64(run.Code)) + "); see the notes below.\n")
@@ -265,7 +267,7 @@ func writeSection(out *strings.Builder, title string, run *ChildRun, hideBulkFix
 	if hideBulkFix {
 		text = perCheckerBulkFix.ReplaceAllString(text, "")
 	}
-	formatted := FormatCheckText(TerminalSafe(text), columns, title)
+	formatted := StyleTerminalText(FormatCheckText(TerminalSafe(text), columns, title), color)
 	if formatted == "" {
 		formatted = "Nothing to check.\n"
 	}

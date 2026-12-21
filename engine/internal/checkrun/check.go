@@ -110,10 +110,6 @@ func (c *Context) checkSupported(check *lwconfig.CheckOptions) error {
 		return unsupported("performance findings with --all-findings")
 	case check.Format != "text" && check.Format != "json" && !slices.Contains(renderedFormats, check.Format):
 		return unsupported("--format %s", check.Format)
-	case c.supportsColor():
-		return unsupported("colored output")
-	case check.Format == "text" && c.Options.StdoutTTY:
-		return unsupported("a text report to a terminal")
 	case c.offersEditorSetup():
 		return unsupported("the editor setup hint")
 	}
@@ -154,6 +150,8 @@ func (c *Context) textOptions(check *lwconfig.CheckOptions, selected []text.Chec
 		},
 		BaselineRead:     check.Baseline.Baseline != nil,
 		BaselineWrite:    check.Baseline.WriteBaseline != nil,
+		Columns:          c.Options.StdoutColumns,
+		Color:            c.supportsColor(),
 		Windows:          runtime.GOOS == "windows",
 		HasProjectConfig: projectConfig(check.Directory) != "",
 	}, nil
