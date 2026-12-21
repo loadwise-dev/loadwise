@@ -1,0 +1,16 @@
+{
+  "name": "secexposure-app",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "jsonwebtoken": "^9.0.2",
+    "@nestjs/core": "^10.0.0",
+    "@nestjs/common": "^10.0.0",
+    "@apollo/server": "^4.9.0",
+    "@aws-sdk/client-s3": "^3.0.0",
+    "libxmljs": "^1.0.0",
+    "react": "^18.2.0",
+    "dompurify": "^3.0.0"
+  }
+}
