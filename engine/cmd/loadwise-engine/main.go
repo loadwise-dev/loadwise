@@ -49,6 +49,8 @@ func main() {
 		}
 	case "check":
 		runCheck(os.Args[2:])
+	case "migrations":
+		runMigrations(os.Args[2:])
 	case "fixture":
 		if err := engine.RunFixtures(os.Stdin, os.Stdout); err != nil {
 			fail(err)

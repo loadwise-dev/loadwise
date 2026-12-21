@@ -41,11 +41,16 @@ function goCheck(
   platform: NodeJS.Platform = process.platform,
   exists: (file: string) => boolean = fs.existsSync,
 ): GoCheck | undefined {
-  if (argv[0] !== 'check' || env.LOADWISE_ENGINE !== 'go' || env.LOADWISE_GO_CHECK === '0') return undefined;
-  const args = argv.slice(1);
+  const isCheck = argv[0] === 'check';
+  const isMigrations = argv[0] === 'rel' && argv[1] === 'migrations';
+  if ((!isCheck && !isMigrations) || env.LOADWISE_ENGINE !== 'go' || env.LOADWISE_GO_CHECK === '0') return undefined;
+  const args = isCheck ? argv.slice(1) : argv.slice(2);
   const endOfOptions = args.indexOf('--');
   const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
-  if (options.some((option) => nodeOnlyOptions.has(option) || option === '--engine' || option.startsWith('--engine=')))
+  if (
+    isCheck &&
+    options.some((option) => nodeOnlyOptions.has(option) || option === '--engine' || option.startsWith('--engine='))
+  )
     return undefined;
   const packageRoot = packageRootAbove(binDirectory, exists);
   if (!packageRoot) return undefined;
@@ -55,7 +60,11 @@ function goCheck(
   if (!binary) return undefined;
   const absolute = path.resolve(cwd, binary);
   if (!exists(absolute)) return undefined;
-  return { binary: absolute, args: ['check', ...args], env: { LOADWISE_PACKAGE_ROOT: packageRoot } };
+  return {
+    binary: absolute,
+    args: [isCheck ? 'check' : 'migrations', ...args],
+    env: { LOADWISE_PACKAGE_ROOT: packageRoot },
+  };
 }
 
 /** Runs the Go check with the terminal's streams; resolves to its exit code, or fallbackExitCode when it cannot start. */

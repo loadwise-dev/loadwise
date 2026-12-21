@@ -261,7 +261,7 @@ func packageHints(fileSystem vfs.FS, startDirectory string, allowDevSqlServer bo
 			}
 			devSqlServer = devSqlServer || allowDevSqlServer && hasAnyPackage(dependencies, sqlServerDriverPackages)
 		}
-		if path.Dir(directory) == directory {
+		if parent := path.Dir(directory); parent == directory || parent == "." || (len(directory) == 3 && directory[1] == ':' && directory[2] == '/') {
 			break
 		}
 	}
