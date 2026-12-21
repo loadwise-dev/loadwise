@@ -30,11 +30,12 @@ type GitSource interface {
 type WorkingTree struct {
 	GitUntracked bool
 
-	mu       sync.Mutex
-	listings map[string]*listing
-	dirs     map[string]*dirListing
-	stats    map[string]kind
-	exists   map[string]bool
+	mu          sync.Mutex
+	directories *Directories
+	listings    map[string]*listing
+	dirs        map[string]*dirListing
+	stats       map[string]kind
+	exists      map[string]bool
 }
 
 type listing struct {
@@ -52,11 +53,31 @@ type dirListing struct {
 // NewWorkingTree returns an empty cache for one check.
 func NewWorkingTree() *WorkingTree {
 	return &WorkingTree{
-		listings: map[string]*listing{},
-		dirs:     map[string]*dirListing{},
-		stats:    map[string]kind{},
-		exists:   map[string]bool{},
+		directories: NewDirectories(),
+		listings:    map[string]*listing{},
+		dirs:        map[string]*dirListing{},
+		stats:       map[string]kind{},
+		exists:      map[string]bool{},
 	}
+}
+
+// Directories are the directory reads of this tree, for the other readers of the same check to share.
+func (tree *WorkingTree) Directories() *Directories {
+	return tree.directories
+}
+
+// readDir is readDir through the shared directory reads; a failed shared read is read again for its error.
+func (tree *WorkingTree) readDirShared(directory string) ([]dirent, error) {
+	entries, ok := tree.directories.Read(directory)
+	if !ok {
+		return readDir(directory)
+	}
+	listing := make([]dirent, len(entries))
+	for index, entry := range entries {
+		listing[index] = dirent{name: entry.Name(), kind: direntKind(entry)}
+	}
+	sortListing(listing)
+	return listing, nil
 }
 
 // listWorkingTree is listWorkingTree of git-inventory.ts for an absolute directory.
@@ -142,7 +163,7 @@ func (tree *WorkingTree) readDir(directory string) ([]dirent, error) {
 	if known != nil && known.err == nil {
 		return known.entries, nil
 	}
-	entries, err := readDir(directory)
+	entries, err := tree.readDirShared(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +250,7 @@ func (tree *WorkingTree) prefetch(directories []string) {
 				if index >= len(pending) {
 					return
 				}
-				entries, err := readDir(pending[index])
+				entries, err := tree.readDirShared(pending[index])
 				if err != nil {
 					read[index] = &dirListing{err: err}
 					continue

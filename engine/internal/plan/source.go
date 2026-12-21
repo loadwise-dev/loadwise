@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/rootowners"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
@@ -58,6 +59,8 @@ type sourceRun struct {
 	concurrency concurrency
 	resources   Resources
 	timings     *PlanTimings
+	// directories are the check's shared directory reads.
+	directories *files.Directories
 
 	pillars        []string
 	sharedPillars  bool
@@ -205,14 +208,14 @@ func throw(message string) {
 func (run *sourceRun) prepare() {
 	source := run.source
 	source.Entries = withNativeExclusions(source.Entries)
-	run.host = tsconfig.OSHost(run.cwd)
-	run.fileSystem = cachedvfs.From(osvfs.FS())
+	run.host = tsconfig.OSHostSharing(run.cwd, run.directories)
+	run.fileSystem = cachedvfs.From(files.EntriesFS(osvfs.FS(), run.directories))
 	run.skipped = &coveragenotes.SkippedFiles{Entries: []model.SkippedFile{}}
 	run.components = sharedmisc.NewComponentScripts(run.fileSystem, &run.skipped.Entries, func(file string) string {
 		return canonicalFileName(filepath.ToSlash(file))
 	})
 	run.parsed = map[string]parsedConfig{}
-	run.stats = newStatCache()
+	run.stats = newStatCache(run.directories)
 	run.packageOf = perfcore.PackageDirectoryFinder(run.fileExists)
 	run.packages = map[string][][2]string{}
 	for _, program := range source.Programs {

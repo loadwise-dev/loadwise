@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -100,11 +101,12 @@ type statResult struct {
 
 // files caches the stats and manifests one discovery reads, as Node's probe snapshot does for one scan.
 type files struct {
-	stats     map[string]statResult
-	lstats    map[string]statResult
-	manifests map[string]manifestResult
-	reals     map[string]string
-	entries   map[string][]os.DirEntry
+	directories *planfiles.Directories
+	stats       map[string]statResult
+	lstats      map[string]statResult
+	manifests   map[string]manifestResult
+	reals       map[string]string
+	entries     map[string][]os.DirEntry
 }
 
 type manifestResult struct {
@@ -112,13 +114,14 @@ type manifestResult struct {
 	err   string
 }
 
-func newFiles() *files {
+func newFiles(directories *planfiles.Directories) *files {
 	return &files{
-		stats:     map[string]statResult{},
-		lstats:    map[string]statResult{},
-		manifests: map[string]manifestResult{},
-		reals:     map[string]string{},
-		entries:   map[string][]os.DirEntry{},
+		directories: directories,
+		stats:       map[string]statResult{},
+		lstats:      map[string]statResult{},
+		manifests:   map[string]manifestResult{},
+		reals:       map[string]string{},
+		entries:     map[string][]os.DirEntry{},
 	}
 }
 
@@ -183,6 +186,10 @@ func (cache *files) lstatIsFile(filename string) bool {
 func (cache *files) readDirectory(directory string) []os.DirEntry {
 	if known, ok := cache.entries[directory]; ok {
 		return known
+	}
+	if entries, ok := cache.directories.Sorted(directory); ok {
+		cache.entries[directory] = entries
+		return entries
 	}
 	entries, err := os.ReadDir(directory)
 	if err != nil {

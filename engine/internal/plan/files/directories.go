@@ -1,0 +1,193 @@
+package files
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// Directories reads each directory once for one check and shares its entries between the file inventory, workspace
+// discovery and the config parsers. Only successful reads are kept: a caller answers a failed read with its own read,
+// so failures keep each caller's own errors. A later check, or a rescan after edits, needs new Directories. It is safe
+// for concurrent use, and a nil *Directories reads nothing.
+type Directories struct {
+	mu    sync.Mutex
+	reads map[string]*directoryRead
+}
+
+type directoryRead struct {
+	done chan struct{}
+	ok   bool
+	// entries are in the order the file system lists them; sorted is the os.ReadDir order, made on first use.
+	entries    []fs.DirEntry
+	sortedOnce sync.Once
+	sorted     []fs.DirEntry
+}
+
+// NewDirectories returns an empty cache for one check.
+func NewDirectories() *Directories {
+	return &Directories{reads: map[string]*directoryRead{}}
+}
+
+// directoryKey is the cache key of an absolute directory, or false for a path the cache does not answer.
+func directoryKey(directory string) (string, bool) {
+	if !filepath.IsAbs(directory) {
+		return "", false
+	}
+	key := filepath.Clean(directory)
+	// Drive letters name the same volume in either case.
+	if volume := filepath.VolumeName(key); len(volume) == 2 && volume[1] == ':' {
+		key = strings.ToUpper(volume) + key[2:]
+	}
+	return key, true
+}
+
+// Read returns the entries of directory in the order the file system lists them, reading it on first use. False
+// means the read failed or the path is not absolute; the caller reads it itself. The entries must not be modified.
+func (directories *Directories) Read(directory string) ([]fs.DirEntry, bool) {
+	read := directories.read(directory)
+	if read == nil {
+		return nil, false
+	}
+	return read.entries, true
+}
+
+// Sorted is Read in name order, as os.ReadDir returns the entries.
+func (directories *Directories) Sorted(directory string) ([]fs.DirEntry, bool) {
+	read := directories.read(directory)
+	if read == nil {
+		return nil, false
+	}
+	read.sortedOnce.Do(func() {
+		read.sorted = slices.Clone(read.entries)
+		slices.SortFunc(read.sorted, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	})
+	return read.sorted, true
+}
+
+// Known returns the entries of a directory already read successfully, without reading it.
+func (directories *Directories) Known(directory string) ([]fs.DirEntry, bool) {
+	if directories == nil {
+		return nil, false
+	}
+	key, ok := directoryKey(directory)
+	if !ok {
+		return nil, false
+	}
+	directories.mu.Lock()
+	read := directories.reads[key]
+	directories.mu.Unlock()
+	if read == nil {
+		return nil, false
+	}
+	select {
+	case <-read.done:
+	default:
+		return nil, false
+	}
+	return read.entries, read.ok
+}
+
+func (directories *Directories) read(directory string) *directoryRead {
+	if directories == nil {
+		return nil
+	}
+	key, ok := directoryKey(directory)
+	if !ok {
+		return nil
+	}
+	directories.mu.Lock()
+	read := directories.reads[key]
+	started := read == nil
+	if started {
+		read = &directoryRead{done: make(chan struct{})}
+		directories.reads[key] = read
+	}
+	directories.mu.Unlock()
+	if !started {
+		<-read.done
+		if read.ok {
+			return read
+		}
+		return nil
+	}
+	read.entries, read.ok = readEntries(key)
+	if !read.ok {
+		directories.mu.Lock()
+		delete(directories.reads, key)
+		directories.mu.Unlock()
+	}
+	close(read.done)
+	if read.ok {
+		return read
+	}
+	return nil
+}
+
+// readEntries is os.ReadDir without its sort.
+func readEntries(directory string) ([]fs.DirEntry, bool) {
+	handle, err := os.Open(directory)
+	if err != nil {
+		return nil, false
+	}
+	defer handle.Close()
+	entries, err := handle.ReadDir(-1)
+	if err != nil {
+		return nil, false
+	}
+	return entries, true
+}
+
+// RegularFile answers from a directory already read whether file is a regular file, following links, and its size,
+// as os.Stat would: known is false when the listing cannot tell, such as for a link or a name the listing may spell
+// differently.
+func (directories *Directories) RegularFile(file string) (regular bool, size int64, known bool) {
+	entries, ok := directories.Known(filepath.Dir(file))
+	if !ok {
+		return false, 0, false
+	}
+	name := filepath.Base(file)
+	folded := false
+	for _, entry := range entries {
+		if entry.Name() == name {
+			mode := entry.Type()
+			switch {
+			case mode.IsDir():
+				return false, 0, true
+			case mode.IsRegular():
+				info, err := entry.Info()
+				if err != nil || !info.Mode().IsRegular() {
+					return false, 0, false
+				}
+				return true, info.Size(), true
+			}
+			return false, 0, false
+		}
+		if strings.EqualFold(entry.Name(), name) {
+			folded = true
+		}
+	}
+	if folded || !plainName(name) {
+		return false, 0, false
+	}
+	return false, 0, true
+}
+
+// plainName reports a name no file system resolves to another entry: ASCII, without short-name, stream or wildcard
+// characters, and without the trailing dots and spaces Windows strips.
+func plainName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for index := 0; index < len(name); index++ {
+		char := name[index]
+		if char >= 0x80 || char < 0x20 || strings.IndexByte(`~:*?"<>|\/`, char) >= 0 {
+			return false
+		}
+	}
+	last := name[len(name)-1]
+	return last != '.' && last != ' '
+}

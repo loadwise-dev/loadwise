@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
@@ -40,8 +41,19 @@ func (host *configHost) GetCurrentDirectory() string { return host.currentDirect
 // does: only the walk's starting folders and links need a file system lookup.
 type linkAwareFS struct {
 	vfs.FS
-	mutex sync.Mutex
-	reals map[string]string
+	directories *planfiles.Directories
+	mutex       sync.Mutex
+	reals       map[string]string
+}
+
+// plainEntry is whether the listing of parent names base as a directory or file that is no link.
+func (fileSystem *linkAwareFS) plainEntry(parent, base string) bool {
+	if plain, known := fileSystem.directories.PlainEntry(parent, base); known {
+		return plain
+	}
+	entries := fileSystem.FS.GetAccessibleEntries(parent)
+	_, linked := entries.Symlinks[base]
+	return entries.Symlinks != nil && !linked && (slices.Contains(entries.Directories, base) || slices.Contains(entries.Files, base))
 }
 
 func (fileSystem *linkAwareFS) Realpath(path string) string {
@@ -53,12 +65,8 @@ func (fileSystem *linkAwareFS) Realpath(path string) string {
 	}
 	real := ""
 	parent, base := tspath.GetDirectoryPath(path), tspath.GetBaseFileName(path)
-	if parent != path && base != "" && !strings.ContainsAny(base, "/\\") {
-		entries := fileSystem.FS.GetAccessibleEntries(parent)
-		if _, linked := entries.Symlinks[base]; entries.Symlinks != nil && !linked &&
-			(slices.Contains(entries.Directories, base) || slices.Contains(entries.Files, base)) {
-			real = tspath.CombinePaths(fileSystem.Realpath(parent), base)
-		}
+	if parent != path && base != "" && !strings.ContainsAny(base, "/\\") && fileSystem.plainEntry(parent, base) {
+		real = tspath.CombinePaths(fileSystem.Realpath(parent), base)
 	}
 	if real == "" {
 		real = fileSystem.FS.Realpath(path)
@@ -78,8 +86,9 @@ type configReader struct {
 	leftOut     map[string]map[string]bool
 }
 
-func newConfigReader(cwd string) *configReader {
-	fileSystem := &linkAwareFS{FS: cachedvfs.From(osvfs.FS()), reals: map[string]string{}}
+func newConfigReader(cwd string, directories *planfiles.Directories) *configReader {
+	fileSystem := &linkAwareFS{FS: cachedvfs.From(planfiles.EntriesFS(osvfs.FS(), directories)), directories: directories,
+		reals: map[string]string{}}
 	return &configReader{
 		host:        &configHost{fileSystem: fileSystem, currentDirectory: filepath.ToSlash(cwd)},
 		sourceLists: map[string]*parsedConfig{},

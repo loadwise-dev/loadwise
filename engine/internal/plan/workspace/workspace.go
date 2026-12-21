@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 )
 
 // SkippedFile is a file or folder the inventory could not list.
@@ -64,6 +66,8 @@ type Options struct {
 	IsScanned func(absolute string) bool
 	// HasInfrastructureFiles is lib/security/files hasInfrastructureFiles; nil means none.
 	HasInfrastructureFiles func(directory string) bool
+	// Directories are the check's shared directory reads; nil reads each directory itself.
+	Directories *planfiles.Directories
 }
 
 // Source is the discovery of the source child (`perf -p <dir> --with ...`): what its program and markup requests
@@ -128,8 +132,8 @@ func newPlanner(cwd string, options Options) *planner {
 	return &planner{
 		cwd:              filepath.Clean(cwd),
 		options:          options,
-		fs:               newFiles(),
-		configs:          newConfigReader(cwd),
+		fs:               newFiles(options.Directories),
+		configs:          newConfigReader(cwd, options.Directories),
 		lister:           options.Lister,
 		listings:         map[string][]string{},
 		frontendListings: map[string]frontendListing{},

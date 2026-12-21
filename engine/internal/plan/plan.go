@@ -170,7 +170,9 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 
 	lister := &lister{tree: tree, source: files.WorkspaceSource(check.Directory, tree)}
 	phase = time.Now()
-	target, err := workspace.Discover(cwd, discoveryOptions(check, lister, getenv))
+	discovery := discoveryOptions(check, lister, getenv)
+	discovery.Directories = tree.Directories()
+	target, err := workspace.Discover(cwd, discovery)
 	timings.Discovery = time.Since(phase) - lister.elapsed
 	timings.Listing += lister.elapsed
 	if err != nil {
@@ -237,6 +239,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 				concurrency: concurrency,
 				resources:   resources.share(programBuilders(check.Selected, target.Source)),
 				timings:     timings,
+				directories: tree.Directories(),
 			}
 			source.plan(&planned)
 		}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"unicode/utf16"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
@@ -52,8 +53,14 @@ type Host interface {
 // OSHost returns a Host on the real file system whose answers are cached for its lifetime, like the probes and
 // probe snapshot of one Node check. It is safe for concurrent use.
 func OSHost(currentDirectory string) Host {
+	return OSHostSharing(currentDirectory, nil)
+}
+
+// OSHostSharing is OSHost listing directories through the check's shared directory reads.
+func OSHostSharing(currentDirectory string, directories *files.Directories) Host {
 	return &osHost{
 		currentDirectory: currentDirectory,
+		directoryReads:   directories,
 		files:            map[string]bool{},
 		directories:      map[string]bool{},
 		texts:            map[string]textResult{},
@@ -75,6 +82,7 @@ type listingResult struct {
 
 type osHost struct {
 	currentDirectory string
+	directoryReads   *files.Directories
 	mutex            sync.Mutex
 	files            map[string]bool
 	directories      map[string]bool
@@ -141,7 +149,7 @@ func (host *osHost) Realpath(path string) string {
 func (host *osHost) ReadDir(path string) ([]DirEntry, error) {
 	listing, started := host.listing(path)
 	if started {
-		listing.read(path)
+		listing.read(path, host.directoryReads)
 	} else {
 		<-listing.done
 	}
@@ -157,7 +165,7 @@ func (host *osHost) PrefetchDirectories(paths []string) {
 		}
 		go func() {
 			prefetchSlots <- struct{}{}
-			listing.read(path)
+			listing.read(path, host.directoryReads)
 			<-prefetchSlots
 		}()
 	}
@@ -178,12 +186,15 @@ func (host *osHost) listing(path string) (*listingResult, bool) {
 	return listing, true
 }
 
-func (listing *listingResult) read(path string) {
+func (listing *listingResult) read(path string, directories *files.Directories) {
 	defer close(listing.done)
-	children, err := os.ReadDir(path)
-	if err != nil {
-		listing.err = err
-		return
+	children, ok := directories.Sorted(path)
+	if !ok {
+		var err error
+		if children, err = os.ReadDir(path); err != nil {
+			listing.err = err
+			return
+		}
 	}
 	listing.entries = make([]DirEntry, len(children))
 	for index, child := range children {

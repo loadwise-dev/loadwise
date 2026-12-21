@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 )
 
 // fileStat is what the scan asks of a file: whether it is a regular file, following links, and its size.
@@ -16,13 +18,14 @@ type fileStat struct {
 // statCache answers fileStat by native path, filled from folder listings where it can: a Windows listing carries each
 // entry's size and type, so one listing replaces a stat per file.
 type statCache struct {
-	mutex   sync.Mutex
-	files   map[string]fileStat
-	folders map[string]bool
+	mutex       sync.Mutex
+	files       map[string]fileStat
+	folders     map[string]bool
+	directories *files.Directories
 }
 
-func newStatCache() *statCache {
-	return &statCache{files: map[string]fileStat{}, folders: map[string]bool{}}
+func newStatCache(directories *files.Directories) *statCache {
+	return &statCache{files: map[string]fileStat{}, folders: map[string]bool{}, directories: directories}
 }
 
 func (cache *statCache) stat(file string) fileStat {
@@ -34,7 +37,9 @@ func (cache *statCache) stat(file string) fileStat {
 		return known
 	}
 	var result fileStat
-	if info, err := os.Stat(key); err == nil && info.Mode().IsRegular() {
+	if regular, size, listed := cache.directories.RegularFile(key); listed {
+		result = fileStat{regular: regular, size: int(size)}
+	} else if info, err := os.Stat(key); err == nil && info.Mode().IsRegular() {
 		result = fileStat{regular: true, size: int(info.Size())}
 	}
 	cache.mutex.Lock()
@@ -52,9 +57,13 @@ func (cache *statCache) list(folder string) {
 	if listed {
 		return
 	}
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return
+	entries, ok := cache.directories.Read(folder)
+	if !ok {
+		read, err := os.ReadDir(folder)
+		if err != nil {
+			return
+		}
+		entries = read
 	}
 	found := make(map[string]fileStat, len(entries))
 	for _, entry := range entries {
