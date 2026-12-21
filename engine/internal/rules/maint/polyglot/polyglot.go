@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -519,6 +520,57 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 		}
 		s.unparsable = append(s.unparsable, unparsableFile{File: file, ParseError: file + ": " + reason})
 	}
+	type retryJob struct {
+		file     string
+		evidence []*match
+	}
+	type retryResult struct {
+		matches []*match
+		err     error
+	}
+	var retryJobs []retryJob
+	for _, file := range output.fileOrder {
+		if _, found := output.unverified[file]; found {
+			continue
+		}
+		matches := output.matchesByFile[file]
+		if !containsMatch(matches, isSyntaxError) {
+			continue
+		}
+		var evidence []*match
+		for _, candidate := range matches {
+			if isCompatibilityMatch(candidate) {
+				evidence = append(evidence, candidate)
+			}
+		}
+		retryJobs = append(retryJobs, retryJob{file: file, evidence: evidence})
+	}
+	retriedByFile := make(map[string]retryResult, len(retryJobs))
+	if len(retryJobs) > 1 {
+		results := make([]retryResult, len(retryJobs))
+		workers := min(runtime.GOMAXPROCS(0), 8, len(retryJobs))
+		next := make(chan int, len(retryJobs))
+		for i := range retryJobs {
+			next <- i
+		}
+		close(next)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range next {
+					job := retryJobs[i]
+					retried, err := s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, job.file), job.evidence)
+					results[i] = retryResult{matches: retried, err: err}
+				}
+			}()
+		}
+		wg.Wait()
+		for i, job := range retryJobs {
+			retriedByFile[job.file] = results[i]
+		}
+	}
 	incomplete := 0
 	for _, file := range output.fileOrder {
 		if _, found := output.unverified[file]; found {
@@ -527,6 +579,15 @@ func (s *scan) recordBatch(language *language, output *batchOutput) error {
 		complete := output.debuggerMatches[file] <= maxDebuggerMatchesPerFile
 		if !complete {
 			incomplete++
+		}
+		if res, ok := retriedByFile[file]; ok {
+			if res.err != nil {
+				return res.err
+			}
+			if err := s.recordFileMatchesWithRetry(language, file, output.matchesByFile[file], complete, true, res.matches); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := s.recordFileMatches(language, file, output.matchesByFile[file], complete); err != nil {
 			return err
@@ -548,19 +609,29 @@ func isCompatibilityMatch(parsed *match) bool {
 }
 
 func (s *scan) recordFileMatches(language *language, file string, matches []*match, debuggerEvidenceComplete bool) error {
+	return s.recordFileMatchesWithRetry(language, file, matches, debuggerEvidenceComplete, false, nil)
+}
+
+func (s *scan) recordFileMatchesWithRetry(language *language, file string, matches []*match, debuggerEvidenceComplete bool, hasRetried bool, preRetried []*match) error {
 	for _, parsed := range matches {
 		if !isSyntaxError(parsed) {
 			continue
 		}
-		var evidence []*match
-		for _, candidate := range matches {
-			if isCompatibilityMatch(candidate) {
-				evidence = append(evidence, candidate)
+		var retried []*match
+		if hasRetried {
+			retried = preRetried
+		} else {
+			var evidence []*match
+			for _, candidate := range matches {
+				if isCompatibilityMatch(candidate) {
+					evidence = append(evidence, candidate)
+				}
 			}
-		}
-		retried, err := s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, file), evidence)
-		if err != nil {
-			return err
+			var err error
+			retried, err = s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, file), evidence)
+			if err != nil {
+				return err
+			}
 		}
 		if retried == nil {
 			s.unparsable = append(s.unparsable, unparsableFile{File: file, ParseError: file + ":" +

@@ -577,6 +577,11 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 		outcomes []reviewOutcome
 	}
 	var records []namedRecord
+	type fileJob struct {
+		name string
+		path string
+	}
+	var jobs []fileJob
 	for _, h := range histories {
 		entries, err := os.ReadDir(h.directory)
 		if err != nil {
@@ -587,20 +592,47 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 			if !reviewFilePattern.MatchString(name) {
 				continue
 			}
-			file := filepath.Join(h.directory, name)
-			info, err := os.Lstat(file)
-			if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-				continue
-			}
-			raw, err := os.ReadFile(file)
-			if err != nil {
-				continue
-			}
-			var receipt historyReceipt
-			if err := json.Unmarshal(raw, &receipt); err != nil {
-				continue
-			}
-			records = append(records, namedRecord{name: name, outcomes: receipt.Outcomes})
+			jobs = append(jobs, fileJob{name: name, path: filepath.Join(h.directory, name)})
+		}
+	}
+	results := make([]namedRecord, len(jobs))
+	valid := make([]bool, len(jobs))
+	if len(jobs) > 0 {
+		workers := min(runtime.GOMAXPROCS(0), len(jobs))
+		next := make(chan int, len(jobs))
+		for i := range jobs {
+			next <- i
+		}
+		close(next)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range next {
+					job := jobs[i]
+					info, err := os.Lstat(job.path)
+					if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+						continue
+					}
+					raw, err := os.ReadFile(job.path)
+					if err != nil {
+						continue
+					}
+					var receipt historyReceipt
+					if err := json.Unmarshal(raw, &receipt); err != nil {
+						continue
+					}
+					results[i] = namedRecord{name: job.name, outcomes: receipt.Outcomes}
+					valid[i] = true
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	for i := range results {
+		if valid[i] {
+			records = append(records, results[i])
 		}
 	}
 	sort.Slice(records, func(i, j int) bool {
