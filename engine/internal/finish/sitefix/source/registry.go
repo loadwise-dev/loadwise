@@ -3,10 +3,12 @@
 package source
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/serviceloops"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -51,6 +53,7 @@ func BuildersWith(options Options) sitefix.Registry {
 		registry["a11y-media-autoplay"] = autoplayFix(options.FS)
 		registry["a11y-input-missing-autocomplete"] = emailAutocomplete(options.FS, options)
 	}
+	maps.Copy(registry, serviceloops.Builders())
 	return registry
 }
 
