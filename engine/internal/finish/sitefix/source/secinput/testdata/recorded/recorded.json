@@ -1,0 +1,414 @@
+[
+ {
+  "project": "sec-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.ts",
+    "line": 19,
+    "column": 16,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop on every request to this handler. Do it once at startup and reuse the result, or make the handler async. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "confidence": "confirmed",
+    "confidenceReason": "The call runs per request (inside a request handler).",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "2f02f784a939",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 19,
+    "column": 19,
+    "ruleId": "whole-payload-in-memory",
+    "message": "This reads a whole file chosen by the request into memory, so concurrent requests for large files hold every byte at once. Stream it instead: `await pipeline(createReadStream(path), response)` (`node:stream/promises`), and cap the size with `stat` when the file must be buffered.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "c3fee9b9cd76",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.ts",
+    "line": 19,
+    "column": 16,
+    "ruleId": "node-sync-fs-in-async",
+    "message": "fs.readFileSync blocks the event loop on every request to this handler. Do it once at startup and reuse the result, or make the handler async. Await the `node:fs/promises` equivalent, for example `await readFile(path)`.",
+    "confidence": "confirmed",
+    "confidenceReason": "The call runs per request (inside a request handler).",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "2f02f784a939",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 19,
+    "column": 19,
+    "ruleId": "whole-payload-in-memory",
+    "message": "This reads a whole file chosen by the request into memory, so concurrent requests for large files hold every byte at once. Stream it instead: `await pipeline(createReadStream(path), response)` (`node:stream/promises`), and cap the size with `stat` when the file must be buffered.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "c3fee9b9cd76",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ]
+ },
+ {
+  "project": "sec-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.ts",
+    "line": 19,
+    "column": 16,
+    "ruleId": "path-traversal",
+    "message": "This file path includes `req.query.name`. Check that its resolved location stays inside the intended directory, or validate the entire filename against the application's allowed format before opening it.",
+    "trace": [
+     {
+      "file": "src/app.ts",
+      "line": 17,
+      "text": "req"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 18,
+      "text": "req.query"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 18,
+      "text": "name = String(req.query.name)"
+     }
+    ],
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "0a9f05ba11bc",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 42,
+    "column": 12,
+    "ruleId": "tls-verification-disabled",
+    "message": "TLS certificate verification is turned off. Enable verification, connect using a host name covered by the server certificate, and configure the trusted CA if it is private.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "81d466b490b1",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 46,
+    "column": 21,
+    "ruleId": "insecure-random-for-secret",
+    "message": "`Math.random()` is predictable and must not produce tokens, codes or secrets. Use `crypto.randomBytes`, `crypto.randomInt` or `crypto.randomUUID`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "f3e4c44c6d35",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 14,
+    "column": 3,
+    "ruleId": "open-redirect",
+    "message": "The redirect target comes from `req.query.next`, so a link to this endpoint can send users to any site. Require relative paths with exactly one leading `/` and no backslashes, tabs, carriage returns, or line feeds anywhere in the target, or allow only hosts from an allowlist.",
+    "confidence": "confirmed",
+    "confidenceReason": "The target comes from the request's URL, query, route parameters or body, which a link or form on another site chooses, and no check Loadwise recognises clears it before the redirect.",
+    "trace": [
+     {
+      "file": "src/app.ts",
+      "line": 12,
+      "text": "req"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 13,
+      "text": "req.query"
+     }
+    ],
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "b33a716a7070",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 25,
+    "column": 25,
+    "ruleId": "regex-from-input",
+    "message": "This regular expression is built from `req.query.q`; a crafted pattern can block the event loop (ReDoS) or match more than intended. Escape the input before building the pattern or use a literal comparison.",
+    "trace": [
+     {
+      "file": "src/app.ts",
+      "line": 23,
+      "text": "req"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 24,
+      "text": "req.query"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 24,
+      "text": "q = String(req.query.q)"
+     }
+    ],
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "b7cac8b36ffd",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 38,
+    "column": 26,
+    "ruleId": "bcrypt-low-cost",
+    "message": "bcrypt cost 6 is below the minimum of 10 and is cheap to brute-force. Use 10 or higher (12 is a common choice) and measure the hashing time on your hardware.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "61e4009b739a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.ts",
+    "line": 19,
+    "column": 16,
+    "ruleId": "path-traversal",
+    "message": "This file path includes `req.query.name`. Check that its resolved location stays inside the intended directory, or validate the entire filename against the application's allowed format before opening it.",
+    "trace": [
+     {
+      "file": "src/app.ts",
+      "line": 17,
+      "text": "req"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 18,
+      "text": "req.query"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 18,
+      "text": "name = String(req.query.name)"
+     }
+    ],
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "0a9f05ba11bc",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 19,
+       "before": "  const data = fs.readFileSync(path.join('/var/uploads', name), 'utf8');",
+       "after": "  // Loadwise path-traversal: Request data controls a filesystem path without a\n  // recognized containment check.\n  const data = fs.readFileSync(path.join('/var/uploads', path.basename(name).replace(/^\\.{0,2}$/, () => { throw new Error('Invalid path segment'); })), 'utf8');"
+      }
+     ],
+     "note": "Flattens the one runtime path segment with `path.basename()`; confirm nested relative paths are not required. Uses the basename and throws for empty names, `.` and `..`. Verify that rejecting those inputs is appropriate.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rejects or rewrites input that callers may rely on today."
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 42,
+    "column": 12,
+    "ruleId": "tls-verification-disabled",
+    "message": "TLS certificate verification is turned off. Enable verification, connect using a host name covered by the server certificate, and configure the trusted CA if it is private.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "81d466b490b1",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high"
+   },
+   {
+    "file": "src/app.ts",
+    "line": 46,
+    "column": 21,
+    "ruleId": "insecure-random-for-secret",
+    "message": "`Math.random()` is predictable and must not produce tokens, codes or secrets. Use `crypto.randomBytes`, `crypto.randomInt` or `crypto.randomUUID`.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "f3e4c44c6d35",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "high",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 7,
+       "before": "import { PrismaClient } from '@prisma/client';",
+       "after": "import { PrismaClient } from '@prisma/client';\nimport { randomInt } from 'node:crypto';"
+      },
+      {
+       "file": "src/app.ts",
+       "line": 46,
+       "before": "  return Math.floor(Math.random() * 1000000);",
+       "after": "  // Loadwise insecure-random-for-secret: A cryptographic random source makes the\n  // secret unpredictable.\n  return randomInt(1000000);"
+      }
+     ],
+     "note": "`randomInt` draws from the operating system random generator and returns the same range, 0 up to the bound.",
+     "safety": "safe"
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 14,
+    "column": 3,
+    "ruleId": "open-redirect",
+    "message": "The redirect target comes from `req.query.next`, so a link to this endpoint can send users to any site. Require relative paths with exactly one leading `/` and no backslashes, tabs, carriage returns, or line feeds anywhere in the target, or allow only hosts from an allowlist.",
+    "confidence": "confirmed",
+    "confidenceReason": "The target comes from the request's URL, query, route parameters or body, which a link or form on another site chooses, and no check Loadwise recognises clears it before the redirect.",
+    "trace": [
+     {
+      "file": "src/app.ts",
+      "line": 12,
+      "text": "req"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 13,
+      "text": "req.query"
+     }
+    ],
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "b33a716a7070",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 14,
+       "before": "  res.redirect(next);",
+       "after": "  // Loadwise open-redirect: An HTTP redirect destination is controlled by request\n  // data.\n  res.redirect(((target) => typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !/[\\\\\\t\\r\\n]/.test(target) ? target : '/')(next));"
+      }
+     ],
+     "note": "Rejects external URLs in redirects; confirm cross-origin redirects are not intended. Restricts the redirect to a relative path starting with `/` (not `//`), falling back to `/`.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rejects or rewrites input that callers may rely on today."
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 25,
+    "column": 25,
+    "ruleId": "regex-from-input",
+    "message": "This regular expression is built from `req.query.q`; a crafted pattern can block the event loop (ReDoS) or match more than intended. Escape the input before building the pattern or use a literal comparison.",
+    "trace": [
+     {
+      "file": "src/app.ts",
+      "line": 23,
+      "text": "req"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 24,
+      "text": "req.query"
+     },
+     {
+      "file": "src/app.ts",
+      "line": 24,
+      "text": "q = String(req.query.q)"
+     }
+    ],
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "b7cac8b36ffd",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 25,
+       "before": "  const re = new RegExp(q);",
+       "after": "  // Loadwise regex-from-input: The input is escaped, so it matches as literal\n  // text and its metacharacters no longer act as a pattern.\n  const re = new RegExp(String(q).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));"
+      }
+     ],
+     "note": "A caller that sends a pattern on purpose, such as a wildcard or alternation search, now gets a literal match. Escapes RegExp metacharacters, so the input now matches as literal text instead of as a pattern.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It rejects or rewrites input that callers may rely on today."
+    }
+   },
+   {
+    "file": "src/app.ts",
+    "line": 38,
+    "column": 26,
+    "ruleId": "bcrypt-low-cost",
+    "message": "bcrypt cost 6 is below the minimum of 10 and is cheap to brute-force. Use 10 or higher (12 is a common choice) and measure the hashing time on your hardware.",
+    "hotPath": {
+     "rank": "unknown",
+     "reason": "no request or job entry found"
+    },
+    "id": "61e4009b739a",
+    "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 38,
+       "before": "  return bcrypt.hash(pw, 6);",
+       "after": "  // Loadwise bcrypt-low-cost: The work factor is raised to the recommended\n  // minimum, making each guess costlier to attack.\n  return bcrypt.hash(pw, 12);"
+      }
+     ],
+     "note": "12 is a common choice; measure the hashing time on your hardware and adjust.",
+     "safety": "safe"
+    }
+   }
+  ]
+ }
+]

@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/rel"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/secinput"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/serviceloops"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/smallfixes"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -70,6 +71,7 @@ func BuildersWith(options Options) sitefix.Registry {
 	maps.Copy(registry, serviceloops.Builders())
 	maps.Copy(registry, rel.Builders())
 	maps.Copy(registry, smallfixes.Builders())
+	maps.Copy(registry, secinput.Builders())
 	return registry
 }
 
