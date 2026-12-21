@@ -66,13 +66,14 @@ type fileContent struct {
 }
 
 type directoryListing struct {
-	once        sync.Once
-	exists      bool
-	entries     vfs.Entries
-	files       map[string]struct{}
-	directories map[string]struct{}
-	digestOnce  sync.Once
-	digest      string
+	once            sync.Once
+	exists          bool
+	entries         vfs.Entries
+	files           map[string]struct{}
+	directories     map[string]struct{}
+	nonSymlinkNames map[string]string
+	digestOnce      sync.Once
+	digest          string
 }
 
 // scanCaches are what a scanFS read: a Session's requests share them, each through its own scanFS.
@@ -262,12 +263,21 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 		listing.exists = true
 		listing.entries = fileSystem.FS.GetAccessibleEntries(directory)
 		listing.files = make(map[string]struct{}, len(listing.entries.Files))
+		listing.nonSymlinkNames = make(map[string]string, len(listing.entries.Files)+len(listing.entries.Directories))
 		for _, name := range listing.entries.Files {
-			listing.files[fileSystem.entryName(name)] = struct{}{}
+			key := fileSystem.entryName(name)
+			listing.files[key] = struct{}{}
+			if _, link := listing.entries.Symlinks[name]; !link {
+				listing.nonSymlinkNames[key] = name
+			}
 		}
 		listing.directories = make(map[string]struct{}, len(listing.entries.Directories))
 		for _, name := range listing.entries.Directories {
-			listing.directories[fileSystem.entryName(name)] = struct{}{}
+			key := fileSystem.entryName(name)
+			listing.directories[key] = struct{}{}
+			if _, link := listing.entries.Symlinks[name]; !link {
+				listing.nonSymlinkNames[key] = name
+			}
 		}
 	})
 	return listing
@@ -366,6 +376,24 @@ func (fileSystem *scanFS) Realpath(path string) string {
 	}
 	entry := known.(*resolvedPath)
 	entry.once.Do(func() {
+		if fileSystem.onDisk && fileSystem.watch == nil && !bundled.IsBundled(path) && tspath.IsRootedDiskPath(path) {
+			trimmed := tspath.RemoveTrailingDirectorySeparator(path)
+			if tspath.NormalizePath(trimmed) == trimmed {
+				if directory, name, ok := splitEntry(trimmed); ok {
+					if _, listed := fileSystem.listings.Load(directory); listed {
+						listing := fileSystem.listingOf(directory)
+						if listing.exists {
+							if exactName, nonLink := listing.nonSymlinkNames[fileSystem.entryName(name)]; nonLink {
+								parentReal := fileSystem.Realpath(directory)
+								entry.resolved = tspath.CombinePaths(parentReal, exactName)
+								entry.done = true
+								return
+							}
+						}
+					}
+				}
+			}
+		}
 		entry.resolved = fileSystem.observedFS.Realpath(path)
 		entry.done = true
 	})

@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -46,9 +47,18 @@ func operatingSystemTemporaryDirectory() string {
 	return directory
 }
 
-// realTemporaryDirectory is realTemporaryDirectory. TypeScript caches the answer in a module variable; the answer
-// cannot change during a scan, so it is read again here instead of kept in package state.
+var realTempDirKey = rule.NewKey[string]("sharedcore.realTempDir")
+
+// realTemporaryDirectory is realTemporaryDirectory. TypeScript caches the answer in a module variable; here it is
+// cached per scan so repeated IsTempRoot checks avoid redundant Realpath calls.
 func realTemporaryDirectory(fileSystem vfs.FS) string {
+	if provider, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan }); ok {
+		if scan := provider.LoadwiseScan(); scan != nil {
+			return realTempDirKey.InScan(scan, func() string {
+				return RealDirectory(fileSystem, operatingSystemTemporaryDirectory())
+			})
+		}
+	}
 	return RealDirectory(fileSystem, operatingSystemTemporaryDirectory())
 }
 

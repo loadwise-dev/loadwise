@@ -18,7 +18,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 // reportNames is reportNames of lib/shared/reporting/checker-names.ts for the source checkers.
@@ -117,7 +116,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		securityFiles = found
 		stderr = append(stderr, found.Stderr...)
 		directory := system.NormalizeSlashes(c.Env.Resolve(scan.Source.Directory))
-		if secfiles.HasLockfile(osvfs.FS(), directory) {
+		if secfiles.HasLockfile(c.Session.FS(), directory) {
 			stderr = append(stderr, secfiles.OfflineNote)
 		}
 	}

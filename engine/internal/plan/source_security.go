@@ -80,8 +80,12 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 		}
 	}
 	kubernetes := ruleEnabled(filesindex.KubernetesRule)
+	fileSystem := run.fileSystem
+	if fileSystem == nil {
+		fileSystem = osvfs.FS()
+	}
 	options := secfiles.Options{
-		FS:                     osvfs.FS(),
+		FS:                     fileSystem,
 		CurrentDirectory:       system.NormalizeSlashes(cwd),
 		Roots:                  roots,
 		ShouldCheckMarkup:      ruleEnabled(templateRawHtmlRule),

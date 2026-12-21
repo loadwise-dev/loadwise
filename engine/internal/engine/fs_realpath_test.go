@@ -92,6 +92,60 @@ func TestRealpathKeepsLinksAndMissingPaths(t *testing.T) {
 	}
 }
 
+func TestRealpathUsesParentListingForNonSymlinks(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "a", "b", "c")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	hasLink := true
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS != "windows" {
+			hasLink = false
+		} else if _, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			hasLink = false
+		}
+	}
+
+	inner := &countingRealpaths{FS: osvfs.FS()}
+	fileSystem := newScanFS(inner)
+	fileSystem.onDisk = true
+
+	normRoot := tspath.NormalizeSlashes(root)
+	normA := tspath.NormalizeSlashes(filepath.Join(root, "a"))
+	normB := tspath.NormalizeSlashes(filepath.Join(root, "a", "b"))
+	normC := tspath.NormalizeSlashes(nested)
+
+	// Populate parent listings for root, a, and b.
+	_ = fileSystem.GetAccessibleEntries(normRoot)
+	_ = fileSystem.GetAccessibleEntries(normA)
+	_ = fileSystem.GetAccessibleEntries(normB)
+
+	wantC := osvfs.FS().Realpath(normC)
+	if got := fileSystem.Realpath(normC); got != wantC {
+		t.Fatalf("Realpath(%q) = %q, want %q", normC, got, wantC)
+	}
+	if calls := inner.calls.Load(); calls != 1 {
+		t.Fatalf("expected 1 underlying Realpath call (for root), got %d", calls)
+	}
+
+	if hasLink {
+		normLink := tspath.NormalizeSlashes(link)
+		wantLink := osvfs.FS().Realpath(tspath.NormalizeSlashes(target))
+		if got := fileSystem.Realpath(normLink); got != wantLink {
+			t.Fatalf("Realpath(link %q) = %q, want %q", normLink, got, wantLink)
+		}
+		if calls := inner.calls.Load(); calls != 2 {
+			t.Fatalf("expected symlink to fall back to underlying Realpath (2 total), got %d", calls)
+		}
+	}
+}
+
 func TestRealpathPanicReachesEveryCaller(t *testing.T) {
 	fileSystem := newScanFS(osvfs.FS())
 	for attempt := range 2 {
