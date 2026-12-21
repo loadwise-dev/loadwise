@@ -15,7 +15,7 @@ import (
 const undefinedMarkerKey = "$undefined"
 
 // maintUnsupported is why the maint child of check cannot run in this process, "" when it can: the plan already
-// leaves out changed lines, --workspace, --watch and --write-baseline, so only --baseline remains.
+// leaves out changed lines, --watch and --write-baseline, so only --baseline remains.
 func maintUnsupported(check *lwconfig.CheckOptions) string {
 	if check.Baseline.Baseline != nil {
 		return "maint with --baseline"
@@ -101,6 +101,7 @@ func (run *maintRun) answer(options Options, planned *maintPlanned) {
 	scan.Settings = planned.settings
 	scan.Ignore = planned.ignore
 	scan.Boundaries = folderBoundaries(planned.boundaries)
+	scan.WorkspaceFolders = planned.workspaceFolders
 }
 
 // noteLines is noteLines of go-engine.ts for one scan's notes in a fresh process: a keyed note prints once per key.

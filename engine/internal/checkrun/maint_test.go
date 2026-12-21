@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 )
 
@@ -89,4 +91,43 @@ func runMaintChild(repo, packageRoot string) (*text.ChildRun, []string, error) {
 		return childRun, child.Argv, err
 	}
 	return nil, nil, unsupported("no maint child in %s", strings.Join(options.Argv, " "))
+}
+
+func TestFilterMaintToWorkspaces(t *testing.T) {
+	findings := []*jsv.Object{
+		jsv.NewObject(jsv.Member{Key: "file", Value: "packages/a/src/index.ts"}),
+		jsv.NewObject(jsv.Member{Key: "file", Value: "packages/ab/src/index.ts"}),
+		jsv.NewObject(jsv.Member{Key: "file", Value: "packages/b/src/index.ts"}),
+		jsv.NewObject(jsv.Member{Key: "message", Value: "no file"}),
+	}
+	got := filterMaintToWorkspaces(findings, []string{"packages/a"})
+	if len(got) != 1 || got[0].Str("file") != "packages/a/src/index.ts" {
+		t.Fatalf("got %d findings, want only packages/a/src/index.ts", len(got))
+	}
+}
+
+func TestWorkspaceSelectedDirectories(t *testing.T) {
+	root := t.TempDir()
+	mustWrite := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("package.json", `{"name":"root","workspaces":["packages/*"]}`)
+	mustWrite("packages/a/package.json", `{"name":"@scope/a"}`)
+	mustWrite("packages/a/tsconfig.json", `{}`)
+	mustWrite("packages/b/package.json", `{"name":"@scope/b"}`)
+
+	folders, err := workspace.SelectedDirectories(root, []string{"@scope/a", "@scope/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folders) != 2 || folders[0] != "packages/a" || folders[1] != "packages/b" {
+		t.Fatalf("got %v, want [packages/a packages/b]", folders)
+	}
 }

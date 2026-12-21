@@ -26,6 +26,8 @@ type MaintScan struct {
 	Ignore   []string
 	// Boundaries are policy.boundaries.
 	Boundaries []model.FolderBoundary
+	// WorkspaceFolders are the root-relative --workspace folders; nil without --workspace.
+	WorkspaceFolders []string
 	// Report is the scan's report: mode "source", the coverage counts and the findings, whose keys the engine marked
 	// undefined are Undefined.
 	Report *jsv.Object

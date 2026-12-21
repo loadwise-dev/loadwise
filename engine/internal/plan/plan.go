@@ -308,8 +308,6 @@ func supported(check *lwconfig.CheckOptions) error {
 		return &UnsupportedError{Reason: "--watch"}
 	case check.Baseline.WriteBaseline != nil:
 		return &UnsupportedError{Reason: "--write-baseline"}
-	case len(values.Workspace) > 0 && slices.Contains(check.Selected, "maint"):
-		return &UnsupportedError{Reason: "maint with --workspace"}
 	}
 	return nil
 }

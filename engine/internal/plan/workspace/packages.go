@@ -303,6 +303,30 @@ func (p *planner) discoverResolvedWorkspaces(root string) workspaceList {
 
 const workspaceBoundaryError = "Workspace packages must stay within the configured project."
 
+// SelectedDirectories returns the root-relative POSIX folders of the --workspace packages matching selectors,
+// in the same order as lib/maintainability/cli.ts's selectedWorkspaceFolders ([...packages, ...withoutConfig]).
+func SelectedDirectories(root string, selectors []string) ([]string, error) {
+	if len(selectors) == 0 {
+		return nil, nil
+	}
+	p := newPlanner(root, Options{Project: root, Workspaces: selectors})
+	var folders []string
+	err := run(func() {
+		list := p.discoverWorkspaces(root, selectors)
+		folders = make([]string, 0, len(list.packages)+len(list.withoutConfig))
+		for _, pkg := range list.packages {
+			folders = append(folders, relativePosix(root, pkg.Directory.Directory))
+		}
+		for _, pkg := range list.withoutConfig {
+			folders = append(folders, relativePosix(root, pkg.Directory))
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return folders, nil
+}
+
 // discoverWorkspaces is discoverWorkspaces of workspaces.ts; `caller` is the working directory.
 func (p *planner) discoverWorkspaces(root string, selectors []string) workspaceList {
 	if len(selectors) == 0 {

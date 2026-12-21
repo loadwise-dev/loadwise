@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 )
 
 // nonJsLanguages is nonJsLanguages of polyglot/maintainability/rules.ts, in its key order.
@@ -91,11 +92,12 @@ func (run *maintRun) finish(child *Child, timings *PlanTimings) {
 
 // maintPlanned is what scanInGo knows besides its request when the engine answers: the inputs of its PreviewScan.
 type maintPlanned struct {
-	settings   *lwconfig.Settings
-	ignore     []string
-	boundaries []any
-	inventory  []string
-	// reusable is scanInGo's reusable: a full listing with no exclude, ignore or unreadable entry.
+	settings         *lwconfig.Settings
+	ignore           []string
+	boundaries       []any
+	inventory        []string
+	workspaceFolders []string
+	// reusable is scanInGo's reusable: a full listing with no workspace filter, exclude, ignore or unreadable entry.
 	reusable bool
 	// previewIdentifiers is the CLI's previewIdentifiers (no --ignore).
 	previewIdentifiers bool
@@ -123,6 +125,10 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		return nil, asError(err)
 	}
 	run.notes = append(run.notes, settings.Notes...)
+	workspaceFolders, err := workspace.SelectedDirectories(root, check.Values.Workspace)
+	if err != nil {
+		return nil, asError(err)
+	}
 	parsed, err := lwconfig.PolicyFromConfig(settings.Maintainability)
 	if err != nil {
 		return nil, asError(err)
@@ -196,14 +202,15 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	started = time.Now()
 	defer func() { run.marshal = time.Since(started) }()
 	policy, scanOptions, err := lwconfig.MaintPayload(lwconfig.MaintPayloadInput{
-		Settings:        settings,
-		Root:            root,
-		JSFiles:         jsFiles,
-		Ignored:         ignored.values,
-		IgnoredSubtrees: ignoredSubtrees.values,
-		Inventory:       inventory,
-		InventorySkips:  len(coverage.SkippedFiles) > 0,
-		Preview:         len(ignore) == 0,
+		Settings:         settings,
+		Root:             root,
+		JSFiles:          jsFiles,
+		Ignored:          ignored.values,
+		IgnoredSubtrees:  ignoredSubtrees.values,
+		Inventory:        inventory,
+		WorkspaceFolders: workspaceFolders,
+		InventorySkips:   len(coverage.SkippedFiles) > 0,
+		Preview:          len(ignore) == 0,
 	})
 	if err != nil {
 		return nil, asError(err)
@@ -255,7 +262,8 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		ignore:             ignore,
 		boundaries:         parsed.Boundaries,
 		inventory:          inventory,
-		reusable:           len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
+		workspaceFolders:   workspaceFolders,
+		reusable:           len(workspaceFolders) == 0 && len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
 		previewIdentifiers: len(ignore) == 0,
 	}, nil
 }

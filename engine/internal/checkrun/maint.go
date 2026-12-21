@@ -1,6 +1,7 @@
 package checkrun
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
@@ -68,11 +69,19 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		}),
 		Output: output,
 	}
-	if c.Plan != nil && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil {
-		maintRun.ChangedLines = true
-		maintChanges := c.Plan.ChangedLines.Maint
+	filterChanged := c.Plan != nil && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil
+	filterWorkspace := len(scan.WorkspaceFolders) > 0
+	if filterChanged || filterWorkspace {
+		maintRun.ChangedLines = filterChanged
+		folders := scan.WorkspaceFolders
 		maintRun.FilterFindings = func(findings []*jsv.Object) []*jsv.Object {
-			return changes.FilterMaintToChangedLines(findings, maintChanges)
+			if filterWorkspace {
+				findings = filterMaintToWorkspaces(findings, folders)
+			}
+			if filterChanged {
+				findings = changes.FilterMaintToChangedLines(findings, c.Plan.ChangedLines.Maint)
+			}
+			return findings
 		}
 	}
 	outcome := c.Env.FinishMaint(maintRun)
@@ -107,4 +116,22 @@ func (c *Context) settingsInput(settings *lwconfig.Settings, ignore []string) fi
 		input.Chain = append([]finish.ConfigLayer{{Filename: loaded.Filename, Directory: loaded.Directory, Config: object}}, input.Chain...)
 	}
 	return input
+}
+
+// filterMaintToWorkspaces keeps findings whose file lies under one of the selected workspace folders,
+// matching lib/maintainability/cli.ts's inScope filter.
+func filterMaintToWorkspaces(findings []*jsv.Object, folders []string) []*jsv.Object {
+	scoped := make([]*jsv.Object, 0, len(findings))
+	for _, finding := range findings {
+		file, ok := finding.Get("file").(string)
+		if !ok {
+			continue
+		}
+		if slices.ContainsFunc(folders, func(folder string) bool {
+			return strings.HasPrefix(file, folder+"/")
+		}) {
+			scoped = append(scoped, finding)
+		}
+	}
+	return scoped
 }
