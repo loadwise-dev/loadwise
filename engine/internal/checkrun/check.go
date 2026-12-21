@@ -47,7 +47,18 @@ func (c *Context) checkOutput(runs []*text.ChildRun) (*Result, error) {
 	runs = dedupeMissingBaseNotes(runs)
 	selected := checkers(check.Selected)
 	var notes strings.Builder
+	emittedByRuns := map[string]bool{}
+	for _, run := range runs {
+		if run != nil && run.NotApplicable == noFrontendSources && run.Stderr != "" {
+			for _, line := range strings.Split(strings.TrimSuffix(run.Stderr, "\n"), "\n") {
+				emittedByRuns[line] = true
+			}
+		}
+	}
 	for _, note := range c.Plan.Notes {
+		if emittedByRuns[note] {
+			continue
+		}
 		notes.WriteString(note + "\n")
 	}
 	result := &Result{}

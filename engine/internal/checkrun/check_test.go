@@ -265,3 +265,44 @@ func TestNotifyEditorDeletesSignals(t *testing.T) {
 		t.Fatalf("unrelated file removed: %v", err)
 	}
 }
+
+func TestCheckOutputDeduplicatesNoFrontendSourcesNote(t *testing.T) {
+	root := t.TempDir()
+	getenv := func(name string) string {
+		if name == "LOADWISE_SKIP_EDITOR_REFRESH" {
+			return "1"
+		}
+		return ""
+	}
+	note := "Note: no frontend sources (JSX, HTML, Vue, Svelte or Angular templates) in " + root +
+		"; skipped the accessibility checker."
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			argv := []string{"check", "--only", "a11y"}
+			if format == "json" {
+				argv = append(argv, "--json")
+			}
+			check, err := lwconfig.ParseCommandLine(argv, root, getenv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &Context{
+				Options: Options{Cwd: root, Argv: argv, Getenv: getenv},
+				Plan:    &plan.Plan{Check: check, Directory: check.Directory, Notes: []string{note}},
+				Env:     newEnv(root, nil),
+				Getenv:  getenv,
+			}
+			run, err := ctx.notApplicableRun("a11y", noFrontendSources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := ctx.checkOutput([]*text.ChildRun{run})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(result.Stderr, note); got != 1 {
+				t.Fatalf("note appeared %d times in stderr %q, want 1", got, result.Stderr)
+			}
+		})
+	}
+}

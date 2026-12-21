@@ -36,9 +36,34 @@ const projects = requested.length
       .map((entry) => entry.name);
 fs.mkdirSync(out, { recursive: true });
 
+const AGENT_ENV_PREFIXES = [
+  'CURSOR_',
+  'ANTIGRAVITY_',
+  'CLAUDE',
+  'CODEX_',
+  'OPENCODE_',
+  'WINDSURF_',
+  'AIDER',
+  'CLINE_',
+  'ROO_CODE',
+  'COPILOT_',
+  'GEMINI_CLI',
+];
+const AGENT_ENV_EXACT = new Set(['LOADWISE_AGENT', 'AI_AGENT']);
+
+function stripAgentEnv(source) {
+  const cleaned = {};
+  for (const [key, value] of Object.entries(source)) {
+    const upper = key.toUpperCase();
+    if (AGENT_ENV_EXACT.has(upper) || AGENT_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue;
+    cleaned[key] = value;
+  }
+  return cleaned;
+}
+
 const checkArgs = mode === 'all' ? ['check', '--all-findings'] : ['check'];
 const env = {
-  ...process.env,
+  ...stripAgentEnv(process.env),
   LOADWISE_ENGINE: 'go',
   LOADWISE_NO_CACHE: '1',
   LOADWISE_GO_CHECK: '0',
