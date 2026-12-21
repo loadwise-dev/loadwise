@@ -1,6 +1,7 @@
 package checkrun
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,8 +17,11 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 const (
@@ -81,6 +85,8 @@ type verdictGuard struct {
 	historyBase string
 	flavor      nodepath.Flavor
 	realpathFn  func(string) (string, bool)
+	fs          vfs.FS
+	session     *engine.Session
 	noStore     bool
 	storeDirs   map[string]bool
 	detected    atomic.Bool
@@ -95,6 +101,7 @@ type verdictGuard struct {
 	exactProjectByDir map[string]string
 	markerRootByDir   map[string]string
 	storesByProject   map[string][]verdictStore
+	storesByHistory   map[string][]verdictStore
 }
 
 func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdictGuard {
@@ -106,6 +113,7 @@ func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdic
 		exactProjectByDir: make(map[string]string),
 		markerRootByDir:   make(map[string]string),
 		storesByProject:   make(map[string][]verdictStore),
+		storesByHistory:   make(map[string][]verdictStore),
 	}
 	base := stateHome(getenv)
 	if base == "" {
@@ -263,7 +271,21 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 				g.detected.Store(true)
 				return nil
 			}
-			stores = loadVerdictStores(histories)
+			key := historyStoresKey(histories)
+			g.cacheMu.Lock()
+			cachedStores, cached := g.storesByHistory[key]
+			g.cacheMu.Unlock()
+			if !cached {
+				cachedStores = loadVerdictStores(histories)
+				g.cacheMu.Lock()
+				if existing, exists := g.storesByHistory[key]; exists {
+					cachedStores = existing
+				} else {
+					g.storesByHistory[key] = cachedStores
+				}
+				g.cacheMu.Unlock()
+			}
+			stores = cachedStores
 			g.cacheMu.Lock()
 			if existing, exists := g.storesByProject[project]; exists {
 				stores = existing
@@ -284,12 +306,23 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 			filesByPath[abs] = nil
 			return nil
 		}
-		raw, err := os.ReadFile(real)
-		if err != nil {
-			filesByPath[abs] = nil
-			return nil
+		var text string
+		if g.session != nil {
+			var readable bool
+			text, readable = g.session.ReadRawUTF8(real)
+			if !readable {
+				filesByPath[abs] = nil
+				return nil
+			}
+		} else {
+			raw, err := os.ReadFile(real)
+			if err != nil {
+				filesByPath[abs] = nil
+				return nil
+			}
+			text = string(raw)
 		}
-		parts := lineSplitPattern.Split(string(raw), -1)
+		parts := lineSplitPattern.Split(text, -1)
 		hashes := make([]string, len(parts))
 		counts := make(map[string]int, len(parts))
 		for i, p := range parts {
@@ -451,7 +484,7 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 				return dir
 			}
 		}
-		if pathExists(filepath.Join(candidate, "package.json")) || pathExists(filepath.Join(candidate, ".git")) {
+		if g.pathExists(filepath.Join(candidate, "package.json")) || g.pathExists(filepath.Join(candidate, ".git")) {
 			g.cacheMu.Lock()
 			for _, d := range visited {
 				g.markerRootByDir[d] = candidate
@@ -460,7 +493,7 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 			g.cacheMu.Unlock()
 			return candidate
 		}
-		if configRoot == "" && (pathExists(filepath.Join(candidate, "tsconfig.json")) || pathExists(filepath.Join(candidate, "jsconfig.json"))) {
+		if configRoot == "" && (g.pathExists(filepath.Join(candidate, "tsconfig.json")) || g.pathExists(filepath.Join(candidate, "jsconfig.json"))) {
 			configRoot = candidate
 			configIdx = len(visited) - 1
 		}
@@ -491,7 +524,7 @@ func (g *verdictGuard) historyCandidates(projectRoot string) []string {
 			return []string{projectRoot}
 		}
 		candidates = append(candidates, current)
-		if pathExists(filepath.Join(current, ".git")) {
+		if g.pathExists(filepath.Join(current, ".git")) {
 			return candidates
 		}
 		parent := g.flavor.Dirname(current)
@@ -568,6 +601,32 @@ func (g *verdictGuard) readableHistory(project string) ([]historyStorage, bool) 
 	return storages, false
 }
 
+func historyStoresKey(histories []historyStorage) string {
+	if len(histories) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, h := range histories {
+		if i > 0 {
+			b.WriteByte('\x00')
+		}
+		b.WriteString(h.directory)
+	}
+	return b.String()
+}
+
+var (
+	verdictFalsePositiveBytes = []byte("false-positive")
+	verdictIntentionalBytes   = []byte("intentional")
+	verdictUnicodeEscapeBytes = []byte(`\u`)
+)
+
+func mayContainRememberedVerdict(raw []byte) bool {
+	return bytes.Contains(raw, verdictFalsePositiveBytes) ||
+		bytes.Contains(raw, verdictIntentionalBytes) ||
+		bytes.Contains(raw, verdictUnicodeEscapeBytes)
+}
+
 func loadVerdictStores(histories []historyStorage) []verdictStore {
 	if len(histories) == 0 {
 		return nil
@@ -595,41 +654,67 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 			jobs = append(jobs, fileJob{name: name, path: filepath.Join(h.directory, name)})
 		}
 	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	raws := make([][]byte, len(jobs))
+	var anyCandidate atomic.Bool
+	workers := min(runtime.GOMAXPROCS(0), len(jobs))
+	next := make(chan int, len(jobs))
+	for i := range jobs {
+		next <- i
+	}
+	close(next)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				job := jobs[i]
+				info, err := os.Lstat(job.path)
+				if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+					continue
+				}
+				raw, err := os.ReadFile(job.path)
+				if err != nil {
+					continue
+				}
+				raws[i] = raw
+				if !anyCandidate.Load() && mayContainRememberedVerdict(raw) {
+					anyCandidate.Store(true)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if !anyCandidate.Load() {
+		return nil
+	}
 	results := make([]namedRecord, len(jobs))
 	valid := make([]bool, len(jobs))
-	if len(jobs) > 0 {
-		workers := min(runtime.GOMAXPROCS(0), len(jobs))
-		next := make(chan int, len(jobs))
-		for i := range jobs {
+	next = make(chan int, len(jobs))
+	for i := range jobs {
+		if raws[i] != nil {
 			next <- i
 		}
-		close(next)
-		var wg sync.WaitGroup
-		for range workers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for i := range next {
-					job := jobs[i]
-					info, err := os.Lstat(job.path)
-					if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-						continue
-					}
-					raw, err := os.ReadFile(job.path)
-					if err != nil {
-						continue
-					}
-					var receipt historyReceipt
-					if err := json.Unmarshal(raw, &receipt); err != nil {
-						continue
-					}
-					results[i] = namedRecord{name: job.name, outcomes: receipt.Outcomes}
-					valid[i] = true
-				}
-			}()
-		}
-		wg.Wait()
 	}
+	close(next)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				var receipt historyReceipt
+				if err := json.Unmarshal(raws[i], &receipt); err != nil {
+					continue
+				}
+				results[i] = namedRecord{name: jobs[i].name, outcomes: receipt.Outcomes}
+				valid[i] = true
+			}
+		}()
+	}
+	wg.Wait()
 	for i := range results {
 		if valid[i] {
 			records = append(records, results[i])
@@ -687,6 +772,14 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 		return nil
 	}
 	return []verdictStore{{root: histories[0].root, byFile: byFile}}
+}
+
+func (g *verdictGuard) pathExists(p string) bool {
+	if g.fs != nil {
+		norm := tspath.NormalizePath(p)
+		return g.fs.FileExists(norm) || g.fs.DirectoryExists(norm)
+	}
+	return pathExists(p)
 }
 
 func pathExists(p string) bool {

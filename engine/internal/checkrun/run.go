@@ -23,6 +23,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/third_party/astrocompiler"
 )
@@ -155,6 +156,9 @@ func Run(options Options) (*Result, error) {
 	}
 	env := newEnv(options.Cwd, session)
 	verdicts := newVerdictGuard(getenv, env.Path)
+	verdicts.fs = session.FS()
+	verdicts.realpathFn = env.Realpath
+	verdicts.session = session
 	env.Remembered = verdicts.remembered
 	context := &Context{Options: options, Session: session, Env: env, Getenv: getenv,
 		earlyFailure: make(chan error, 1)}
@@ -330,12 +334,16 @@ func newEnv(cwd string, session *engine.Session) *finish.Env {
 	if runtime.GOOS == "windows" {
 		flavor = nodepath.Win32
 	}
+	var fs vfs.FS = osvfs.FS()
+	if session != nil {
+		fs = session.FS()
+	}
 	return &finish.Env{
 		Cwd:      cwd,
 		Path:     flavor,
 		Sources:  sessionSources{session: session},
-		Realpath: realpath,
-		FS:       osvfs.FS(),
+		Realpath: sessionRealpath(session),
+		FS:       fs,
 		TempDir:  os.TempDir(),
 		TempRoot: temp,
 		HomeRoot: home,

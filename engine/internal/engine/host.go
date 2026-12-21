@@ -24,8 +24,9 @@ type parseKey struct {
 }
 
 type parseEntry struct {
-	once sync.Once
-	file *ast.SourceFile
+	once  sync.Once
+	file  *ast.SourceFile
+	ready atomic.Bool
 }
 
 // sharedParses holds one syntax tree per (path, parse options) for every program of the scan. typescript-go binds a
@@ -43,7 +44,20 @@ func (s *sharedParses) get(options ast.SourceFileParseOptions, text string, scri
 	entry.once.Do(func() {
 		s.parsed.Add(1)
 		entry.file = parser.ParseSourceFile(options, text, scriptKind)
+		entry.ready.Store(true)
 	})
+	return entry.file
+}
+
+func (s *sharedParses) lookup(options ast.SourceFileParseOptions, scriptKind core.ScriptKind) *ast.SourceFile {
+	loaded, ok := s.entries.Load(parseKey{options, scriptKind})
+	if !ok {
+		return nil
+	}
+	entry := loaded.(*parseEntry)
+	if !entry.ready.Load() {
+		return nil
+	}
 	return entry.file
 }
 

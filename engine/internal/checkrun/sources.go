@@ -3,17 +3,21 @@ package checkrun
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// sessionSources hands the finisher the texts the scans already read.
+// sessionSources hands the finisher the texts and syntax trees the scans already read.
 type sessionSources struct{ session *engine.Session }
 
 // Read is fs.readFileSync(absolute, 'utf8'): the bytes as stored, invalid UTF-8 decoded to replacement characters.
 func (sources sessionSources) Read(absolute string) (string, bool) {
+	if sources.session != nil {
+		return sources.session.ReadRawUTF8(absolute)
+	}
 	raw, err := os.ReadFile(absolute)
 	if err != nil {
 		return "", false
@@ -30,7 +34,31 @@ func (sources sessionSources) Read(absolute string) (string, bool) {
 	return string(runes), true
 }
 
-func (sessionSources) Tree(string) *ast.SourceFile { return nil }
+func (sources sessionSources) Tree(absolute string) *ast.SourceFile {
+	if sources.session == nil {
+		return nil
+	}
+	return sources.session.LookupTree(absolute)
+}
+
+func sessionRealpath(session *engine.Session) func(string) (string, bool) {
+	if session == nil {
+		return realpath
+	}
+	isWindows := runtime.GOOS == "windows"
+	return func(path string) (string, bool) {
+		if resolved, exists, handled := session.Realpath(path); handled {
+			if !exists {
+				return "", false
+			}
+			if isWindows {
+				return filepath.FromSlash(resolved), true
+			}
+			return resolved, true
+		}
+		return realpath(path)
+	}
+}
 
 func realpath(path string) (string, bool) {
 	if _, err := os.Lstat(path); err != nil {

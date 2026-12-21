@@ -105,8 +105,12 @@ func CreateFileResolver(fileSystem vfs.FS, root string, files []string) (model.M
 }
 
 func newProjectResolver(fileSystem vfs.FS, root string, files, declarations []string) *projectResolver {
+	hostFS := fileSystem
+	if _, cached := fileSystem.(interface{ LoadwiseScan() *rule.Scan }); !cached {
+		hostFS = cachedvfs.From(fileSystem)
+	}
 	project := &projectResolver{
-		resolutionHost: resolutionHost{cachedvfs.From(fileSystem), tspath.NormalizePath(root)},
+		resolutionHost: resolutionHost{hostFS, tspath.NormalizePath(root)},
 		program:        rule.ProgramOfFS(fileSystem),
 		indexed:        make(map[tspath.Path]string),
 		containers:     make(map[tspath.Path]bool),

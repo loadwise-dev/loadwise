@@ -310,7 +310,7 @@ func (e *Env) declarationPathReader(requested map[string]map[float64]bool, order
 				continue
 			}
 			source = parseLatest(absolute+script.Extension, script.Text)
-		} else if source = e.Sources.Tree(absolute); source == nil {
+		} else if source = e.Sources.Tree(absolute); source == nil || source.Text() != text {
 			source = parseLatest(absolute, text)
 		}
 		paths[absolute] = indexDeclarationPaths(source, requested[absolute])
