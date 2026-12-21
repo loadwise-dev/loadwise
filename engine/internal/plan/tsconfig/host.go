@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"unicode/utf16"
+	"unsafe"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
@@ -220,7 +221,8 @@ func entryKind(mode fs.FileMode) EntryKind {
 }
 
 // decodeSourceBuffer returns the text ts.sys.readFile gives for these bytes: byte order marks select UTF-16
-// (big-endian is swapped) or are stripped from UTF-8.
+// (big-endian is swapped) or are stripped from UTF-8. The caller transfers ownership of buffer (from os.ReadFile)
+// and must not mutate it afterwards.
 func decodeSourceBuffer(buffer []byte) string {
 	switch {
 	case len(buffer) >= 2 && buffer[0] == 0xfe && buffer[1] == 0xff:
@@ -228,9 +230,12 @@ func decodeSourceBuffer(buffer []byte) string {
 	case len(buffer) >= 2 && buffer[0] == 0xff && buffer[1] == 0xfe:
 		return decodeUTF16(buffer[2:], false)
 	case len(buffer) >= 3 && buffer[0] == 0xef && buffer[1] == 0xbb && buffer[2] == 0xbf:
-		return string(buffer[3:])
+		buffer = buffer[3:]
 	}
-	return string(buffer)
+	if len(buffer) == 0 {
+		return ""
+	}
+	return unsafe.String(unsafe.SliceData(buffer), len(buffer))
 }
 
 func decodeUTF16(buffer []byte, bigEndian bool) string {
