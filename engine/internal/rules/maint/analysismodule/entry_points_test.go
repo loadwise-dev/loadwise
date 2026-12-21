@@ -1,6 +1,7 @@
 package analysismodule
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -22,6 +23,23 @@ func TestExportTargetMatcher(test *testing.T) {
 	}
 	if exportTargetMatcher("dist/main.js")("dist/main.js") {
 		test.Errorf("a pattern without a star never matches")
+	}
+}
+
+func TestConventionalNamesMatchEachFile(test *testing.T) {
+	samples := []string{"src/app.config.ts", "src/app.ts", ".eslintrc.js", "app/root.tsx", "lib/app/root.tsx", "1700000000-init.ts", "jest.setup.ts", "x.y/jest.setup", "main.ts"}
+	files := []string{}
+	for index := range 3 * conventionalNamesPerPart {
+		files = append(files, fmt.Sprintf("packages/p%d/%s", index%7, samples[index%len(samples)]))
+	}
+	names := conventionalNames(files)
+	for _, file := range files {
+		if names[file] != hasConventionalName(file) {
+			test.Errorf("%s: %v, want %v", file, names[file], hasConventionalName(file))
+		}
+	}
+	if len(conventionalNames(nil)) != 0 {
+		test.Error("no files must give no names")
 	}
 }
 

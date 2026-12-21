@@ -3,8 +3,10 @@ package engine
 import (
 	"bytes"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
@@ -87,18 +89,28 @@ func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings
 	if len(names) == 0 {
 		return nil
 	}
+	// Search contiguous parts of the inventory at once. The first witnesses of a name are among the first
+	// maxWitnessesPerName distinct witnesses of each part, so merging the parts in order keeps the serial answer.
+	inventory := request.Inventory
+	parts := make([]witnessPart, min(runtime.GOMAXPROCS(0), max(1, len(inventory)/witnessFilesPerPart)))
+	var wait sync.WaitGroup
+	for index := range parts {
+		part := &parts[index]
+		wait.Go(func() {
+			part.search(files, request.Root, inventory[len(inventory)*index/len(parts):len(inventory)*(index+1)/len(parts)], names)
+		})
+	}
+	wait.Wait()
 	matches := make([][]string, len(names))
-	for _, file := range request.Inventory {
-		if !sourceInputPattern.MatchString(filepath.Ext(file)) {
-			continue
-		}
-		text, covered := previewText(files, request.Root, file)
-		if !covered {
+	for _, part := range parts {
+		if !part.covered {
 			return nil
 		}
-		for index, name := range names {
-			if len(matches[index]) < maxWitnessesPerName && strings.Contains(text, name) && !slices.Contains(matches[index], file) {
-				matches[index] = append(matches[index], file)
+		for index := range names {
+			for _, file := range part.matches[index] {
+				if len(matches[index]) < maxWitnessesPerName && !slices.Contains(matches[index], file) {
+					matches[index] = append(matches[index], file)
+				}
 			}
 		}
 	}
@@ -107,4 +119,31 @@ func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings
 		entries[index] = [2]any{name, matches[index]}
 	}
 	return entries
+}
+
+const witnessFilesPerPart = 512
+
+// witnessPart is the witness search over one part of the inventory.
+type witnessPart struct {
+	covered bool
+	matches [][]string
+}
+
+func (part *witnessPart) search(files *kindFS, root string, inventory, names []string) {
+	part.matches = make([][]string, len(names))
+	for _, file := range inventory {
+		if !sourceInputPattern.MatchString(filepath.Ext(file)) {
+			continue
+		}
+		text, covered := previewText(files, root, file)
+		if !covered {
+			return
+		}
+		for index, name := range names {
+			if len(part.matches[index]) < maxWitnessesPerName && strings.Contains(text, name) && !slices.Contains(part.matches[index], file) {
+				part.matches[index] = append(part.matches[index], file)
+			}
+		}
+	}
+	part.covered = true
 }

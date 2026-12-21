@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,6 +37,37 @@ func TestMaintPreviewRequiresCompleteSnapshot(t *testing.T) {
 	}
 	if got := identifierWitnesses(files, &request, findings); got != nil {
 		t.Fatal("too many candidate locations must fall back")
+	}
+}
+
+func TestMaintPreviewWitnessesAcrossParts(t *testing.T) {
+	texts := map[string]string{"/project/package.json": `{"private":true}`, "/project/owner.ts": "private search() {}"}
+	inventory := []string{"owner.ts"}
+	for index := range 4 * witnessFilesPerPart {
+		file := fmt.Sprintf("file%d.ts", index)
+		texts["/project/"+file] = ""
+		if index%witnessFilesPerPart == witnessFilesPerPart-1 || index == 3*witnessFilesPerPart+7 {
+			texts["/project/"+file] = "search"
+		}
+		inventory = append(inventory, file)
+		if index == 2*witnessFilesPerPart-24 {
+			// The first witness again, in the second part.
+			inventory = append(inventory, fmt.Sprintf("file%d.ts", witnessFilesPerPart-1))
+		}
+	}
+	files := &kindFS{scanFS: newScanFS(vfstest.FromMap(texts, true))}
+	for name := range texts {
+		files.ReadFile(name)
+	}
+	finding := rule.NewFinding("owner.ts", 1, 9, "long-parameter-list", "")
+	request := protocol.MaintRequest{Root: "/project", Inventory: inventory[1:]}
+	want := [][2]any{{"search", []string{fmt.Sprintf("file%d.ts", witnessFilesPerPart-1), fmt.Sprintf("file%d.ts", 2*witnessFilesPerPart-1)}}}
+	if got := identifierWitnesses(files, &request, []*rule.Finding{finding}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("witnesses = %v, want %v", got, want)
+	}
+	request.Inventory = append(inventory[1:], "unread.ts")
+	if got := identifierWitnesses(files, &request, []*rule.Finding{finding}); got != nil {
+		t.Fatal("a file in the last part that was never read must force a fresh lookup")
 	}
 }
 

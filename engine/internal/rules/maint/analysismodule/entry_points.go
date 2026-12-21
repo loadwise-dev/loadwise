@@ -2,7 +2,9 @@
 package analysismodule
 
 import (
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -71,6 +73,32 @@ func hasConventionalName(file string) bool {
 		}
 	}
 	return conventionalName.Test(file)
+}
+
+const conventionalNamesPerPart = 1024
+
+// conventionalNames is hasConventionalName for every file, tested in parallel because the unused-module passes ask
+// about nearly every source file on one thread.
+func conventionalNames(files []string) map[string]bool {
+	parts := make([][]bool, min(runtime.GOMAXPROCS(0), max(1, len(files)/conventionalNamesPerPart)))
+	var wait sync.WaitGroup
+	for index := range parts {
+		wait.Go(func() {
+			part := files[len(files)*index/len(parts) : len(files)*(index+1)/len(parts)]
+			parts[index] = make([]bool, len(part))
+			for position, file := range part {
+				parts[index][position] = hasConventionalName(file)
+			}
+		})
+	}
+	wait.Wait()
+	names := make(map[string]bool, len(files))
+	for index, part := range parts {
+		for position, conventional := range part {
+			names[files[len(files)*index/len(parts)+position]] = conventional
+		}
+	}
+	return names
 }
 
 func isToolConfig(file string) bool {
@@ -1204,6 +1232,13 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		return matches
 	}
 	executableTooling := make(map[string]bool, len(sourceFiles))
+	sourceConventionalNames := conventionalNames(sourceFiles)
+	isConventionalName := func(file string) bool {
+		if conventional, known := sourceConventionalNames[file]; known {
+			return conventional
+		}
+		return hasConventionalName(file)
+	}
 	isExecutableToolingFile := func(file string) bool {
 		if tooling, known := executableTooling[file]; known {
 			return tooling
@@ -1211,7 +1246,7 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 		// Files beside package.json are scripts run by hand, a Dockerfile or CI.
 		tooling := testPaths.Kind(fileSystem, platformResolve(root, file), file) != sharedmisc.TestPathNone ||
 			inConventionalFolder(file) ||
-			hasConventionalName(file) ||
+			isConventionalName(file) ||
 			!strings.Contains(packageRelative(file), "/")
 		executableTooling[file] = tooling
 		return tooling

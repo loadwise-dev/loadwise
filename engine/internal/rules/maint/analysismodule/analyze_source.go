@@ -310,7 +310,7 @@ func computeFileFacts(fileSystem vfs.FS, testPaths *analysis.TestPaths, isolated
 	functionFindings := architecturequalitydata.AnalyzeFunctions(source, file, functionLimits)
 	sizeFindings := []*rule.Finding{}
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
-	sizeFindings = append(sizeFindings, quality.CheckSizeLimits(fileSystem, source, file, limits, &generated)...)
+	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(testPaths, fileSystem, source, file, limits, &generated)...)
 	hygieneFindings := []*rule.Finding{}
 	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApis(source, file)...)
 	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(fileSystem, source, file, isolatedChecker)...)
