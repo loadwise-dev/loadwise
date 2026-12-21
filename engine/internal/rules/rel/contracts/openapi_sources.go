@@ -53,6 +53,15 @@ type referenceOptions struct {
 	entryFile      string
 	readDocument   func(side string, file string) (string, bool)
 	reportFindings func() any
+	// onUnresolved is told of a reference that cannot be followed; unknownCoverage marks one whose target could be
+	// any file, so an unchanged entry may still depend on a changed one.
+	onUnresolved func(side, fromFile, reference, reason string, unknownCoverage bool)
+}
+
+func (d *openAPISources) unresolved(fromFile, reference, reason string, unknownCoverage bool) {
+	if d.options != nil && d.options.onUnresolved != nil {
+		d.options.onUnresolved(d.side, fromFile, reference, reason, unknownCoverage)
+	}
 }
 
 type openAPISources struct {
@@ -308,7 +317,7 @@ type schemaSiblings struct {
 	reference string
 }
 
-func intersectSchemaReference(resolved resolvedNode, siblings []schemaSiblings) resolvedNode {
+func intersectSchemaReference(document *openAPISources, resolved resolvedNode, siblings []schemaSiblings) resolvedNode {
 	if len(siblings) == 0 || resolved.schema == forbiddenSchema {
 		return resolved
 	}
@@ -316,6 +325,7 @@ func intersectSchemaReference(resolved resolvedNode, siblings []schemaSiblings) 
 	if len(siblings) == 1 && resolved.schema == unrestrictedSchema {
 		return resolvedNode{schema: first.schema, segments: first.segments}
 	}
+	document.unresolved(first.segments[0], first.reference, "schema reference sibling constraints are unsupported", false)
 	return resolvedNode{schema: unknownSchema, segments: first.segments}
 }
 
@@ -335,6 +345,7 @@ func resolveDocumentNode(document *openAPISources, value any, segments []string,
 			break
 		}
 		if allowBoolean && hasIDBase(document, segments) {
+			document.unresolved(segments[0], reference, "schema base URI declared by $id is unsupported", true)
 			return resolvedNode{schema: unknownSchema, segments: segments}
 		}
 		target := resolveReference(document, segments[0], reference)
@@ -344,6 +355,7 @@ func resolveDocumentNode(document *openAPISources, value any, segments []string,
 		}
 		booleanSchema := isBoolean && allowBoolean
 		if target == nil || (!booleanSchema && !isOpenAPINode(target.value)) || seen[schema] {
+			document.unresolved(segments[0], reference, "", false)
 			return resolvedNode{segments: segments}
 		}
 		if allowBoolean {
@@ -371,7 +383,7 @@ func resolveDocumentNode(document *openAPISources, value any, segments []string,
 			if booleanTarget {
 				resolved.schema = unrestrictedSchema
 			}
-			return intersectSchemaReference(resolved, siblings)
+			return intersectSchemaReference(document, resolved, siblings)
 		}
 		schema, _ = asRecord(target.value)
 		segments = target.segments
@@ -379,7 +391,7 @@ func resolveDocumentNode(document *openAPISources, value any, segments []string,
 	if schema != nil && visit != nil {
 		visit(schema, segments)
 	}
-	return intersectSchemaReference(resolvedNode{schema: schema, segments: segments}, siblings)
+	return intersectSchemaReference(document, resolvedNode{schema: schema, segments: segments}, siblings)
 }
 
 func resolveSchema(document *openAPISources, schema any, segments []string) resolvedNode {

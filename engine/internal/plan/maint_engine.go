@@ -18,6 +18,9 @@ const undefinedMarkerKey = "$undefined"
 func (run *maintRun) answer(options Options, planned *maintPlanned) {
 	scan := run.scan
 	scan.Timings.Listing, scan.Timings.Marshal = run.listing, run.marshal
+	if run.skipped {
+		return
+	}
 	var replies []*protocol.Reply
 	var err error
 	if run.unsupported == "" && run.err == nil {
@@ -88,7 +91,7 @@ func (run *maintRun) answer(options Options, planned *maintPlanned) {
 		scan.IdentifierWitnesses = pairsOf(identifierWitnesses, stringItems)
 		scan.ProjectFiles = planned.inventory
 	}
-	if jsv.Truthy(ignoredAllSources) {
+	if jsv.Truthy(ignoredAllSources) && !run.changedLines {
 		scan.Stderr = append(scan.Stderr, `Note: every source file matches "ignore" in `+planned.settings.Filename+
 			"; no files were left to check.")
 	}

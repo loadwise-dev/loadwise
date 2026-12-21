@@ -44,6 +44,11 @@ type CheckOptions struct {
 	Notes []string
 	// Cwd is the working directory relative paths resolve from.
 	Cwd string
+	// IsChangedFile is isChangedFile of the changed-line scope; nil for a full check.
+	IsChangedFile func(file string) bool
+	// ChangedMaintFiles are the files maintainability's changed-line run names, project-relative; nil for a full
+	// check, empty when there is nothing to scan.
+	ChangedMaintFiles []string
 }
 
 // recognizedCommands is recognizedCommands of lib/shared/check-options.ts.

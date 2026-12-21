@@ -92,6 +92,10 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 		ShouldCheckUrlBindings: ruleEnabled(templateJavaScriptUrlRule),
 		ShouldCheckKubernetes:  func(file string) bool { return kubernetesFile.Test(file) && kubernetes(file) },
 	}
+	if changed := run.check.IsChangedFile; changed != nil {
+		options.IsChangedFile = func(file string) bool { return changed(filepath.FromSlash(file)) }
+		options.IncludeUntracked = run.check.Values.ChangedSince != nil
+	}
 	if settings != nil {
 		options.IsIgnored = func(file string, subtree bool) bool {
 			return settings.IsIgnored(cwd, filepath.FromSlash(file), subtree)

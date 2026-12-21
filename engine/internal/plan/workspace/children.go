@@ -323,8 +323,10 @@ func (p *planner) sharedChildren(directory string, shared []string, add func(*Ch
 	}
 	argv := append([]string{primary, "-p", directoryArgument(p.checkRelative(directory))}, p.workspaceArguments()...)
 	add(&Child{Pillars: shared, Argv: append(argv, extra...)})
-	if slices.Contains(shared, "rel") {
-		add(p.contractsChild())
+	// The finish of this shared child compares the contracts too and merges them into its reliability report, so the
+	// contracts child is listed without a command to run.
+	if slices.Contains(shared, "rel") && p.contractFlags() != nil {
+		add(&Child{Pillars: []string{"rel"}})
 	}
 	return append([]string{primary}, others...)
 }

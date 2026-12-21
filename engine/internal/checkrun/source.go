@@ -2,19 +2,23 @@ package checkrun
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -30,6 +34,18 @@ const taintLimitsNoteKey = "taint-limits"
 // pillars.ts hands them on: the child's stderr and its fix signal go with its first report.
 func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, error) {
 	scan := child.Source
+	// A change without source files, such as a renamed file or a contract document, scans nothing.
+	if scope := c.Plan.ChangedLines; scope != nil && scope.Source != nil && scope.SourceEmpty {
+		runs := map[string]*text.ChildRun{}
+		for _, command := range scan.Source.Commands {
+			run, err := c.emptySourceRun(command)
+			if err != nil {
+				return nil, err
+			}
+			runs[command] = run
+		}
+		return runs, nil
+	}
 	// Node's shared child then prints no report, and its parent fails every checker of it.
 	if scan.Unsupported == sourceNoSourcesReason && len(scan.Source.Commands) >= 2 && c.check.Baseline.WriteBaseline == nil {
 		runs := map[string]*text.ChildRun{}
@@ -214,7 +230,129 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 	}
 	first.HasAutomaticFixes = hasAutomaticFixes
+	if scope := c.Plan.ChangedLines; scope != nil && scope.Contracts != nil && runs["rel"] != nil {
+		contractRun, err := c.contractRun(scope.Contracts, scope.Ref, scan.Source.Directory, values)
+		if err != nil {
+			return nil, err
+		}
+		if runs["rel"], err = mergeContractRun(runs["rel"], contractRun, values.json); err != nil {
+			return nil, err
+		}
+	}
 	return runs, nil
+}
+
+// contractRun is run of lib/performance/contracts/cli.ts after its comparison: the report `rel contracts` prints
+// for the folder, with paths from the folder check runs in.
+func (c *Context) contractRun(compared *contracts.Report, ref, directory string, values sourceValues) (*text.ChildRun, error) {
+	var converted []*jsv.Object
+	root := c.Env.Resolve(directory)
+	for _, found := range compared.Findings {
+		finding, err := finish.FromRule(found)
+		if err != nil {
+			return nil, unsupported("a contract finding that does not convert (%v)", err)
+		}
+		// Removals point at a line of the base version.
+		if side := finding.Str("side"); side == "old" {
+			finding.Set("message", fmt.Sprintf("%s (removed; line %s is in the version at %s)",
+				finding.Str("message"), finish.JSString(finding.Get("line")), ref))
+		}
+		finding.Delete("side")
+		finding.Set("file", c.Env.Resolve(root, finding.Str("file")))
+		converted = append(converted, finding)
+	}
+	c.Env.AssignSourceIDs(converted, c.Env.FindProjectRoot(root))
+	for _, finding := range converted {
+		finding.Set("file", c.Env.RelativePosix(c.Env.Cwd, finding.Str("file")))
+	}
+	settings := finish.NewSettings(c.Env, c.settingsInput(c.Plan.Check.Settings, values.ignore))
+	findings := settings.Apply(converted, c.Env.Cwd)
+	findings = finish.FilterMinImpact(finish.AnnotateImpact(findings, data.Get().Rules.Pillars["reliability"].ImpactByRule), values.minImpact)
+
+	run := &text.ChildRun{}
+	var stderr strings.Builder
+	for _, line := range compared.Stderr {
+		stderr.WriteString(line + "\n")
+	}
+	run.Stderr = stderr.String()
+	switch {
+	case compared.Incomplete:
+		run.Code = invalidInputExitCode
+	case settings.ExitCount(findings, nil, nil) > 0:
+		run.Code = 1
+	}
+	count := len(findings)
+	run.FindingCount = &count
+	if values.json {
+		report := jsv.NewObject()
+		report.Set("scannedFiles", float64(compared.ScannedFiles))
+		items := make([]any, len(findings))
+		for index, finding := range findings {
+			items[index] = finding
+		}
+		report.Set("findings", items)
+		if compared.Incomplete {
+			report.Set("incomplete", true)
+		}
+		run.Stdout = jsv.MustStringify(report, 2) + "\n"
+		return run, nil
+	}
+	var stdout strings.Builder
+	for _, finding := range findings {
+		line := fmt.Sprintf("%s:%s:%s %s %s", finding.Str("file"), finish.JSString(finding.Get("line")),
+			finish.JSString(finding.Get("column")), text.FindingLabel(finding), finding.Str("message"))
+		stdout.WriteString(text.TerminalSafe(line) + "\n")
+	}
+	fmt.Fprintf(&stdout, "%d file(s) compared, %d breaking change(s).\n", compared.ScannedFiles, len(findings))
+	if note := settings.WarningNote(findings); note != "" {
+		stdout.WriteString(note + "\n")
+	}
+	run.Stdout = stdout.String()
+	return run, nil
+}
+
+// mergeContractRun is mergeContractReport of lib/shared/reporting/pillars.ts.
+func mergeContractRun(source, compared *text.ChildRun, isJSON bool) (*text.ChildRun, error) {
+	merged := *source
+	merged.Code = max(source.Code, compared.Code)
+	if source.Code == invalidInputExitCode || compared.Code == invalidInputExitCode {
+		merged.Code = invalidInputExitCode
+	}
+	merged.Stderr = source.Stderr + compared.Stderr
+	count := 0
+	if source.FindingCount != nil {
+		count = *source.FindingCount
+	}
+	if !isJSON {
+		count += *compared.FindingCount
+		merged.Stdout = source.Stdout + compared.Stdout
+		merged.FindingCount = &count
+		return &merged, nil
+	}
+	reports := make([]*jsv.Object, 2)
+	for index, stdout := range []string{source.Stdout, compared.Stdout} {
+		// A checker that failed, for example without its baseline file, prints no report.
+		if jskit.Trim(stdout) == "" {
+			stdout = `{"findings":[]}`
+		}
+		parsed, err := jsv.Parse(stdout)
+		report, isObject := parsed.(*jsv.Object)
+		if err != nil || !isObject {
+			return nil, unsupported("a reliability report that does not parse")
+		}
+		reports[index] = report
+	}
+	sourceFindings, _ := reports[0].Get("findings").([]any)
+	contractFindings, _ := reports[1].Get("findings").([]any)
+	findings := slices.Concat(sourceFindings, contractFindings)
+	reports[0].Set("findings", findings)
+	if reports[1].Get("incomplete") == true {
+		reports[0].Set("incomplete", true)
+	}
+	count = len(findings)
+	merged.FindingCount = &count
+	merged.Stdout = jsv.MustStringify(reports[0], 0)
+	return &merged, nil
 }
 
 // invalidInputExitCode is invalidInputExitCode of lib/shared/system/exit-codes.ts.
@@ -600,9 +738,13 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project, dire
 	return c.Env.FinishSourcePillar(run)
 }
 
-// fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files
-// and no changed-line scope; the child names no engine, so perf and rel add `--engine js` beside --with.
+// fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files,
+// and the child names no engine, so perf and rel add `--engine js` beside --with. A changed-line scope is repeated by
+// the unified `fix` command, whose project is the folder the child was given.
 func (c *Context) fixAllCommand(command string, project string, values sourceValues) string {
+	if values.staged || values.changedSince != "" {
+		return c.changedFixCommand(command, project, values)
+	}
 	inputs := []string{"-p", project}
 	for _, name := range values.workspace {
 		inputs = append(inputs, "--workspace", name)
@@ -616,6 +758,39 @@ func (c *Context) fixAllCommand(command string, project string, values sourceVal
 	parts := []string{"npx loadwise " + command}
 	for _, input := range inputs {
 		parts = append(parts, text.QuoteArgument(input, c.Env.Path.IsWindows()))
+	}
+	return strings.Join(parts, " ")
+}
+
+// changedFixCommand is changedFixCommand of fix-command.ts.
+func (c *Context) changedFixCommand(command string, project string, values sourceValues) string {
+	option := func(parts []string, flag, value string) []string {
+		if strings.HasPrefix(value, "-") {
+			return append(parts, flag+"="+value)
+		}
+		return append(parts, flag, value)
+	}
+	parts := []string{"npx", "loadwise", "fix", "--only", command}
+	if project != "" && project != "." {
+		if filepath.IsAbs(project) {
+			parts = append(parts, project)
+		} else {
+			parts = append(parts, "./"+project)
+		}
+	}
+	if values.loadwiseConfig != "" {
+		parts = option(parts, "--config", values.loadwiseConfig)
+	}
+	for _, name := range values.workspace {
+		parts = option(parts, "--workspace", name)
+	}
+	if values.staged {
+		parts = append(parts, "--staged")
+	} else {
+		parts = option(parts, "--changed-since", values.changedSince)
+	}
+	for index, part := range parts {
+		parts[index] = text.QuoteArgument(part, c.Env.Path.IsWindows())
 	}
 	return strings.Join(parts, " ")
 }

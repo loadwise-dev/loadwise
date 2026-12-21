@@ -34,6 +34,13 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	}
 	check := c.check
 	values := check.Values
+	changed := values.Staged || values.ChangedSince != nil
+	// A full run may finish before the plan is done, so only a changed-lines run may read it here.
+	if changed {
+		if run := c.maintWithoutChanges(); run != nil {
+			return run, nil
+		}
+	}
 	format := "text"
 	if check.Format != "text" {
 		format = "json"
@@ -50,6 +57,8 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		Values: text.MaintValues{
 			Ignore:            scan.Ignore,
 			IncludeContextual: values.IncludeContextual,
+			Staged:            values.Staged,
+			ChangedSince:      values.ChangedSince,
 		},
 		PolicyHasBoundaries: len(scan.Boundaries) > 0,
 		Windows:             c.Env.Path == nodepath.Win32,
@@ -65,15 +74,16 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		Settings:          finish.NewSettings(c.Env, c.settingsInput(scan.Settings, scan.Ignore)),
 		MinImpact:         minImpact,
 		IncludeContextual: values.IncludeContextual,
-		FailOnAll:         values.FailOn != nil && *values.FailOn == "all",
-		AttachFixes:       c.maintFixes(scan, options),
+		// A hook stops on any new finding it reports, not only on declared contracts.
+		FailOnAll:   values.FailOn != nil && *values.FailOn == "all" || values.FailOn == nil && changed,
+		AttachFixes: c.maintFixes(scan, options),
 		NeedsJavaScriptFix: finish.PortedExcept(maint.AllJavaScriptRules(), func(ruleID string) bool {
 			_, ported := registry[ruleID]
 			return ported || maint.ExtractionBuilders()[ruleID] != nil
 		}),
 		Output: output,
 	}
-	filterChanged := c.Plan != nil && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil
+	filterChanged := changed && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil
 	filterWorkspace := len(scan.WorkspaceFolders) > 0
 	if filterChanged || filterWorkspace {
 		maintRun.ChangedLines = filterChanged

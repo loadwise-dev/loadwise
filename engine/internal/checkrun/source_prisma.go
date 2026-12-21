@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -46,7 +48,8 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 		return nil
 	}
 	values, err := parseSourceArgv(argv)
-	if err != nil {
+	// The changed-line scope that limits these checks is known only once the plan is done, so sourceRuns runs them.
+	if err != nil || values.staged || values.changedSince != "" {
 		return nil
 	}
 	projects := []string{values.project}
@@ -70,9 +73,10 @@ func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.
 	}
 }
 
-// prismaSchemaFindings is appendPrismaSchemaFindings of lib/performance/cli/prisma-schema-findings.ts without a
-// changed-line scope: the redundant indexes of every project root's schema and migrations, then the foreign keys of
-// its schema.prisma.
+// prismaSchemaFindings is appendPrismaSchemaFindings of lib/performance/cli/prisma-schema-findings.ts: the redundant
+// indexes of every project root's schema and migrations, then the foreign keys of its schema.prisma. A changed-line
+// scope keeps the redundant indexes of changed files, and reads the schema of a root only when a Prisma file under it
+// changed.
 func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, error) {
 	redundant := rule.DirectFor("perf", "checkRedundantSchemaIndexes")
 	schemaFile := rule.DirectFor("perf", "checkSchemaFile")
@@ -90,6 +94,11 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	for _, project := range projects {
 		roots.Add(system.NormalizeSlashes(c.Env.FindProjectRoot(c.Env.Resolve(project))))
 	}
+	var scope *changedFiles
+	// A full run starts this before the plan is done, so only a changed-lines run may read the plan.
+	if values := c.check.Values; (values.Staged || values.ChangedSince != nil) && c.Plan.ChangedLines.Source != nil {
+		scope = &changedFiles{c.Plan.ChangedLines.Source}
+	}
 	var findings []*rule.Finding
 	for _, root := range roots.Values() {
 		options, err := json.Marshal(map[string]string{"dialect": schema.ProjectDialect(carrier, root)})
@@ -101,9 +110,16 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 		if err != nil {
 			return nil, schemaUnsupported(err)
 		}
-		findings = append(findings, found...)
+		for _, finding := range found {
+			if scope == nil || finding.File() != "" && scope.isChanged(c.Env.Resolve(finding.File())) {
+				findings = append(findings, finding)
+			}
+		}
 	}
 	for _, root := range roots.Values() {
+		if scope != nil && !scope.hasPrismaFileUnder(c.Env.Resolve(root)) {
+			continue
+		}
 		found, err := schemaFile.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root})
 		if err != nil {
 			return nil, schemaUnsupported(err)
@@ -111,6 +127,28 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 		findings = append(findings, found...)
 	}
 	return findings, nil
+}
+
+// changedFiles are the files of a changed-line scope, keyed by system.FileKey.
+type changedFiles struct {
+	lines map[string][]changes.LineRange
+}
+
+func (scope *changedFiles) isChanged(file string) bool {
+	_, changed := scope.lines[system.FileKey(file)]
+	return changed
+}
+
+func (scope *changedFiles) hasPrismaFileUnder(root string) bool {
+	prefix := strings.TrimRight(system.FileKey(root), `\/`)
+	for file := range scope.lines {
+		// The separator keeps a sibling such as `app2` out of `app`.
+		below, found := strings.CutPrefix(file, prefix)
+		if found && strings.HasSuffix(below, ".prisma") && strings.IndexAny(below, `\/`) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func schemaUnsupported(err error) error {

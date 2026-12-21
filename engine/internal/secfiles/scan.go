@@ -121,6 +121,10 @@ type Options struct {
 	ShouldCheckMarkup      func(file string) bool
 	ShouldCheckUrlBindings func(file string) bool
 	ShouldCheckKubernetes  func(file string) bool
+	// IsChangedFile limits a --staged or --changed-since scan to the changed files; nil reads the whole project.
+	IsChangedFile func(file string) bool
+	// IncludeUntracked lists non-ignored untracked files as well, as --changed-since does.
+	IncludeUntracked bool
 }
 
 // Result is the ScanResult of scanProjectFiles and the lines it writes to stderr, in order.
@@ -235,16 +239,17 @@ func tokenSearchPattern() string {
 	return strings.Join(parts, "|")
 }
 
-// filesToRead is filesToRead without the changed-file scope: in git, candidate files come from the file checks and
+// filesToRead is filesToRead: in git, candidate files come from the file checks and
 // the token search; outside git every file is eligible. Each entry is [absolute, readPath].
 func (s *scanner) filesToRead(root string, unverifiedPaths *jskit.Set[string], lockFiles *jskit.Map[string, string]) [][2]string {
 	var isIgnored model.PathPredicate
 	if s.options.IsIgnored != nil {
 		isIgnored = s.options.IsIgnored
 	}
-	listed := filesci.ListProjectFiles(s.fileSystem, root, isIgnored, false)
+	listed := filesci.ListProjectFiles(s.fileSystem, root, isIgnored, s.options.IncludeUntracked)
+	isUnchanged := func(file string) bool { return s.options.IsChangedFile != nil && !s.options.IsChangedFile(file) }
 	for _, file := range listed.UnverifiedTrackedFiles {
-		if isSkippedFile(file) {
+		if isSkippedFile(file) || isUnchanged(file) {
 			continue
 		}
 		unverifiedPaths.Add(s.reportPath(file))
@@ -278,6 +283,10 @@ func (s *scanner) filesToRead(root string, unverifiedPaths *jskit.Set[string], l
 			}
 		}
 		return entries
+	}
+	if s.options.IsChangedFile != nil {
+		// A changed-file scan already has a small candidate set and needs no repository-wide token search.
+		return readable(slices.DeleteFunc(append(slices.Clone(listed.Files), topLevelConfig...), isUnchanged))
 	}
 	if !listed.Tracked {
 		return readable(listed.Files)

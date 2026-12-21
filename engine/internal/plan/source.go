@@ -232,10 +232,7 @@ func (run *sourceRun) prepare() {
 			run.packages[fileKey(filepath.Dir(program.Config))] = program.WorkspacePackages
 		}
 	}
-	if settings := run.check.Settings; settings.HasIgnore() {
-		cwd := run.cwd
-		run.onlyFiles = func(file string) bool { return !settings.IsIgnored(cwd, resolveNative(file), false) }
-	}
+	run.onlyFiles = run.scanFilter()
 	run.analyzesSchemaTooling = slices.Contains(run.pillars, performancePillar)
 
 	started := time.Now()
@@ -665,4 +662,20 @@ func (run *sourceRun) existingRootFiles(config string, fileNames []string) []str
 		run.note(system.TerminalSafe(escapeLineBreaks(note)))
 	}
 	return existing
+}
+
+// scanFilter is scanFilter of cli-output.ts: the files the settings keep, and of those only the changed ones; nil keeps
+// every file.
+func (run *sourceRun) scanFilter() func(string) bool {
+	cwd, changed, settings := run.cwd, run.check.IsChangedFile, run.check.Settings
+	switch {
+	case settings.HasIgnore():
+		return func(file string) bool {
+			native := resolveNative(file)
+			return !settings.IsIgnored(cwd, native, false) && (changed == nil || changed(native))
+		}
+	case changed != nil:
+		return func(file string) bool { return changed(resolveNative(file)) }
+	}
+	return nil
 }

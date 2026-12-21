@@ -173,16 +173,26 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 	defer func() { run.timings.Marshal += time.Since(started) }()
 	type document struct{ file, text string }
 	documents := []document{}
+	// planMarkupFiles keeps only the files isScanned accepts.
+	files := markup.Files
+	if scanned := run.scanFilter(); scanned != nil {
+		files = []string{}
+		for _, file := range markup.Files {
+			if scanned(file) {
+				files = append(files, file)
+			}
+		}
+	}
 	w := &jsonWriter{}
 	scanEnvelope(w, run.cwd, run.options.PackageRoot, run.getenv, "markup", func() {
 		w.beginObject()
 		w.key("mode")
 		w.str(markup.Mode)
 		w.key("files")
-		w.strings(markup.Files)
+		w.strings(files)
 		w.key("astroSources")
 		w.beginObject()
-		for _, file := range markup.Files {
+		for _, file := range files {
 			if source, ok := markup.AstroSources[file]; ok {
 				w.key(file)
 				w.str(source)
@@ -192,7 +202,7 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 		w.endObject()
 		w.key("astroErrors")
 		w.beginObject()
-		for _, file := range markup.Files {
+		for _, file := range files {
 			if message, ok := markup.AstroErrors[file]; ok {
 				w.key(file)
 				w.str(message)

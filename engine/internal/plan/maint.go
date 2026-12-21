@@ -47,6 +47,8 @@ type maintRun struct {
 	marshal  time.Duration
 	// unsupported is why Options.Engine cannot finish this child; it stops the plan before the engine request.
 	unsupported string
+	// changedLines is a --staged or --changed-since run; skipped one has no changed file to scan.
+	changedLines, skipped bool
 	// scan is the background scan Options.Engine runs; nil without an engine.
 	scan *MaintScan
 	// pending is the Polyglot call running beside the scan; nil when the request carries the analysis.
@@ -108,6 +110,13 @@ type maintPlanned struct {
 // plan is main, scanProject and scanSources of the maintainability CLI up to scanInGo's request.
 func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *files.WorkingTree, getenv func(string) string) (*maintPlanned, *Error) {
 	root := run.root
+	changedFiles := check.ChangedMaintFiles
+	run.changedLines = changedFiles != nil
+	if run.changedLines && len(changedFiles) == 0 {
+		// The CLI reports before it reads the settings or lists the project.
+		run.skipped = true
+		return nil, nil
+	}
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return nil, &Error{Message: "Expected a project directory.", ExitCode: invalidInputCode}
 	}
@@ -165,9 +174,24 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
 	run.notes = append(run.notes, coverage.Notes...)
+	// scanChangedFiles of scan-changed.ts: a change this large takes the full scan, which keeps every rule.
+	if len(changedFiles) >= lwconfig.MaintainabilityParallelFrom {
+		changedFiles = nil
+	}
+	changed := map[string]bool{}
+	for _, file := range changedFiles {
+		changed[file] = true
+	}
+	analyze := options.Polyglot
+	if changedFiles != nil && analyze != nil {
+		analyze = withoutDuplicates(analyze)
+	}
 	jsFiles := []string{}
 	otherSources := []string{}
 	for _, file := range inventory {
+		if changedFiles != nil && !changed[file] {
+			continue
+		}
 		if isSourceInput(file) {
 			jsFiles = append(jsFiles, file)
 		} else if isOtherSource(file) {
@@ -178,18 +202,18 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	started = time.Now()
 	polyglot := json.RawMessage(emptyPolyglot)
 	polyglotToken := ""
-	if options.Polyglot != nil && (options.Engine == nil || len(otherSources) > 0) {
+	if analyze != nil && (options.Engine == nil || len(otherSources) > 0) {
 		limit, err := lwconfig.ParameterLimit(settings, root)
 		if err != nil {
 			return nil, asError(err)
 		}
 		request := PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit}
 		if options.Engine != nil && options.HoldPolyglot != nil {
-			run.pending = startPolyglot(options.Polyglot, request)
+			run.pending = startPolyglot(analyze, request)
 			polyglotToken = nextPolyglotToken()
 			options.HoldPolyglot(polyglotToken, run.pending.await)
 		} else {
-			result, err := options.Polyglot(request)
+			result, err := analyze(request)
 			if !run.takePolyglot(result, err) {
 				return nil, run.err
 			}
@@ -213,12 +237,14 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		Inventory:        inventory,
 		WorkspaceFolders: workspaceFolders,
 		InventorySkips:   len(coverage.SkippedFiles) > 0,
+		ChangedFiles:     changedFiles,
 		Preview:          len(ignore) == 0,
 	})
 	if err != nil {
 		return nil, asError(err)
 	}
-	if len(jsFiles) < parallelMaintFromJSFiles {
+	// A changed-lines scan of fewer files than that stays on one worker.
+	if changedFiles != nil || len(jsFiles) < parallelMaintFromJSFiles {
 		workerLimit = 1
 	}
 	w := &jsonWriter{}
@@ -250,6 +276,10 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 			w.str(language[1])
 		}
 		w.endObject()
+		if changedFiles != nil {
+			w.key("changedFiles")
+			w.strings(changedFiles)
+		}
 		w.key("polyglot")
 		w.raw(string(polyglot))
 		if polyglotToken != "" {
@@ -270,9 +300,43 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		boundaries:         parsed.Boundaries,
 		inventory:          inventory,
 		workspaceFolders:   workspaceFolders,
-		reusable:           len(workspaceFolders) == 0 && len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
+		reusable:           changedFiles == nil && len(workspaceFolders) == 0 && len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
 		previewIdentifiers: len(ignore) == 0,
 	}, nil
+}
+
+// withoutDuplicates is analyzePolyglot with includeDuplicates false, as a changed-lines scan calls it: copies cannot be
+// judged from the changed files alone.
+func withoutDuplicates(analyze func(PolyglotRequest) (PolyglotResult, error)) func(PolyglotRequest) (PolyglotResult, error) {
+	return func(request PolyglotRequest) (PolyglotResult, error) {
+		result, err := analyze(request)
+		if err != nil || result.Unsupported != "" {
+			return result, err
+		}
+		var analysis map[string]json.RawMessage
+		if err := json.Unmarshal(result.Analysis, &analysis); err != nil {
+			return result, err
+		}
+		var findings []json.RawMessage
+		if err := json.Unmarshal(analysis["findings"], &findings); err != nil {
+			return result, err
+		}
+		kept := []json.RawMessage{}
+		for _, raw := range findings {
+			var finding struct{ RuleID string }
+			if err := json.Unmarshal(raw, &finding); err != nil {
+				return result, err
+			}
+			if finding.RuleID != "duplicate-implementation" {
+				kept = append(kept, raw)
+			}
+		}
+		if analysis["findings"], err = json.Marshal(kept); err != nil {
+			return result, err
+		}
+		result.Analysis, err = json.Marshal(analysis)
+		return result, err
+	}
 }
 
 func asError(err error) *Error {

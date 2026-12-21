@@ -114,6 +114,10 @@ type maintFinish struct {
 
 // startMaint finishes a maint child as soon as its scan ends, beside the scans still running; plan.Options.StartMaint.
 func (c *Context) startMaint(child plan.Child) {
+	// A changed-lines finish filters by the plan's line ranges, which exist only once the plan is done.
+	if values := c.check.Values; values.Staged || values.ChangedSince != nil {
+		return
+	}
 	finishing := &maintFinish{done: make(chan struct{})}
 	c.maintRuns.Store(child.Maint, finishing)
 	go func() {
@@ -285,7 +289,11 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions)) (*checkScan
 	scanned := time.Now()
 	var runs []*text.ChildRun
 	if built.ChangedLines != nil && built.ChangedLines.ShortCircuit {
-		runs = context.changedShortCircuitRuns()
+		var changedErr error
+		if runs, changedErr = context.changedShortCircuitRuns(); changedErr != nil {
+			debugFallback(scanned)
+			return nil, changedErr
+		}
 	} else {
 		var childErr error
 		runs, childErr = context.childRuns()

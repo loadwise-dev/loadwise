@@ -7,6 +7,8 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 const unexpectedErrorHint = "Unexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) to send a crash report with Loadwise diagnostic metadata."
@@ -24,6 +26,8 @@ type ChangedScope struct {
 	Notices     []string
 	// ContractRefErr is the stderr line emitted by `rel contracts` when the ref cannot be resolved.
 	ContractRefErr string
+	// Contracts is the `rel contracts` comparison of a --changed-since run, which joins the reliability report.
+	Contracts *contracts.Report
 	// ShortCircuit is true when checkrun can produce the final report immediately without scanning files.
 	ShortCircuit bool
 }
@@ -62,6 +66,10 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 		} else {
 			scope.Source = source
 			scope.SourceEmpty = len(source) == 0
+			check.IsChangedFile = func(file string) bool {
+				_, changed := source[system.FileKey(file)]
+				return changed
+			}
 		}
 	}
 	if hasMaint {
@@ -76,32 +84,47 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 			scope.Maint = maintChanges
 			scope.MaintEmpty = len(maintChanges.Files) == 0
 		}
+		check.ChangedMaintFiles = append([]string{}, scope.Maint.Files...)
 	}
 
-	// If --changed-since (including --uncommitted) has changed files and rel is selected,
-	// `rel contracts` must compare API contracts against the base ref — fall back to Node.
-	if !scope.Staged && hasRel {
-		if scope.SourceErr != nil && scope.Ref != "" {
-			if isRefResolutionFailure(scope.SourceErr) {
-				scope.ContractRefErr = fmt.Sprintf(
-					"Cannot resolve git ref `%s` or its merge base with HEAD. In a shallow CI clone, fetch full history (`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",
-					scope.Ref,
-				)
-			} else {
+	// With --changed-since (including --uncommitted), `rel contracts` compares API contracts against the base ref.
+	if !scope.Staged && hasRel && scope.Ref != "" {
+		if scope.SourceErr != nil {
+			if !isRefResolutionFailure(scope.SourceErr) {
 				return nil, false, &UnsupportedError{Reason: "changed-since contract checks"}
 			}
-		} else if !scope.SourceEmpty || (hasMaint && !scope.MaintEmpty) {
-			return nil, false, &UnsupportedError{Reason: "changed-since contract checks"}
+			scope.ContractRefErr = fmt.Sprintf(
+				"Cannot resolve git ref `%s` or its merge base with HEAD. In a shallow CI clone, fetch full history (`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.",
+				scope.Ref,
+			)
+		} else if err := scope.compareContracts(check); err != nil {
+			return nil, false, err
 		}
 	}
 
 	allEmptyOrErr := (!hasSource || scope.SourceErr != nil || scope.SourceEmpty) &&
 		(!hasMaint || scope.MaintErr != nil || scope.MaintEmpty)
-	if allEmptyOrErr {
+	// The accessibility checker says when a project has no frontend sources, which only the full plan finds out.
+	listsFrontend := slices.Contains(check.Selected, "a11y") && scope.SourceErr == nil && scope.MaintErr == nil
+	if allEmptyOrErr && !listsFrontend {
 		scope.ShortCircuit = true
 		return scope, true, nil
 	}
 	return scope, false, nil
+}
+
+func (scope *ChangedScope) compareContracts(check *lwconfig.CheckOptions) error {
+	if len(check.Values.Workspace) > 0 {
+		return &UnsupportedError{Reason: "changed-since contract checks of selected workspaces"}
+	}
+	report, err := contracts.Check(check.Directory, scope.Ref, func(file string) bool {
+		return check.Settings == nil || !check.Settings.IsIgnored(check.Directory, file, false)
+	})
+	if err != nil {
+		return &UnsupportedError{Reason: err.Error()}
+	}
+	scope.Contracts = report
+	return nil
 }
 
 func isRefResolutionFailure(err error) bool {

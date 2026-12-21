@@ -18,9 +18,9 @@ var defaultLimitNames = []string{"largeModuleLines", "largeClassMembers", "longP
 
 var defaultLimitValues = map[string]float64{"largeModuleLines": 600, "largeClassMembers": 30, "longParameterCount": 5}
 
-// maintainabilityParallelFrom is PARALLEL_FROM_FILES of lib/maintainability/scan.ts: from this many changed files on,
+// MaintainabilityParallelFrom is PARALLEL_FROM_FILES of lib/maintainability/scan.ts: from this many changed files on,
 // a changed-lines run scans the whole project.
-const maintainabilityParallelFrom = 600
+const MaintainabilityParallelFrom = 600
 
 // MaintPolicy is the maintainability policy of a project: policyFromConfig of lib/maintainability/project.ts, with
 // the sections kept as the engine payload writes them.
@@ -340,7 +340,7 @@ func MaintPayload(input MaintPayloadInput) (policy, options *rule.Object, err er
 		policy.Set("ignoredSubtrees", trueSet(input.IgnoredSubtrees))
 	}
 
-	changed := input.ChangedFiles != nil && len(input.ChangedFiles) < maintainabilityParallelFrom
+	changed := input.ChangedFiles != nil && len(input.ChangedFiles) < MaintainabilityParallelFrom
 	inScope := input.WorkspaceFolders != nil
 	reusable := !changed && !inScope && len(parsed.Exclude) == 0 && !settings.HasIgnore() && !input.InventorySkips
 	options = rule.NewObject().Set("indexIdentifiers", true)
