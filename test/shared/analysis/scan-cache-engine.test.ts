@@ -55,6 +55,7 @@ for (const flags of [[], ['--engine', 'go'], ['--engine=go']]) {
 
 test('removing the Go binary bypasses its cache and leaves JavaScript reports intact', async (context) => {
   const { binary, scan } = engineFixture(context);
+  process.env.LOADWISE_ENGINE = 'js';
   const javascript = await scan();
   process.env.LOADWISE_ENGINE = 'go';
   const go = await scan();
@@ -63,7 +64,7 @@ test('removing the Go binary bypasses its cache and leaves JavaScript reports in
   const missing = await scan();
   assert.notDeepEqual(missing, go);
   assert.notDeepEqual(await scan(), missing);
-  delete process.env.LOADWISE_ENGINE;
+  process.env.LOADWISE_ENGINE = 'js';
   assert.deepEqual(await scan(), javascript);
 });
 

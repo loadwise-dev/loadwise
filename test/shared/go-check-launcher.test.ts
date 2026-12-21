@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { goCheck } from '../../bin/go-check.js';
+import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/performance/engine/go-binary.js';
+import { CliUsageError } from '../../lib/shared/system/sentry.js';
 
 const root = path.resolve('/package');
 const binDirectory = path.join(root, 'dist', 'bin');
@@ -39,14 +43,70 @@ test('LOADWISE_ENGINE_BINARY names the engine, relative to the working directory
   assert.equal(decide(['check'], { ...goEnv, LOADWISE_ENGINE_BINARY: '' }), undefined);
 });
 
+test('a check defaults to the bundled Go engine when LOADWISE_ENGINE is unset and the binary exists', () => {
+  assert.deepEqual(decide(['check', '--all-findings', '--', '--engine'], {}), {
+    binary: bundled,
+    args: ['check', '--all-findings', '--', '--engine'],
+    env: { LOADWISE_PACKAGE_ROOT: root },
+  });
+  assert.equal(decide(['check'], {}, existing()), undefined);
+});
+
+test('rel migrations runs on Go only when LOADWISE_ENGINE=go', () => {
+  assert.deepEqual(decide(['rel', 'migrations', '--json'], goEnv), {
+    binary: bundled,
+    args: ['migrations', '--json'],
+    env: { LOADWISE_PACKAGE_ROOT: root },
+  });
+  assert.equal(decide(['rel', 'migrations', '--json'], {}), undefined);
+  assert.equal(decide(['rel', 'migrations', '--json'], { LOADWISE_ENGINE: 'js' }), undefined);
+});
+
 test('the Node CLI keeps every other command line', () => {
-  assert.equal(decide(['check'], {}), undefined);
   assert.equal(decide(['check'], { LOADWISE_ENGINE: 'js' }), undefined);
+  assert.equal(decide(['check'], { LOADWISE_ENGINE: 'native' }), undefined);
   assert.equal(decide(['check'], { ...goEnv, LOADWISE_GO_CHECK: '0' }), undefined);
+  assert.equal(decide(['check'], { LOADWISE_GO_CHECK: '0' }), undefined);
   assert.equal(decide([], goEnv), undefined);
   assert.equal(decide(['perf'], goEnv), undefined);
+  assert.equal(decide(['perf'], {}), undefined);
   assert.equal(decide(['--report-crashes', 'check'], goEnv), undefined);
-  for (const option of ['--engine', '--engine=js', '--native', '--help', '-h', '--watch'])
+  for (const option of ['--engine', '--engine=js', '--engine=go', '--native', '--help', '-h', '--watch']) {
     assert.equal(decide(['check', option], goEnv), undefined, option);
+    assert.equal(decide(['check', option], {}), undefined, option);
+  }
   assert.equal(decide(['check'], goEnv, existing()), undefined);
+});
+
+test('goEngineSelected defaults to Go when LOADWISE_ENGINE is unset and the binary exists', (context) => {
+  const previousEngine = process.env.LOADWISE_ENGINE;
+  const previousBinary = process.env.LOADWISE_ENGINE_BINARY;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-go-default-'));
+  const presentBinary = path.join(tempDir, 'loadwise-engine');
+  const missingBinary = path.join(tempDir, 'missing-engine');
+  fs.writeFileSync(presentBinary, '');
+  context.after(() => {
+    if (previousEngine === undefined) delete process.env.LOADWISE_ENGINE;
+    else process.env.LOADWISE_ENGINE = previousEngine;
+    if (previousBinary === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = previousBinary;
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  assert.equal(goEngineSelected({ LOADWISE_ENGINE_BINARY: presentBinary }), true);
+  assert.equal(goEngineSelected({ LOADWISE_ENGINE_BINARY: missingBinary }), false);
+  assert.equal(goEngineSelected({ LOADWISE_ENGINE_BINARY: '' }), false);
+  assert.equal(goEngineSelected({ LOADWISE_ENGINE: 'js', LOADWISE_ENGINE_BINARY: presentBinary }), false);
+  assert.equal(goEngineSelected({ LOADWISE_ENGINE: 'go', LOADWISE_ENGINE_BINARY: missingBinary }), true);
+  assert.equal(goEngineSelected({ LOADWISE_ENGINE: 'native', LOADWISE_ENGINE_BINARY: presentBinary }), false);
+
+  selectGoEngine(false);
+  assert.equal(process.env.LOADWISE_ENGINE, 'js');
+  selectGoEngine(true);
+  assert.equal(process.env.LOADWISE_ENGINE, 'go');
+
+  process.env.LOADWISE_ENGINE_BINARY = missingBinary;
+  assert.throws(() => engineBinary(tempDir), CliUsageError);
+  process.env.LOADWISE_ENGINE_BINARY = presentBinary;
+  assert.equal(engineBinary(tempDir), presentBinary);
 });

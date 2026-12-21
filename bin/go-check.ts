@@ -30,8 +30,12 @@ function packageRootAbove(directory: string, exists: (file: string) => boolean):
 
 /**
  * The Go check to start for the command line `argv` (process.argv without node and the script), or undefined when the
- * Node CLI runs it: another command, the JS engine, LOADWISE_GO_CHECK=0, an explicit engine option, or no engine
- * binary where engineBinary of lib/performance/engine/go-binary.ts looks for it.
+ * Node CLI runs it: another command, LOADWISE_ENGINE=js (or non-go value), LOADWISE_GO_CHECK=0, an explicit engine
+ * option, or no engine binary where engineBinary of lib/performance/engine/go-binary.ts looks for it.
+ *
+ * `check` defaults to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. `rel migrations` runs on Go
+ * only when LOADWISE_ENGINE=go. Standalone per-checker commands stay in Node because their flags and output formats
+ * differ from `check --only`.
  */
 function goCheck(
   argv: readonly string[],
@@ -43,7 +47,10 @@ function goCheck(
 ): GoCheck | undefined {
   const isCheck = argv[0] === 'check';
   const isMigrations = argv[0] === 'rel' && argv[1] === 'migrations';
-  if ((!isCheck && !isMigrations) || env.LOADWISE_ENGINE !== 'go' || env.LOADWISE_GO_CHECK === '0') return undefined;
+  if ((!isCheck && !isMigrations) || env.LOADWISE_GO_CHECK === '0') return undefined;
+  const selected = env.LOADWISE_ENGINE;
+  if (isMigrations ? selected !== 'go' : selected !== undefined && selected !== '' && selected !== 'go')
+    return undefined;
   const args = isCheck ? argv.slice(1) : argv.slice(2);
   const endOfOptions = args.indexOf('--');
   const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);

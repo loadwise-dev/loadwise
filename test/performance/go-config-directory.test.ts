@@ -108,7 +108,7 @@ test('Go left-out JavaScript uses the same inherited exclusions for same-stem si
   const files = ['app/src/view.js', 'app/src/action.mjs', 'app/generated/ignore.js'].map((file) =>
     path.join(root, file),
   );
-  delete process.env.LOADWISE_ENGINE;
+  process.env.LOADWISE_ENGINE = 'js';
   const expected = files.map(excludedBy(config));
   assert.deepEqual(expected, [false, false, true]);
   process.env.LOADWISE_ENGINE = 'go';

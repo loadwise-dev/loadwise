@@ -138,7 +138,7 @@ test('dropping skipped rules marks only the pillars that left rules unrun', (con
 
 test('only a plain default check on the Go engine leaves hidden rules unrun', (context) => {
   const root = tempDirectory(context, 'loadwise-skip-check-');
-  withEnvironment(context, 'LOADWISE_ENGINE', undefined);
+  withEnvironment(context, 'LOADWISE_ENGINE', 'js');
   withEnvironment(context, runHiddenRulesVariable, undefined);
   withEnvironment(context, 'LOADWISE_EDITOR_SCAN', undefined);
   const skips = (...args: string[]) => skipsHiddenRules(parseCheckArgs([root, ...args]));

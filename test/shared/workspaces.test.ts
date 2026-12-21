@@ -391,7 +391,7 @@ test('Go performance and accessibility share the workspace listing only for a wh
   assert.deepEqual(listings(performanceAnalyzers, folders), folders);
   assert.deepEqual(listings([accessibilityAnalyzer], [folders[0]]), folders);
   assert.deepEqual(listings(performanceAnalyzers), folders);
-  delete process.env.LOADWISE_ENGINE;
+  process.env.LOADWISE_ENGINE = 'js';
   assert.deepEqual(listings(performanceAnalyzers, [root]), folders);
 });
 
