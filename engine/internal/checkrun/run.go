@@ -24,6 +24,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
+	"github.com/loadwise-dev/loadwise/engine/third_party/astrocompiler"
 )
 
 // Options are the inputs of one `loadwise check`.
@@ -179,6 +180,7 @@ func Run(options Options) (*Result, error) {
 			},
 			StartSchemaScan: context.startSchemaScan,
 			StartMaint:      context.startMaint,
+			AstroDocument:   astrocompiler.ParseDocument,
 		}.Build(options.Cwd, options.Argv, getenv)
 		building <- planned{built, err}
 	}()
