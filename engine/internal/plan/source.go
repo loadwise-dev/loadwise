@@ -208,8 +208,12 @@ func throw(message string) {
 func (run *sourceRun) prepare() {
 	source := run.source
 	source.Entries = withNativeExclusions(source.Entries)
-	run.host = tsconfig.OSHostSharing(run.cwd, run.directories)
-	run.fileSystem = cachedvfs.From(files.EntriesFS(osvfs.FS(), run.directories))
+	baseFS := run.options.FS
+	if baseFS == nil {
+		baseFS = osvfs.FS()
+	}
+	run.host = tsconfig.OSHostSharingFS(run.cwd, run.directories, run.options.FS)
+	run.fileSystem = cachedvfs.From(files.EntriesFS(baseFS, run.directories))
 	run.skipped = &coveragenotes.SkippedFiles{Entries: []model.SkippedFile{}}
 	run.components = sharedmisc.NewComponentScripts(run.fileSystem, &run.skipped.Entries, func(file string) string {
 		return canonicalFileName(filepath.ToSlash(file))

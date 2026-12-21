@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // Plan is what `loadwise check` sends the engine before it has any engine answer.
@@ -107,6 +108,8 @@ type Options struct {
 	// Engine runs the children's engine requests in this process. When set, Build runs every child to its end instead
 	// of stopping at its first request, and leaves the finished scans on Child.Source and Child.Maint.
 	Engine Engine
+	// FS, when set, is shared with the engine session so planning and scanning read each file from disk at most once.
+	FS vfs.FS
 	// Admit, when set, refuses a parsed check before any scan starts.
 	Admit func(check *lwconfig.CheckOptions) error
 	// StartSchemaScan, when set, starts the schema file checks of a source child with the argv it runs, beside its

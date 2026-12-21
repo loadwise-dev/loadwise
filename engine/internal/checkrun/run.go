@@ -170,7 +170,7 @@ func Run(options Options) (*Result, error) {
 	}
 	building := make(chan planned, 1)
 	go func() {
-		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: run,
+		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: run, FS: session.FS(),
 			Polyglot: polyglotScan(options.PackageRoot),
 			Admit: func(check *lwconfig.CheckOptions) error {
 				context.check = check

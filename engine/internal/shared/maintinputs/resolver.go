@@ -45,6 +45,7 @@ type resolutionSettings struct {
 
 type projectResolver struct {
 	resolutionHost
+	realFolder string
 	program    *rule.Program
 	indexed    map[tspath.Path]string
 	containers map[tspath.Path]bool
@@ -112,6 +113,7 @@ func newProjectResolver(fileSystem vfs.FS, root string, files, declarations []st
 		folders:        make(map[string]*resolutionSettings),
 		referenced:     make(map[tspath.Path]*resolutionSettings),
 	}
+	project.realFolder = project.fs.Realpath(project.folder)
 	for _, file := range files {
 		if !moduleExtension.MatchString(file) || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(file, path.Ext(file))), ".d") {
 			continue
@@ -408,7 +410,7 @@ func (project *projectResolver) resolveWith(settings *resolutionSettings, specif
 	if local, ok := project.indexed[project.key(target)]; ok {
 		return local, true
 	}
-	if relative, inside := project.relative(project.fs.Realpath(project.folder), project.fs.Realpath(target)); inside {
+	if relative, inside := project.relative(project.realFolder, project.fs.Realpath(target)); inside {
 		if local, ok := project.indexed[project.key(relative)]; ok {
 			return local, true
 		}

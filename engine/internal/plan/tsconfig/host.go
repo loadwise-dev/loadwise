@@ -11,6 +11,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // EntryKind classifies a directory entry as fs.Dirent does.
@@ -59,9 +60,16 @@ func OSHost(currentDirectory string) Host {
 
 // OSHostSharing is OSHost listing directories through the check's shared directory reads.
 func OSHostSharing(currentDirectory string, directories *files.Directories) Host {
+	return OSHostSharingFS(currentDirectory, directories, nil)
+}
+
+// OSHostSharingFS is OSHostSharing that also reads file text and realpaths through sharedFS when non-nil,
+// so the engine session reuses every file read performed during planning without re-reading from disk.
+func OSHostSharingFS(currentDirectory string, directories *files.Directories, sharedFS vfs.FS) Host {
 	return &osHost{
 		currentDirectory: currentDirectory,
 		directoryReads:   directories,
+		sharedFS:         sharedFS,
 		files:            map[string]bool{},
 		directories:      map[string]bool{},
 		texts:            map[string]textResult{},
@@ -84,6 +92,7 @@ type listingResult struct {
 type osHost struct {
 	currentDirectory string
 	directoryReads   *files.Directories
+	sharedFS         vfs.FS
 	mutex            sync.Mutex
 	files            map[string]bool
 	directories      map[string]bool
@@ -128,6 +137,13 @@ func (host *osHost) DirectoryExists(path string) bool {
 
 func (host *osHost) ReadFile(path string) (string, bool) {
 	result := cached(host, host.texts, path, func() textResult {
+		if host.sharedFS != nil {
+			text, ok := host.sharedFS.ReadFile(path)
+			if !ok {
+				return textResult{}
+			}
+			return textResult{text: text, ok: true}
+		}
 		buffer, err := os.ReadFile(path)
 		if err != nil {
 			return textResult{}
@@ -139,6 +155,11 @@ func (host *osHost) ReadFile(path string) (string, bool) {
 
 func (host *osHost) Realpath(path string) string {
 	return cached(host, host.realpaths, path, func() string {
+		if host.sharedFS != nil {
+			if real := host.sharedFS.Realpath(path); real != "" {
+				return real
+			}
+		}
 		real, err := nativepath.Realpath(filepath.FromSlash(path))
 		if err != nil {
 			return path
