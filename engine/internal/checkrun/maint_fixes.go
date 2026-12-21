@@ -7,6 +7,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -29,11 +30,15 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 		var undecided []string
 		seen := map[string]bool{}
 		root := c.Env.Resolve(scan.Root)
-		maint.Attach(findings, newMaintLoader(c.Env.Path, root), maint.Options{
+		var sessionFS vfs.FS
+		if c.Session != nil {
+			sessionFS = c.Session.FS()
+		}
+		maint.Attach(findings, newMaintLoader(c.Env.Path, root, sessionFS), maint.Options{
 			IdentifierIndex:     scan.IdentifierIndex,
 			IdentifierWitnesses: scan.IdentifierWitnesses,
 			ProjectFiles:        scan.ProjectFiles,
-			Project:             maintProject{root: root, scan: scan, options: options},
+			Project:             maintProject{root: root, scan: scan, options: options, session: c.Session, fs: sessionFS},
 			Paths:               &c.Env.Path,
 			FS:                  c.Env.FS,
 			Boundaries:          scan.Boundaries,
@@ -60,6 +65,7 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 type maintLoader struct {
 	paths nodepath.Flavor
 	root  string
+	fs    vfs.FS
 	files sync.Map // name -> *maintEntry
 }
 
@@ -68,8 +74,8 @@ type maintEntry struct {
 	file *sitefix.File
 }
 
-func newMaintLoader(paths nodepath.Flavor, root string) *maintLoader {
-	return &maintLoader{paths: paths, root: root}
+func newMaintLoader(paths nodepath.Flavor, root string, fs vfs.FS) *maintLoader {
+	return &maintLoader{paths: paths, root: root, fs: fs}
 }
 
 func (l *maintLoader) Load(name string) *sitefix.File {
@@ -92,18 +98,33 @@ func (l *maintLoader) read(name string) *sitefix.File {
 	if relative == "" || relative == ".." || strings.HasPrefix(relative, ".."+separator) || l.paths.IsAbsolute(relative) {
 		return nil
 	}
-	raw, err := os.ReadFile(absolute)
-	if err != nil || !utf8.Valid(raw) {
+	var raw []byte
+	if reader, ok := l.fs.(interface{ ReadFileBytes(string) ([]byte, bool) }); ok {
+		var okRead bool
+		raw, okRead = reader.ReadFileBytes(absolute)
+		if !okRead {
+			return nil
+		}
+	} else {
+		var err error
+		raw, err = os.ReadFile(absolute)
+		if err != nil {
+			return nil
+		}
+	}
+	if !utf8.Valid(raw) {
 		return nil
 	}
 	return sitefix.NewFile(name, absolute, strings.TrimPrefix(string(raw), "\uFEFF"), nil)
 }
 
-// maintProject is the project access of the maintainability builders, read from the disk as the JavaScript does.
+// maintProject is the project access of the maintainability builders, reading through the engine session cache.
 type maintProject struct {
 	root    string
 	scan    *plan.MaintScan
 	options *fixOptions
+	session *engine.Session
+	fs      vfs.FS
 }
 
 // fixOptions are the compiler options projectOptions read for each file, with the notes it printed: the JavaScript
@@ -130,7 +151,7 @@ func (carrier noteCarrier) LoadwiseProgram() *rule.Program { return carrier.prog
 func (p maintProject) Root() string { return p.root }
 
 func (p maintProject) ReadFile(file string) (string, bool) {
-	return sessionSources{}.Read(filepath.Join(p.root, file))
+	return sessionSources{session: p.session}.Read(filepath.Join(p.root, file))
 }
 
 // ReadDir is fs.readdirSync: the entry names in the order the file system lists them.
@@ -157,8 +178,12 @@ func (p maintProject) CompilerOptions(absolute string) *core.CompilerOptions {
 	}
 	p.options.mutex.Unlock()
 	entry.once.Do(func() {
+		baseFS := p.fs
+		if baseFS == nil {
+			baseFS = osvfs.FS()
+		}
 		program := &rule.Program{}
-		resolver := maintinputs.CreateResolver(noteCarrier{FS: osvfs.FS(), program: program}, tspath.NormalizePath(p.root),
+		resolver := maintinputs.CreateResolver(noteCarrier{FS: baseFS, program: program}, tspath.NormalizePath(p.root),
 			[]string{name}, nil)
 		entry.options = resolver.OptionsFor(name)
 		entry.notes = program.TakeNotes()
