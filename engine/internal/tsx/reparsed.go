@@ -19,12 +19,18 @@ func IsReparsed(node *ast.Node) bool {
 // cloned type of such a cast as reparsed but leaves the cast node itself unflagged (makeNewCast of parser/reparser.go),
 // so the type is what identifies it; a real `as` expression has a type that was parsed from the source.
 func IsReparsedCast(node *ast.Node) bool {
-	switch node.Kind {
-	case ast.KindAsExpression, ast.KindTypeAssertionExpression, ast.KindSatisfiesExpression:
-		typeNode := node.Type()
-		return IsReparsed(node) || (typeNode != nil && IsReparsed(typeNode))
+	return (node.Kind == ast.KindAsExpression ||
+		node.Kind == ast.KindTypeAssertionExpression ||
+		node.Kind == ast.KindSatisfiesExpression) &&
+		isReparsedCastNode(node)
+}
+
+func isReparsedCastNode(node *ast.Node) bool {
+	if IsReparsed(node) {
+		return true
 	}
-	return false
+	typeNode := node.Type()
+	return typeNode != nil && IsReparsed(typeNode)
 }
 
 // Parent is node.parent as TypeScript has it: without the synthesized casts.

@@ -31,6 +31,12 @@ var printWidthSources = []struct {
 	{".editorconfig", regexp.MustCompile(`max_line_length\s*=\s*(\d+)`)},
 }
 
+type diskTextEntry struct {
+	once sync.Once
+	text string
+	ok   bool
+}
+
 // parameterState is what one run reads once for this rule.
 type parameterState struct {
 	widthOnce  sync.Once
@@ -39,7 +45,7 @@ type parameterState struct {
 	private    bool
 	files      []applicationFile
 	listed     bool
-	diskTexts  map[string]string
+	diskTexts  sync.Map // absolute -> *diskTextEntry
 }
 
 type applicationFile struct{ file, absolute string }
@@ -361,14 +367,14 @@ func (r *run) usedOutsideFile(absolute string, name string) (used bool, failed b
 	}
 	state := &r.project.parameters
 	state.mutex.Lock()
-	defer state.mutex.Unlock()
 	if !state.private {
 		if !isPrivateManifest(project) {
+			state.mutex.Unlock()
 			return true, false
 		}
 		state.private = true
-		state.diskTexts = map[string]string{}
 	}
+	state.mutex.Unlock()
 	paths := r.paths()
 	root := project.Root()
 	currentFile := paths.Resolve(root, absolute)
@@ -382,16 +388,20 @@ func (r *run) usedOutsideFile(absolute string, name string) (used bool, failed b
 			return false, false
 		}
 	}
+	state.mutex.Lock()
 	if !state.listed {
 		files, ok := r.applicationFiles()
 		if ok {
 			state.files, state.listed = files, true
 		}
 	}
-	if !state.listed {
+	listed := state.listed
+	files := state.files
+	state.mutex.Unlock()
+	if !listed {
 		return true, false
 	}
-	for _, entry := range state.files {
+	for _, entry := range files {
 		if entry.absolute == currentFile {
 			continue
 		}
@@ -401,16 +411,15 @@ func (r *run) usedOutsideFile(absolute string, name string) (used bool, failed b
 			}
 			continue
 		}
-		text, cached := state.diskTexts[entry.absolute]
-		if !cached {
-			read, ok := project.ReadFile(entry.file)
-			if !ok {
-				return false, true
-			}
-			text = read
-			state.diskTexts[entry.absolute] = text
+		loaded, _ := state.diskTexts.LoadOrStore(entry.absolute, &diskTextEntry{})
+		cached := loaded.(*diskTextEntry)
+		cached.once.Do(func() {
+			cached.text, cached.ok = project.ReadFile(entry.file)
+		})
+		if !cached.ok {
+			return false, true
 		}
-		if strings.Contains(text, name) {
+		if strings.Contains(cached.text, name) {
 			return true, false
 		}
 	}
