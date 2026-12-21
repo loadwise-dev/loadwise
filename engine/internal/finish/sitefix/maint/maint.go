@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
@@ -159,6 +160,7 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 	// is independent of the others, so findings group by file and the files build concurrently.
 	var groups [][]*jsv.Object
 	byFile := map[string]int{}
+	r.preloadModuleFiles(ordered, builders)
 	for _, finding := range ordered {
 		if jsv.Truthy(finding.Get("fix")) || builders[finding.Str("ruleId")] == nil || !moduleCreatingRules[finding.Str("ruleId")] {
 			continue
@@ -188,21 +190,7 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 	}
 	if len(groups) > 1 {
 		weights := make([]int64, len(groups))
-		for i, group := range groups {
-			weight := int64(len(group))
-			if r.options.FS != nil && r.options.Project != nil && len(group) > 0 {
-				if file, ok := group[0].Get("file").(string); ok {
-					fullPath := r.paths().Resolve(r.options.Project.Root(), r.options.Project.Root(), file)
-					normalized := r.paths().ToPosix(fullPath)
-					if tspath.IsRootedDiskPath(normalized) {
-						if info := r.options.FS.Stat(normalized); info != nil && info.Size() > 0 {
-							weight *= info.Size()
-						}
-					}
-				}
-			}
-			weights[i] = weight
-		}
+		parallelEach(len(groups), func(i int) { weights[i] = r.groupWeight(groups[i]) })
 		order := make([]int, len(groups))
 		for i := range order {
 			order[i] = i
@@ -246,6 +234,71 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 	close(work)
 	wait.Wait()
 	return r.comments
+}
+
+// preloadModuleFiles loads and parses the files of the module-creating findings concurrently. Those findings build one
+// after another, so without this each waits for its own file to be read and parsed; a load is cached per name, so the
+// builders see the same files either way.
+func (r *run) preloadModuleFiles(ordered []*jsv.Object, builders sitefix.Registry) {
+	var names []string
+	seen := map[string]bool{}
+	for _, finding := range ordered {
+		ruleID := finding.Str("ruleId")
+		if jsv.Truthy(finding.Get("fix")) || builders[ruleID] == nil || !moduleCreatingRules[ruleID] {
+			continue
+		}
+		if name, ok := finding.Get("file").(string); ok && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	parallelEach(len(names), func(i int) { r.load.Load(names[i]) })
+}
+
+// groupWeight is the number of findings times the file size, so the largest files start first.
+func (r *run) groupWeight(group []*jsv.Object) int64 {
+	weight := int64(len(group))
+	if r.options.FS == nil || r.options.Project == nil || len(group) == 0 {
+		return weight
+	}
+	file, ok := group[0].Get("file").(string)
+	if !ok {
+		return weight
+	}
+	fullPath := r.paths().Resolve(r.options.Project.Root(), r.options.Project.Root(), file)
+	normalized := r.paths().ToPosix(fullPath)
+	if tspath.IsRootedDiskPath(normalized) {
+		if info := r.options.FS.Stat(normalized); info != nil && info.Size() > 0 {
+			weight *= info.Size()
+		}
+	}
+	return weight
+}
+
+// parallelEach runs work(0..count-1) on up to GOMAXPROCS goroutines and returns when all are done.
+func parallelEach(count int, work func(index int)) {
+	if count <= 1 {
+		for i := range count {
+			work(i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wait sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), count) {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= count {
+					return
+				}
+				work(i)
+			}
+		}()
+	}
+	wait.Wait()
 }
 
 func (r *run) stopped() bool { return r.options.Stop != nil && r.options.Stop() }
