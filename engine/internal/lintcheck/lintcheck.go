@@ -70,12 +70,29 @@ var forbiddenCalls = map[string]string{
 // notPortedCall is the call a skeleton function panics with.
 const notPortedCall = "rule.NotPorted"
 
-// allowedForbidden says whether a package or file may use the forbidden calls: the engine's own file system and the
-// git runner.
+// directDiskPackages are the packages, with their subpackages, that work outside a scan session and so have no
+// Context.FS: the engine's own file system, the command, what plans a check or writes its result, and the scans the
+// command runs by itself. Rules and shared code of a session are not in the list.
+var directDiskPackages = []string{
+	"/cmd/loadwise-engine",
+	"/internal/changes",
+	"/internal/checkrun",
+	"/internal/engine",
+	"/internal/finish",
+	"/internal/migrationscli",
+	"/internal/plan",
+	"/internal/rules/maint/polyglot",
+	"/internal/rules/rel/migrations",
+	"/internal/secfiles",
+	"/internal/shared/perfcore",
+}
+
+// allowedForbidden says whether a package or file may use the forbidden calls: directDiskPackages and the git runner.
 func allowedForbidden(importPath string, fileName string) bool {
-	enginePackage := ModulePath + "/internal/engine"
-	if importPath == enginePackage || strings.HasPrefix(importPath, enginePackage+"/") {
-		return true
+	for _, allowed := range directDiskPackages {
+		if importPath == ModulePath+allowed || strings.HasPrefix(importPath, ModulePath+allowed+"/") {
+			return true
+		}
 	}
 	return strings.HasSuffix(importPath, "/internal/shared/system") && strings.HasPrefix(filepath.Base(fileName), "git")
 }

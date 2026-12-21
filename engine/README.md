@@ -25,6 +25,10 @@ When changing the compiler or overlays, review the resulting files in a fresh ch
 
 From the repository root, run `node scripts/go-engine/build.mjs --require --all` and then `node scripts/go-engine/package-platforms.mjs`. The six packages and `engine-pins.json` go to `out/go-engine-npm`. Packaging needs the root license and the pinned compiler's license and notice. When starting with previously built binaries, run `node scripts/go-engine/pin.mjs` first to prepare the compiler checkout. The `--allow-missing` option permits a subset of binaries for local tests. It still requires attribution for each binary.
 
+A release runs [go-engine.yml](../.github/workflows/go-engine.yml) for the tagged commit, packs each folder on Linux so the binary stays executable, and publishes the six packages before `loadwise`. Before `loadwise` is packed, `node scripts/go-engine/engine-pins.mjs --inject` adds the six packages to its `optionalDependencies` at the same exact version and writes each binary's SHA-256 to `loadwiseEngine.sha256`. The same script with `--check` verifies the packed tarballs against those pins. The repository's `package.json` never lists the packages, because their version does not exist until the release publishes it.
+
+The CLI looks for the binary in [engine-binary.ts](../lib/shared/system/engine-binary.ts): `LOADWISE_ENGINE_BINARY`, then `engine/bin`, then the installed package for the platform. `npm run build` compiles TypeScript only, so a checkout has an engine after `npm run build:engine`.
+
 ## Replay a JavaScript reference
 
 From the repository root, build the CLI and engine first. The example expects the pinned Rallly checkout in `../loadwise-corpus/rallly`. Use a fresh directory for a new reference.

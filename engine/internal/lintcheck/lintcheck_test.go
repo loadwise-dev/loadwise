@@ -51,12 +51,10 @@ func TestScanSourceAllowsTheEngineAndTheRulePackage(t *testing.T) {
 			t.Fatalf("the engine may use %s", violation.Symbol)
 		}
 	}
-	lookalike, err := ScanSource("fs.go", []byte(sampleSource), ModulePath+"/internal/enginehelpers")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lookalike) != len(violationsOf(t, ModulePath+"/internal/rules/perf/sample")) {
-		t.Fatalf("only the engine package and its subpackages may use the forbidden calls")
+	for _, forbiddenPackage := range []string{"/internal/enginehelpers", "/internal/rules/maint/quality", "/internal/shared/coreboundary"} {
+		if len(violationsOf(t, ModulePath+forbiddenPackage)) != len(violationsOf(t, ModulePath+"/internal/rules/perf/sample")) {
+			t.Fatalf("%s may not use the forbidden calls", forbiddenPackage)
+		}
 	}
 	definition, err := ScanSource("notported.go", []byte(sampleSource), ModulePath+"/internal/rule")
 	if err != nil {

@@ -187,7 +187,7 @@ function sourceEngine(values: Pick<SecurityFlags, 'native' | 'engine'>): SourceE
   } else if (values.native || values.engine !== undefined) {
     selectGoEngine(false);
   }
-  if (!isSourceEngine(engine)) throw new Error('--engine must be auto, native or js.');
+  if (!isSourceEngine(engine)) throw new Error('--engine must be auto, native, js or go.');
   return engine;
 }
 

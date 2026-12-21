@@ -1,12 +1,13 @@
 // `loadwise check` on the Go engine runs as one Go process when the engine reproduces its output, before the CLI
 // loads any checker code. The engine exits with fallbackExitCode, having printed nothing, when the Node CLI must run
-// the check instead. Only node: built-ins and the dependency-free environment filter are imported here, so deciding
-// loads no checker code.
+// the check instead. Only node: built-ins, the dependency-free environment filter and the engine lookup are imported
+// here, so deciding loads no checker code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { childEnvironment } from '../lib/shared/system/child-environment.js';
+import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 
 const fallbackExitCode = 3;
 const signalExitBase = 128;
@@ -31,7 +32,8 @@ function packageRootAbove(directory: string, exists: (file: string) => boolean):
 /**
  * The Go check to start for the command line `argv` (process.argv without node and the script), or undefined when the
  * Node CLI runs it: another command, LOADWISE_ENGINE=js (or non-go value), LOADWISE_GO_CHECK=0, an explicit engine
- * option, or no engine binary where engineBinary of lib/performance/engine/go-binary.ts looks for it.
+ * option, or no engine binary where resolveEngineBinary of lib/shared/system/engine-binary.ts looks for it. Throws
+ * its EngineInstallError when the engine package npm installed is not the one this release pins.
  *
  * `check` defaults to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. `rel migrations` runs on Go
  * only when LOADWISE_ENGINE=go. Standalone per-checker commands stay in Node because their flags and output formats
@@ -61,14 +63,10 @@ function goCheck(
     return undefined;
   const packageRoot = packageRootAbove(binDirectory, exists);
   if (!packageRoot) return undefined;
-  const binary =
-    env.LOADWISE_ENGINE_BINARY ??
-    path.join(packageRoot, 'engine', 'bin', platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
+  const binary = resolveEngineBinary({ packageRoot, environment: env, cwd, platform, exists });
   if (!binary) return undefined;
-  const absolute = path.resolve(cwd, binary);
-  if (!exists(absolute)) return undefined;
   return {
-    binary: absolute,
+    binary,
     args: [isCheck ? 'check' : 'migrations', ...args],
     env: { LOADWISE_PACKAGE_ROOT: packageRoot },
   };
@@ -80,7 +78,7 @@ function runGoCheck({ binary, args, env }: GoCheck): Promise<number> {
     const child = spawn(binary, args, {
       stdio: 'inherit',
       windowsHide: true,
-      env: { ...env, ...childEnvironment() },
+      env: childEnvironment(env),
     });
     const forward = (signal: NodeJS.Signals) => child.kill(signal);
     const settle = (code: number) => {

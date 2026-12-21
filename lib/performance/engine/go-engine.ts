@@ -398,8 +398,9 @@ function runInGoEngine(
   runOverlappedWork();
   const run = pending.wait();
   if (run.error) return failed(jobs, `The Go engine did not start (${run.error.message}).`);
-  const replies = parseReplies(run.stdout);
-  if (run.status !== 0 || !replies.some((reply) => reply.kind === 'done')) {
+  // A stopped engine can leave half a reply line, so its output is parsed only after a clean exit.
+  const replies = run.status === 0 ? parseReplies(run.stdout) : [];
+  if (!replies.some((reply) => reply.kind === 'done')) {
     return failed(jobs, `The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()}`);
   }
   const mismatch = protocolError(replies);
@@ -495,10 +496,10 @@ function checkStandaloneInGoEngine(files: readonly string[]): StandaloneCheck[] 
     }),
   ).wait();
   if (run.error) throw new Error(`The Go engine did not start (${run.error.message}).`);
-  const replies = parseReplies(run.stdout);
   if (run.status !== 0) {
     throw new Error(`The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()}`);
   }
+  const replies = parseReplies(run.stdout);
   const mismatch = protocolError(replies);
   if (mismatch) throw new Error(mismatch);
   if (watchInputs) observeInputs(replies);
@@ -561,9 +562,9 @@ function runScanKind<Result>(kind: string, payload: unknown, options: ScanKindOp
     }),
   ).wait();
   if (run.error) throw new Error(`The Go engine did not start (${run.error.message}).`);
-  const replies = parseReplies<Result>(run.stdout);
+  const replies = run.status === 0 ? parseReplies<Result>(run.stdout) : [];
   const answer = replies.find((reply) => (reply.kind === 'scan' || reply.kind === 'error') && reply.scan === kind);
-  if (run.status !== 0 || !replies.some((reply) => reply.kind === 'done') || !answer) {
+  if (!replies.some((reply) => reply.kind === 'done') || !answer) {
     throw new Error(`The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()}`);
   }
   const mismatch = protocolError(replies);

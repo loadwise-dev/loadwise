@@ -6,6 +6,11 @@ on:
 permissions:
   contents: read
 
+# These jobs test the JavaScript engine, and say so: an engine binary that happens to be present would otherwise
+# switch them to the Go engine, which go-engine.yml builds and tests.
+env:
+  LOADWISE_ENGINE: js
+
 jobs:
   parity:
     # Pinned on purpose so timings stay comparable when ubuntu-latest moves.

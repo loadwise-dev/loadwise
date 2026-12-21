@@ -1,8 +1,23 @@
 #!/usr/bin/env node
-import { fallbackExitCode, goCheck, runGoCheck } from './go-check.js';
+import { fallbackExitCode, goCheck, runGoCheck, type GoCheck } from './go-check.js';
+import { EngineInstallError } from '../lib/shared/system/engine-binary.js';
+
+const usageExitCode = 2;
+
+// An installed engine that is not the one this release pins stops here with its fix, instead of a stack or a scan on
+// another engine.
+function goCheckOrExit(): GoCheck | undefined {
+  try {
+    return goCheck(process.argv.slice(2), process.env, import.meta.dirname, process.cwd());
+  } catch (error) {
+    if (!(error instanceof EngineInstallError)) throw error;
+    console.error(error.message);
+    process.exit(usageExitCode);
+  }
+}
 
 // A check the Go engine runs on its own exits here, before the CLI loads anything else.
-const goCheckRun = goCheck(process.argv.slice(2), process.env, import.meta.dirname, process.cwd());
+const goCheckRun = goCheckOrExit();
 if (goCheckRun) {
   const code = await runGoCheck(goCheckRun);
   if (code !== fallbackExitCode) process.exit(code);

@@ -96,6 +96,8 @@ type InputSnapshot = {
 type LaunchInputs = {
   snapshots: Map<string, Promise<InputSnapshot | undefined>>;
   startedAt?: number;
+  /** The engine binary's digest by path, so one launch hashes it once rather than once per checker. */
+  goBinaries: Map<string, string | undefined>;
   workingTree?: { directory: string; stdout: string };
 };
 let launchInputs: LaunchInputs | undefined;
@@ -105,7 +107,7 @@ export function withSharedInputFingerprint<Result>(launch: () => Result): Result
   // A frontend preflight can supply the same full Git listing later used in the cache key.
   // Check for edits from before that first listing, even when another checker launches last.
   const startedAt = process.env.LOADWISE_NO_CACHE === '1' ? undefined : fileSystemNow();
-  launchInputs = { snapshots: new Map(), startedAt };
+  launchInputs = { snapshots: new Map(), goBinaries: new Map(), startedAt };
   try {
     return withSharedWorkingTree(launch);
   } finally {
@@ -156,7 +158,11 @@ function isCacheable(args: readonly string[]): boolean {
 }
 
 // The child resolves --engine before scanning. A rebuilt binary can keep its path, size and timestamp.
-function goBinaryFingerprint(args: readonly string[], cwd: string): string | undefined {
+function goBinaryFingerprint(
+  args: readonly string[],
+  cwd: string,
+  known?: Map<string, string | undefined>,
+): string | undefined {
   let selected = goEngineSelected();
   for (const [index, arg] of args.entries()) {
     if (arg === '--') break;
@@ -167,9 +173,13 @@ function goBinaryFingerprint(args: readonly string[], cwd: string): string | und
   if (!selected) return '';
   try {
     const binary = engineBinary(cwd);
+    const remembered = known?.get(binary);
+    if (remembered !== undefined) return remembered;
     if (!fs.statSync(binary).isFile()) return undefined;
     fs.accessSync(binary, fs.constants.X_OK);
-    return crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+    known?.set(binary, digest);
+    return digest;
   } catch {
     // Let the checker report an unavailable engine instead of replaying an older successful run.
     return undefined;
@@ -469,7 +479,7 @@ async function cacheKey(
     namedFiles.push(...entries);
   }
   const topLevel = inputs.topLevel;
-  const goBinary = goBinaryFingerprint(args, directory);
+  const goBinary = goBinaryFingerprint(args, directory, launch?.goBinaries);
   if (goBinary === undefined) return undefined;
   const parts = [
     formatVersion,

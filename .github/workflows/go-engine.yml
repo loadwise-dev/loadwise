@@ -1,7 +1,8 @@
 name: go-engine
 
 # Builds and tests the Go scan engine (engine/) and proves its six release binaries are byte-reproducible.
-# The go-engine-binaries artifact is available to callers of this reusable workflow.
+# release.yml calls this workflow for the tagged commit and publishes the go-engine-npm-packages artifact: the six packed
+# `@loadwise/engine-<platform>-<arch>` packages and the engine-pins.json that loadwise's package.json is pinned with.
 on:
   pull_request:
     paths:
@@ -51,13 +52,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: engine/go.sum
+          # The compiler sources are not in go.sum: a new pin or overlay needs a new cache entry.
+          cache-dependency-path: |
+            engine/go.sum
+            engine/typescript-go.pin.json
+            engine/patches/**
+            engine/_tsgo-additions/**
       - name: Prepare the pinned PostgreSQL parser for Go tests
         run: |
           npm ci --omit=dev --omit=optional --ignore-scripts
           node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
       - name: Test compiler generation and platform packaging
-        run: node --test scripts/go-engine/compiler-module.test.mjs scripts/go-engine/package-platforms.test.mjs
+        run: node --test scripts/go-engine/compiler-module.test.mjs scripts/go-engine/package-platforms.test.mjs scripts/go-engine/engine-pins.test.mjs scripts/go-engine/fixtures.test.mjs
       - name: Prepare the pinned compiler and its private module
         run: node scripts/go-engine/pin.mjs
       - name: Verify the compiler checkout and private module
@@ -81,7 +87,8 @@ jobs:
         working-directory: engine
         env:
           GOFLAGS: -mod=readonly
-        run: go test ./...
+        # The vet step already ran, and tests linked without debug information build in about half the time.
+        run: go test -vet=off -ldflags=-w ./...
 
   # The rule-parity checks (scripts/go-engine/fixtures.mjs and quick-parity.mjs) are not run here: they read the JavaScript
   # engine's recorded goldens and corpus repositories that live outside the repository.
@@ -136,5 +143,24 @@ jobs:
             linux-x64/loadwise-engine linux-arm64/loadwise-engine darwin-x64/loadwise-engine darwin-arm64/loadwise-engine) \
             > "$RUNNER_TEMP/second.sha256"
           diff "$RUNNER_TEMP/first.sha256" "$RUNNER_TEMP/second.sha256"
+      # Packed here, on Linux, so each binary keeps mode 0755 in its tarball. engine-pins.mjs --check verifies that, and
+      # the pinned hashes, before release.yml publishes anything.
       - name: Package the six npm child packages from the verified binaries
-        run: node scripts/go-engine/package-platforms.mjs --out "$RUNNER_TEMP/go-engine-npm"
+        run: |
+          node scripts/go-engine/package-platforms.mjs --out "$RUNNER_TEMP/go-engine-npm"
+          mkdir "$RUNNER_TEMP/go-engine-packages"
+          for folder in "$RUNNER_TEMP"/go-engine-npm/*/; do
+            (cd "$folder" && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/go-engine-packages")
+          done
+          cp "$RUNNER_TEMP/go-engine-npm/engine-pins.json" "$RUNNER_TEMP/go-engine-packages/"
+          test "$(find "$RUNNER_TEMP/go-engine-packages" -name '*.tgz' | wc -l)" -eq 6
+      # A pull request only proves the packages can be built; main and release runs keep them.
+      - name: Upload the npm child packages and their pins
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-engine-npm-packages
+          path: ${{ runner.temp }}/go-engine-packages/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

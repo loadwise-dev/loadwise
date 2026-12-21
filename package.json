@@ -141,7 +141,7 @@
     "bench:ruling:update": "node dist/scripts/ruling.js --update",
     "bench:gold": "node dist/scripts/gold-sample.js",
     "bench:holdout": "node dist/bench/holdout/runner.js",
-    "build": "tsc -p tsconfig.json && node scripts/go-engine/build.mjs",
+    "build": "tsc -p tsconfig.json",
     "build:engine": "node scripts/go-engine/build.mjs --require",
     "build:engine:all": "node scripts/go-engine/build.mjs --require --all",
     "bench:go-parity": "node dist/scripts/go-parity.js",

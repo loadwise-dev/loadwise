@@ -55,6 +55,33 @@ test('a failed, cancelled, missing or running workflow blocks the release', () =
   assert.match(running.problems[0], /is in_progress/);
 });
 
+test('a go-engine run on main must be green, and a commit its path filters skipped is left to the release run', () => {
+  const green = [run('check', 'success'), run('codeql', 'success'), run('scorecard', 'success')];
+  assert.deepEqual(evaluateMainCi([...green, run('go-engine', 'success')]), { ok: true, problems: [] });
+  assert.deepEqual(evaluateMainCi(green), { ok: true, problems: [] });
+  const failed = evaluateMainCi([...green, run('go-engine', 'failure')]);
+  assert.equal(failed.ok, false);
+  assert.match(failed.problems[0], /go-engine: run \d+ concluded failure/);
+  const cancelled = evaluateMainCi([...green, run('go-engine', 'cancelled')]);
+  assert.match(cancelled.problems[0], /go-engine: run \d+ concluded cancelled; re-run that workflow run/);
+  const running = evaluateMainCi([...green, run('go-engine', null, { status: 'queued' })]);
+  assert.match(running.problems[0], /go-engine: run \d+ is queued/);
+  const rerun = evaluateMainCi([
+    ...green,
+    run('go-engine', 'failure', { created_at: '2026-12-04T10:00:00Z' }),
+    run('go-engine', 'success', { created_at: '2026-12-04T11:00:00Z' }),
+  ]);
+  assert.equal(rerun.ok, true);
+  // A pull request's run of the workflow says nothing about main.
+  const pullRequest = evaluateMainCi([...green, run('go-engine', 'failure', { event: 'pull_request' })]);
+  assert.equal(pullRequest.ok, true);
+  assert.deepEqual(evaluateMainCi([run('go-engine', 'success')]).problems, [
+    'check: no run on main for this commit',
+    'codeql: no run on main for this commit',
+    'scorecard: no run on main for this commit',
+  ]);
+});
+
 test('the newest run of a workflow decides, so a green rerun clears an earlier failure', () => {
   const result = evaluateMainCi([
     run('check', 'failure', { created_at: '2026-12-04T10:00:00Z' }),

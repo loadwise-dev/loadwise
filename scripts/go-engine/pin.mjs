@@ -39,10 +39,11 @@ function fetchPinnedCommit(pin) {
   git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'origin', pin.commit);
 }
 
-function resetToPin(pin, previous) {
-  // Files an earlier run added are untracked, so the checkout leaves them; a patch that creates them would then fail.
-  for (const name of previous?.additions ?? []) fs.rmSync(path.join(cloneDirectory, name), { force: true });
+function resetToPin(pin) {
   git('checkout', '--quiet', '--force', '--detach', pin.commit);
+  // Files an earlier run added are untracked, so the checkout leaves them and the overlay would refuse to overwrite
+  // them. The stamp cannot list them: a run that stopped halfway has already removed it.
+  git('clean', '--quiet', '--force', '-d', '-x');
 }
 
 function applyOverlay(stamp) {
@@ -61,7 +62,7 @@ function updateCheckout() {
   const stamp = expectedStamp();
   if (previous?.commit !== pin.commit) fetchPinnedCommit(pin);
   fs.rmSync(stampFile, { force: true });
-  resetToPin(pin, previous);
+  resetToPin(pin);
   applyOverlay(stamp);
   fs.writeFileSync(stampFile, JSON.stringify(stamp, null, 2) + '\n');
   console.error(`typescript-go ${pin.typescript} (${pin.commit.slice(0, 12)}) is ready in engine/.typescript-go`);

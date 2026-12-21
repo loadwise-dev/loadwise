@@ -1,10 +1,9 @@
-// Finds the Go engine binary that npm installed for this machine, from the `@loadwise/engine-<platform>-<arch>` optional
-// dependency of the loadwise package. Dependency-free on purpose: package-platforms.mjs imports the naming from here,
-// and the CLI imports the lookup (move the file under lib/ and add types when wiring it in).
+// How the `@loadwise/engine-<platform>-<arch>` npm packages that carry the Go engine are named and laid out, for the
+// scripts that write and check them. The CLI finds an installed one with lib/shared/system/engine-binary.ts, which is
+// compiled into the published package and cannot be imported here: these scripts run before `tsc` has built anything.
+// test/shared/engine-binary.test.ts packages with these names and resolves with that lookup, so the two cannot drift.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
 
 const scope = '@loadwise';
 const packagePrefix = 'engine-';
@@ -24,43 +23,4 @@ function sha256Of(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-/**
- * The installed child binary for a platform, or undefined when none is installed (unsupported host, or optional
- * dependencies omitted), so the caller can fall back to the JavaScript engine or print its own hint.
- * Throws when a binary is present but is not the one the parent expects: wrong package version, or wrong SHA-256.
- *
- * @param {object} options
- * @param {string} options.fromPackageJson Absolute path of the loadwise package.json; resolution starts there so the
- *   scanned project, PATH and the working directory are never searched.
- * @param {string} [options.expectedVersion] The parent's version; the child must match it exactly.
- * @param {Record<string, string>} [options.expectedSha256] Parent's `loadwiseEngine.sha256`, keyed `<platform>-<arch>`.
- */
-function resolvePlatformBinary({
-  fromPackageJson,
-  platform = process.platform,
-  arch = process.arch,
-  expectedVersion,
-  expectedSha256,
-}) {
-  const name = enginePackageName(platform, arch);
-  let packageJsonPath;
-  try {
-    packageJsonPath = createRequire(fromPackageJson).resolve(`${name}/package.json`);
-  } catch (error) {
-    if (error?.code === 'MODULE_NOT_FOUND') return undefined;
-    throw error;
-  }
-  const manifest = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-  if (manifest.name !== name) throw new Error(`${packageJsonPath} is ${manifest.name}, expected ${name}.`);
-  if (expectedVersion && manifest.version !== expectedVersion)
-    throw new Error(`${name} is ${manifest.version} but loadwise ${expectedVersion} needs the same version.`);
-  const root = path.dirname(packageJsonPath);
-  const binary = path.join(root, engineBinaryRelativePath(platform));
-  if (!fs.statSync(binary, { throwIfNoEntry: false })?.isFile()) return undefined;
-  const expected = expectedSha256?.[`${platform}-${arch}`];
-  if (expected && sha256Of(binary) !== expected)
-    throw new Error(`${binary} does not match the SHA-256 pinned by loadwise.`);
-  return binary;
-}
-
-export { binaryName, enginePackageName, engineBinaryRelativePath, resolvePlatformBinary, scope, sha256Of };
+export { binaryName, enginePackageName, engineBinaryRelativePath, scope, sha256Of };

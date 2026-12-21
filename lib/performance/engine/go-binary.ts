@@ -1,10 +1,8 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { packagePath } from '../../shared/package-root.js';
+import { packageRoot } from '../../shared/package-root.js';
+import { EngineInstallError, resolveEngineBinary } from '../../shared/system/engine-binary.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 
 const engineVariable = 'LOADWISE_ENGINE';
-const binaryVariable = 'LOADWISE_ENGINE_BINARY';
 const goEngineName = 'go';
 const jsEngineName = 'js';
 
@@ -13,12 +11,14 @@ function selectGoEngine(enabled = true): void {
   process.env[engineVariable] = enabled ? goEngineName : jsEngineName;
 }
 
-function configuredBinary(environment: NodeJS.ProcessEnv, cwd = process.cwd()): { binary: string; absolute: string } {
-  const configured = environment[binaryVariable];
-  const binary =
-    configured ??
-    packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
-  return { binary, absolute: path.resolve(cwd, binary) };
+/** A missing or mismatched engine reaches the user as a usage error: its message is the fix, a stack is not. */
+function asUsageError<Located>(locate: () => Located): Located {
+  try {
+    return locate();
+  } catch (error) {
+    if (error instanceof EngineInstallError) throw new CliUsageError(error.message);
+    throw error;
+  }
 }
 
 function goEngineSelected(environment: NodeJS.ProcessEnv = process.env): boolean {
@@ -26,8 +26,7 @@ function goEngineSelected(environment: NodeJS.ProcessEnv = process.env): boolean
   if (selected === jsEngineName) return false;
   if (selected === goEngineName) return true;
   if (selected) return false;
-  const { binary, absolute } = configuredBinary(environment);
-  return Boolean(binary) && fs.existsSync(absolute);
+  return asUsageError(() => resolveEngineBinary({ packageRoot, environment, cwd: process.cwd() })) !== undefined;
 }
 
 /** The engine a report names for a scan the JS planner runs: the Go engine when it scans the planned programs. */
@@ -36,13 +35,7 @@ function plannedScanEngine(): 'go' | 'js' {
 }
 
 function engineBinary(cwd = process.cwd()): string {
-  const { binary, absolute } = configuredBinary(process.env, cwd);
-  if (!binary || !fs.existsSync(absolute)) {
-    throw new CliUsageError(
-      `--engine go needs the Go engine binary at ${binary}. Build it with node scripts/go-engine/build.mjs, or set ${binaryVariable}.`,
-    );
-  }
-  return absolute;
+  return asUsageError(() => resolveEngineBinary({ packageRoot, environment: process.env, cwd }, true));
 }
 
 export { engineBinary, goEngineName, goEngineSelected, plannedScanEngine, selectGoEngine };

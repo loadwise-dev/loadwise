@@ -1,8 +1,12 @@
-// Blocks a release tag unless the tagged commit is on main and its main `check`, `codeql` and `scorecard` runs are green.
+// Blocks a release tag unless the tagged commit is on main and its main `check`, `codeql` and `scorecard` runs are green,
+// and its `go-engine` run too when main ran one for the commit.
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const REQUIRED_WORKFLOWS = ['check', 'codeql', 'scorecard'];
+// These run on main only for commits that touch their path filters, so a commit without a run is accepted here. It is
+// still verified: release.yml runs the same workflow for the tagged commit and needs it before anything is published.
+export const PATH_FILTERED_WORKFLOWS = ['go-engine'];
 // A pull request from a fork's `main` also lists `main` as its head branch but runs its own copy of
 // the workflow, so only runs of main's workflow file from these events count.
 const MAIN_EVENTS = new Set(['push', 'schedule']);
@@ -14,10 +18,14 @@ function workflowPath(run) {
   return String(run.path).split('@', 1)[0];
 }
 
-/** `runs` are workflow runs for one commit on main; the newest run of each required workflow decides. */
-export function evaluateMainCi(runs, requiredWorkflows = REQUIRED_WORKFLOWS) {
+/** `runs` are workflow runs for one commit on main; the newest run of each workflow decides. */
+export function evaluateMainCi(
+  runs,
+  requiredWorkflows = REQUIRED_WORKFLOWS,
+  pathFilteredWorkflows = PATH_FILTERED_WORKFLOWS,
+) {
   const problems = [];
-  for (const name of requiredWorkflows) {
+  for (const name of [...requiredWorkflows, ...pathFilteredWorkflows]) {
     const named = runs
       .filter(
         (run) =>
@@ -25,8 +33,9 @@ export function evaluateMainCi(runs, requiredWorkflows = REQUIRED_WORKFLOWS) {
       )
       .sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)));
     const latest = named[0];
-    if (!latest) problems.push(`${name}: no run on main for this commit`);
-    else if (latest.status !== 'completed') problems.push(`${name}: run ${latest.id} is ${latest.status}`);
+    if (!latest) {
+      if (requiredWorkflows.includes(name)) problems.push(`${name}: no run on main for this commit`);
+    } else if (latest.status !== 'completed') problems.push(`${name}: run ${latest.id} is ${latest.status}`);
     else if (latest.conclusion !== 'success')
       problems.push(
         `${name}: run ${latest.id} concluded ${latest.conclusion}${latest.conclusion === 'cancelled' ? CANCELLED_HINT : ''}`,
