@@ -15,6 +15,7 @@ const controlFlowRuleID = "deep-control-flow"
 type nestingCandidate struct {
 	edits      []sitefix.Edit
 	name       string
+	unordered  bool
 	typeChecks func() bool
 }
 
@@ -77,7 +78,7 @@ func (r *run) deepControlFlow(input sitefix.Input) *sitefix.Result {
 			if draft == nil {
 				return nil
 			}
-			return &nestingCandidate{edits: draft.edits, name: draft.name, typeChecks: draft.typeChecks}
+			return &nestingCandidate{edits: draft.edits, name: draft.name, unordered: draft.unordered, typeChecks: draft.typeChecks}
 		})
 	}
 	var lowered *nestingCandidate
@@ -109,6 +110,9 @@ func (r *run) deepControlFlow(input sitefix.Input) *sitefix.Result {
 }
 
 func nestingResult(candidate *nestingCandidate) *sitefix.Result {
+	if candidate.unordered {
+		panic(undecidedTypeOrder{})
+	}
 	if candidate.name == "" {
 		return &sitefix.Result{Edits: candidate.edits}
 	}

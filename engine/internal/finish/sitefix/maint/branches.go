@@ -573,6 +573,7 @@ type blockExtraction struct {
 	name      string
 	edits     []sitefix.Edit
 	decisions int
+	unordered bool
 }
 
 // blockExtraction is the busiest statement that moves into a named function within site-fix's hunk limit.
@@ -591,7 +592,7 @@ func (r *run) blockExtraction(fn *ast.Node, file *sitefix.File, edits []sitefix.
 	for _, item := range candidates {
 		extraction := r.extractionEdit(item.statement, fn, file)
 		if extraction != nil && fitsHunks(file.Source, append(append([]sitefix.Edit(nil), edits...), extraction.edits...)) {
-			return &blockExtraction{name: extraction.name, edits: extraction.edits, decisions: item.decisions}
+			return &blockExtraction{name: extraction.name, edits: extraction.edits, decisions: item.decisions, unordered: extraction.unordered}
 		}
 	}
 	return nil
@@ -641,6 +642,9 @@ func (r *run) branchComplexity(input sitefix.Input) *sitefix.Result {
 	}
 	all := append([]sitefix.Edit(nil), plain...)
 	if extraction != nil {
+		if extraction.unordered {
+			panic(undecidedTypeOrder{})
+		}
 		all = append(all, extraction.edits...)
 	}
 	if len(all) == 0 {

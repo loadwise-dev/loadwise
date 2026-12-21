@@ -269,6 +269,11 @@ func hasProperty(typeChecker *checker.Checker, t *checker.Type, name string) boo
 func memberNameTaken(classNode *ast.Node, name string, typeChecker *checker.Checker) bool {
 	if clauses := classNode.ClassLikeData().HeritageClauses; clauses != nil {
 		for _, clause := range clauses.Nodes {
+			// typescript-go reparses JSDoc @implements/@augments into synthetic heritage clauses; TypeScript's
+			// classNode.heritageClauses holds only syntactic extends/implements clauses.
+			if clause.Flags&ast.NodeFlagsReparsed != 0 {
+				continue
+			}
 			for _, heritage := range clause.AsHeritageClause().Types.Nodes {
 				heritageType := typeChecker.GetTypeAtLocation(heritage)
 				if heritageType.Flags()&(checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0 {
