@@ -180,7 +180,7 @@ func initialValueAllowsRewrite(source *ast.SourceFile, reduce *ast.Node, hasType
 		typeSources = append(typeSources, typeArgs...)
 	}
 	if arg0 := reduce.Arguments()[0]; arg0 != nil && ast.IsFunctionLike(arg0) && len(arg0.Parameters()) > 0 {
-		if pt := arg0.Parameters()[0].Type(); pt != nil {
+		if pt := tsx.DeclaredType(arg0.Parameters()[0]); pt != nil {
 			typeSources = append(typeSources, pt)
 		}
 	}

@@ -2,6 +2,7 @@ package jskit
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +48,18 @@ func TestJSONParseValuesAndErrors(t *testing.T) {
 		if _, err := JSONParse(text); err == nil {
 			t.Errorf("%q parses, JSON.parse throws", text)
 		}
+	}
+}
+
+func TestJSONParseRefusesEndlessNesting(t *testing.T) {
+	const levels = 5_000_000
+	for _, text := range []string{strings.Repeat("[", levels), strings.Repeat(`{"a":`, levels)} {
+		if _, err := JSONParse(text); err == nil {
+			t.Errorf("%q... parses", text[:5])
+		}
+	}
+	const readable = 9_000
+	if _, err := JSONParse(strings.Repeat("[", readable) + strings.Repeat("]", readable)); err != nil {
+		t.Error(err)
 	}
 }

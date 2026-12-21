@@ -24,12 +24,26 @@ function calleeName(call: CallExpression): string | undefined {
   if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
 }
 
+// `useState` in `const { useState } = React`, where `React` is a whole-module import binding.
+function destructuredImportBinding(identifier: Node, checker: CheckerAdapter) {
+  const element = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+  if (!element || !ts.isBindingElement(element) || element.dotDotDotToken || element.initializer) return;
+  if (!ts.isObjectBindingPattern(element.parent)) return;
+  const variable = element.parent.parent;
+  if (!ts.isVariableDeclaration(variable) || !variable.initializer) return;
+  if ((variable.parent.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return;
+  const owner = importedFrom(ts.skipOuterExpressions(variable.initializer), checker);
+  if (owner?.exported !== '*' && owner?.exported !== 'default') return;
+  const member = element.propertyName ?? element.name;
+  if (ts.isIdentifier(member) || ts.isStringLiteral(member)) return { module: owner.module, exported: member.text };
+}
+
 // The export name `expression` refers to when it is imported from one of `modules`: `useEffect`,
-// `React.useEffect`.
+// `React.useEffect`, `const { useEffect } = React`.
 function importedName(expression: Expression, checker: CheckerAdapter, modules: readonly string[]): string | undefined {
   const target = ts.skipOuterExpressions(expression);
   if (ts.isIdentifier(target)) {
-    const binding = importedFrom(target, checker);
+    const binding = importedFrom(target, checker) ?? destructuredImportBinding(target, checker);
     return binding && modules.includes(binding.module) ? binding.exported : undefined;
   }
   if (!ts.isPropertyAccessExpression(target)) return;
@@ -127,6 +141,7 @@ export {
   VUE_MODULES,
   calleeName,
   declaredInDomLibrary,
+  destructuredImportBinding,
   domSymbolOf,
   effectCallback,
   importedName,

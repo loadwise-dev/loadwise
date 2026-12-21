@@ -26,8 +26,9 @@ type findLookupFacts struct {
 }
 
 func skipParenthesesOnly(node *ast.Node) *ast.Node {
+	node = tsx.Unreparse(node)
 	for node.Kind == ast.KindParenthesizedExpression {
-		node = node.Expression()
+		node = tsx.Unreparse(node.Expression())
 	}
 	return node
 }

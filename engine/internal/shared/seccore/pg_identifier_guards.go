@@ -706,7 +706,7 @@ func isPgReceiver(expression *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	binding := importedFrom(receiver, typeChecker)
 	if binding != nil && binding.Module == "pg" {
-		return binding.Exported == nil || *binding.Exported == "" || *binding.Exported == "default"
+		return binding.Exported == nil || *binding.Exported == "" || *binding.Exported == "default" || *binding.Exported == "*"
 	}
 	// A local re-export (`export { default } from 'pg'`) still resolves to the pg package declarations.
 	symbol := typeChecker.GetSymbolAtLocation(receiver)

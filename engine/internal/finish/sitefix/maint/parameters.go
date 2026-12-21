@@ -487,8 +487,11 @@ func literalText(node *ast.Node) (string, bool) {
 	switch node.Kind {
 	case ast.KindIdentifier, ast.KindPrivateIdentifier, ast.KindStringLiteral, ast.KindNumericLiteral,
 		ast.KindBigIntLiteral, ast.KindRegularExpressionLiteral, ast.KindNoSubstitutionTemplateLiteral,
-		ast.KindTemplateHead, ast.KindTemplateMiddle, ast.KindTemplateTail, ast.KindJsxText:
+		ast.KindTemplateHead, ast.KindTemplateMiddle, ast.KindTemplateTail:
 		return node.Text(), true
+	case ast.KindJsxText:
+		// Node.Text panics for JSX text.
+		return node.AsJsxText().Text, true
 	}
 	return "", false
 }

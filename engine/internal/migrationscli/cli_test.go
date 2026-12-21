@@ -59,6 +59,30 @@ func TestUnknownFlagFallsBack(t *testing.T) {
 	}
 }
 
+// Node's parseArgs calls these ambiguous; taking the option as the value would write a baseline named "--json".
+func TestOptionLikeValueFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"--write-baseline", "--baseline", "--json"},
+		{"--changed-since", "-x"},
+		{"--ignore", "--json"},
+	} {
+		if res := Run(Options{Cwd: dir, Args: args}); res.Code != FallbackExitCode || res.Stdout != "" || res.Stderr != "" {
+			t.Errorf("args %v: %+v, want a silent fallback", args, res)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("a file was written: %v %v", entries, err)
+	}
+}
+
+func TestUnwritableBaselineFallsBack(t *testing.T) {
+	args := []string{"--write-baseline", "--baseline=missing/baseline.json"}
+	if res := Run(Options{Cwd: t.TempDir(), Args: args}); res.Code != FallbackExitCode || res.Stderr != "" {
+		t.Errorf("%+v, want a silent fallback", res)
+	}
+}
+
 func TestSqlServerFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "prisma/migrations/migration_lock.toml", "provider = \"sqlserver\"\n")
@@ -128,5 +152,18 @@ func TestPostgresBaselineRoundTrip(t *testing.T) {
 	}
 	if !strings.Contains(all.Stdout, "Needs review (lower confidence):") {
 		t.Fatalf("expected Needs review heading: %q", all.Stdout)
+	}
+}
+
+// Git reports real paths, so a migration reached through a junction must compare as its real path: otherwise
+// --changed-since treats a changed file as unchanged. Windows creates this junction in every profile.
+func TestCanonicalPathFollowsJunctions(t *testing.T) {
+	localAppData := os.Getenv("LOCALAPPDATA")
+	junction := filepath.Join(localAppData, "Application Data")
+	if info, err := os.Lstat(junction); localAppData == "" || err != nil || info.Mode()&os.ModeIrregular == 0 {
+		t.Skip("no junction to follow")
+	}
+	if got, want := canonicalPath(junction), canonicalPath(localAppData); got != want {
+		t.Errorf("canonicalPath(%q) = %q, want %q", junction, got, want)
 	}
 }

@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -26,10 +27,66 @@ func init() {
 	RegisterScanKind(ScanKind{Name: "maint", UsesGit: true, Handler: runMaint})
 }
 
+// maintPayload is a MaintRequest whose polyglot analysis may still be running in this process.
+type maintPayload struct {
+	protocol.MaintRequest
+	// PolyglotToken names an analysis given to Session.HoldPolyglot; Polyglot is then ignored.
+	PolyglotToken string
+}
+
+// heldPolyglot blocks until the analysis is done and returns its JSON; false when it failed.
+type heldPolyglot func() (json.RawMessage, bool)
+
+// HoldPolyglot lets the maint scan whose payload names token start before its polyglot analysis is done.
+func (s *Session) HoldPolyglot(token string, await func() (json.RawMessage, bool)) {
+	s.parses.held.Store(token, heldPolyglot(await))
+}
+
+// takePolyglot is the scan's wait for the analysis held under token.
+func takePolyglot(parses *sharedParses, token string) (func() (model.PolyglotAnalysis, error), error) {
+	if parses != nil {
+		if held, found := parses.held.LoadAndDelete(token); found {
+			return func() (model.PolyglotAnalysis, error) {
+				raw, ok := held.(heldPolyglot)()
+				if !ok {
+					// The holder reports its own failure instead of this scan's reply.
+					return model.PolyglotAnalysis{}, errors.New("the polyglot analysis failed")
+				}
+				var analysis protocol.MaintRequest
+				if err := json.Unmarshal(raw, &analysis.Polyglot); err != nil {
+					return model.PolyglotAnalysis{}, err
+				}
+				return polyglotAnalysis(&analysis)
+			}, nil
+		}
+	}
+	return nil, fmt.Errorf("no polyglot analysis is held for %q", token)
+}
+
+func polyglotAnalysis(request *protocol.MaintRequest) (model.PolyglotAnalysis, error) {
+	analysis := model.PolyglotAnalysis{Unparsable: request.Polyglot.Unparsable}
+	for _, raw := range request.Polyglot.Findings {
+		finding, err := polyglotFinding(raw)
+		if err != nil {
+			return model.PolyglotAnalysis{}, err
+		}
+		analysis.Findings = append(analysis.Findings, finding)
+	}
+	return analysis, nil
+}
+
 func runMaint(run *KindRun, payload json.RawMessage) (any, error) {
-	var request protocol.MaintRequest
-	if err := json.Unmarshal(payload, &request); err != nil {
+	var decoded maintPayload
+	if err := json.Unmarshal(payload, &decoded); err != nil {
 		return nil, err
+	}
+	request := decoded.MaintRequest
+	var await func() (model.PolyglotAnalysis, error)
+	if decoded.PolyglotToken != "" {
+		var err error
+		if await, err = takePolyglot(run.parses, decoded.PolyglotToken); err != nil {
+			return nil, err
+		}
 	}
 	// The maintainability kind reads through its note-collecting FS. Use that same
 	// identity for its program-local path probes throughout this scan.
@@ -39,7 +96,7 @@ func runMaint(run *KindRun, payload json.RawMessage) (any, error) {
 	if preview {
 		request.Options.IndexIdentifiers = false
 	}
-	result, err := scanMaintWithParses(run.Program, request, run.parses)
+	result, err := scanMaintHeld(run.Program, request, run.parses, await)
 	if diagnostic, ok := err.(maintinputs.ConfigError); ok {
 		diagnostic.Filename = filepath.FromSlash(diagnostic.Filename)
 		return nil, diagnostic
@@ -152,18 +209,18 @@ func (fileSystem *scanFS) UncachedFS() vfs.FS {
 }
 
 func scanMaint(program *rule.Program, request protocol.MaintRequest) (model.SourceScan, error) {
-	return scanMaintWithPolicyAndParses(program, request, maintPolicy(request.Policy), nil)
+	return scanMaintWithPolicyAndParses(program, request, maintPolicy(request.Policy), nil, nil)
 }
 
-func scanMaintWithParses(program *rule.Program, request protocol.MaintRequest, parses *sharedParses) (model.SourceScan, error) {
-	return scanMaintWithPolicyAndParses(program, request, maintPolicy(request.Policy), parses)
+func scanMaintHeld(program *rule.Program, request protocol.MaintRequest, parses *sharedParses, await func() (model.PolyglotAnalysis, error)) (model.SourceScan, error) {
+	return scanMaintWithPolicyAndParses(program, request, maintPolicy(request.Policy), parses, await)
 }
 
 func scanMaintWithPolicy(program *rule.Program, request protocol.MaintRequest, policy model.MaintainabilityPolicy) (result model.SourceScan, err error) {
-	return scanMaintWithPolicyAndParses(program, request, policy, nil)
+	return scanMaintWithPolicyAndParses(program, request, policy, nil, nil)
 }
 
-func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintRequest, policy model.MaintainabilityPolicy, parses *sharedParses) (result model.SourceScan, err error) {
+func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintRequest, policy model.MaintainabilityPolicy, parses *sharedParses, await func() (model.PolyglotAnalysis, error)) (result model.SourceScan, err error) {
 	// The JS scan throws for input errors. Only internal faults should reach the engine's panic reporter.
 	defer func() {
 		switch failure := recover().(type) {
@@ -241,13 +298,10 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 			return parses.get(ast.SourceFileParseOptions{FileName: normalized, Path: path}, text, scriptKind)
 		}
 	}
-	host.Polyglot.Unparsable = request.Polyglot.Unparsable
-	for _, raw := range request.Polyglot.Findings {
-		finding, err := polyglotFinding(raw)
-		if err != nil {
+	if host.AwaitPolyglot = await; await == nil {
+		if host.Polyglot, err = polyglotAnalysis(&request); err != nil {
 			return model.SourceScan{}, err
 		}
-		host.Polyglot.Findings = append(host.Polyglot.Findings, finding)
 	}
 	options := model.ScanOptions{IndexIdentifiers: request.Options.IndexIdentifiers}
 	if scope := request.Options.InScope; scope != nil {

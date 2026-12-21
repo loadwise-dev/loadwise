@@ -75,6 +75,21 @@ func TestInlineScriptLangLeavesUnprovenPagesAlone(t *testing.T) {
 		{"async iife", "page.html", `<html><head><script>(async () => { document.documentElement.lang = 'en'; })();</script></head><body>Hi</body></html>`},
 		{"jsx file name", "App.tsx", `<html><head><script>document.documentElement.lang = 'en';</script></head><body>Hi</body></html>`},
 		{"two html roots", "page.html", `<html><head><script>document.documentElement.lang = 'en';</script></head><body>Hi</body></html><html><body>Other</body></html>`},
+		{"if with else", "page.html", `<html><head><script>let x = 'en'; if (ready) x = 'de'; else x = stored; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"several statements in a branch", "page.html", `<html><head><script>let x = 'en'; if (ready) { ready = false; x = stored; } document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"assignment in a condition", "page.html", `<html><head><script>let x = 'en'; if (x = stored) ready = true; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"assignment in try", "page.html", `<html><head><script>let x = 'en'; try { x = stored; } catch (error) {} document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"assignment in a loop", "page.html", `<html><head><script>let x = 'en'; for (const item of list) x = item; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"loop target", "page.html", `<html><head><script>let x = 'en'; for (x of list) {} document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"assignment in switch", "page.html", `<html><head><script>let x = 'en'; switch (mode) { case 1: x = stored; } document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"compound assignment", "page.html", `<html><head><script>let x = 'en'; x += suffix; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"increment", "page.html", `<html><head><script>let x = 'en'; x++; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"array destructuring", "page.html", `<html><head><script>let x = 'en'; [x] = list; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"object destructuring", "page.html", `<html><head><script>let x = 'en'; ({ x } = options); document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"destructuring declaration", "page.html", `<html><head><script>var x = 'en'; var { x } = options; document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"nested function", "page.html", `<html><head><script>let x = 'en'; function load() { x = stored; } load(); document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"invoked function reassigns outer", "page.html", `<html><head><script>let x = 'en'; (() => { x = stored; })(); document.documentElement.lang = x;</script></head><body>Hi</body></html>`},
+		{"parameter shadows a proven variable", "page.html", `<html><head><script>const x = 'en'; (function (x) { document.documentElement.lang = x; })(stored);</script></head><body>Hi</body></html>`},
 	}
 	for _, testCase := range cases {
 		finding := missingLangFinding(testCase.file, testCase.source)

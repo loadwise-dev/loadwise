@@ -2,12 +2,13 @@ package serviceloops
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/queryloops"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 type writePlan struct {
-	receiver       string
 	parameterNames []string
 	batchCall      func(list, parameter string) string
 	handler        *ast.Node
@@ -22,7 +23,7 @@ func planWriteBatch(callee calleeHelper, family string, typed bool) *writePlan {
 	if !ast.IsBlock(declaration.Body()) || parameterNames == nil {
 		return nil
 	}
-	statements := declaration.Body().AsBlock().Statements.Nodes
+	statements := tsx.Statements(declaration.Body())
 	if len(statements) == 0 || len(statements) > 2 {
 		return nil
 	}
@@ -65,7 +66,7 @@ func planWriteBatch(callee calleeHelper, family string, typed bool) *writePlan {
 			return nil
 		}
 		literal := unwrap(data.Initializer())
-		if ast.IsObjectLiteralExpression(literal) && holdsNestedValue(literal) {
+		if ast.IsObjectLiteralExpression(literal) && queryloops.HoldsNestedValue(literal) {
 			return nil
 		}
 		item = data.Initializer()
@@ -108,7 +109,6 @@ func planWriteBatch(callee calleeHelper, family string, typed bool) *writePlan {
 		}
 	}
 	return &writePlan{
-		receiver:       receiver,
 		parameterNames: parameterNames,
 		batchCall:      batchCall,
 		handler:        handler,
@@ -157,7 +157,7 @@ func writeLines(callee calleeHelper, write *writePlan, itemIndex int, listName s
 	declaration := callee.declaration
 	source := callee.file.Source
 	indentation := fixkit.IndentationAt(source.Text(), fixkit.Start(source, declaration))
-	firstStmt := declaration.Body().AsBlock().Statements.Nodes[0]
+	firstStmt := tsx.Statements(declaration.Body())[0]
 	bodyIndentation := fixkit.IndentationAt(source.Text(), fixkit.Start(source, firstStmt))
 	parameter := write.parameterNames[itemIndex]
 	handlerText := ""

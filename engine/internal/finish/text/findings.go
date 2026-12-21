@@ -239,9 +239,9 @@ func HiddenFindingsLine(count jsv.Value, triage bool) string {
 	return showThem + "."
 }
 
-// printFindingSections is printFindingSections: the default findings, then the shown contextual ones under their
+// PrintFindingSections is printFindingSections: the default findings, then the shown contextual ones under their
 // own heading. Without showContextual nothing is split.
-func printFindingSections(findings []*jsv.Object, showContextual bool, printGroup func([]*jsv.Object), print func(string)) {
+func PrintFindingSections(findings []*jsv.Object, showContextual bool, printGroup func([]*jsv.Object), print func(string)) {
 	var needsReview, others []*jsv.Object
 	if showContextual {
 		for _, finding := range findings {

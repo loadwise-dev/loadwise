@@ -500,7 +500,7 @@ func dependentWrites(input sitefix.Input) *sitefix.Result {
 	if block == nil || !ast.IsBlock(block) {
 		return nil
 	}
-	statements := block.Statements()
+	statements := tsx.Statements(block)
 	index := slices.Index(statements, childStatement)
 	if index <= 0 {
 		return nil

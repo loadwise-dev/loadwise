@@ -110,6 +110,7 @@ function probe(mode: string, repository: string, external: string): void {
       stat(inRepo('broken', 'x.ts'));
       return;
     }
+    case 'repointed-hard-link':
     case 'repointed-junction': {
       // Reads through an in-repository alias stay inside and are remembered.
       read(inRepo('alias', 'util.ts'));
@@ -278,6 +279,14 @@ if (process.argv[2] === probeFlag) {
     const { seen, refusals } = await collectProbe('repointed-junction', repository, external);
     // The reads before the swap stayed inside and were observed under both spellings.
     assert.ok(seen.has('real/util.ts'), [...seen.keys()].join(', '));
+    assert.equal(refusals, 1);
+  });
+
+  test('a hard-linked file behind a repointed junction refuses storage on the next read', async (context) => {
+    const { repository, external } = fixture(context, { 'real/util.ts': 'export const value = 1;\n' });
+    fs.linkSync(path.join(repository, 'real', 'util.ts'), path.join(external, 'util.ts'));
+    fs.symlinkSync(path.join(repository, 'real'), path.join(repository, 'alias'), 'junction');
+    const { refusals } = await collectProbe('repointed-hard-link', repository, external);
     assert.equal(refusals, 1);
   });
 

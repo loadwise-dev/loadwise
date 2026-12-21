@@ -3122,3 +3122,47 @@ test('react-state-mutated-in-place trusts a later setter write only when no earl
     ),
   );
 });
+
+test('React hooks destructured from a React import are recognised', () => {
+  const component = `
+    export function View() {
+      const [items, setItems] = useState<number[]>([]);
+      useEffect(() => { setItems([1]); });
+      function add() { items.push(1); setItems(items); }
+      return null;
+    }`;
+  const both = ['react-effect-sets-state-every-render', 'react-state-mutated-in-place'];
+  for (const hooks of [
+    "import * as React from 'react'; const { useEffect, useState } = React;",
+    "import React from 'react'; const { useEffect, useState } = React;",
+    "import * as React from 'react'; const { useEffect: useEffect, 'useState': useState } = React;",
+  ])
+    assert.deepEqual(ruleIds(`${hooks}${component}`).sort(), both, hooks);
+  for (const hooks of [
+    "import * as React from 'react'; let { useEffect, useState } = React;",
+    "import * as Hooks from './hooks'; const { useEffect, useState } = Hooks;",
+    'function useEffect(run: () => void) {} function useState<T>(value: T): [T, (next: T) => void] { return [value, () => {}]; }',
+  ])
+    assert.deepEqual(ruleIds(`${hooks}${component}`), [], hooks);
+  const shadowed = `import * as React from 'react'; const { useEffect, useState } = React; declare const fake: any;
+    function Outer() { const React = fake; const { useEffect, useState } = React; ${component.replace('export ', '')} }`;
+  assert.deepEqual(ruleIds(shadowed), []);
+});
+
+test('react-effect-sets-state-every-render reads an updater result through type wrappers', () => {
+  const source = (updater: string) => `
+    import { useEffect, useState } from 'react';
+    export function View() {
+      const [, setItems] = useState<number[]>([]);
+      useEffect(() => { setItems(${updater}); });
+      return null;
+    }`;
+  for (const updater of [
+    '(previous) => [...previous, 1] as number[]',
+    '(previous) => [...previous, 1] satisfies number[]',
+    '(previous) => { return [...previous, 1]!; }',
+  ])
+    assert.deepEqual(ruleIds(source(updater)), ['react-effect-sets-state-every-render'], updater);
+  for (const updater of ['(previous) => previous as number[]', '(previous) => { return previous!; }'])
+    assert.deepEqual(ruleIds(source(updater)), [], updater);
+});

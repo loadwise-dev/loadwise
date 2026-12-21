@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var typedExtensionsRe = jsre.MustCompile(`\.[cm]?tsx?$`, "i")
@@ -122,7 +123,7 @@ func batchedFix(input sitefix.Input, call *ast.Node) *sitefix.Result {
 		return nil
 	}
 	varying := varyingArgument(call, site)
-	if varying == nil || len(call.Arguments()) != len(callee.declaration.Parameters()) {
+	if varying == nil || len(call.Arguments()) != len(tsx.Parameters(callee.declaration)) {
 		return nil
 	}
 	itemIndex := varying.index
@@ -138,9 +139,9 @@ func batchedFix(input sitefix.Input, call *ast.Node) *sitefix.Result {
 			return nil
 		}
 		if site.kind == siteAll {
-			outer := site.all.Parent
-			if awaited := awaitedStatement(call); awaited != nil {
-				outer = awaited.Parent
+			outer := tsx.Parent(site.all)
+			if awaited := awaitedStatement(site.all); awaited != nil {
+				outer = tsx.Parent(awaited)
 			}
 			if outer == nil || !ast.IsExpressionStatement(outer) {
 				return nil
@@ -258,7 +259,7 @@ func siteEdits(
 		fallback = "null"
 	}
 	lookup := byKey + ".get(" + fixkit.TextOf(source, argument) + ") ?? " + fallback
-	parent := site.awaited.Parent
+	parent := tsx.Parent(site.awaited)
 	inline := "(" + lookup + ")"
 	if parent != nil && (ast.IsVariableDeclaration(parent) || ast.IsReturnStatement(parent)) {
 		inline = lookup

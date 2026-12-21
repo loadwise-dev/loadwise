@@ -44,7 +44,7 @@ func isExitStmt(stmt *ast.Node) bool {
 
 func exitsEarly(stmt *ast.Node) bool {
 	if ast.IsBlock(stmt) {
-		stmts := stmt.Statements()
+		stmts := tsx.Statements(stmt)
 		return len(stmts) > 0 && isExitStmt(stmts[len(stmts)-1])
 	}
 	return isExitStmt(stmt)
@@ -156,7 +156,7 @@ func guardAfterAwait(awaited *ast.Node) (*ast.Node, *ast.Node) {
 	if stmt == nil || tsx.Parent(stmt) == nil || !ast.IsBlock(tsx.Parent(stmt)) {
 		return nil, nil
 	}
-	siblings := tsx.Parent(stmt).Statements()
+	siblings := tsx.Statements(tsx.Parent(stmt))
 	idx := slices.Index(siblings, stmt)
 	if idx < 0 || idx+1 >= len(siblings) {
 		return nil, nil

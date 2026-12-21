@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -141,4 +143,47 @@ func TestIsLoadedAfterLoad(t *testing.T) {
 	if !IsLoaded() {
 		t.Error("IsLoaded is false after Load")
 	}
+}
+
+// A damaged or unwritable disk cache must not cost the PostgreSQL checks: the module then runs without the cache.
+func TestCompileSurvivesADamagedDiskCache(t *testing.T) {
+	requireWasm(t)
+	cacheRoot := t.TempDir()
+	for _, name := range []string{"LocalAppData", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(name, cacheRoot)
+	}
+	compileAndParse := func() {
+		t.Helper()
+		var state loader
+		if err := state.compile(); err != nil {
+			t.Fatal(err)
+		}
+		defer state.runtime.Close(background)
+		if state.cache != nil {
+			defer state.cache.Close(background)
+		}
+		inst, err := state.newInstance()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inst.parseSync("SELECT 1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	compileAndParse()
+	damaged := 0
+	err := filepath.WalkDir(cacheRoot, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		damaged++
+		return os.WriteFile(name, []byte("not a compiled module, but longer than its header"), 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if damaged == 0 {
+		t.Skip("this platform keeps no compiled module on disk")
+	}
+	compileAndParse()
 }

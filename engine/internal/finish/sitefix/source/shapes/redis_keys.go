@@ -61,7 +61,7 @@ func awaitedKeysDeclOf(statement *ast.Node) *awaitedKeysDecl {
 	}
 	decl := decls[0]
 	awaited := decl.Initializer()
-	if !ast.IsIdentifier(decl.Name()) || decl.Type() != nil || awaited == nil || !ast.IsAwaitExpression(awaited) {
+	if !ast.IsIdentifier(decl.Name()) || tsx.DeclaredType(decl) != nil || awaited == nil || !ast.IsAwaitExpression(awaited) {
 		return nil
 	}
 	call := awaited.Expression()
@@ -178,7 +178,7 @@ func isSynchronousCall(node *ast.Node, isFree freeCheck) bool {
 func keysNames(source *ast.SourceFile, block *ast.Node) map[*ast.Node]string {
 	names := make(map[*ast.Node]string)
 	number := 1
-	for _, sibling := range block.Statements() {
+	for _, sibling := range tsx.Statements(block) {
 		for _, entry := range awaitedKeysIn(source, sibling, "") {
 			name := "matchedKeys"
 			if number > 1 {

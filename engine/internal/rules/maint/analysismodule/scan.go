@@ -41,6 +41,9 @@ type ScanHost struct {
 	LanguageOf           func(extension string) (string, bool)
 	RecordUnparsedFile   func(skippedFiles *[]model.SkippedFile, filename string, failures []model.UnparsedError, describe func(index int) (model.SkippedFile, string))
 	NoteFlowSkips        func(skippedFiles []model.SkippedFile)
+
+	// AwaitPolyglot, when set, replaces Polyglot: it blocks until an analysis running beside the scan is done.
+	AwaitPolyglot func() (model.PolyglotAnalysis, error)
 }
 
 var (
@@ -468,7 +471,10 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 		analysisOptions.cachedFactsFor = factsCache.Lookup
 	}
 	analyses := analyzeFiles(fileSystem, host, root, jsFiles, analysisOptions)
-	polyglot := host.Polyglot
+	polyglot, err := host.awaitPolyglot()
+	if err != nil {
+		return model.SourceScan{}, err
+	}
 	for index, file := range jsFiles {
 		result := analyses[index]
 		if result.Failed != nil {
@@ -560,6 +566,14 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	return result, nil
 }
 
+// awaitPolyglot is called where the analysis is first needed, so that everything before it overlaps the analysis.
+func (host ScanHost) awaitPolyglot() (model.PolyglotAnalysis, error) {
+	if host.AwaitPolyglot == nil {
+		return host.Polyglot, nil
+	}
+	return host.AwaitPolyglot()
+}
+
 func (host ScanHost) listFiles(fileSystem vfs.FS, root string, exclude []string, ignored func(string, bool) bool, coverage *system.InventoryCoverage) ([]string, error) {
 	// Node already reported these directories. Keep them out of the inventory
 	// even if they become readable before Go checks the remaining files.
@@ -619,9 +633,13 @@ func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.Mai
 		edges = append(edges, analyzed.Edges...)
 		constEnums.Set(file, analyzed.ConstEnums)
 	}
-	findings = append(findings, host.Polyglot.Findings...)
+	polyglot, err := host.awaitPolyglot()
+	if err != nil {
+		return model.SourceScan{}, err
+	}
+	findings = append(findings, polyglot.Findings...)
 	findings = append(findings, quality.CheckTsconfigStrictness(fileSystem, root, filterFiles(inventory, changed.Has))...)
-	reportUnparsablePolyglot(host, root, &skipped, host.Polyglot)
+	reportUnparsablePolyglot(host, root, &skipped, polyglot)
 	host.NoteFlowSkips(skipped)
 	dependenciesChecked := completeScope && len(sourceFiles) > 0 && len(skipped) == 0
 	wholeGraph := constEnums.Len() == len(sourceFiles)

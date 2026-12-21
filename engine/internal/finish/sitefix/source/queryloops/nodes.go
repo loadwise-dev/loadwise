@@ -87,9 +87,9 @@ func outerParentheses(expression *ast.Node) *ast.Node {
 }
 
 func skipParentheses(expression *ast.Node) *ast.Node {
-	current := expression
+	current := tsx.Unreparse(expression)
 	for current != nil && ast.IsParenthesizedExpression(current) {
-		current = current.AsParenthesizedExpression().Expression
+		current = tsx.Unreparse(current.Expression())
 	}
 	return current
 }
@@ -129,7 +129,7 @@ func inSlot(target *ast.Node, text string) string {
 	if parent == nil {
 		return "(" + text + ")"
 	}
-	bare := (ast.IsVariableDeclaration(parent) && parent.Initializer() == target) ||
+	bare := (ast.IsVariableDeclaration(parent) && tsx.Unreparse(parent.Initializer()) == target) ||
 		(ast.IsBinaryExpression(parent) &&
 			parent.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken &&
 			parent.AsBinaryExpression().Right == target) ||
@@ -137,7 +137,7 @@ func inSlot(target *ast.Node, text string) string {
 		ast.IsExpressionStatement(parent) ||
 		ast.IsParenthesizedExpression(parent) ||
 		ast.IsArrayLiteralExpression(parent) ||
-		(ast.IsPropertyAssignment(parent) && parent.Initializer() == target) ||
+		(ast.IsPropertyAssignment(parent) && tsx.Unreparse(parent.Initializer()) == target) ||
 		(ast.IsCallExpression(parent) && slices.Contains(parent.Arguments(), target))
 	if bare {
 		return text
@@ -255,10 +255,24 @@ func receiverRoot(source *ast.SourceFile, expression *ast.Node) string {
 	return ""
 }
 
+// mentions is /(?<![\w$])name(?![\w$])/.test(text). A pattern per name would stay in the jsre cache for good.
 func mentions(text, name string) bool {
-	escaped := strings.ReplaceAll(name, "$", `\$`)
-	re := jsre.MustCompile(`(?<![\w$])`+escaped+`(?![\w$])`, "")
-	return re.Test(text)
+	for from := 0; from <= len(text)-len(name); from++ {
+		found := strings.Index(text[from:], name)
+		if found < 0 {
+			return false
+		}
+		from += found
+		end := from + len(name)
+		if (from == 0 || !isIdentifierByte(text[from-1])) && (end == len(text) || !isIdentifierByte(text[end])) {
+			return true
+		}
+	}
+	return false
+}
+
+func isIdentifierByte(char byte) bool {
+	return char == '$' || char == '_' || '0' <= char && char <= '9' || 'A' <= char && char <= 'Z' || 'a' <= char && char <= 'z'
 }
 
 type orderedProps struct {
@@ -317,7 +331,7 @@ func propertyValue(property *ast.Node) *ast.Node {
 	if ast.IsShorthandPropertyAssignment(property) {
 		return property.Name()
 	}
-	return property.Initializer()
+	return tsx.Unreparse(property.Initializer())
 }
 
 func indentationOf(source *ast.SourceFile, node *ast.Node) string {

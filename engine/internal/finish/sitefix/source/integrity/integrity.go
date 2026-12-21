@@ -1,7 +1,6 @@
 package integrity
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -165,7 +164,7 @@ func importsName(stmt *ast.Node, name string) bool {
 }
 
 func topLevelDeclaration(source *ast.SourceFile, name string) *ast.Node {
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsVariableStatement(stmt) {
 			for _, decl := range stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
 				if bindingNamesWithin(decl)[name] {
@@ -544,8 +543,4 @@ func prismaScopeUnverified(input sitefix.Input) *sitefix.Result {
 		Edits: []sitefix.Edit{edit},
 		Note:  "Filters by the `" + field + "` declared above. The checker verified its value comes from the configured authorization function.",
 	}
-}
-
-func isDuplicateSlice(a, b []string) bool {
-	return slices.Equal(a, b)
 }

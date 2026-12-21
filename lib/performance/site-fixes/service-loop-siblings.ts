@@ -90,7 +90,9 @@ function canonical(node: Node, names: ReadonlyMap<string, string>, sourceFile: S
   ts.forEachChild(node, (child) => {
     children.push(canonical(child, names, sourceFile, depth));
   });
-  return children.length ? `${node.kind}(${children.join(',')})` : `${node.kind}:${node.getText()}`;
+  // The operator of `-value` is not a child node.
+  const operator = ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node) ? `/${node.operator}` : '';
+  return children.length ? `${node.kind}${operator}(${children.join(',')})` : `${node.kind}:${node.getText()}`;
 }
 
 function parsedExpression(text: string, sourceFile: SourceFile): ParsedExpression {

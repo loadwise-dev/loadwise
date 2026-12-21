@@ -126,7 +126,7 @@ func resourceEscapes(node *ast.Node, name string) bool {
 		!ast.IsBlock(tsx.Parent(stmt)) || len(declList.AsVariableDeclarationList().Declarations.Nodes) != 1 {
 		return true
 	}
-	siblings := tsx.Parent(stmt).AsBlock().Statements.Nodes
+	siblings := tsx.Statements(tsx.Parent(stmt))
 	idx := slices.Index(siblings, stmt)
 	if idx < 0 || idx+1 >= len(siblings) {
 		return true
@@ -261,7 +261,7 @@ func wrapInFinally(input sitefix.Input) *sitefix.Result {
 	if block == nil || !ast.IsBlock(block) {
 		return nil
 	}
-	stmts := block.AsBlock().Statements.Nodes
+	stmts := tsx.Statements(block)
 	boundary := slices.Index(stmts, statement) + 1
 	if boundary <= 0 || hidesHoistedFunction(stmts, boundary) {
 		return nil

@@ -8,6 +8,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -46,12 +47,52 @@ func CalleeName(call *ast.Node) (name string, ok bool) {
 	return "", false
 }
 
+// DestructuredImportBinding resolves `useState` in `const { useState } = React`, where `React` is a whole-module
+// import binding. It returns nil for any other declaration.
+func DestructuredImportBinding(identifier *ast.Node, typeChecker *checker.Checker) *model.ModuleBinding {
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	if symbol == nil || len(symbol.Declarations) == 0 {
+		return nil
+	}
+	element := symbol.Declarations[0]
+	if !ast.IsBindingElement(element) || element.AsBindingElement().DotDotDotToken != nil || element.Initializer() != nil {
+		return nil
+	}
+	pattern := tsx.Parent(element)
+	if !ast.IsObjectBindingPattern(pattern) {
+		return nil
+	}
+	variable := tsx.Parent(pattern)
+	if !ast.IsVariableDeclaration(variable) || variable.Initializer() == nil {
+		return nil
+	}
+	if tsx.Parent(variable).Flags&ast.NodeFlagsBlockScoped != ast.NodeFlagsConst {
+		return nil
+	}
+	owner := securitybindings.ImportedFrom(ast.SkipOuterExpressions(variable.Initializer(), ast.OEKAll), typeChecker)
+	if owner == nil || owner.Exported == nil || (*owner.Exported != "*" && *owner.Exported != "default") {
+		return nil
+	}
+	member := element.PropertyName()
+	if member == nil {
+		member = element.Name()
+	}
+	if !ast.IsIdentifier(member) && !ast.IsStringLiteral(member) {
+		return nil
+	}
+	exported := member.Text()
+	return &model.ModuleBinding{Module: owner.Module, Exported: &exported}
+}
+
 // The export name `expression` refers to when it is imported from one of `modules`: `useEffect`,
-// `React.useEffect`. ok is false for undefined.
+// `React.useEffect`, `const { useEffect } = React`. ok is false for undefined.
 func ImportedName(expression *ast.Node, typeChecker *checker.Checker, modules []string) (name string, ok bool) {
 	target := ast.SkipOuterExpressions(expression, ast.OEKAll)
 	if target.Kind == ast.KindIdentifier {
 		binding := securitybindings.ImportedFrom(target, typeChecker)
+		if binding == nil {
+			binding = DestructuredImportBinding(target, typeChecker)
+		}
 		if binding != nil && slices.Contains(modules, binding.Module) && binding.Exported != nil {
 			return *binding.Exported, true
 		}

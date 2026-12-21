@@ -4,8 +4,10 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/queryloops"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 type siteKind int
@@ -33,11 +35,11 @@ var (
 
 func promiseAllSite(source *ast.SourceFile, call *ast.Node) *callSite {
 	expression := call
-	for expression.Parent != nil && ast.IsParenthesizedExpression(expression.Parent) {
-		expression = expression.Parent
+	for parent := tsx.Parent(expression); parent != nil && ast.IsParenthesizedExpression(parent); parent = tsx.Parent(expression) {
+		expression = parent
 	}
-	callback := expression.Parent
-	if callback == nil || !ast.IsArrowFunction(callback) || callback.Body() != expression || len(callback.Parameters()) != 1 {
+	callback := tsx.Parent(expression)
+	if callback == nil || !ast.IsArrowFunction(callback) || callback.Body() != expression || len(tsx.Parameters(callback)) != 1 {
 		return nil
 	}
 	mapCall := callback.Parent
@@ -52,7 +54,7 @@ func promiseAllSite(source *ast.SourceFile, call *ast.Node) *callSite {
 		fixkit.TextOf(source, all.Expression()) != "Promise.all" {
 		return nil
 	}
-	param := callback.Parameters()[0].AsParameterDeclaration()
+	param := tsx.Parameters(callback)[0].AsParameterDeclaration()
 	if param.Initializer != nil || param.DotDotDotToken != nil {
 		return nil
 	}
@@ -67,13 +69,14 @@ func promiseAllSite(source *ast.SourceFile, call *ast.Node) *callSite {
 
 func awaitedStatement(call *ast.Node) *ast.Node {
 	expression := call
-	for expression.Parent != nil && ast.IsParenthesizedExpression(expression.Parent) {
-		expression = expression.Parent
+	for parent := tsx.Parent(expression); parent != nil && ast.IsParenthesizedExpression(parent); parent = tsx.Parent(expression) {
+		expression = parent
 	}
-	if expression.Parent == nil || !ast.IsAwaitExpression(expression.Parent) {
+	awaited := tsx.Parent(expression)
+	if awaited == nil || !ast.IsAwaitExpression(awaited) {
 		return nil
 	}
-	return expression.Parent
+	return awaited
 }
 
 func forOfBinding(loop *ast.Node) *ast.Node {
@@ -99,7 +102,7 @@ func soleLoopSite(call *ast.Node) *callSite {
 	}
 	container := statement.Parent
 	loop := container
-	if container != nil && ast.IsBlock(container) && len(container.AsBlock().Statements.Nodes) == 1 {
+	if container != nil && ast.IsBlock(container) && len(tsx.Statements(container)) == 1 {
 		loop = container.Parent
 	}
 	if loop == nil || !ast.IsForOfStatement(loop) {
@@ -128,14 +131,14 @@ func prefetchSite(source *ast.SourceFile, call *ast.Node) *callSite {
 	if awaited == nil {
 		return nil
 	}
-	for current := awaited.Parent; current != nil; current = current.Parent {
+	for current := tsx.Parent(awaited); current != nil; current = tsx.Parent(current) {
 		if ast.IsFunctionLike(current) || ast.IsTryStatement(current) {
 			return nil
 		}
 		if ast.IsForOfStatement(current) {
 			binding := forOfBinding(current)
 			expr := current.AsForInOrOfStatement().Expression
-			if binding == nil || collectionKind(source, unwrap(expr)) == "" {
+			if binding == nil || queryloops.CollectionKind(source, unwrap(expr)) == "" {
 				return nil
 			}
 			return &callSite{
@@ -199,7 +202,7 @@ func listExpression(source *ast.SourceFile, site *callSite, argument *ast.Node) 
 	declared := unwrap(site.collection)
 	isArray := site.kind == siteAll ||
 		isArrayExpression(source, site.collection) ||
-		(ast.IsIdentifier(declared) && collectionKind(source, declared) == "array")
+		(ast.IsIdentifier(declared) && queryloops.CollectionKind(source, declared) == "array")
 	if identity {
 		if isArray {
 			return collection

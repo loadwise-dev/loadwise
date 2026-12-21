@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -483,7 +484,7 @@ func existenceVerdict(comparison, count *ast.Node) string {
 		threshold = bin.Right
 	}
 	for ast.IsParenthesizedExpression(threshold) {
-		threshold = threshold.AsParenthesizedExpression().Expression
+		threshold = tsx.Unreparse(threshold.Expression())
 	}
 	if !ast.IsNumericLiteral(threshold) {
 		return ""
@@ -543,21 +544,8 @@ func findFirstOptions(source *ast.SourceFile, options *ast.Node, idField string)
 	return optionText[:cut] + ", " + projection + " }", true
 }
 
-func outermostExpression(node *ast.Node) *ast.Node {
-	current := node
-	for current != nil {
-		parent := tsx.Parent(current)
-		if parent == nil || (!ast.IsParenthesizedExpression(parent) && !ast.IsAsExpression(parent) &&
-			!ast.IsSatisfiesExpression(parent) && !ast.IsNonNullExpression(parent) && !ast.IsTypeAssertion(parent)) {
-			break
-		}
-		current = parent
-	}
-	return current
-}
-
 func awaitedResult(call *ast.Node) *ast.Node {
-	expression := outermostExpression(call)
+	expression := sharedmisc.OutermostExpression(call)
 	awaited := tsx.Parent(expression)
 	if awaited != nil && ast.IsAwaitExpression(awaited) && awaited.AsAwaitExpression().Expression == expression {
 		return awaited
@@ -582,7 +570,7 @@ func countExistenceFix(input sitefix.Input) *sitefix.Result {
 	if awaited == nil {
 		return nil
 	}
-	count := outermostExpression(awaited)
+	count := sharedmisc.OutermostExpression(awaited)
 	comparison := tsx.Parent(count)
 	if comparison == nil || !ast.IsBinaryExpression(comparison) {
 		return nil
@@ -627,8 +615,8 @@ func unusedCountFix(input sitefix.Input) *sitefix.Result {
 	if !ok || awaited == nil {
 		return nil
 	}
-	binding := tsx.Parent(outermostExpression(awaited))
-	if binding == nil || !ast.IsVariableDeclaration(binding) || binding.Type() != nil {
+	binding := tsx.Parent(sharedmisc.OutermostExpression(awaited))
+	if binding == nil || !ast.IsVariableDeclaration(binding) || tsx.DeclaredType(binding) != nil {
 		return nil
 	}
 	if !ast.IsArrayBindingPattern(binding.Name()) {
@@ -639,7 +627,8 @@ func unusedCountFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	rows := elems[0]
-	if rows == nil || !ast.IsBindingElement(rows) || !ast.IsIdentifier(rows.Name()) ||
+	// typescript-go parses the hole of `[, count]` as a binding element without a name.
+	if rows.Name() == nil || !ast.IsIdentifier(rows.Name()) ||
 		rows.AsBindingElement().Initializer != nil || rows.AsBindingElement().DotDotDotToken != nil {
 		return nil
 	}

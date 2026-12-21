@@ -98,6 +98,10 @@ type Options struct {
 	// Polyglot is analyzePolyglot of lib/maintainability/polyglot.ts for the maint request's non-JavaScript sources,
 	// as the JSON Node sends. Nil sends an empty analysis, unless Engine is set and there are such sources.
 	Polyglot func(request PolyglotRequest) (PolyglotResult, error)
+	// HoldPolyglot, when set with Engine, lets the maint scan run beside Polyglot, which then runs on its own
+	// goroutine: the engine request names token instead of carrying the analysis, and await blocks until it is done,
+	// returning false when it failed.
+	HoldPolyglot func(token string, await func() (json.RawMessage, bool))
 	// AstroDocument is astroDocument of lib/accessibility/astro-document.ts: the parsed document of an Astro
 	// component's source, as JSON. Nil sends null, as Node does for a component the compiler cannot parse.
 	AstroDocument func(file, source string) (json.RawMessage, error)

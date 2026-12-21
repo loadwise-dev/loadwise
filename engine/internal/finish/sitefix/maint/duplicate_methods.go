@@ -255,10 +255,14 @@ func (r *run) largestSharedMethodGroup(sites []*duplicateSite, helper string, ty
 	return nil
 }
 
-// folderFiles is the names of the folder's regular files; none when it cannot be read.
+// folderFiles is the names of the folder's regular files; none when it cannot be read. Links are left out, as
+// Dirent.isFile() is false for them: one could lead outside the project.
 func (r *run) folderFiles(folder string) []string {
 	entries := r.options.FS.GetAccessibleEntries(tspath.NormalizePath(folder))
-	return entries.Files
+	return slices.DeleteFunc(slices.Clone(entries.Files), func(name string) bool {
+		_, linked := entries.Symlinks[name]
+		return linked
+	})
 }
 
 // exportedFunctionsIn is the exported top-level functions of a file, parsed from disk.

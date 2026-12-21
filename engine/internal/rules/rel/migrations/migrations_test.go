@@ -91,3 +91,44 @@ func TestSqliteUnparsedStatementReportsTheSqliteDialect(t *testing.T) {
 		t.Fatalf("got %v", ruleIDs(findings))
 	}
 }
+
+// ASCII text has no offset table; both kinds must answer alike, clamped at the ends as the TypeScript clamps.
+func TestSourceTextOffsets(t *testing.T) {
+	for text, expected := range map[string][][3]int{
+		// {byte offset, its parser offset, the byte offset of that UTF-16 offset}
+		"ab\ncd":             {{-1, 0, 0}, {0, 0, 0}, {3, 3, 3}, {5, 5, 5}, {9, 5, 5}},
+		"a\u00e9\U0001F600b": {{-1, 0, 0}, {1, 1, 1}, {2, 2, 3}, {3, 2, 3}, {5, 4, 7}, {7, 4, 7}, {8, 5, 8}, {9, 5, 8}},
+	} {
+		source := newSourceText(text)
+		for _, offsets := range expected {
+			units := source.parserOffset(offsets[0])
+			if units != offsets[1] || source.byteOffset(units) != offsets[2] {
+				t.Errorf("%q at %d: UTF-16 offset %d and back %d, want %v", text, offsets[0], units, source.byteOffset(units), offsets[1:])
+			}
+		}
+	}
+}
+
+func TestPossibleTableAliasReadsQuotedNames(t *testing.T) {
+	unqualified := func(name string) string { return tableKey(someText(name), "postgres", text{}).value }
+	qualified := func(schema string, name string) string {
+		return tableKey(someText(name), "postgres", someText(schema)).value
+	}
+	users := tableIdentity{Table: someText("users"), TableSchema: someText("public")}
+	for key, want := range map[string]bool{
+		unqualified("users"):         true,
+		qualified("public", "users"): false,
+		unqualified(`x","users`):     false,
+		unqualified("all_users"):     false,
+		qualified("[null,", "users"): false,
+		unqualified(`x,"users"]`):    false,
+	} {
+		if got := isPossibleTableAlias(users, key); got != want {
+			t.Errorf("%s: %v, want %v", key, got, want)
+		}
+	}
+	bare := tableIdentity{Table: someText(`we"ird`)}
+	if !isPossibleTableAlias(bare, qualified("public", `we"ird`)) || isPossibleTableAlias(bare, unqualified(`we"ird`)) {
+		t.Error("a bare name may be the qualified table only")
+	}
+}

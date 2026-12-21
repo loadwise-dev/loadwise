@@ -124,13 +124,24 @@ func (state *loader) compile() error {
 	if err != nil {
 		return errors.New("libpg-query.wasm is not embedded in this engine build (build it with scripts/go-engine/build.mjs)")
 	}
-	cfg, cache := runtimeConfig()
-	state.cache = cache
-	state.runtime = wazero.NewRuntimeWithConfig(background, cfg)
-	if err := instantiateHost(background, state.runtime); err != nil {
-		return err
+	config, cache := runtimeConfig()
+	if err = state.compileWith(config, cache, bytes); err != nil && cache != nil {
+		// The disk cache fails the whole compilation when it cannot be read or written: a damaged entry, a full disk,
+		// a folder another user owns, or another process holding the entry open on Windows.
+		_ = state.runtime.Close(background)
+		_ = cache.Close(background)
+		err = state.compileWith(wazero.NewRuntimeConfigInterpreter(), nil, bytes)
 	}
-	state.compiled, err = state.runtime.CompileModule(background, bytes)
+	return err
+}
+
+func (state *loader) compileWith(config wazero.RuntimeConfig, cache wazero.CompilationCache, wasm []byte) error {
+	state.cache = cache
+	state.runtime = wazero.NewRuntimeWithConfig(background, config)
+	err := instantiateHost(background, state.runtime)
+	if err == nil {
+		state.compiled, err = state.runtime.CompileModule(background, wasm)
+	}
 	return err
 }
 

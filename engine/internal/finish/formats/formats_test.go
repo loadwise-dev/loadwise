@@ -130,8 +130,8 @@ func TestEditorFields(t *testing.T) {
 	if got := matcherField("a | b |"); got != "a |\u2009b |\u2009" {
 		t.Errorf("matcherField = %q", got)
 	}
-	if got := terminalSafe("a\rb\r\nc\x1b\u202Ed\r"); got != "a\uFFFDb\r\nc\uFFFD\uFFFDd\r" {
-		t.Errorf("terminalSafe = %q", got)
+	if got := singleLine("a\rb\x1b\u202Ed"); got != "a\uFFFDb\uFFFD\uFFFDd" {
+		t.Errorf("singleLine = %q", got)
 	}
 	if got := singleLine("a\nb\tc\u2028d"); got != "a b c d" {
 		t.Errorf("singleLine = %q", got)

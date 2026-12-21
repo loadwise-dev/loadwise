@@ -151,14 +151,14 @@ func deletePreflight(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	declaration := decls[0]
-	if declaration.Type() != nil || !ast.IsArrayBindingPattern(declaration.Name()) {
+	if tsx.DeclaredType(declaration) != nil || !ast.IsArrayBindingPattern(declaration.Name()) {
 		return nil
 	}
 	parent := tsx.Parent(read)
 	if parent == nil || (!ast.IsBlock(parent) && !ast.IsSourceFile(parent)) {
 		return nil
 	}
-	siblings := parent.Statements()
+	siblings := tsx.Statements(parent)
 	position := slices.Index(siblings, read)
 	if position < 0 || position+2 >= len(siblings) {
 		return nil
@@ -173,7 +173,8 @@ func deletePreflight(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	firstElement := elements[0]
-	if !ast.IsBindingElement(firstElement) || !ast.IsIdentifier(firstElement.Name()) {
+	// A hole of an array pattern is a binding element without a name.
+	if !ast.IsBindingElement(firstElement) || firstElement.Name() == nil || !ast.IsIdentifier(firstElement.Name()) {
 		return nil
 	}
 	binding := firstElement.Name().Text()

@@ -33,7 +33,8 @@ func collectBindingNames(name *ast.Node, out map[string]bool) {
 	}
 	if ast.IsObjectBindingPattern(name) || ast.IsArrayBindingPattern(name) {
 		for _, elem := range name.AsBindingPattern().Elements.Nodes {
-			if ast.IsBindingElement(elem) {
+			// A hole of an array pattern is a binding element without a name.
+			if ast.IsBindingElement(elem) && elem.Name() != nil {
 				collectBindingNames(elem.Name(), out)
 			}
 		}
@@ -155,8 +156,7 @@ func counterOf(statement *ast.Node) *ast.Node {
 		return nil
 	}
 	expr := statement.Expression()
-	if (ast.IsPostfixUnaryExpression(expr) || ast.IsPrefixUnaryExpression(expr)) &&
-		expr.AsPostfixUnaryExpression() != nil {
+	if ast.IsPostfixUnaryExpression(expr) || ast.IsPrefixUnaryExpression(expr) {
 		var op ast.Kind
 		var operand *ast.Node
 		if ast.IsPostfixUnaryExpression(expr) {
@@ -245,7 +245,7 @@ func sideStatementsFix(site queueLoopSite) *sitefix.Result {
 	if loopParent == nil || !fixkit.IsStatementList(loopParent) {
 		return nil
 	}
-	statements := site.block.Statements()
+	statements := tsx.Statements(site.block)
 	addIndex := slices.Index(statements, site.statement)
 	if addIndex < 0 {
 		return nil
@@ -381,7 +381,7 @@ func queueLoopFix(call *ast.Node, input sitefix.Input) *sitefix.Result {
 		text:           text,
 		collectionKind: collectionKind,
 	}
-	if len(block.Statements()) == 1 {
+	if len(tsx.Statements(block)) == 1 {
 		if !isStableReceiver(receiver, bindingNamesOf(item.Name())) {
 			return nil
 		}

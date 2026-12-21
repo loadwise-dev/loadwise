@@ -55,7 +55,7 @@ func BuildersWith(options Options) sitefix.Registry {
 		"rebuild-lookup-in-loop":             rebuildLookupFix,
 		"promise-combinator-serial-await":    promiseCombinatorFix,
 		"known-reads-awaited-serially":       knownReadsFix,
-		"serial-awaits-in-literal":           serialLiteralFix,
+		"serial-awaits-in-literal":           serialLiteralBuilder(options.FS),
 		"async-route-unhandled-rejection":    asyncRouteFix,
 		"async-callback-unhandled-rejection": asyncCallbackFix,
 		"promise-return-escapes-catch":       returnAwaitFix,
@@ -78,6 +78,9 @@ func BuildersWith(options Options) sitefix.Registry {
 	}
 	maps.Copy(registry, serviceloops.Builders())
 	maps.Copy(registry, rel.Builders())
+	registry["throw-non-error"] = rel.ThrowStringFix(func(file string) string {
+		return options.Path.Relative(options.Cwd, options.Cwd, file)
+	})
 	maps.Copy(registry, smallfixes.Builders())
 	maps.Copy(registry, secinput.Builders())
 	maps.Copy(registry, queryloops.Builders())

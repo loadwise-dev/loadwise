@@ -9,14 +9,17 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-var dataEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+var (
+	dataEscaper     = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	propertyEscaper = strings.NewReplacer(":", "%3A", ",", "%2C")
+)
 
 // escapeData escapes a workflow command message.
 func escapeData(text string) string { return dataEscaper.Replace(text) }
 
 // escapeProperty escapes a workflow command property, which also cannot hold ":" or ",".
 func escapeProperty(text string) string {
-	return strings.NewReplacer(":", "%3A", ",", "%2C").Replace(escapeData(text))
+	return propertyEscaper.Replace(escapeData(text))
 }
 
 type annotation struct {

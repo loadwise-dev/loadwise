@@ -25,10 +25,11 @@ func arrayIndex(key string) (uint64, bool) {
 // JSONParse is JSON.parse(text): nil, bool, float64, string, []any and, for an object, *Map[string, any] with its
 // keys in the order Object.keys lists them (array-index keys ascending, then the others as written; a repeated key
 // keeps its first place and its last value). An error stands for the SyntaxError.
-// Known gap: a number too large for a float64 is an error here and Infinity in JavaScript.
+// Known gaps: a number too large for a float64 is an error here and Infinity in JavaScript, and so is a value nested
+// deeper than maxJSONDepth.
 func JSONParse(text string) (any, error) {
 	decoder := json.NewDecoder(strings.NewReader(text))
-	value, err := parseJSONValue(decoder)
+	value, err := parseJSONValue(decoder, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +39,14 @@ func JSONParse(text string) (any, error) {
 	return value, nil
 }
 
-func parseJSONValue(decoder *json.Decoder) (any, error) {
+// maxJSONDepth is the limit of encoding/json. Without one a file of millions of brackets overflows the stack, which ends
+// the process.
+const maxJSONDepth = 10_000
+
+func parseJSONValue(decoder *json.Decoder, depth int) (any, error) {
+	if depth > maxJSONDepth {
+		return nil, errors.New("the JSON value is nested too deeply")
+	}
 	token, err := decoder.Token()
 	if err != nil {
 		return nil, err
@@ -47,7 +55,7 @@ func parseJSONValue(decoder *json.Decoder) (any, error) {
 	case json.Delim('['):
 		items := []any{}
 		for decoder.More() {
-			item, err := parseJSONValue(decoder)
+			item, err := parseJSONValue(decoder, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -62,7 +70,7 @@ func parseJSONValue(decoder *json.Decoder) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			value, err := parseJSONValue(decoder)
+			value, err := parseJSONValue(decoder, depth+1)
 			if err != nil {
 				return nil, err
 			}

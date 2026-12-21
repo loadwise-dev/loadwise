@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // duplicate-arrows.ts: copies that are arrow functions, exported ones and configuration callbacks.
@@ -39,7 +40,7 @@ func exportedArrow(site *duplicateSite) (exportedArrowShape, bool) {
 		variable.Type() != nil {
 		return exportedArrowShape{}, false
 	}
-	if len(modifierNodes(fn)) > 0 || fn.TypeParameterList() != nil || fn.Type() == nil || ast.IsTypePredicateNode(fn.Type()) ||
+	if len(modifierNodes(fn)) > 0 || fn.TypeParameterList() != nil || tsx.DeclaredType(fn) == nil || ast.IsTypePredicateNode(fn.Type()) ||
 		!simpleParameters(fn) || callSensitive(fn) {
 		return exportedArrowShape{}, false
 	}
@@ -263,7 +264,7 @@ func configDeclarationOf(fn *ast.Node, source *ast.SourceFile) (configDeclaratio
 		return configDeclaration{}, false
 	}
 	variable := ancestor(array, 3)
-	if variable == nil || !ast.IsVariableDeclaration(variable) || variable.Type() == nil || !ast.IsIdentifier(variable.Name()) {
+	if variable == nil || !ast.IsVariableDeclaration(variable) || tsx.DeclaredType(variable) == nil || !ast.IsIdentifier(variable.Name()) {
 		return configDeclaration{}, false
 	}
 	statement := ancestor(variable, 2)

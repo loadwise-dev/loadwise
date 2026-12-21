@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"errors"
 	"os"
 	"path"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
@@ -56,13 +58,6 @@ type migrationGroup struct {
 	provider  string // "" where the TypeScript has null
 	dialect   string // "" where the TypeScript has null
 	files     []string
-}
-
-type migrationFile struct {
-	path                 string
-	framework            string
-	dialect              string
-	requireContainedRead bool
 }
 
 type migrationEntry struct {
@@ -344,6 +339,9 @@ type packageDialectHints struct {
 func packageHints(fileSystem vfs.FS, startDirectory string, allowDevSqlServer bool) packageDialectHints {
 	devSqlServer := false
 	for directory := path.Clean(startDirectory); ; directory = path.Dir(directory) {
+		if sharedcore.IsTempRoot(fileSystem, directory) {
+			break
+		}
 		if manifest := readManifest(fileSystem, path.Join(directory, "package.json")); manifest != nil {
 			dependencies := map[string]any{}
 			for name, value := range manifest.dependencies {
@@ -396,29 +394,6 @@ type dialectSelection struct {
 	requireContainedRead bool
 }
 
-func resolveProjectDialect(fileSystem vfs.FS, root string, groups []migrationGroup) (dialectSelection, error) {
-	fromConfigs := []string{}
-	for _, group := range groups {
-		if group.dialect != "" && !slices.Contains(fromConfigs, group.dialect) {
-			fromConfigs = append(fromConfigs, group.dialect)
-		}
-	}
-	hints := packageHints(fileSystem, root, len(fromConfigs) == 0)
-	sqlServerOnly := len(hints.dialects) == 1 && hints.dialects[0] == "sqlserver"
-	usePackageHints := len(hints.dialects) > 0 && (!sqlServerOnly || len(fromConfigs) == 0)
-	candidates := fromConfigs
-	if usePackageHints {
-		candidates = hints.dialects
-	}
-	switch {
-	case len(candidates) == 1:
-		return dialectSelection{dialect: candidates[0], requireContainedRead: !usePackageHints && hints.replacesDevSqlite}, nil
-	case len(candidates) > 1:
-		return dialectSelection{}, rule.Unsupported("This project uses multiple migration dialects. Pass --dialect postgres, mysql, sqlite, or sqlserver.")
-	}
-	return dialectSelection{}, rule.Unsupported("Cannot tell the database dialect of these migrations. Pass --dialect postgres, mysql, sqlite, or sqlserver.")
-}
-
 func sortedUniquePaths(files []string) []string {
 	unique := []string{}
 	seen := map[string]bool{}
@@ -433,60 +408,16 @@ func sortedUniquePaths(files []string) []string {
 	return unique
 }
 
-// Prisma and Drizzle folders are recognized by their files.
-func frameworkForSQLFile(fileSystem vfs.FS, file string, drizzleDirectories map[string]bool) string {
+// Prisma and Drizzle folders are recognized by their files; exists is pathExists.
+func frameworkForSQLFile(exists func(target string) bool, file string, drizzleDirectories map[string]bool) string {
 	directory := path.Dir(file)
-	if path.Base(file) == "migration.sql" && pathExists(fileSystem, path.Join(directory, "..", "migration_lock.toml")) {
+	if path.Base(file) == "migration.sql" && exists(path.Join(directory, "..", "migration_lock.toml")) {
 		return "prisma"
 	}
-	if drizzleDirectories[directory] || pathExists(fileSystem, path.Join(directory, "meta", "_journal.json")) {
+	if drizzleDirectories[directory] || exists(path.Join(directory, "meta", "_journal.json")) {
 		return "drizzle"
 	}
 	return "sql"
-}
-
-func groupMigrationFiles(fileSystem vfs.FS, root string, groups []migrationGroup, hintGroups []migrationGroup) ([]migrationFile, error) {
-	drizzleDirectories := map[string]bool{}
-	for _, group := range groups {
-		if group.framework == "drizzle" {
-			drizzleDirectories[group.directory] = true
-		}
-	}
-	var projectDialect *dialectSelection
-	files := []migrationFile{}
-	seen := map[string]bool{}
-	for _, group := range groups {
-		for _, file := range sortedUniquePaths(group.files) {
-			if seen[file] {
-				continue
-			}
-			seen[file] = true
-			framework := "code"
-			if strings.HasSuffix(strings.ToLower(file), ".sql") {
-				framework = frameworkForSQLFile(fileSystem, file, drizzleDirectories)
-			}
-			knownDialect := group.dialect
-			if framework == "prisma" {
-				if dialect := normalizeDialect(prismaProvider(fileSystem, path.Dir(path.Dir(file)))); dialect != "" {
-					knownDialect = dialect
-				}
-			}
-			selection := dialectSelection{dialect: knownDialect}
-			if knownDialect == "" {
-				if projectDialect == nil {
-					resolved, err := resolveProjectDialect(fileSystem, root, hintGroups)
-					if err != nil {
-						return nil, err
-					}
-					projectDialect = &resolved
-				}
-				selection = *projectDialect
-			}
-			files = append(files, migrationFile{path: file, framework: framework, dialect: selection.dialect, requireContainedRead: selection.requireContainedRead})
-		}
-	}
-	slices.SortStableFunc(files, func(left, right migrationFile) int { return jskit.LocaleCompareNumeric(left.path, right.path) })
-	return files, nil
 }
 
 func discoverGroups(fileSystem vfs.FS, root string) ([]migrationGroup, error) {
@@ -513,18 +444,12 @@ func discoverGroups(fileSystem vfs.FS, root string) ([]migrationGroup, error) {
 	return groups, nil
 }
 
-// discoverMigrations returns the ordered migration files with their framework and dialect. A group of an
-// unsupported provider is skipped.
-func discoverMigrations(fileSystem vfs.FS, root string) ([]migrationFile, error) {
-	allGroups, err := discoverGroups(fileSystem, root)
-	if err != nil {
-		return nil, err
+// discoverMigrations is Discover without an explicit dialect; what the command line would tell the user becomes an
+// unsupported project.
+func discoverMigrations(fileSystem vfs.FS, root string) ([]MigrationFile, error) {
+	discovery, err := Discover(fileSystem, root, "")
+	if failure, ok := errors.AsType[*CLIError](err); ok {
+		return nil, rule.Unsupported("%s", failure.Message)
 	}
-	supported := []migrationGroup{}
-	for _, group := range allGroups {
-		if len(group.files) > 0 && (group.provider == "" || group.dialect != "") {
-			supported = append(supported, group)
-		}
-	}
-	return groupMigrationFiles(fileSystem, root, supported, allGroups)
+	return discovery.Files, err
 }

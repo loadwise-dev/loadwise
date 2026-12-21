@@ -104,10 +104,10 @@ function checkAsyncEffects(
 
 // A bare `return` hands back undefined, which is `undefined` here so it counts as a result that never changes the value.
 function updaterResults(updater: FunctionWithBody): (Expression | undefined)[] {
-  if (!ts.isBlock(updater.body)) return [withoutParentheses(updater.body)];
+  if (!ts.isBlock(updater.body)) return [unwrapExpression(updater.body)];
   const results: (Expression | undefined)[] = [];
   walkSkippingFunctions(updater.body, (node: Node) => {
-    if (ts.isReturnStatement(node)) results.push(node.expression && withoutParentheses(node.expression));
+    if (ts.isReturnStatement(node)) results.push(node.expression && unwrapExpression(node.expression));
   });
   // Running off the end returns undefined too.
   if (!alwaysExits(updater.body)) results.push(undefined);

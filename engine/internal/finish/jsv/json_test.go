@@ -94,3 +94,9 @@ func firstDifference(left, right string) int {
 	}
 	return min(len(left), len(right))
 }
+
+func TestQuoteReplacesInvalidUTF8(t *testing.T) {
+	if got, want := jsv.Quote("a\xff/b.ts"), "\"a\uFFFD/b.ts\""; got != want {
+		t.Errorf("Quote = %q, want %q", got, want)
+	}
+}

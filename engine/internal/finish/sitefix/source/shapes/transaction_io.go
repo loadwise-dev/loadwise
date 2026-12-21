@@ -100,6 +100,15 @@ func isWriteTo(node *ast.Node, names map[string]bool) bool {
 	return false
 }
 
+// holdsMultilineTemplate looks only inside node: a template around it keeps its text when node moves.
+func holdsMultilineTemplate(source *ast.SourceFile, node *ast.Node) bool {
+	isTemplate := ast.IsTemplateExpression(node) || ast.IsNoSubstitutionTemplateLiteral(node)
+	if isTemplate && strings.Contains(fixkit.TextOf(source, node), "\n") {
+		return true
+	}
+	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return holdsMultilineTemplate(source, child) })
+}
+
 func countNamesIn(node *ast.Node, name string) int {
 	count := 0
 	var visit func(*ast.Node)
@@ -188,7 +197,7 @@ func moveCallAfterTransaction(input sitefix.Input) *sitefix.Result {
 	if containsInSameFunction(block, func(n *ast.Node) bool { return isWriteTo(n, callNames) }) {
 		return nil
 	}
-	stmts := block.Statements()
+	stmts := tsx.Statements(block)
 	pos := slices.Index(stmts, statement)
 	for _, earlier := range stmts[:pos] {
 		if containsInSameFunction(earlier, func(n *ast.Node) bool { return ast.IsReturnStatement(n) || ast.IsThrowStatement(n) }) {
@@ -291,7 +300,7 @@ func moveCallBeforeTransaction(input sitefix.Input) *sitefix.Result {
 	if statement == nil || (!ast.IsExpressionStatement(statement) && !ast.IsVariableStatement(statement)) || tsx.Parent(statement) != block {
 		return nil
 	}
-	stmts := block.Statements()
+	stmts := tsx.Statements(block)
 	stmtIdx := slices.Index(stmts, statement)
 	for _, cand := range stmts[:stmtIdx] {
 		if !ast.IsVariableStatement(cand) || cand.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 {
@@ -353,7 +362,7 @@ func moveCallBeforeTransaction(input sitefix.Input) *sitefix.Result {
 	}
 	outer := fixkit.IndentationAt(text, anchorStart)
 	inner := fixkit.IndentationAt(text, stmtStart)
-	if fixkit.HasMultilineTemplate(source, stmtStart, statement.End()) || !strings.HasPrefix(inner, outer) {
+	if holdsMultilineTemplate(source, statement) || !strings.HasPrefix(inner, outer) {
 		return nil
 	}
 	extra := inner[len(outer):]
@@ -364,11 +373,8 @@ func moveCallBeforeTransaction(input sitefix.Input) *sitefix.Result {
 		if jskit.Trim(rawLines[i]) != "" && !strings.HasPrefix(rawLines[i], extra) {
 			return nil
 		}
-		if len(rawLines[i]) >= len(extra) {
-			lines[i] = rawLines[i][len(extra):]
-		} else {
-			lines[i] = rawLines[i]
-		}
+		// A blank line can be shorter than the indentation it loses.
+		lines[i] = rawLines[i][min(len(extra), len(rawLines[i])):]
 	}
 	lineBreak := "\n"
 	if strings.Contains(text, "\r\n") {

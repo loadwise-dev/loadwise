@@ -143,7 +143,7 @@ func findingGroups(packages jsv.Value, findings []*jsv.Object) []findingGroup {
 }
 
 func printFullReport(result *jsv.Object, findings []*jsv.Object, options SourceOptions, print func(string)) {
-	printFindingSections(findings, options.IncludeContextual, func(shown []*jsv.Object) {
+	PrintFindingSections(findings, options.IncludeContextual, func(shown []*jsv.Object) {
 		for _, group := range findingGroups(result.Get("packages"), shown) {
 			if group.title != "" {
 				print("-- " + group.title + " --")

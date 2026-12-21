@@ -16,58 +16,145 @@ var (
 	badDestinationRe  = jsre.MustCompile(`(?:^|\/)\.{0,2}$`, "")
 	dockerMetaCharRe  = jsre.MustCompile("['\"$`\\\\]", "")
 	trailingCrRe      = jsre.MustCompile(`\r$`, "")
-	dockerInstrRe     = jsre.MustCompile(`^([A-Za-z]+)(?:\s+(.*))?$`, "")
-	dockerContRe      = jsre.MustCompile(`\\\r?$`, "")
+	dockerLineBreakRe = jsre.MustCompile(`\r?\n`, "")
+	heredocCommandRe  = jsre.MustCompile(`^(?:COPY|ADD|RUN)\s`, "i")
+	shellWordRe       = jsre.MustCompile(`(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+`, "g")
+	bareHeredocRe     = jsre.MustCompile(`^\d*<<$`, "")
+	heredocMarkerRe   = jsre.MustCompile(`^\d*<<(-?)([^<]+)$`, "")
+	heredocNameRe     = jsre.MustCompile(`'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)`, "g")
+	heredocEscapeRe   = jsre.MustCompile(`\\(["\\$])`, "g")
+	directiveLineRe   = jsre.MustCompile(`^#\s*(syntax|escape|check)\s*=\s*(\S.*)$`, "i")
+	instructionWordRe = jsre.MustCompile(`^\w+`, "")
 	numericUserRe     = jsre.MustCompile(`^[1-9]\d*(?::(?:0|[1-9]\d*))?$`, "")
 	dockerfileNonExec = jskit.NewSet("CMD", "ENTRYPOINT", "LABEL", "EXPOSE", "HEALTHCHECK", "STOPSIGNAL")
 )
 
+// dockerInstruction is one instruction of dockerfile.ts logicalInstructions, without its heredoc body lines.
 type dockerInstruction struct {
 	line int
 	name string
 	args string
 }
 
-func parseFinalStageInstructions(text string) []dockerInstruction {
-	lines := strings.Split(text, "\n")
+type heredocDelimiter struct {
+	name      string
+	stripTabs bool
+}
+
+// heredocDelimiters is dockerfile.ts heredocDelimiters: the words that end the heredocs an instruction opens.
+func heredocDelimiters(instruction dockerInstruction) []heredocDelimiter {
+	if !strings.Contains(instruction.args, "<<") {
+		return nil
+	}
+	command := instruction.name + " " + instruction.args
+	if instruction.name == "ONBUILD" {
+		command = instruction.args
+	}
+	if !heredocCommandRe.Test(command) {
+		return nil
+	}
+	var delimiters []heredocDelimiter
+	// Inspect whole shell words: a quoted or escaped "<<EOF" argument is literal text.
+	words := shellWordRe.All(command)
+	for position := 0; position < len(words); position++ {
+		token := words[position].Groups[0]
+		// BuildKit also joins a bare << operator with the following delimiter word.
+		if bareHeredocRe.Test(token) && position+1 < len(words) {
+			position++
+			token += words[position].Groups[0]
+		}
+		marker := heredocMarkerRe.Exec(token)
+		if marker == nil {
+			continue
+		}
+		name := heredocNameRe.Replace(marker.Groups[2], func(match *jsre.Match) string {
+			if single, ok := match.Group(1); ok {
+				return single
+			}
+			if double, ok := match.Group(2); ok {
+				return heredocEscapeRe.Replace(double, func(escaped *jsre.Match) string { return escaped.Groups[1] })
+			}
+			escaped, _ := match.Group(3)
+			return escaped
+		})
+		delimiters = append(delimiters, heredocDelimiter{name: name, stripTabs: marker.Groups[1] == "-"})
+	}
+	return delimiters
+}
+
+// logicalInstructions is dockerfile.ts logicalInstructions.
+func logicalInstructions(text string) []dockerInstruction {
 	var instructions []dockerInstruction
-	for i := 0; i < len(lines); i++ {
-		trimmed := jskit.Trim(lines[i])
+	var delimiters []heredocDelimiter
+	pendingLine, pendingText := 0, ""
+	escape := "\\"
+	readingDirectives := true
+	finishPending := func() {
+		if word := instructionWordRe.Exec(pendingText); word != nil {
+			name := word.Groups[0]
+			instruction := dockerInstruction{line: pendingLine, name: jskit.ToUpperCase(name),
+				args: jskit.TrimStart(pendingText[len(name):])}
+			delimiters = heredocDelimiters(instruction)
+			instructions = append(instructions, instruction)
+		}
+		pendingLine = 0
+	}
+	for index, rawLine := range dockerLineBreakRe.Split(text) {
+		if len(delimiters) > 0 {
+			candidate := rawLine
+			if delimiters[0].stripTabs {
+				candidate = strings.TrimLeft(rawLine, "\t")
+			}
+			if candidate == delimiters[0].name {
+				delimiters = delimiters[1:]
+			}
+			continue
+		}
+		trimmed := jskit.Trim(rawLine)
+		if readingDirectives {
+			directive := directiveLineRe.Exec(trimmed)
+			readingDirectives = directive != nil
+			if directive != nil && jskit.ToLowerCase(directive.Groups[1]) == "escape" &&
+				(directive.Groups[2] == "\\" || directive.Groups[2] == "`") {
+				escape = directive.Groups[2]
+			}
+		}
+		// Docker skips empty and comment lines, also inside a continuation.
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
-		startLine := i + 1
-		logical := strings.TrimSuffix(lines[i], "\r")
-		for dockerContRe.Test(logical) && i+1 < len(lines) {
-			i++
-			logical = dockerContRe.Replace(logical, func(*jsre.Match) string { return "" }) + " " + jskit.Trim(lines[i])
+		content, continued := strings.CutSuffix(trimmed, escape)
+		if continued && strings.HasSuffix(content, escape) {
+			content, continued = trimmed, false
 		}
-		match := dockerInstrRe.Exec(jskit.Trim(logical))
-		if match == nil {
-			continue
+		if pendingLine > 0 {
+			pendingText += " " + content
+		} else {
+			pendingLine, pendingText = index+1, content
 		}
-		name, _ := match.Group(1)
-		args, _ := match.Group(2)
-		instructions = append(instructions, dockerInstruction{
-			line: startLine,
-			name: strings.ToUpper(name),
-			args: jskit.Trim(args),
-		})
-	}
-	lastFrom := -1
-	for i, instr := range instructions {
-		if instr.name == "FROM" {
-			lastFrom = i
+		if !continued {
+			finishPending()
 		}
 	}
-	if lastFrom < 0 {
-		return nil
+	// A continuation on the last line still ends the instruction.
+	if pendingLine > 0 {
+		finishPending()
 	}
-	return instructions[lastFrom+1:]
+	return instructions
+}
+
+func finalStageInstructions(text string) []dockerInstruction {
+	instructions := logicalInstructions(text)
+	for index := len(instructions) - 1; index >= 0; index-- {
+		if instructions[index].name == "FROM" {
+			return instructions[index+1:]
+		}
+	}
+	return nil
 }
 
 func previousNumericUser(text string, rootLine int) string {
-	final := parseFinalStageInstructions(text)
+	final := finalStageInstructions(text)
 	if len(final) == 0 {
 		return ""
 	}

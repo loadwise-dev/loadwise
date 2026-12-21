@@ -225,7 +225,13 @@ func hasComments(node *ast.Node) bool {
 			return true
 		}
 		if leaf {
-			return current.Pos() > nodeStart && collectsComment(text, current.Pos())
+			if current.Pos() > nodeStart && collectsComment(text, current.Pos()) {
+				return true
+			}
+			// An empty block, object or array and a bare `return` have no child nodes, but do have tokens of their own.
+			if current.Kind <= ast.KindLastToken {
+				return false
+			}
 		}
 		scanGap(current.End())
 		return found
@@ -491,9 +497,11 @@ func isWhitespaceByteAt(text string, index int) bool {
 	return character < 0x10000 && jskit.IsWhitespace(character)
 }
 
+// withoutParentheses also passes the cast typescript-go puts inside the parentheses of `/** @type {T} */ (value)`,
+// which TypeScript does not have.
 func withoutParentheses(expression *ast.Node) *ast.Node {
 	for expression.Kind == ast.KindParenthesizedExpression {
-		expression = expression.Expression()
+		expression = tsx.Unreparse(expression.Expression())
 	}
 	return expression
 }
@@ -613,8 +621,9 @@ func addBindingNames(name *ast.Node, names []string) []string {
 		return append(names, name.Text())
 	}
 	for _, element := range name.Elements() {
-		if element.Kind != ast.KindOmittedExpression {
-			names = addBindingNames(element.Name(), names)
+		// An array pattern's hole (`[, second]`) is a binding element without a name.
+		if elementName := element.Name(); elementName != nil {
+			names = addBindingNames(elementName, names)
 		}
 	}
 	return names

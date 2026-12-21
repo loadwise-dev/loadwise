@@ -213,7 +213,7 @@ func (p *maintPrinter) group(group []*jsv.Object) {
 }
 
 func printMaintTextReport(out *output, report *jsv.Object, findings []*jsv.Object, options MaintOptions) {
-	paths := pathFlavor{windows: options.Windows}
+	paths := pathFlavor(options.Windows)
 	printer := &maintPrinter{
 		out:          out,
 		fixCommand:   MaintFixCommand(options.Directory, options.Values, options.Windows),
@@ -222,12 +222,12 @@ func printMaintTextReport(out *output, report *jsv.Object, findings []*jsv.Objec
 			file := field(site, "file")
 			shown := jsString(file)
 			if jsv.Truthy(file) {
-				shown = paths.relativePosix(options.Cwd, paths.resolve(options.Root, shown))
+				shown = paths.RelativePosix(options.Cwd, options.Cwd, paths.Resolve(options.Cwd, options.Root, shown))
 			}
 			return shown + ":" + jsString(field(site, "line")) + ":" + jsString(field(site, "column"))
 		},
 	}
-	printFindingSections(findings, options.Values.IncludeContextual, func(shown []*jsv.Object) {
+	PrintFindingSections(findings, options.Values.IncludeContextual, func(shown []*jsv.Object) {
 		for _, group := range groupByReason(shown) {
 			if len(group) == 1 {
 				printer.finding(group[0])

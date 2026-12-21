@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
@@ -292,7 +293,7 @@ func indexTargetContext(target droppedIndex, earlier []*migrationOperation, regi
 	}
 	context := &indexTarget{table: table}
 	for _, previous := range recent {
-		if (postgresTableIdentity(previous.identity()) == tableIdentity && previous.CreatedInSameUnit) ||
+		if (previous.CreatedInSameUnit && postgresTableIdentity(previous.identity()) == tableIdentity) ||
 			(previous.Kind == "create-index" && tableKey(previous.Index, "postgres", previous.IndexSchema) == index) {
 			context.created = true
 			break
@@ -333,21 +334,23 @@ func resolveDroppedIndexTable(operation *migrationOperation, unit *unit, registr
 	operation.EmptiedInSameUnit = emptied
 }
 
+// A PostgreSQL tableKey is the JSON text of [schema, name]. Reading it as text answers what every operation asks of
+// every recorded table without decoding it: a quote inside a name is escaped, so neither test can match inside one.
+func isUnqualifiedKey(key string) bool { return strings.HasPrefix(key, "[null,") }
+
+func keyNameEnd(name string) string { return "," + stringify(name) + "]" }
+
 // forgetAliasRecords: a qualified and an unqualified name may be the same table, so a change through one makes what is
 // recorded under the other uncertain.
 func forgetAliasRecords[E any](records map[string]E, operation *migrationOperation, forgetEntry func(entry E, operation *migrationOperation)) {
+	if !operation.Table.isString() {
+		return
+	}
 	tableChanged := operation.Kind == "rename-table" || operation.Kind == "drop-table"
+	nameEnd := keyNameEnd(operation.Table.value)
 	for key, entry := range records {
-		var parts []*string
-		if err := json.Unmarshal([]byte(key), &parts); err != nil || len(parts) < 2 {
-			continue
-		}
-		name := nullValue
-		if parts[1] != nil {
-			name = someText(*parts[1])
-		}
-		oneIsUnqualified := (parts[0] == nil) != !operation.TableSchema.truthy()
-		if name != operation.Table || !oneIsUnqualified {
+		oneIsUnqualified := isUnqualifiedKey(key) != !operation.TableSchema.truthy()
+		if !oneIsUnqualified || !strings.HasSuffix(key, nameEnd) {
 			continue
 		}
 		if tableChanged {

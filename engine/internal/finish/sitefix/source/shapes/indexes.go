@@ -3,6 +3,7 @@ package shapes
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -11,8 +12,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -28,7 +32,7 @@ const (
 )
 
 var (
-	typedFileRe          = jsre.MustCompile(`\.[cm]?tsx?$`, "i")
+	typedFileRe          = jsre.MustCompile(`\.[cm]?tsx?$`, "")
 	prismaSuggestionRe   = jsre.MustCompile(`^@@index\(\[[\w, ()":.]*\](?:, type: Gin)?, map: "\w+"\)$`, "")
 	prismaIndexListRe    = jsre.MustCompile(`^@@index\(\[(.*)\], map: "(\w+)"\)$`, "")
 	typeormEntitySuggRe  = jsre.MustCompile(`^@Index\('\w+', \[(?:'\w+'(?:, )?)+\]\)$`, "")
@@ -180,7 +184,7 @@ func offsetOfLineCol(entry *sitefix.File, line int, col int) (int, bool) {
 	if line < 1 || line-1 >= len(entry.LineStarts) {
 		return 0, false
 	}
-	return entry.LineStarts[line-1] + col - 1, true
+	return sitefix.OffsetAt(entry, line, col), true
 }
 
 // --- Prisma ---
@@ -368,7 +372,7 @@ func decoratorsOf(node *ast.Node) []*ast.Node {
 
 func indexImportEdits(source *ast.SourceFile) ([]sitefix.Edit, bool) {
 	var named []*ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(stmt) {
 			continue
 		}
@@ -523,6 +527,7 @@ func stringOption(options *ast.Node, key string) string {
 			if ast.IsStringLiteralLike(init) || ast.IsNumericLiteral(init) {
 				return init.Text()
 			}
+			return ""
 		}
 	}
 	return ""
@@ -560,15 +565,15 @@ func isTypeormFreeText(source *ast.SourceFile, property *ast.Node) bool {
 		return true
 	}
 	if lenStr := stringOption(options, "length"); lenStr != "" {
-		if n, err := strconv.ParseFloat(lenStr, 64); err == nil && n > maxKeyLength {
+		if length, ok := jskit.ToNumber(lenStr); ok && length > maxKeyLength {
 			return true
 		}
 	}
 	isStr := false
 	if typ != "" {
 		isStr = charOrTextRe.Test(typ)
-	} else if property.Type() != nil {
-		isStr = stringWordRe.Test(fixkit.TextOf(source, property.Type()))
+	} else if declared := tsx.DeclaredType(property); declared != nil {
+		isStr = stringWordRe.Test(fixkit.TextOf(source, declared))
 	}
 	return isStr && ast.IsIdentifier(property.Name()) && freeTextNamesRe.Test(property.Name().Text())
 }
@@ -680,7 +685,7 @@ func joinColumnName(property *ast.Node) string {
 		if relationDecorators[name] {
 			isRel = true
 		}
-		if name == "JoinColumn" {
+		if name == "JoinColumn" && joinCol == nil {
 			joinCol = dec
 		}
 	}
@@ -761,7 +766,7 @@ func typeormFromProperty(entry *sitefix.File, finding *jsv.Object, node *ast.Nod
 
 func drizzleCoreImports(source *ast.SourceFile) map[string]bool {
 	names := make(map[string]bool)
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(stmt) {
 			continue
 		}
@@ -898,6 +903,17 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
+// resolveFrom is path.resolve(folder, target).
+func resolveFrom(folder string, target string) string {
+	if filepath.IsAbs(target) {
+		return target
+	}
+	if os.IsPathSeparator(target[0]) {
+		return filepath.VolumeName(folder) + target
+	}
+	return filepath.Join(folder, target)
+}
+
 func drizzleKitMigrations(dir string) bool {
 	for current := dir; ; {
 		for _, name := range drizzleConfigNames {
@@ -913,7 +929,7 @@ func drizzleKitMigrations(dir string) bool {
 			if m := drizzleConfigOutRe.Exec(config); m != nil && m.Matched[2] {
 				out = m.Groups[2]
 			}
-			return fileExists(filepath.Join(current, out))
+			return fileExists(resolveFrom(current, out))
 		}
 		if fileExists(filepath.Join(current, "package.json")) {
 			return false
@@ -932,17 +948,31 @@ func packageRootOf(dir string) string {
 			return current
 		}
 		parent := filepath.Dir(current)
-		if parent == current {
+		// A manifest above the temporary folder never claims the throwaway projects in it.
+		if parent == current || sharedcore.IsTempRoot(osvfs.FS(), current) {
 			return dir
 		}
 		current = parent
 	}
 }
 
+// folderEntries is readdirSync: Windows lists a folder in the order of its file system, other systems by name.
+func folderEntries(folder string) ([]os.DirEntry, error) {
+	if runtime.GOOS != "windows" {
+		return os.ReadDir(folder)
+	}
+	handle, err := os.Open(folder)
+	if err != nil {
+		return nil, err
+	}
+	defer handle.Close()
+	return handle.ReadDir(-1)
+}
+
 func sqlMigrationsFolder(packageRoot string) string {
 	var search func(string, int) string
 	search = func(current string, depth int) string {
-		entries, err := os.ReadDir(current)
+		entries, err := folderEntries(current)
 		if err != nil {
 			return ""
 		}
@@ -980,8 +1010,13 @@ func sqlMigrationsFolder(packageRoot string) string {
 	return tspath.NormalizeSlashes(rel)
 }
 
-func drizzleMigrationNote(dir string, findingMsg string) string {
-	folder := sqlMigrationsFolder(packageRootOf(dir))
+// migrationFolders keeps the folder found per package root for one run, so a project with many index findings is walked
+// once.
+type migrationFolders = rule.Memo[string, string]
+
+func drizzleMigrationNote(dir string, findingMsg string, folders *migrationFolders) string {
+	packageRoot := packageRootOf(dir)
+	folder := folders.Get(packageRoot, func() string { return sqlMigrationsFolder(packageRoot) })
 	if folder == "" {
 		return "This project has no drizzle-kit migrations folder, so write the migration that creates this index by hand."
 	}
@@ -992,7 +1027,7 @@ func drizzleMigrationNote(dir string, findingMsg string) string {
 	return "This project applies hand-written SQL migrations (" + folder + "), so no index is created until a new migration there creates it" + creation + "; follow the folder's numbering and naming."
 }
 
-func drizzleIndexFix(entry *sitefix.File, decl *declarationLink, finding *jsv.Object) *sitefix.Result {
+func drizzleIndexFix(entry *sitefix.File, decl *declarationLink, finding *jsv.Object, folders *migrationFolders) *sitefix.Result {
 	suggestionText, ok := finding.Get("suggestion").(string)
 	if !ok || entry.Source == nil {
 		return nil
@@ -1013,7 +1048,7 @@ func drizzleIndexFix(entry *sitefix.File, decl *declarationLink, finding *jsv.Ob
 		return nil
 	}
 	var call *ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsVariableStatement(stmt) {
 			continue
 		}
@@ -1074,7 +1109,7 @@ func drizzleIndexFix(entry *sitefix.File, decl *declarationLink, finding *jsv.Ob
 		notes = append(notes, "The new index starts with `"+keys[0]+"`, so `"+redundant+"` becomes redundant; drop it in the same migration once the plan confirms.")
 	}
 	if entry.Absolute != "" && !drizzleKitMigrations(filepath.Dir(entry.Absolute)) {
-		notes = append(notes, drizzleMigrationNote(filepath.Dir(entry.Absolute), finding.Str("message")))
+		notes = append(notes, drizzleMigrationNote(filepath.Dir(entry.Absolute), finding.Str("message"), folders))
 	}
 	return &sitefix.Result{
 		Targets:        []sitefix.Target{{File: decl.file, Edits: []sitefix.Edit{{Start: start, End: start, NewText: text}}}},
@@ -1098,7 +1133,7 @@ func withMigrationNote(fix *sitefix.Result, orm string) *sitefix.Result {
 	return fix
 }
 
-func fixFromDeclaration(input sitefix.Input) *sitefix.Result {
+func fixFromDeclaration(input sitefix.Input, folders *migrationFolders) *sitefix.Result {
 	if _, ok := input.Finding.Get("suggestion").(string); !ok {
 		return nil
 	}
@@ -1114,12 +1149,12 @@ func fixFromDeclaration(input sitefix.Input) *sitefix.Result {
 		return withMigrationNote(prismaIndexFix(entry, decl, input.Finding), "prisma")
 	}
 	if strings.HasPrefix(decl.message, "Table `") {
-		return withMigrationNote(drizzleIndexFix(entry, decl, input.Finding), "drizzle")
+		return withMigrationNote(drizzleIndexFix(entry, decl, input.Finding, folders), "drizzle")
 	}
 	return withMigrationNote(typeormFromDeclaration(entry, decl, input.Finding), "typeorm")
 }
 
-func fixForeignKey(input sitefix.Input) *sitefix.Result {
+func fixForeignKey(input sitefix.Input, folders *migrationFolders) *sitefix.Result {
 	if _, ok := input.Finding.Get("suggestion").(string); !ok {
 		return nil
 	}
@@ -1128,7 +1163,7 @@ func fixForeignKey(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	if strings.HasSuffix(findingFile, ".prisma") {
-		return fixFromDeclaration(input)
+		return fixFromDeclaration(input, folders)
 	}
 	entry := input.Load.Load(findingFile)
 	if entry == nil || input.Node == nil {

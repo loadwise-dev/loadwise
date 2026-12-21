@@ -367,6 +367,14 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		fileSet[file] = true
 	}
 	workspace := CreateWorkspaceResolver(fileSet, input.WorkspacePackages, input.WorkspaceEntries)
+	packageDirectories := []string{}
+	if input.WorkspacePackages != nil {
+		packageDirectories = input.WorkspacePackages.Values()
+	}
+	// The pattern matching reads only the inputs and is often the slowest step, so it runs beside the marking pass.
+	fileMatches := inBackground(func() []model.ModuleImport {
+		return architecture.FileMatchImports(files, usages, packageDirectories)
+	})
 	referenced := map[string]bool{}
 	markImports := func(batch importBatch) {
 		for _, item := range batch.imports {
@@ -409,11 +417,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		}
 	}
 	// A literal import.meta.glob or require.context loads every file its pattern matches.
-	packageDirectories := []string{}
-	if input.WorkspacePackages != nil {
-		packageDirectories = input.WorkspacePackages.Values()
-	}
-	markImports(importBatch{imports: architecture.FileMatchImports(files, usages, packageDirectories), unresolved: nil})
+	markImports(importBatch{imports: fileMatches(), unresolved: nil})
 	// Other workspace members import these files by package name, so what they import is used.
 	markImports(importBatch{imports: input.SiblingUsages, unresolved: nil})
 	// A declaration file's re-exports are consumed by whoever reads the declarations, so they use the
@@ -612,6 +616,26 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 		}
 	}
 	return findings
+}
+
+// inBackground starts work on its own goroutine and returns the function that waits for its result. A panic of work
+// reaches the caller of that function.
+func inBackground[Result any](work func() Result) func() Result {
+	var result Result
+	var panicked any
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { panicked = recover() }()
+		result = work()
+	}()
+	return func() Result {
+		<-done
+		if panicked != nil {
+			panic(panicked)
+		}
+		return result
+	}
 }
 
 // posixBasename is path.posix.basename(text): path.Base, except that the empty text stays empty.

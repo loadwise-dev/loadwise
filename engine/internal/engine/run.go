@@ -102,11 +102,7 @@ func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedPar
 	run.scan = run.newScan(request, run.fs)
 	run.send(Hello())
 
-	concurrency := request.Concurrency
-	if concurrency <= 0 {
-		concurrency = runtime.GOMAXPROCS(0)
-	}
-	slots := make(chan struct{}, concurrency)
+	slots := make(chan struct{}, run.concurrency())
 	var wait sync.WaitGroup
 	// Largest first, as the worker pool schedules: the longest program then bounds the scan instead of trailing it.
 	for _, index := range largestFirst(request.Jobs) {
@@ -130,6 +126,14 @@ func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedPar
 		FileLoads: run.parses.requests.Load(),
 	}})
 	return nil
+}
+
+// concurrency is how many programs or standalone files the request checks at once.
+func (r *scanRun) concurrency() int {
+	if r.request.Concurrency > 0 {
+		return r.request.Concurrency
+	}
+	return runtime.GOMAXPROCS(0)
 }
 
 // newScan is the scan a request's programs share, or the scan one scan kind runs in, over the file system that kind

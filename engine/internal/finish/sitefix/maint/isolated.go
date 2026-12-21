@@ -69,18 +69,23 @@ func (f singleFileFS) matches(path string) bool {
 	return strings.EqualFold(path, f.fileName)
 }
 
-func (f singleFileFS) UseCaseSensitiveFileNames() bool          { return f.caseSensitive }
-func (f singleFileFS) FileExists(path string) bool              { return f.matches(path) }
-func (f singleFileFS) ReadFile(path string) (string, bool)      { if f.matches(path) { return f.text, true }; return "", false }
-func (f singleFileFS) WriteFile(string, string) error           { return vfs.ErrPermission }
-func (f singleFileFS) AppendFile(string, string) error          { return vfs.ErrPermission }
-func (f singleFileFS) Remove(string) error                      { return vfs.ErrPermission }
+func (f singleFileFS) UseCaseSensitiveFileNames() bool { return f.caseSensitive }
+func (f singleFileFS) FileExists(path string) bool     { return f.matches(path) }
+func (f singleFileFS) ReadFile(path string) (string, bool) {
+	if f.matches(path) {
+		return f.text, true
+	}
+	return "", false
+}
+func (f singleFileFS) WriteFile(string, string) error             { return vfs.ErrPermission }
+func (f singleFileFS) AppendFile(string, string) error            { return vfs.ErrPermission }
+func (f singleFileFS) Remove(string) error                        { return vfs.ErrPermission }
 func (f singleFileFS) Chtimes(string, time.Time, time.Time) error { return vfs.ErrPermission }
-func (f singleFileFS) DirectoryExists(string) bool              { return false }
-func (f singleFileFS) GetAccessibleEntries(string) vfs.Entries  { return vfs.Entries{} }
-func (f singleFileFS) Stat(string) vfs.FileInfo                 { return nil }
-func (f singleFileFS) WalkDir(string, vfs.WalkDirFunc) error    { return nil }
-func (f singleFileFS) Realpath(path string) string              { return path }
+func (f singleFileFS) DirectoryExists(string) bool                { return false }
+func (f singleFileFS) GetAccessibleEntries(string) vfs.Entries    { return vfs.Entries{} }
+func (f singleFileFS) Stat(string) vfs.FileInfo                   { return nil }
+func (f singleFileFS) WalkDir(string, vfs.WalkDirFunc) error      { return nil }
+func (f singleFileFS) Realpath(path string) string                { return path }
 
 func programFor(source *ast.SourceFile) *isolatedProgram {
 	fileName := source.FileName()

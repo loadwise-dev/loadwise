@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 )
 
 // Entry is one checker's report (the JavaScript ReportEntry).
@@ -149,7 +150,7 @@ func try(body func()) (failed bool) {
 type renderer struct {
 	host         Host
 	fs           FileSystem
-	path         nodePath
+	path         nodepath.Flavor
 	tables       *formatTables
 	repositories map[[2]string]*repositoryPath
 	findingFiles map[findingFileKey]*findingFileLookup
@@ -157,16 +158,26 @@ type renderer struct {
 }
 
 func newRenderer(host Host) *renderer {
+	path := nodepath.Posix
+	if host.Windows {
+		path = nodepath.Win32
+	}
 	return &renderer{
 		host:         host,
 		fs:           host.FS,
-		path:         nodePath{windows: host.Windows, cwd: host.Cwd},
+		path:         path,
 		tables:       loadTables(),
 		repositories: map[[2]string]*repositoryPath{},
 		findingFiles: map[findingFileKey]*findingFileLookup{},
 		roots:        map[string]string{},
 	}
 }
+
+// resolve is path.resolve(segments...) in the host's working directory.
+func (r *renderer) resolve(segments ...string) string { return r.path.Resolve(r.host.Cwd, segments...) }
+
+// relative is path.relative(from, to) in the host's working directory.
+func (r *renderer) relative(from, to string) string { return r.path.Relative(r.host.Cwd, from, to) }
 
 // repositoryDirectory is `entry.repositoryDirectory ?? entry.root`.
 func (e Entry) repositoryDirectory() string {

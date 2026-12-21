@@ -324,7 +324,7 @@ func findPromiseAllRead(sourceFile *ast.SourceFile, call *ast.Node) *promiseAllR
 		return nil
 	}
 	collection := mapCall.Expression().Expression()
-	if !fixkit.IsPlainReference(collection) || collectionKind(sourceFile, collection) != "array" {
+	if !fixkit.IsPlainReference(collection) || CollectionKind(sourceFile, collection) != "array" {
 		return nil
 	}
 	all := tsx.Parent(mapCall)
@@ -340,8 +340,8 @@ func findPromiseAllRead(sourceFile *ast.SourceFile, call *ast.Node) *promiseAllR
 	if holder != nil && ast.IsVariableDeclaration(holder) {
 		statement = tsx.Parent(tsx.Parent(holder))
 	}
-	plainStatement := (holder != nil && ast.IsVariableDeclaration(holder) && holder.Initializer() == awaited && statement != nil && ast.IsVariableStatement(statement)) ||
-		(holder != nil && ast.IsReturnStatement(holder) && holder.AsReturnStatement().Expression == awaited) ||
+	plainStatement := (holder != nil && ast.IsVariableDeclaration(holder) && tsx.Unreparse(holder.Initializer()) == awaited && statement != nil && ast.IsVariableStatement(statement)) ||
+		(holder != nil && ast.IsReturnStatement(holder) && tsx.Unreparse(holder.Expression()) == awaited) ||
 		(holder != nil && ast.IsExpressionStatement(holder) && holder.AsExpressionStatement().Expression == awaited)
 	if !plainStatement || statement == nil || tsx.Parent(statement) == nil ||
 		(!ast.IsBlock(tsx.Parent(statement)) && !ast.IsSourceFile(tsx.Parent(statement))) ||

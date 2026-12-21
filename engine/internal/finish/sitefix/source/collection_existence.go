@@ -191,7 +191,7 @@ func comparatorDirection(compare *ast.Node) (ascending bool, ok bool) {
 	}
 	body := callback.Body()
 	if body != nil && ast.IsBlock(body) {
-		stmts := body.AsBlock().Statements.Nodes
+		stmts := tsx.Statements(body)
 		if len(stmts) != 1 || !ast.IsReturnStatement(stmts[0]) {
 			return false, false
 		}

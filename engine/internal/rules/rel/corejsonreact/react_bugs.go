@@ -133,14 +133,14 @@ func checkAsyncEffects(effects []*ast.Node, context *rule.Context, file string, 
 func updaterResults(updater *ast.Node) []*ast.Node {
 	body := tsx.Unreparse(updater.Body())
 	if !ast.IsBlock(body) {
-		return []*ast.Node{coresyntaxast.WithoutParentheses(body)}
+		return []*ast.Node{sharedmisc.UnwrapExpression(body)}
 	}
 	var results []*ast.Node
 	collections.WalkSkippingFunctions(body, func(node *ast.Node) {
 		if ast.IsReturnStatement(node) {
 			expression := tsx.Unreparse(node.Expression())
 			if expression != nil {
-				expression = coresyntaxast.WithoutParentheses(expression)
+				expression = sharedmisc.UnwrapExpression(expression)
 			}
 			results = append(results, expression)
 		}

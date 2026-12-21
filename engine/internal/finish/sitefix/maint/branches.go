@@ -74,7 +74,7 @@ func jsonDecodeSites(block *ast.Node, helper string) (*ast.Node, []sitefix.Edit)
 // usesCustomJson: a project-specific JSON binding may accept narrower types than the standard parser.
 func usesCustomJson(node *ast.Node) bool {
 	if ast.IsIdentifier(node) && node.Text() == "JSON" {
-		if owner := parent(node); owner != nil && nameOf(owner) == node {
+		if owner := parent(node); owner != nil && owner.Name() == node {
 			return true
 		}
 	}
@@ -84,16 +84,6 @@ func usesCustomJson(node *ast.Node) bool {
 		return found
 	})
 	return found
-}
-
-// nameOf is node.name for the nodes that have one.
-func nameOf(node *ast.Node) (name *ast.Node) {
-	defer func() {
-		if recover() != nil {
-			name = nil
-		}
-	}()
-	return node.Name()
 }
 
 func (r *run) repeatedJsonDecode(fn *ast.Node, file *sitefix.File) *sitefix.Result {
@@ -488,10 +478,7 @@ func sharedConditionalResult(node *ast.Node) *countedEdit {
 	if conditional.WhenTrue.Kind != ast.KindStringLiteral {
 		return nil
 	}
-	fallback := conditional.WhenFalse
-	for fallback.Kind == ast.KindParenthesizedExpression {
-		fallback = fallback.Expression()
-	}
+	fallback := withoutParentheses(conditional.WhenFalse)
 	if fallback.Kind != ast.KindConditionalExpression {
 		return nil
 	}

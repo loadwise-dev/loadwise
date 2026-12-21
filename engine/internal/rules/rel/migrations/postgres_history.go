@@ -1,8 +1,8 @@
 package migrations
 
 import (
-	"encoding/json"
 	"slices"
+	"strings"
 )
 
 func transactionConnection(operation *migrationOperation) number {
@@ -35,11 +35,8 @@ func precedingTransactionOperations(operation *migrationOperation, unit *unit) [
 
 // isPossibleTableAlias: a qualified and an unqualified reference to the same name may be one table.
 func isPossibleTableAlias(identity tableIdentity, key string) bool {
-	var parts []*string
-	if err := json.Unmarshal([]byte(key), &parts); err != nil || len(parts) < 2 || parts[1] == nil {
-		return false
-	}
-	return identity.Table.is(*parts[1]) && (parts[0] == nil) != (identity.TableSchema.kind == undefinedText)
+	return isUnqualifiedKey(key) != (identity.TableSchema.kind == undefinedText) && identity.Table.isString() &&
+		strings.HasSuffix(key, keyNameEnd(identity.Table.value))
 }
 
 func changesPossibleTableAlias(earlier *migrationOperation, key string) bool {

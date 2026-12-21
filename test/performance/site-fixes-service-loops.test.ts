@@ -476,6 +476,29 @@ test("the helper's own array variant doing the same write is called instead of a
   assert.match(noteOf(finding), /^Calls the existing writeAll\(\)/);
 });
 
+test('an array variant that writes a value with another sign is not taken as the same write', (context) => {
+  const entryPoint = (variant: string) => `import { PrismaClient } from '@prisma/client';
+export class ScoreService {
+  constructor(private prisma: PrismaClient) {}
+  async add(score: number): Promise<void> {
+    await this.prisma.log.create({ data: { score: -score } });
+  }
+  async addAll(scores: number[]): Promise<void> {
+    await this.prisma.log.createMany({ data: scores.map((score) => ({ score: ${variant} })) });
+  }
+  async record(scores: number[]) {
+    for (const score of scores) {
+      await this.add(score);
+    }
+  }
+}
+`;
+  const [same] = scan(context, { 'scores.ts': entryPoint('-score') });
+  assert.match(noteOf(same), /^Calls the existing addAll\(\)/);
+  const [other] = scan(context, { 'scores.ts': entryPoint('+score') });
+  assert.doesNotMatch(JSON.stringify(other.fix ?? null), /addAll\(scores\);/);
+});
+
 test('an array variant that maps with extra arguments, catches errors or is private is not taken as the same write', (context) => {
   for (const variant of [
     'async writeAll(db: PrismaClient, rows: Entry[]) { await db.log.createMany({ data: rows.map(toRowAt) }); }',

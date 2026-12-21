@@ -162,7 +162,7 @@ func loopSite(source *ast.SourceFile, call *ast.Node) *loopCallSite {
 func itemSource(sourceFile *ast.SourceFile, expression *ast.Node) (loopItemSource, bool) {
 	value := skipParentheses(expression)
 	if fixkit.IsPlainReference(value) {
-		kind := collectionKind(sourceFile, value)
+		kind := CollectionKind(sourceFile, value)
 		if kind == "" {
 			return loopItemSource{}, false
 		}
@@ -177,7 +177,7 @@ func itemSource(sourceFile *ast.SourceFile, expression *ast.Node) (loopItemSourc
 			kind:      "iterable",
 			method:    value.Expression().Name().Text(),
 			owner:     fixkit.TextOf(sourceFile, owner),
-			ownerKind: collectionKind(sourceFile, owner),
+			ownerKind: CollectionKind(sourceFile, owner),
 			fixed:     fixedList(owner),
 		}, true
 	}

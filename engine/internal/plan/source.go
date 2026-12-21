@@ -102,6 +102,8 @@ type sourceRun struct {
 	sweepFiles         func(directory string) []string
 	batchedConfigs     []BatchedConfig
 	result             *SourceScan
+	// sweepListing is startSweepListing's wait, nil when nothing is listed ahead.
+	sweepListing func() map[string][]string
 }
 
 // mergedScan is the state of scanSources the programs' outcomes land in (MergeTargets of program-merge.ts).
@@ -377,6 +379,13 @@ func (run *sourceRun) scanSources() {
 	for _, entry := range source.Entries {
 		run.visitConfig(entry)
 	}
+	if run.options.Engine != nil {
+		run.sweepListing = run.startSweepListing()
+		if listing := run.sweepListing; listing != nil {
+			// The listings run git, which execute allows only until it returns.
+			defer listing()
+		}
+	}
 	run.runPending()
 	leftOut := run.sweep()
 	run.runPending()
@@ -401,7 +410,8 @@ func (run *sourceRun) sweep() perfanalysis.UnscannedJavaScriptResult {
 	var fileSystem vfs.FS = run.fileSystem
 	if run.options.Engine != nil {
 		fileSystem = run.carrier
-		filesIn = perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots)
+		filesIn = preferListed(run.sweepListing,
+			perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots))
 		run.sweepFiles = filesIn
 	}
 	leftOut := perfanalysis.UnscannedJavaScript(fileSystem, run.scopesWithoutJs, run.isScanned, run.onlyFiles, filesIn)

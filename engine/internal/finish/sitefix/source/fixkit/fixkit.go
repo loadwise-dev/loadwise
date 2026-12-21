@@ -178,6 +178,11 @@ func EnclosingIteration(node *ast.Node) *Iteration {
 // NameTaken is true when an identifier with this text appears anywhere in the file, so a new binding with that name
 // could shadow or clash.
 func NameTaken(source *ast.SourceFile, name string) bool {
+	// Most candidate names appear nowhere in the text, which saves the walk; only an escape (`\u0061`) spells one differently.
+	text := source.Text()
+	if !strings.Contains(text, name) && !strings.Contains(text, `\u`) {
+		return false
+	}
 	return MentionsIdentifier(source.AsNode(), name)
 }
 

@@ -165,7 +165,7 @@ func usedOnlyAsCondition(awaited *ast.Node) bool {
 		return false
 	}
 	if ast.IsVariableDeclaration(use) {
-		return use.Initializer() == value && nextGuardTest(use) != nil
+		return tsx.Unreparse(use.Initializer()) == value && nextGuardTest(use) != nil
 	}
 	return (isNegation(use)) ||
 		(ast.IsIfStatement(use) && use.AsIfStatement().Expression == value) ||
@@ -267,7 +267,7 @@ func existenceFix(input sitefix.Input) *sitefix.Result {
 	edits := []sitefix.Edit{fixkit.ReplaceNode(source, method, replacement)}
 	declaration := tsx.Parent(skipParentheses(awaited))
 	if declaration != nil && ast.IsVariableDeclaration(declaration) {
-		if declaration.Type() != nil || !ast.IsIdentifier(declaration.Name()) {
+		if tsx.DeclaredType(declaration) != nil || !ast.IsIdentifier(declaration.Name()) {
 			return nil
 		}
 		test := nextGuardTest(declaration)
@@ -366,10 +366,14 @@ func countFix(input sitefix.Input) *sitefix.Result {
 		}
 	}
 	wrapped := access.Expression()
-	if counting == nil || !ast.IsParenthesizedExpression(wrapped) || !ast.IsAwaitExpression(wrapped.AsParenthesizedExpression().Expression) {
+	if counting == nil || !ast.IsParenthesizedExpression(wrapped) {
 		return nil
 	}
-	call := wrapped.AsParenthesizedExpression().Expression.AsAwaitExpression().Expression
+	awaited := tsx.Unreparse(wrapped.Expression())
+	if !ast.IsAwaitExpression(awaited) {
+		return nil
+	}
+	call := awaited.Expression()
 	if !ast.IsCallExpression(call) {
 		return nil
 	}

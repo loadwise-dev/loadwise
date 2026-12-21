@@ -6,6 +6,8 @@ import (
 	"os"
 	"runtime/debug"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
@@ -153,11 +155,19 @@ func compactInlineImages(contents []byte, size int, limit int) []byte {
 	return compact
 }
 
-// standaloneReply answers the request's standalone files, in the order Node listed them.
+// standaloneReply answers the request's standalone files, in the order Node listed them. The files are checked side by
+// side: each has its own context, and scan state is safe for concurrent use and independent of who asked first.
 func (r *scanRun) standaloneReply() *protocol.Reply {
 	files := make([]protocol.StandaloneFile, len(r.request.Standalone))
-	for index, fileName := range r.request.Standalone {
-		files[index] = r.checkStandaloneFile(fileName)
+	var next atomic.Int64
+	var wait sync.WaitGroup
+	for range min(r.concurrency(), len(files)) {
+		wait.Go(func() {
+			for index := int(next.Add(1)) - 1; index < len(files); index = int(next.Add(1)) - 1 {
+				files[index] = r.checkStandaloneFile(r.request.Standalone[index])
+			}
+		})
 	}
+	wait.Wait()
 	return &protocol.Reply{Kind: "standalone", Standalone: files}
 }

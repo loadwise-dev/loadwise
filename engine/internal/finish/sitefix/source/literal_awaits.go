@@ -5,15 +5,18 @@ package source
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -618,7 +621,10 @@ func nameHoistSlots(awaiting []*hoistSlot, scope *ast.Node, source *ast.SourceFi
 			slot.shorthand = true
 		} else {
 			base := baseNameForSlot(slot.literalSlot, slot.awaited)
-			name, ok := fixkit.FreshName(source, base, used)
+			name, ok := fixkit.FreshName(source, base, nil)
+			for suffix := 2; ok && used.Has(name); suffix++ {
+				name, ok = fixkit.FreshName(source, base+strconv.Itoa(suffix), nil)
+			}
 			if !ok {
 				return false
 			}
@@ -767,7 +773,7 @@ func hoistLiteralFix(literal *ast.Node, source *ast.SourceFile) *sitefix.Result 
 	body := anchor.arrow.Body()
 	inner := indentation + unit
 	eol := eolOf(text)
-	dropsParens := ast.IsParenthesizedExpression(body) && body.Expression() == literal
+	dropsParens := ast.IsParenthesizedExpression(body) && tsx.Unreparse(body.Expression()) == literal
 	openEnd := nodeStart(source, body)
 	closeStart := body.End()
 	if dropsParens {
@@ -788,8 +794,9 @@ func hoistLiteralFix(literal *ast.Node, source *ast.SourceFile) *sitefix.Result 
 	return &sitefix.Result{Edits: edits, Note: note}
 }
 
-func calleeNameOf(call *ast.Node) string {
-	callee := skipParenthesesOnly(call.Expression())
+// calleeNameOf is call-syntax calleeName; unwrap drops what may wrap the callee.
+func calleeNameOf(call *ast.Node, unwrap func(*ast.Node) *ast.Node) string {
+	callee := unwrap(call.Expression())
 	if callee == nil {
 		return ""
 	}
@@ -813,7 +820,7 @@ func looksLikeWrite(source *ast.SourceFile, awaited *ast.Node) bool {
 	if !ast.IsCallExpression(operand) {
 		return false
 	}
-	name := calleeNameOf(operand)
+	name := calleeNameOf(operand, skipParenthesesOnly)
 	if name == "" {
 		return false
 	}
@@ -833,16 +840,27 @@ func looksLikeWrite(source *ast.SourceFile, awaited *ast.Node) bool {
 	return false
 }
 
-func isTestSourceFile(fileName string) bool {
-	return sharedmisc.TestPathKindOf(fileName) != sharedmisc.TestPathNone
+// isTestSourceFile judges the path below the project, so a checkout under a folder named `tests` or `e2e` does not
+// make every file a test.
+func isTestSourceFile(fileSystem vfs.FS, fileName string) bool {
+	if fileSystem == nil {
+		return sharedmisc.TestPathKindOf(fileName) != sharedmisc.TestPathNone
+	}
+	return sharedmisc.TestPathKindInProject(fileSystem, fileName, func(file string) string {
+		return requestnode.TestRelativePath(fileSystem, file)
+	}) != sharedmisc.TestPathNone
 }
 
-func serialLiteralFix(input sitefix.Input) *sitefix.Result {
+func serialLiteralBuilder(fileSystem vfs.FS) sitefix.Builder {
+	return func(input sitefix.Input) *sitefix.Result { return serialLiteralFix(fileSystem, input) }
+}
+
+func serialLiteralFix(fileSystem vfs.FS, input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
 	}
 	source := input.File.Source
-	if isTestSourceFile(source.FileName()) {
+	if isTestSourceFile(fileSystem, source.FileName()) {
 		return nil
 	}
 	var literal *ast.Node

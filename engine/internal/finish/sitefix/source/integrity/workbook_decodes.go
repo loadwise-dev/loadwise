@@ -91,7 +91,7 @@ func buildReaderEdits(source *ast.SourceFile, method *ast.Node, cacheName string
 		return nil
 	}
 	block := body
-	for _, st := range body.Statements() {
+	for _, st := range tsx.Statements(body) {
 		if ast.IsTryStatement(st) {
 			block = st.AsTryStatement().TryBlock
 			break
@@ -102,7 +102,7 @@ func buildReaderEdits(source *ast.SourceFile, method *ast.Node, cacheName string
 	if ast.IsIdentifier(param.Name()) {
 		paramName = param.Name().Text()
 	}
-	stmts := block.Statements()
+	stmts := tsx.Statements(block)
 	for idx, stmt := range stmts {
 		if !ast.IsVariableStatement(stmt) {
 			continue
@@ -289,7 +289,7 @@ func shareWorkbook(input sitefix.Input) *sitefix.Result {
 	if relLine < 1 || relLine-1 >= len(input.File.LineStarts) {
 		return nil
 	}
-	offset := input.File.LineStarts[relLine-1] + relCol - 1
+	offset := sitefix.OffsetAt(input.File, relLine, relCol)
 	earlierToken := sitefix.InnermostNodeAt(source, offset)
 	earlier := fixkit.CalleeCall(earlierToken)
 	if earlier == nil {
@@ -334,7 +334,7 @@ func shareWorkbook(input sitefix.Input) *sitefix.Result {
 			return nil
 		}
 	}
-	for _, stmt := range siblings.Statements() {
+	for _, stmt := range tsx.Statements(siblings) {
 		c := awaitedCallOf(stmt)
 		if c == nil || c == earlier || c == later || argNameOf(c) != argNameOf(earlier) {
 			continue

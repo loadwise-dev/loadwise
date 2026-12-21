@@ -1,7 +1,6 @@
 package secinput
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -177,11 +176,7 @@ func parameterizeTemplate(template *ast.Node, source *ast.SourceFile, placeholde
 	if len(params) == 0 || openSqlQuote(sql) >= 0 {
 		return "", nil, false
 	}
-	encoded, err := json.Marshal(sql)
-	if err != nil {
-		return "", nil, false
-	}
-	return string(encoded), params, true
+	return jskit.JSONStringify(sql), params, true
 }
 
 func mysqlDynamicQueryRaw(input sitefix.Input) *sitefix.Result {

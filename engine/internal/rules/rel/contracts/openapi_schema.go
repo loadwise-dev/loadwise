@@ -155,6 +155,7 @@ func resolveSchemaType(document *openAPISources, rawSchema any, segments []strin
 	case schema == forbiddenSchema:
 		return namedType(typeNever)
 	}
+	checkNesting(len(seen))
 	seen[schema] = true
 	defer delete(seen, schema)
 	arrayType := func() *schemaType {
@@ -209,8 +210,9 @@ type schemaPart struct {
 
 func compositeParts(document *openAPISources, schema record, segments []string, seen map[record]bool) []schemaPart {
 	var parts []schemaPart
-	var collect func(rawSchema any, rawSegments []string)
-	collect = func(rawSchema any, rawSegments []string) {
+	var collect func(rawSchema any, rawSegments []string, depth int)
+	collect = func(rawSchema any, rawSegments []string, depth int) {
+		checkNesting(depth)
 		resolved := resolveSchema(document, rawSchema, rawSegments)
 		if resolved.schema == nil || seen[resolved.schema] {
 			return
@@ -218,10 +220,10 @@ func compositeParts(document *openAPISources, schema record, segments []string, 
 		seen[resolved.schema] = true
 		parts = append(parts, schemaPart{schema: resolved.schema, segments: resolved.segments})
 		for index, member := range listOf(memberOf(resolved.schema, "allOf")) {
-			collect(member, appendSegments(resolved.segments, "allOf", strconv.Itoa(index)))
+			collect(member, appendSegments(resolved.segments, "allOf", strconv.Itoa(index)), depth+1)
 		}
 	}
-	collect(schema, segments)
+	collect(schema, segments, 0)
 	return parts
 }
 

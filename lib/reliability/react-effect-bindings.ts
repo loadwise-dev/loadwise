@@ -1,5 +1,5 @@
 import { ts } from '../shared/analysis/compiler.js';
-import { REACT_EFFECTS, REACT_MODULES } from '../performance/frontend/frontend-helpers.js';
+import { REACT_EFFECTS, REACT_MODULES, destructuredImportBinding } from '../performance/frontend/frontend-helpers.js';
 import { resolveImportedBinding, staticMemberName, unwrapExpression } from '../shared/analysis/ast-semantics.js';
 import { isAccess, isAssignmentOperator } from './source-helpers.js';
 import type { CallExpression, Expression, Node } from 'typescript';
@@ -28,7 +28,9 @@ function defaultReactMemberAlias(callee: Expression, checker: CheckerAdapter): s
 
 function reactEffectName(callee: Expression, checker: CheckerAdapter): string | undefined {
   const member = isAccess(callee) ? callee : undefined;
-  const binding = resolveImportedBinding(member ? unwrapExpression(member.expression) : callee, checker);
+  const binding =
+    resolveImportedBinding(member ? unwrapExpression(member.expression) : callee, checker) ??
+    (member ? undefined : destructuredImportBinding(callee, checker));
   if (!binding) return defaultReactMemberAlias(callee, checker);
   if (!REACT_MODULES.includes(binding.module)) return;
   if (member && binding.exported !== '*' && binding.exported !== 'default') return;

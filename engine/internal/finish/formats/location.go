@@ -32,13 +32,13 @@ func (r *renderer) findRepositoryRoot(start string) string {
 		return root
 	}
 	root := ""
-	for directory := r.path.resolve(start); ; directory = r.path.dirname(directory) {
-		if r.fs.Exists(r.path.join(directory, ".git")) {
+	for directory := r.resolve(start); ; directory = r.path.Dirname(directory) {
+		if r.fs.Exists(r.path.Join(directory, ".git")) {
 			root = directory
 			break
 		}
-		if r.path.dirname(directory) == directory {
-			root = r.path.resolve(start)
+		if r.path.Dirname(directory) == directory {
+			root = r.resolve(start)
 			break
 		}
 	}
@@ -59,22 +59,22 @@ func (r *renderer) realTarget(filename string, depth int) string {
 	if !errors.Is(err, iofs.ErrNotExist) {
 		throw(err)
 	}
-	root := r.path.root(filename)
-	for len(filename) > len(root) && (strings.HasSuffix(filename, r.path.sep()) || strings.HasSuffix(filename, "/")) {
+	root := r.path.Root(filename)
+	for len(filename) > len(root) && (strings.HasSuffix(filename, r.path.Sep()) || strings.HasSuffix(filename, "/")) {
 		filename = filename[:len(filename)-1]
 	}
-	if r.path.dirname(filename) == filename {
+	if r.path.Dirname(filename) == filename {
 		throw(err)
 	}
-	parent := r.realTarget(r.path.dirname(filename), depth)
+	parent := r.realTarget(r.path.Dirname(filename), depth)
 	target, isLink, err := r.fs.Readlink(filename)
 	if err != nil {
 		throw(err)
 	}
 	if isLink {
-		return r.realTarget(r.path.resolve(parent, target), depth+1)
+		return r.realTarget(r.resolve(parent, target), depth+1)
 	}
-	return r.path.join(parent, r.path.basename(filename))
+	return r.path.Join(parent, r.path.Basename(filename))
 }
 
 // repositoryPath maps a finding's file to a path relative to the repository root (the JavaScript RepositoryPath).
@@ -106,7 +106,7 @@ func (r *renderer) repositoryPathFor(findingRoot string, repositoryDirectory str
 }
 
 func (p *repositoryPath) relativeTo(target string) string {
-	return strings.Join(strings.Split(p.r.path.relative(p.repository, target), p.r.path.sep()), "/")
+	return strings.Join(strings.Split(p.r.relative(p.repository, target), p.r.path.Sep()), "/")
 }
 
 // of is repositoryPath(file): the real path of file, resolved against the finding root, relative to the repository.
@@ -114,7 +114,7 @@ func (p *repositoryPath) of(file string) string {
 	if relative, ok := p.resolved[file]; ok {
 		return relative
 	}
-	relative := p.relativeTo(p.r.realTarget(p.r.path.resolve(p.findingRoot, file), 0))
+	relative := p.relativeTo(p.r.realTarget(p.r.resolve(p.findingRoot, file), 0))
 	p.resolved[file] = relative
 	return relative
 }
@@ -193,7 +193,7 @@ func (l *findingFileLookup) find(file jsv.Value) (findingFile, bool) {
 	}
 	if !l.fallbackLooked {
 		l.fallbackLooked = true
-		l.fallbackPath, l.fallbackFound = l.r.fallbackFilePath(l.repository, l.r.path.resolve(l.scanRoot))
+		l.fallbackPath, l.fallbackFound = l.r.fallbackFilePath(l.repository, l.r.resolve(l.scanRoot))
 	}
 	if !l.fallbackFound {
 		return findingFile{}, false
@@ -205,9 +205,9 @@ func (l *findingFileLookup) find(file jsv.Value) (findingFile, bool) {
 func (r *renderer) fallbackFilePath(repository *repositoryPath, scanRoot string) (string, bool) {
 	candidates := make([]string, 0, len(r.tables.ScanRootFallbackFiles)+1)
 	for _, name := range r.tables.ScanRootFallbackFiles {
-		candidates = append(candidates, r.path.join(scanRoot, name))
+		candidates = append(candidates, r.path.Join(scanRoot, name))
 	}
-	candidates = append(candidates, r.path.join(r.findRepositoryRoot(scanRoot), "package.json"))
+	candidates = append(candidates, r.path.Join(r.findRepositoryRoot(scanRoot), "package.json"))
 	for _, candidate := range candidates {
 		if !r.fs.IsFile(candidate) {
 			continue

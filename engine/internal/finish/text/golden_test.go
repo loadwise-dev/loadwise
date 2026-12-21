@@ -411,7 +411,7 @@ func checkInputs(call *golden.Call) (CheckOptions, []*ChildRun, int) {
 		runs = append(runs, child)
 	}
 	exitCode, _ := jsv.Value(call.Args[2]).(float64)
-	projectPath := pathFlavor{windows: windows}.relativePosix(call.Cwd, directory)
+	projectPath := pathFlavor(windows).RelativePosix(call.Cwd, call.Cwd, directory)
 	if projectPath == "" {
 		projectPath = "."
 	}

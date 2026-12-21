@@ -146,3 +146,49 @@ func TestTokenizeKeepsCarriageReturnComments(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A 3.1 schema whose `$ref` target is `true` resolves to a new object of its siblings each time, so the reference
+// back to it never meets a schema already seen. Node ends in a RangeError; a Go stack overflow would end the process.
+func TestCompareOpenApiRefusesEndlessSchemas(t *testing.T) {
+	for name, looped := range map[string]string{
+		"items": `{"$ref":"#/components/schemas/Any","type":"array","items":{"$ref":"#/components/schemas/Looped"}}`,
+		"allOf": `{"$ref":"#/components/schemas/Any","type":"object","allOf":[{"$ref":"#/components/schemas/Looped"}]}`,
+	} {
+		document := `{"openapi":"3.1.0","paths":{"/a":{"get":{"responses":{"200":{"content":{"application/json":{"schema":` +
+			`{"$ref":"#/components/schemas/Looped"}}}}}}}},"components":{"schemas":{"Any":true,"Looped":` + looped + `}}}`
+		if _, err := compareOpenApi(document, document, nil); err == nil || err.Error() != "Maximum call stack size exceeded" {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestParseSdlRefusesEndlessListTypes(t *testing.T) {
+	if _, err := parseSdl("type A { b: " + strings.Repeat("[", 10_000)); err == nil || err.Error() != "Maximum call stack size exceeded" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestJSONLocatorCountsUTF16Columns(t *testing.T) {
+	text := "{\n  \"\U0001F600é\": {\"a\": 1},\n  \"b\": [1, {\"c\": 2}]\n}"
+	locate := newJSONLocator(text)
+	for _, expected := range []struct {
+		segments []string
+		want     position
+	}{
+		{[]string{"\U0001F600é", "a"}, position{2, 16}},
+		{[]string{"b", "1", "c"}, position{3, 18}},
+		{[]string{"b", "9"}, position{3, 8}},
+		{nil, position{1, 1}},
+	} {
+		if got := locate(expected.segments); got != expected.want {
+			t.Errorf("%q: got %v, want %v", expected.segments, got, expected.want)
+		}
+	}
+}
+
+func BenchmarkJSONLocator(b *testing.B) {
+	locate := newJSONLocator("[" + strings.Repeat("{\"name\": 1},\n", 100_000) + "1]")
+	for b.Loop() {
+		locate([]string{"99999", "name"})
+	}
+}

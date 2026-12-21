@@ -3,7 +3,6 @@ package secinput
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -13,26 +12,18 @@ var (
 	cjsFileRe      = jsre.MustCompile(`\.c[tj]s$`, "i")
 	jsFileRe       = jsre.MustCompile(`\.jsx?$`, "i")
 	blankToEolRe   = jsre.MustCompile(`^[ \t]*(?:\r?\n|$)`, "")
-	bomShebangRe   = jsre.MustCompile(`^\x{FEFF}?(?:#![^\n]*\n)?`, "")
+	bomShebangRe   = jsre.MustCompile(`^\uFEFF?(?:#![^\n]*\n)?`, "")
 	nextResponseRe = jsre.MustCompile(`(?:^|\.)(?:Next)?Response$`, "")
 )
 
-func isDeclarationName(node *ast.Node) bool {
-	parent := tsx.Parent(node)
-	if parent == nil {
-		return false
-	}
-	if ast.IsVariableDeclaration(parent) || ast.IsParameterDeclaration(parent) || ast.IsBindingElement(parent) ||
-		ast.IsFunctionDeclaration(parent) || ast.IsClassDeclaration(parent) || ast.IsImportSpecifier(parent) ||
-		ast.IsNamespaceImport(parent) || ast.IsImportClause(parent) {
-		return parent.Name() == node
-	}
-	return false
-}
-
+// isExternalModuleFile is ts.isExternalModule for a file parsed on its own.
 func isExternalModuleFile(source *ast.SourceFile) bool {
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) || ast.IsExportDeclaration(stmt) || ast.IsExportAssignment(stmt) {
+			return true
+		}
+		if ast.IsImportEqualsDeclaration(stmt) &&
+			ast.IsExternalModuleReference(stmt.AsImportEqualsDeclaration().ModuleReference) {
 			return true
 		}
 		if ast.CanHaveModifiers(stmt) {
@@ -45,7 +36,11 @@ func isExternalModuleFile(source *ast.SourceFile) bool {
 			}
 		}
 	}
-	return false
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		return ast.IsImportMeta(node) || tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(source.AsNode())
 }
 
 func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
@@ -53,7 +48,7 @@ func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
 	commonJS := cjsFileRe.Test(source.FileName())
 	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
-		if ast.IsIdentifier(node) && node.Text() == "path" && isDeclarationName(node) {
+		if ast.IsIdentifier(node) && node.Text() == "path" && ast.IsDeclarationName(node) {
 			bindingCount++
 		}
 		if ast.IsCallExpression(node) && ast.IsIdentifier(node.Expression()) && node.Expression().Text() == "require" {
@@ -72,7 +67,7 @@ func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
 		return nil, false
 	}
 	existing := false
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(stmt) {
 			continue
 		}
@@ -98,7 +93,7 @@ func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
 		return nil, false
 	}
 	var imports []*ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) {
 			imports = append(imports, stmt)
 		}
@@ -112,7 +107,7 @@ func pathImportEdit(source *ast.SourceFile) (edit *sitefix.Edit, ok bool) {
 		return &sitefix.Edit{Start: last.End(), End: last.End(), NewText: "\nimport path from 'node:path';"}, true
 	}
 	var lastDirective *ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsExpressionStatement(stmt) || !ast.IsStringLiteralLike(stmt.Expression()) {
 			break
 		}
@@ -185,7 +180,6 @@ func openRedirectFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	expr := fixkit.TextOf(source, target)
-	_ = jskit.Trim
 	return &sitefix.Result{
 		Edits: []sitefix.Edit{fixkit.ReplaceNode(source, target, "((target) => typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !/[\\\\\\t\\r\\n]/.test(target) ? target : '/')("+expr+")")},
 		Note:  "Restricts the redirect to a relative path starting with `/` (not `//`), falling back to `/`.",

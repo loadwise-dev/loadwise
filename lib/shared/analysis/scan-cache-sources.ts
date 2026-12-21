@@ -105,8 +105,9 @@ const unwatchedFileSystem = { readFileSync: fs.readFileSync, readdirSync: fs.rea
 // results are remembered for the run, keyed by the path's exact spelling and holding realpath's verbatim answer.
 // Every call still starts with a fresh lstat of the path it resolves: an entry whose identity changed since it was
 // remembered, including a file reached through a repointed folder link or junction, resolves afresh; a path whose
-// own entry is a link is never remembered, so links resolve fresh on every read; and a missing path remembers
-// nothing, so a path that appears later resolves through its own realpath then.
+// own entry is a link is never remembered, so links resolve fresh on every read; a hard-linked file is not
+// remembered either, since a repointed folder link can lead to another of its names with the same identity; and a
+// missing path remembers nothing, so a path that appears later resolves through its own realpath then.
 const rememberedRealpaths = new Map<string, { dev: number; ino: number; resolved: string }>();
 const maxRememberedRealpaths = 200_000;
 
@@ -119,12 +120,14 @@ function resolvedPath(absolute: string): string | undefined {
     const entry = lstatUnwatched(current, { throwIfNoEntry: false });
     if (entry) {
       const viaLink = entry.isSymbolicLink();
-      const known = viaLink ? undefined : rememberedRealpaths.get(current);
+      // A folder's link count counts its subfolders, not other names for it.
+      const memoizable = !viaLink && (entry.isDirectory() || entry.nlink <= 1);
+      const known = memoizable ? rememberedRealpaths.get(current) : undefined;
       if (known && known.dev === entry.dev && known.ino === entry.ino)
         return path.join(known.resolved, ...missing.reverse());
       try {
         const resolved = fs.realpathSync.native(current);
-        if (!viaLink && rememberedRealpaths.size < maxRememberedRealpaths)
+        if (memoizable && rememberedRealpaths.size < maxRememberedRealpaths)
           rememberedRealpaths.set(current, { dev: entry.dev, ino: entry.ino, resolved });
         return path.join(resolved, ...missing.reverse());
       } catch {

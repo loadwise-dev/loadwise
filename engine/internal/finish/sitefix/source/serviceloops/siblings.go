@@ -23,7 +23,7 @@ var (
 )
 
 func siblingDeclarations(declaration *ast.Node) []*ast.Node {
-	parent := declaration.Parent
+	parent := tsx.Parent(declaration)
 	if parent == nil {
 		return nil
 	}
@@ -69,8 +69,8 @@ func unaryFunctionNamed(source *ast.SourceFile, name string) bool {
 	for _, statement := range source.Statements.Nodes {
 		if ast.IsFunctionDeclaration(statement) &&
 			statement.Name() != nil && statement.Name().Text() == name &&
-			len(statement.Parameters()) == 1 &&
-			statement.Parameters()[0].AsParameterDeclaration().DotDotDotToken == nil {
+			len(tsx.Parameters(statement)) == 1 &&
+			tsx.Parameters(statement)[0].AsParameterDeclaration().DotDotDotToken == nil {
 			return true
 		}
 	}
@@ -87,10 +87,10 @@ func cloneMap(src map[string]string) map[string]string {
 
 func canonical(node *ast.Node, names map[string]string, source *ast.SourceFile, depth int) string {
 	if ast.IsParenthesizedExpression(node) {
-		return canonical(node.Expression(), names, source, depth)
+		return canonical(tsx.Unreparse(node.Expression()), names, source, depth)
 	}
 	if ast.IsIdentifier(node) {
-		parent := node.Parent
+		parent := tsx.Parent(node)
 		propertyName := parent != nil &&
 			(ast.IsPropertyAccessExpression(parent) || ast.IsPropertyAssignment(parent)) &&
 			parent.Name() == node
@@ -102,11 +102,11 @@ func canonical(node *ast.Node, names map[string]string, source *ast.SourceFile, 
 		}
 		return node.Text()
 	}
-	if ast.IsArrowFunction(node) && len(node.Parameters()) == 1 && ast.IsIdentifier(node.Parameters()[0].Name()) {
-		parameter := node.Parameters()[0].Name().Text()
+	if ast.IsArrowFunction(node) && len(tsx.Parameters(node)) == 1 && ast.IsIdentifier(tsx.Parameters(node)[0].Name()) {
+		parameter := tsx.Parameters(node)[0].Name().Text()
 		body := node.Body()
 		if ast.IsParenthesizedExpression(body) {
-			body = body.Expression()
+			body = tsx.Unreparse(body.Expression())
 		}
 		forwards := ast.IsCallExpression(body) &&
 			ast.IsIdentifier(body.Expression()) &&
@@ -129,7 +129,14 @@ func canonical(node *ast.Node, names map[string]string, source *ast.SourceFile, 
 		children = append(children, canonical(child, names, source, depth))
 	})
 	if len(children) > 0 {
-		return fmt.Sprintf("%d(%s)", node.Kind, strings.Join(children, ","))
+		// The operator of `-value` is not a child node.
+		operator := ""
+		if ast.IsPrefixUnaryExpression(node) {
+			operator = fmt.Sprintf("/%d", node.AsPrefixUnaryExpression().Operator)
+		} else if ast.IsPostfixUnaryExpression(node) {
+			operator = fmt.Sprintf("/%d", node.AsPostfixUnaryExpression().Operator)
+		}
+		return fmt.Sprintf("%d%s(%s)", node.Kind, operator, strings.Join(children, ","))
 	}
 	return fmt.Sprintf("%d:%s", node.Kind, fixkit.TextOf(source, node))
 }
@@ -147,8 +154,8 @@ func emptyListGuard(source *ast.SourceFile, statement *ast.Node, listName string
 		return false
 	}
 	thenStmt := statement.AsIfStatement().ThenStatement
-	if ast.IsBlock(thenStmt) && len(thenStmt.AsBlock().Statements.Nodes) == 1 {
-		thenStmt = thenStmt.AsBlock().Statements.Nodes[0]
+	if ast.IsBlock(thenStmt) && len(tsx.Statements(thenStmt)) == 1 {
+		thenStmt = tsx.Statements(thenStmt)[0]
 	}
 	if !ast.IsReturnStatement(thenStmt) || thenStmt.Expression() != nil {
 		return false
@@ -167,7 +174,7 @@ func equivalentWrite(member *ast.Node, callee calleeHelper, write *writePlan, it
 		!(ast.IsMethodDeclaration(member) || ast.IsFunctionDeclaration(member)) ||
 		member.Body() == nil ||
 		!ast.IsBlock(member.Body()) ||
-		len(member.Parameters()) != len(declaration.Parameters()) ||
+		len(tsx.Parameters(member)) != len(tsx.Parameters(declaration)) ||
 		hasModifier(member, ast.KindStaticKeyword) != hasModifier(declaration, ast.KindStaticKeyword) {
 		return false
 	}
@@ -175,11 +182,11 @@ func equivalentWrite(member *ast.Node, callee calleeHelper, write *writePlan, it
 	if memberParameterNames == nil {
 		return false
 	}
-	for i, parameter := range declaration.Parameters() {
-		other := member.Parameters()[i]
+	for i, parameter := range tsx.Parameters(declaration) {
+		other := tsx.Parameters(member)[i]
 		typeText := func(candidate *ast.Node) string {
-			if candidate.Type() != nil {
-				return fixkit.TextOf(source, candidate.Type())
+			if declaredType := tsx.DeclaredType(candidate); declaredType != nil {
+				return fixkit.TextOf(source, declaredType)
 			}
 			return ""
 		}
@@ -189,21 +196,22 @@ func equivalentWrite(member *ast.Node, callee calleeHelper, write *writePlan, it
 			}
 			continue
 		}
-		if parameter.Type() == nil || other.Type() == nil {
-			if parameter.Type() != nil || other.Type() != nil {
+		itemType, otherType := tsx.DeclaredType(parameter), tsx.DeclaredType(other)
+		if itemType == nil || otherType == nil {
+			if itemType != nil || otherType != nil {
 				return false
 			}
 			continue
 		}
-		item := fixkit.TextOf(source, parameter.Type())
-		ot := fixkit.TextOf(source, other.Type())
+		item := fixkit.TextOf(source, itemType)
+		ot := fixkit.TextOf(source, otherType)
 		if ot != item+"[]" && ot != "readonly "+item+"[]" && ot != "Array<"+item+">" && ot != "ReadonlyArray<"+item+">" {
 			return false
 		}
 	}
 	listName := memberParameterNames[itemIndex]
 	var statements []*ast.Node
-	for _, stmt := range member.Body().AsBlock().Statements.Nodes {
+	for _, stmt := range tsx.Statements(member.Body()) {
 		if !emptyListGuard(source, stmt, listName) {
 			statements = append(statements, stmt)
 		}
@@ -268,11 +276,13 @@ func batchTarget(callee calleeHelper, lines []string, write *writePlan, itemInde
 	}
 	if write != nil {
 		for _, sibling := range siblings {
-			if equivalentWrite(sibling, callee, write, itemIndex) {
-				if eqName := declaredName(sibling); eqName != "" {
-					return &batchTargetResult{name: eqName, existing: sibling}
-				}
+			if !equivalentWrite(sibling, callee, write, itemIndex) {
+				continue
 			}
+			if eqName := declaredName(sibling); eqName != "" {
+				return &batchTargetResult{name: eqName, existing: sibling}
+			}
+			break
 		}
 	}
 	if ast.IsFunctionDeclaration(declaration) && fixkit.NameTaken(source, name) {

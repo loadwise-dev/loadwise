@@ -39,7 +39,7 @@ func SecurityOutput(result *jsv.Object, options SourceOptions) (string, Signals)
 }
 
 func printSecuritySummary(result *jsv.Object, findings []*jsv.Object, options SourceOptions, print func(string)) {
-	printFindingSections(findings, options.IncludeContextual, func(shown []*jsv.Object) {
+	PrintFindingSections(findings, options.IncludeContextual, func(shown []*jsv.Object) {
 		printFindings(shown, options.FixCommand, print)
 	}, print)
 	print(checkedSummary(result, findings, options.FailOn))

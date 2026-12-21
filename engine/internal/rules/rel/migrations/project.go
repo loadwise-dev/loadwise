@@ -4,8 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path"
+	"runtime"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -20,6 +20,7 @@ import (
 const (
 	defaultBaselineName = "loadwise.migrations-baseline.json"
 	baselineVersion     = 1
+	baselineReason      = "Migration predates the baseline."
 )
 
 var (
@@ -27,32 +28,30 @@ var (
 	codeReviewDirective = jsre.MustCompile(`^[\t ]*(?:\/\/|--)[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\r\n\t ])?)[\t ]*$`, "")
 )
 
-type loadedMigration struct {
-	migrationFile
-	text        string
-	displayPath string
-}
-
 func isInside(root string, target string) bool {
 	relative, ok := relativePath(root, target)
 	return ok && relative != ".." && !strings.HasPrefix(relative, "../")
 }
 
-// relativePath is path.relative for two absolute paths on the same root; ok is false across roots.
+// relativePath is path.relative for two absolute paths; ok is false across Windows drives, where Node returns the
+// target itself.
 func relativePath(from string, to string) (string, bool) {
+	return relativePathOn(runtime.GOOS == "windows", from, to)
+}
+
+// relativePathOn: Node ignores case on Windows only, so elsewhere /repo/App does not contain /repo/app/x.
+func relativePathOn(windows bool, from string, to string) (string, bool) {
 	from, to = path.Clean(from), path.Clean(to)
 	if from == to {
 		return "", true
 	}
-	fromParts, toParts := strings.Split(strings.TrimPrefix(from, "/"), "/"), strings.Split(strings.TrimPrefix(to, "/"), "/")
-	if from == "/" {
-		fromParts = nil
-	}
+	fromParts, toParts := pathParts(from), pathParts(to)
 	common := 0
-	for common < len(fromParts) && common < len(toParts) && strings.EqualFold(fromParts[common], toParts[common]) {
+	for common < len(fromParts) && common < len(toParts) &&
+		(fromParts[common] == toParts[common] || windows && strings.EqualFold(fromParts[common], toParts[common])) {
 		common++
 	}
-	if common == 0 && len(fromParts) > 0 && len(toParts) > 0 {
+	if windows && common == 0 && len(fromParts) > 0 && len(toParts) > 0 {
 		return "", false
 	}
 	parts := []string{}
@@ -62,41 +61,19 @@ func relativePath(from string, to string) (string, bool) {
 	return strings.Join(append(parts, toParts[common:]...), "/"), true
 }
 
+// pathParts are the names of a clean absolute path; the root has none.
+func pathParts(clean string) []string {
+	if clean == "/" {
+		return nil
+	}
+	return strings.Split(strings.TrimPrefix(clean, "/"), "/")
+}
+
 func migrationDisplayPath(file string, root string) string {
 	if relative, ok := relativePath(root, file); ok && relative != "" && !strings.HasPrefix(relative, "..") {
 		return relative
 	}
 	return system.ToPosixPath(file)
-}
-
-func requiresContainedRead(file migrationFile) bool {
-	return file.requireContainedRead || file.dialect == "sqlite" || file.dialect == "sqlserver"
-}
-
-func readMigrations(fileSystem vfs.FS, files []migrationFile, root string) ([]loadedMigration, error) {
-	allowedRoot := fileSystem.Realpath(root)
-	migrations := []loadedMigration{}
-	for _, file := range files {
-		readPath := file.path
-		if requiresContainedRead(file) {
-			readPath = fileSystem.Realpath(file.path)
-			if !pathExists(fileSystem, readPath) || !isInside(allowedRoot, readPath) {
-				continue
-			}
-		}
-		text, ok := fileSystem.ReadFile(readPath)
-		if !ok {
-			return nil, rule.Unsupported("migration %s cannot be read", file.path)
-		}
-		if !utf8.ValidString(text) {
-			return nil, rule.Unsupported("migration %s is not valid UTF-8", file.path)
-		}
-		if file.framework == "code" && !definesUpFunction(text, file.path) {
-			continue
-		}
-		migrations = append(migrations, loadedMigration{migrationFile: file, text: text, displayPath: migrationDisplayPath(file.path, root)})
-	}
-	return migrations, nil
 }
 
 // hashMigration ignores line endings and a byte order mark, so a Windows checkout matches CI.
@@ -153,28 +130,6 @@ func splitLines(text string) []string {
 	return lines
 }
 
-// isReviewed is reviewedReason of enforce.ts: the comment is on its own line immediately before the finding line and
-// names the exact rule.
-func isReviewed(lines []string, finding *rule.Finding, isSQLFile bool) bool {
-	line, _ := finding.Get("line")
-	index := -1
-	switch value := line.(type) {
-	case int:
-		index = value - 2
-	case float64:
-		index = int(value) - 2
-	}
-	if index < 0 || index >= len(lines) {
-		return false
-	}
-	directive := codeReviewDirective
-	if isSQLFile {
-		directive = sqlReviewDirective
-	}
-	match := directive.Exec(lines[index])
-	return match != nil && match.Groups[1] == finding.RuleID()
-}
-
 func checkMigrationUnit(unit *unit, registry *postgresRegistry) ([]*rule.Finding, error) {
 	switch unit.dialect {
 	case "sqlite":
@@ -187,51 +142,14 @@ func checkMigrationUnit(unit *unit, registry *postgresRegistry) ([]*rule.Finding
 	return checkPostgresUnit(unit, registry), nil
 }
 
-func sqlFileFindings(migration loadedMigration, registry *postgresRegistry) ([]*rule.Finding, error) {
-	extraction, err := extractSQLText(migration.text, migration.dialect, migration.displayPath)
-	if err != nil {
-		return nil, err
-	}
-	for position, operation := range extraction.operations {
-		operation.position = position
-	}
-	inTransaction := migration.dialect != "sqlite" && sqlFileInTransaction(migration.framework, extraction.statementCount)
-	annotateUnit(extraction.operations, inTransaction, migration.dialect)
-	return checkMigrationUnit(&unit{framework: migration.framework, dialect: migration.dialect, operations: extraction.operations}, registry)
-}
-
-func codeFileFindings(migration loadedMigration, registry *postgresRegistry) ([]*rule.Finding, error) {
-	extraction, err := extractCodeFile(migration.text, migration.displayPath, migration.dialect)
-	if err != nil {
-		return nil, err
-	}
-	framework := extraction.framework
-	if framework == "unknown" {
-		framework = "sql"
-	}
-	findings := []*rule.Finding{}
-	for _, extracted := range extraction.units {
-		for position, operation := range extracted.operations {
-			operation.position = position
-		}
-		annotateUnit(extracted.operations, extracted.inTransaction, migration.dialect)
-		found, err := checkMigrationUnit(&unit{framework: framework, dialect: migration.dialect, operations: extracted.operations}, registry)
-		if err != nil {
-			return nil, err
-		}
-		findings = append(findings, found...)
-	}
-	return findings, nil
-}
-
 // checkProjectMigrations checks files in migration order so the Postgres registry knows earlier column types and
-// checks. A finding marked reviewed in source, or in a migration the baseline accepts, is contextual and left out.
+// checks. A contextual finding (by its rule, reviewed in source, or in a migration the baseline accepts) is left out.
 func checkProjectMigrations(fileSystem vfs.FS, root string) ([]*rule.Finding, error) {
 	files, err := discoverMigrations(fileSystem, root)
 	if err != nil {
 		return nil, err
 	}
-	migrations, err := readMigrations(fileSystem, files, root)
+	migrations, _, err := LoadMigrations(fileSystem, files, root, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -240,29 +158,16 @@ func checkProjectMigrations(fileSystem vfs.FS, root string) ([]*rule.Finding, er
 	if err != nil {
 		return nil, err
 	}
-	registry := newPostgresRegistry()
+	all, _, err := CheckMigrations(migrations, func(migration LoadedMigration) (string, bool) {
+		return baselineReason, baseline != nil && baseline[BaselineKey(baselineFile, migration.Path)] == hashMigration(migration.Text)
+	})
+	if err != nil {
+		return nil, err
+	}
 	findings := []*rule.Finding{}
-	for _, migration := range migrations {
-		isSQLFile := migration.framework != "code"
-		findingsOf := codeFileFindings
-		if isSQLFile {
-			findingsOf = sqlFileFindings
-		}
-		fileFindings, err := findingsOf(migration, registry)
-		if err != nil {
-			return nil, err
-		}
-		if baseline != nil {
-			key, _ := relativePath(path.Dir(baselineFile), migration.path)
-			if baseline[key] == hashMigration(migration.text) {
-				continue
-			}
-		}
-		lines := splitLines(migration.text)
-		for _, finding := range fileFindings {
-			if !isReviewed(lines, finding, isSQLFile) {
-				findings = append(findings, finding)
-			}
+	for _, finding := range all {
+		if !isContextual(finding) {
+			findings = append(findings, finding)
 		}
 	}
 	return findings, nil

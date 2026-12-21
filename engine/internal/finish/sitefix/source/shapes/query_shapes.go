@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -136,7 +137,7 @@ func associationFiles(source *ast.SourceFile, absFileName string, load sitefix.L
 		return files
 	}
 	dir := filepath.Dir(absFileName)
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(stmt) {
 			continue
 		}
@@ -369,7 +370,7 @@ func cartesianIncludeFix(input sitefix.Input) *sitefix.Result {
 // --- redis-incr-then-expire ---
 
 func importsPackage(source *ast.SourceFile, packages map[string]bool) bool {
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) {
 			spec := stmt.AsImportDeclaration().ModuleSpecifier
 			if ast.IsStringLiteral(spec) && packages[spec.Text()] {
@@ -400,7 +401,7 @@ func nextStatementOf(stmt *ast.Node) *ast.Node {
 	if parent == nil || !fixkit.IsStatementList(parent) {
 		return nil
 	}
-	stmts := parent.Statements()
+	stmts := tsx.Statements(parent)
 	idx := slices.Index(stmts, stmt)
 	if idx < 0 || idx+1 >= len(stmts) {
 		return nil
@@ -480,7 +481,7 @@ func incrThenExpireFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	decl := decls[0]
-	if !ast.IsIdentifier(decl.Name()) || decl.Type() != nil || awaitedMethodCall(decl.Initializer()) != counter {
+	if !ast.IsIdentifier(decl.Name()) || tsx.DeclaredType(decl) != nil || awaitedMethodCall(decl.Initializer()) != counter {
 		return nil
 	}
 	expStmt, expCall := adjacentExpire(source, stmt, counter)
@@ -570,7 +571,7 @@ func isLogStmt(source *ast.SourceFile, stmt *ast.Node) bool {
 }
 
 func isAxiosRetryDefaultImport(id *ast.Node, source *ast.SourceFile) bool {
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(stmt) {
 			continue
 		}
@@ -588,16 +589,8 @@ func retryBackoffFix(input sitefix.Input) *sitefix.Result {
 	if node == nil || input.File == nil || input.File.Source == nil {
 		return nil
 	}
-	if v := input.Finding.Get("queueRetryConfig"); v != nil {
-		if b, ok := v.(bool); ok && b {
-			return nil
-		}
-		if s, ok := v.(string); ok && s != "" {
-			return nil
-		}
-		if n, ok := v.(float64); ok && n != 0 {
-			return nil
-		}
+	if jsv.Truthy(input.Finding.Get("queueRetryConfig")) {
+		return nil
 	}
 	source := input.File.Source
 	text := input.File.Text
@@ -661,7 +654,7 @@ func retryBackoffFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	block := catchClause.AsCatchClause().Block
-	stmts := slices.Clone(block.Statements())
+	stmts := slices.Clone(tsx.Statements(block))
 	var before *ast.Node
 	if len(stmts) > 0 {
 		last := stmts[len(stmts)-1]
@@ -688,7 +681,7 @@ func retryBackoffFix(input sitefix.Input) *sitefix.Result {
 		edit = sitefix.Edit{Start: bStart, End: bStart, NewText: inserted}
 	} else {
 		closing := block.End() - 1
-		allStmts := block.Statements()
+		allStmts := tsx.Statements(block)
 		var last *ast.Node
 		if len(allStmts) > 0 {
 			last = allStmts[len(allStmts)-1]

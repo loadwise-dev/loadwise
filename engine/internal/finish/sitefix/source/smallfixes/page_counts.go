@@ -356,7 +356,7 @@ func pageCountHasAnnotation(pair *model.PageCountPair) bool {
 	for _, stmt := range []*ast.Node{first, last} {
 		if ast.IsVariableStatement(stmt) {
 			decls := stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
-			if len(decls) > 0 && decls[0].Type() != nil {
+			if len(decls) > 0 && tsx.DeclaredType(decls[0]) != nil {
 				return true
 			}
 		}

@@ -32,7 +32,7 @@ func booleanLiteral(expression *ast.Node) int {
 
 func asBoolean(written *ast.Node, positive bool) string {
 	// `(a === b)` is already a boolean; converting the parenthesized form would give `!!(a === b)`.
-	condition := tsx.SkipParentheses(written)
+	condition := withoutParentheses(written)
 	conditionText := text(condition)
 	notOperator := condition.Kind == ast.KindPrefixUnaryExpression && condition.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken
 	if positive && notOperator {

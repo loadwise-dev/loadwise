@@ -62,6 +62,9 @@ func (f Flavor) Basename(path string) string { return f.in("").basename(path) }
 // Dirname is path.dirname(path).
 func (f Flavor) Dirname(path string) string { return f.in("").dirname(path) }
 
+// Root is path.parse(path).root.
+func (f Flavor) Root(path string) string { return f.in("").root(path) }
+
 // Extname is path.extname(path).
 func (f Flavor) Extname(path string) string {
 	p := f.in("")

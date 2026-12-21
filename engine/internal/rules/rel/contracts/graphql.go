@@ -210,8 +210,28 @@ func isNameToken(token *sdlToken) bool {
 	return token != nil && token.value != "" && isNameStart(token.value[0])
 }
 
-// sdlError is a parse failure; the parser panics with it and parseSdl recovers it.
-type sdlError struct{ message string }
+// contractError is a failure deep in a comparison, which panics with it; recoverContractError turns it into an error.
+type contractError struct{ message string }
+
+func recoverContractError(err *error) {
+	switch failure := recover().(type) {
+	case nil:
+	case contractError:
+		*err = errors.New(failure.message)
+	default:
+		panic(failure)
+	}
+}
+
+// maxNesting bounds the recursion a document controls. JavaScript runs out of stack at about this depth and throws;
+// Go would grow the stack to its limit and end the process.
+const maxNesting = 5_000
+
+func checkNesting(depth int) {
+	if depth > maxNesting {
+		panic(contractError{message: "Maximum call stack size exceeded"})
+	}
+}
 
 type sdlParser struct {
 	tokens []sdlToken
@@ -236,7 +256,7 @@ func (p *sdlParser) fail(message string) {
 	if token := p.peek(); token != nil {
 		at = strconv.Itoa(token.line)
 	}
-	panic(sdlError{message: message + " at line " + at})
+	panic(contractError{message: message + " at line " + at})
 }
 
 func (p *sdlParser) accept(value string) bool {
@@ -299,10 +319,11 @@ func (p *sdlParser) skipDirectives() {
 	}
 }
 
-func (p *sdlParser) typeReference() *typeReference {
+func (p *sdlParser) typeReference(depth int) *typeReference {
+	checkNesting(depth)
 	var reference *typeReference
 	if p.accept("[") {
-		reference = &typeReference{kind: "list", of: p.typeReference()}
+		reference = &typeReference{kind: "list", of: p.typeReference(depth + 1)}
 		p.expect("]")
 	} else {
 		reference = &typeReference{kind: "named", name: p.name().value}
@@ -317,7 +338,7 @@ func (p *sdlParser) inputValue() *inputValue {
 	p.skipDescription()
 	token := p.name()
 	p.expect(":")
-	valueType := p.typeReference()
+	valueType := p.typeReference(0)
 	hasDefault := p.accept("=")
 	if hasDefault {
 		p.skipValue()
@@ -351,7 +372,7 @@ func (p *sdlParser) fieldList(isInput bool) *jskit.Map[string, *fieldDefinition]
 			args = p.argumentList()
 		}
 		p.expect(":")
-		valueType := p.typeReference()
+		valueType := p.typeReference(0)
 		hasDefault := p.accept("=")
 		if hasDefault {
 			p.skipValue()
@@ -397,10 +418,10 @@ func definitionFor(types *jskit.Map[string, *typeDefinition], kind string, token
 func (p *sdlParser) definitionKeyword() *sdlToken {
 	keyword := p.next()
 	if keyword == nil {
-		panic(sdlError{message: `Unexpected end of file after "extend"`})
+		panic(contractError{message: `Unexpected end of file after "extend"`})
 	}
 	if !definitionKeywords[keyword.value] {
-		panic(sdlError{message: `"` + keyword.value + `" at line ` + strconv.Itoa(keyword.line) + " is not a type-system definition"})
+		panic(contractError{message: `"` + keyword.value + `" at line ` + strconv.Itoa(keyword.line) + " is not a type-system definition"})
 	}
 	return keyword
 }
@@ -483,15 +504,7 @@ func (p *sdlParser) skipImplementedInterfaces() {
 func parseSdl(text string) (document *sdlDocument, err error) {
 	parser := &sdlParser{tokens: tokenize(text)}
 	document = &sdlDocument{types: jskit.NewMap[string, *typeDefinition](), rootNames: map[string]string{}}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			failure, ok := recovered.(sdlError)
-			if !ok {
-				panic(recovered)
-			}
-			document, err = nil, errors.New(failure.message)
-		}
-	}()
+	defer recoverContractError(&err)
 	for parser.peek() != nil {
 		parser.parseDefinition(document)
 	}

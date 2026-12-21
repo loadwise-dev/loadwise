@@ -145,11 +145,7 @@ func walkDescendants(node *ast.Node, visit func(node *ast.Node)) {
 func freeVariables(statement *ast.Node, container *ast.Node, typeChecker *checker.Checker) ([]*freeVariable, bool) {
 	var found []*freeVariable
 	bySymbol := map[*ast.Symbol]*freeVariable{}
-	var wantedNames map[string]bool
 	hasWantedName := func(name string) bool {
-		if wantedNames != nil {
-			return wantedNames[name]
-		}
 		for _, variable := range found {
 			if variable.first.Text() == name {
 				return true
@@ -157,19 +153,9 @@ func freeVariables(statement *ast.Node, container *ast.Node, typeChecker *checke
 		}
 		return false
 	}
-	ensureWantedNames := func() {
-		if wantedNames != nil || len(found) <= 8 {
-			return
-		}
-		wantedNames = make(map[string]bool, len(found))
-		for _, variable := range found {
-			wantedNames[variable.first.Text()] = true
-		}
-	}
 	var referencesBySymbol map[*ast.Symbol][]*ast.Node
 	references := func(symbol *ast.Symbol) []*ast.Node {
 		if referencesBySymbol == nil {
-			ensureWantedNames()
 			referencesBySymbol = map[*ast.Symbol][]*ast.Node{}
 			for _, variable := range found {
 				referencesBySymbol[variable.symbol] = []*ast.Node{}
@@ -229,7 +215,6 @@ func freeVariables(statement *ast.Node, container *ast.Node, typeChecker *checke
 	if len(found) == 0 {
 		return []*freeVariable{}, true
 	}
-	ensureWantedNames()
 	walkDescendants(container, func(node *ast.Node) {
 		for _, identifier := range writtenIdentifiers(node) {
 			if !hasWantedName(identifier.Text()) {

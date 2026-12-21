@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func arrayType(source *ast.SourceFile, typeNode *ast.Node) string {
@@ -29,7 +30,7 @@ func modifiersText(source *ast.SourceFile, declaration *ast.Node) string {
 		parts = append(parts, "export")
 	}
 	if modifiers := declaration.Modifiers(); modifiers != nil {
-		for _, modifier := range modifiers.Nodes {
+		for _, modifier := range tsx.WithoutReparsed(modifiers.Nodes) {
 			if isKeptModifier(modifier.Kind) {
 				parts = append(parts, fixkit.TextOf(source, modifier))
 			}
@@ -51,7 +52,7 @@ func signatureText(
 	typed bool,
 	returnType string,
 ) string {
-	params := declaration.Parameters()
+	params := tsx.Parameters(declaration)
 	parts := make([]string, len(params))
 	for i, parameter := range params {
 		if i != itemIndex {

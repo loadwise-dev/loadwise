@@ -1,10 +1,11 @@
 package rel
 
 import (
-	"strings"
+	"unicode/utf16"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -130,7 +131,8 @@ func nanFix(input sitefix.Input) *sitefix.Result {
 	}
 }
 
-func editDistance(first string, second string) int {
+func editDistance(firstText string, secondText string) int {
+	first, second := utf16.Encode([]rune(firstText)), utf16.Encode([]rune(secondText))
 	prev := make([]int, len(second)+1)
 	for i := range prev {
 		prev[i] = i
@@ -151,7 +153,7 @@ func editDistance(first string, second string) int {
 }
 
 func closestTypeofName(literal string) string {
-	lowered := strings.ToLower(literal)
+	lowered := jskit.ToLowerCase(literal)
 	var match string
 	count := 0
 	for _, name := range typeofNames {
@@ -437,7 +439,7 @@ func readsOnceFromFreshArray(source *ast.SourceFile, loop *ast.Node, receiver st
 	if parent == nil || !ast.IsBlock(parent) || !ast.IsBlock(fs.Statement) {
 		return false
 	}
-	stmts := parent.AsBlock().Statements.Nodes
+	stmts := tsx.Statements(parent)
 	if len(stmts) < 2 || stmts[1] != loop || !ast.IsVariableStatement(stmts[0]) {
 		return false
 	}
@@ -463,7 +465,7 @@ func readsOnceFromFreshArray(source *ast.SourceFile, loop *ast.Node, receiver st
 	if init == nil || !ast.IsVariableDeclarationList(init) || (init.Flags&ast.NodeFlagsLet) == 0 {
 		return false
 	}
-	bodyStmts := fs.Statement.AsBlock().Statements.Nodes
+	bodyStmts := tsx.Statements(fs.Statement)
 	if len(bodyStmts) != 2 || !ast.IsExpressionStatement(bodyStmts[0]) || !ast.IsBreakStatement(bodyStmts[1]) ||
 		bodyStmts[1].AsBreakStatement().Label != nil {
 		return false

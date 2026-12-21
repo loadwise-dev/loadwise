@@ -173,3 +173,18 @@ func TestDollarTagLengthLimit(t *testing.T) {
 		t.Errorf("81-unit tag matched: %q", got)
 	}
 }
+
+func TestSplitStatementRangesReadsDelimiterCommands(t *testing.T) {
+	text := "Delimiter $$\nselect 1; select 2$$\nDELIMITER\t;\nselect 3; delimiters"
+	var statements []string
+	for _, statement := range splitStatementRanges(text) {
+		statements = append(statements, text[statement.Start:statement.End])
+	}
+	if want := []string{"select 1; select 2", "select 3", "delimiters"}; !reflect.DeepEqual(statements, want) {
+		t.Errorf("got %q, want %q", statements, want)
+	}
+	// One long line used to be read to its end for every statement, which took minutes at this size.
+	if count := len(splitStatementRanges(strings.Repeat("a;", 500_000))); count != 500_000 {
+		t.Errorf("got %d statements", count)
+	}
+}

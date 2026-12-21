@@ -392,7 +392,7 @@ function isPgReceiver(expression: Expression, checker: CheckerAdapter): boolean 
   const receiver = ts.skipOuterExpressions(expression);
   if (!ts.isIdentifier(receiver)) return false;
   const binding = importedFrom(receiver, checker);
-  if (binding?.module === 'pg') return !binding.exported || binding.exported === 'default';
+  if (binding?.module === 'pg') return !binding.exported || binding.exported === 'default' || binding.exported === '*';
   // A local re-export (`export { default } from 'pg'`) still resolves to the pg package declarations.
   const symbol = checker.getSymbolAtLocation(receiver);
   if (!symbol || !(symbol.flags & ts.SymbolFlags.Alias)) return false;

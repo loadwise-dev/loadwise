@@ -242,7 +242,7 @@ func importedRandomInt(declaration *ast.Node) *ast.Node {
 
 func randomIntBinding(source *ast.SourceFile, text string) (name string, edits []sitefix.Edit, ok bool) {
 	var imports []*ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) {
 			imports = append(imports, stmt)
 		}
@@ -259,7 +259,7 @@ func randomIntBinding(source *ast.SourceFile, text string) (name string, edits [
 			if shadowed {
 				return
 			}
-			if node != binding && ast.IsIdentifier(node) && node.Text() == n && isDeclarationName(node) {
+			if node != binding && ast.IsIdentifier(node) && node.Text() == n && ast.IsDeclarationName(node) {
 				shadowed = true
 				return
 			}

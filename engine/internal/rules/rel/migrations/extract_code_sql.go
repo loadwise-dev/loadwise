@@ -138,7 +138,8 @@ func (s *codeSource) sqlFromExpression(node *ast.Node, depth int, bindings map[s
 		switch {
 		case value.Kind == ast.KindStringLiteral:
 			start := tsx.Start(s.file, value) + 1
-			appendLiteral(value.Text(), s.file.Text()[start:value.End()-1], s.text.charOffset(start))
+			// An unterminated quote before a line break or the end of the file has nothing after it.
+			appendLiteral(value.Text(), s.file.Text()[start:max(start, value.End()-1)], s.text.charOffset(start))
 		case value.Kind == ast.KindNoSubstitutionTemplateLiteral:
 			appendLiteral(value.Text(), s.templateRawText(value), s.start(value)+1)
 		case value.Kind == ast.KindNumericLiteral:

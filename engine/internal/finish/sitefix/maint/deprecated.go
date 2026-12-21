@@ -199,10 +199,13 @@ func addURLRequire(name *ast.Node, bindings *urlBindings) {
 }
 
 func outsideParentheses(node *ast.Node) *ast.Node {
-	for node.Parent != nil && node.Parent.Kind == ast.KindParenthesizedExpression {
-		node = node.Parent
+	for {
+		owner := parent(node)
+		if owner == nil || owner.Kind != ast.KindParenthesizedExpression {
+			return node
+		}
+		node = owner
 	}
-	return node
 }
 
 func isWrite(node *ast.Node) bool {
@@ -219,11 +222,7 @@ func recordWrite(node *ast.Node, written map[string]bool, parserWriteReceivers *
 	if !access || !isWrite(node) {
 		return
 	}
-	receiver := node.Expression()
-	for receiver.Kind == ast.KindParenthesizedExpression {
-		receiver = receiver.Expression()
-	}
-	*parserWriteReceivers = append(*parserWriteReceivers, receiver)
+	*parserWriteReceivers = append(*parserWriteReceivers, withoutParentheses(node.Expression()))
 }
 
 // urlBindingsOf: a name declared a second time anywhere (a parameter or local that shadows the binding) is not
@@ -244,7 +243,7 @@ func urlBindingsOf(source *ast.SourceFile) *urlBindings {
 			if slices.Contains(urlModules, node.AsImportDeclaration().ModuleSpecifier.Text()) {
 				addURLImport(node, imported)
 			}
-		} else if ast.IsVariableDeclaration(node) && node.Initializer() != nil && isURLModuleRequire(node.Initializer()) {
+		} else if ast.IsVariableDeclaration(node) && node.Initializer() != nil && isURLModuleRequire(tsx.Unreparse(node.Initializer())) {
 			if ast.IsIdentifier(node.Name()) {
 				requiredModuleNames[node.Name().Text()] = true
 			}

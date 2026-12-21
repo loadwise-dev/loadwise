@@ -136,7 +136,7 @@ func knownReadsFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	first := prevDecls[0]
-	if !ast.IsIdentifier(first.Name()) || first.Type() != nil || decl.Type() != nil ||
+	if !ast.IsIdentifier(first.Name()) || tsx.DeclaredType(first) != nil || tsx.DeclaredType(decl) != nil ||
 		first.Initializer() == nil || !ast.IsAwaitExpression(first.Initializer()) {
 		return nil
 	}

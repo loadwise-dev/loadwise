@@ -15,7 +15,7 @@ import (
 var (
 	nodePrefixRe     = jsre.MustCompile(`^node:`, "")
 	leadingIndentRe  = jsre.MustCompile(`^[ \t]*`, "")
-	importPreambleRe = jsre.MustCompile(`^(?:\x{FEFF})?(?:#![^\r\n]*(?:\r\n|\n|\r))?`, "")
+	importPreambleRe = jsre.MustCompile(`^(?:\uFEFF)?(?:#![^\r\n]*(?:\r\n|\n|\r))?`, "")
 )
 
 type moduleNames struct {

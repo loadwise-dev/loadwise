@@ -32,6 +32,30 @@ const (
 	maximumCheckWidth = 100
 )
 
+// findingLineParts matches checkFindingLine. Most lines of a large report are locations, examples and diffs, so the
+// text every match holds is looked for first: the regular expressions cost several microseconds a line.
+func findingLineParts(line string) []string {
+	for _, severity := range []string{"] critical: ", "] high: ", "] medium: ", "] low: "} {
+		if strings.Contains(line, severity) {
+			return checkFindingLine.FindStringSubmatch(line)
+		}
+	}
+	return nil
+}
+
+func isSummaryLine(line string) bool {
+	if line == "" {
+		return false
+	}
+	switch first := line[0]; {
+	case first >= '0' && first <= '9':
+		return summaryLine.MatchString(line)
+	case first == 'N':
+		return needsReviewLine.MatchString(line) || noChangesLine.MatchString(line)
+	}
+	return false
+}
+
 func explainLines(message string, columns int) []string {
 	width := max(1, min(columns, maximumCheckWidth)-len(explanationLabel))
 	hanging := strings.Repeat(" ", len(explanationLabel))
@@ -62,7 +86,7 @@ func FormatCheckText(text string, columns int, title string) string {
 	lastFilled := func() bool { return len(lines) > 0 && lines[len(lines)-1] != "" }
 	reportedFindings := false
 	for _, line := range source {
-		if finding := checkFindingLine.FindStringSubmatch(line); finding != nil {
+		if finding := findingLineParts(line); finding != nil {
 			if reportedFindings && lastFilled() {
 				lines = append(lines, "")
 			}
@@ -82,13 +106,13 @@ func FormatCheckText(text string, columns int, title string) string {
 			continue
 		}
 		switch {
-		case packageHeading.MatchString(line):
+		case strings.HasPrefix(line, "-- ") && packageHeading.MatchString(line):
 			if lastFilled() {
 				lines = append(lines, "")
 			}
 			lines = append(lines, line)
 			reportedFindings = false
-		case summaryLine.MatchString(line) || needsReviewLine.MatchString(line) || noChangesLine.MatchString(line):
+		case isSummaryLine(line):
 			if reportedFindings && lastFilled() {
 				lines = append(lines, "")
 			}

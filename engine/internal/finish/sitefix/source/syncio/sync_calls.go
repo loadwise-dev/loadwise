@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -389,7 +390,7 @@ func fsRewrite(call *ast.Node, sourceFile *ast.SourceFile) *syncRewrite {
 	}
 }
 
-func fixWithImports(rewrite rewriteCall) sitefix.Builder {
+func fixWithImports(plans *importPlans, rewrite rewriteCall) sitefix.Builder {
 	return func(input sitefix.Input) *sitefix.Result {
 		if input.Node == nil || input.File == nil || input.File.Source == nil {
 			return nil
@@ -407,7 +408,7 @@ func fixWithImports(rewrite rewriteCall) sitefix.Builder {
 		if rw.note != "" {
 			notes = append(notes, rw.note)
 		}
-		plan := buildImportPlan(sourceFile)
+		plan := plans.of(sourceFile)
 		if rw.swappedName != "" && plan.siteCount == 1 && ast.IsIdentifier(call.Expression()) {
 			needsImport := len(rw.imports) > 0
 			if swapped := swappedImportEdits(sourceFile, call.Expression(), rw.swappedName, needsImport); swapped != nil {
@@ -425,6 +426,19 @@ func fixWithImports(rewrite rewriteCall) sitefix.Builder {
 		}
 		return res
 	}
+}
+
+// importPlans keeps the import plan of each file for one run: every sync call of a file needs the same one, and building
+// it visits the whole file for each call.
+type importPlans struct {
+	plans rule.Memo[*ast.SourceFile, *importPlanResult]
+}
+
+func (p *importPlans) of(sourceFile *ast.SourceFile) *importPlanResult {
+	return p.plans.Get(sourceFile, func() *importPlanResult {
+		plan := buildImportPlan(sourceFile)
+		return &plan
+	})
 }
 
 func buildImportPlan(sourceFile *ast.SourceFile) importPlanResult {
@@ -712,7 +726,7 @@ func mapCallbackOf(call *ast.Node) *mapCallback {
 	if callback == nil || (!ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback)) {
 		return nil
 	}
-	if callback.Type() != nil {
+	if tsx.DeclaredType(callback) != nil {
 		return nil
 	}
 	if call.Pos() < callback.Body().Pos() {

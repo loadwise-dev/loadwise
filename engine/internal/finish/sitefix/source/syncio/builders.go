@@ -6,13 +6,14 @@ import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 
 // Builders returns the site-fix builders for sync I/O, streams, and Express/HTTP loop rules.
 func Builders() sitefix.Registry {
+	plans := &importPlans{}
 	return sitefix.Registry{
-		"node-sync-fs-in-async":          reviewConcurrency(fixWithImports(fsRewrite), concurrencyReview),
-		"node-sync-compression-in-async": reviewConcurrency(fixWithImports(compressionRewrite), concurrencyReview),
-		"node-sync-crypto-in-async":      reviewConcurrency(fixWithImports(cryptoRewrite), concurrencyReview),
+		"node-sync-fs-in-async":          reviewConcurrency(fixWithImports(plans, fsRewrite), concurrencyReview),
+		"node-sync-compression-in-async": reviewConcurrency(fixWithImports(plans, compressionRewrite), concurrencyReview),
+		"node-sync-crypto-in-async":      reviewConcurrency(fixWithImports(plans, cryptoRewrite), concurrencyReview),
 		"node-sync-process-in-async": fixkitRequireReview(
 			"The child process no longer shares the parent stdio and its failure surfaces as a rejection.",
-			fixWithImports(childProcessRewrite),
+			fixWithImports(plans, childProcessRewrite),
 		),
 		"password-hash-sync-in-async": reviewConcurrency(
 			fixBcrypt,

@@ -159,7 +159,63 @@ func TestPrismaProviderSetsTheDialect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || files[0].framework != "prisma" || files[0].dialect != "mysql" {
+	if len(files) != 1 || files[0].Framework != "prisma" || files[0].Dialect != "mysql" {
 		t.Fatalf("files %+v, want one prisma mysql migration", files)
+	}
+}
+
+// A finding is contextual when the rule says so, not only when a comment or the baseline does: the parser cannot see
+// the interpolated table, so checkProjectMigrations leaves the finding out.
+func TestProjectMigrationsLeaveOutFindingsContextualByRule(t *testing.T) {
+	if err := pgquery.Load(); err != nil {
+		t.Skip("libpg-query.wasm is not embedded: run node scripts/go-engine/build.mjs first")
+	}
+	files := map[string]string{
+		"/p/package.json": `{"dependencies":{"pg":"^8.0.0"}}`,
+		"/p/migrations/001-drop.ts": "export class Drop implements MigrationInterface {\n  async up(queryRunner: QueryRunner) {\n" +
+			"    await queryRunner.query(\"SET lock_timeout = '5s'\");\n" +
+			"    await queryRunner.query(`ALTER TABLE ${process.env.TABLE} DROP COLUMN legacy`);\n" +
+			"    await queryRunner.query('ALTER TABLE users DROP COLUMN legacy');\n  }\n}\n",
+	}
+	want := []string{"migrations/001-drop.ts migration-breaking-drop"}
+	if got := projectFindings(t, files); !slices.Equal(got, want) {
+		t.Fatalf("findings %q, want %q", got, want)
+	}
+}
+
+// The search for a driver stops at the temporary folder, so a stray package.json there decides nothing.
+func TestPackageHintsStopAtTheTemporaryFolder(t *testing.T) {
+	for _, name := range []string{"TEMP", "TMP", "TMPDIR"} {
+		t.Setenv(name, "/scratch")
+	}
+	files := map[string]string{
+		"/scratch/package.json":           `{"dependencies":{"pg":"^8.0.0"}}`,
+		"/scratch/app/package.json":       `{}`,
+		"/scratch/app/migrations/001.sql": "SELECT 1;",
+	}
+	_, err := checkProjectMigrations(vfstest.FromMap(files, false), "/scratch/app")
+	var unsupported rule.UnsupportedError
+	if !errors.As(err, &unsupported) {
+		t.Errorf("error %v, want unsupported", err)
+	}
+}
+
+func TestRelativePathFollowsThePlatform(t *testing.T) {
+	for _, expected := range []struct {
+		windows  bool
+		from, to string
+		want     string
+		ok       bool
+	}{
+		{false, "/repo/App", "/repo/app/x.sql", "../app/x.sql", true},
+		{false, "/tmp/base", "/home/me/x.sql", "../../home/me/x.sql", true},
+		{false, "/repo", "/", "..", true},
+		{false, "/", "/repo", "repo", true},
+		{true, "C:/Repo", "c:/repo/x.sql", "x.sql", true},
+		{true, "C:/repo", "D:/repo/x.sql", "", false},
+	} {
+		if got, ok := relativePathOn(expected.windows, expected.from, expected.to); got != expected.want || ok != expected.ok {
+			t.Errorf("%+v: got %q %v", expected, got, ok)
+		}
 	}
 }

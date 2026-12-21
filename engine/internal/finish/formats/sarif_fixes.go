@@ -6,7 +6,6 @@ import (
 	"errors"
 	iofs "io/fs"
 	"math"
-	"regexp"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -18,12 +17,11 @@ import (
 // SARIF publishes a finding's fix only when every change re-verifies against the source on disk and no other
 // proposal touches the same lines. Reading is bounded per report.
 const (
-	byteOrderMark         = "\uFEFF"
-	maxSourceBytes        = 1 << 20
-	maxReportSourceBytes  = 8 * maxSourceBytes
-	maxReportPathLookups  = 256
-	lineBreakCharacters   = "\r\n\u2028\u2029"
-	sourceSeparatorChange = "\u2028\u2029"
+	byteOrderMark        = "\uFEFF"
+	maxSourceBytes       = 1 << 20
+	maxReportSourceBytes = 8 * maxSourceBytes
+	maxReportPathLookups = 256
+	lineBreakCharacters  = "\r\n\u2028\u2029"
 )
 
 type canonicalAnswer struct {
@@ -87,7 +85,7 @@ type fixProposal struct {
 }
 
 func (r *renderer) isInDirectory(relative string) bool {
-	if relative == "" || r.path.isAbsolute(relative) {
+	if relative == "" || r.path.IsAbsolute(relative) {
 		return false
 	}
 	for _, part := range strings.FieldsFunc(relative, func(character rune) bool { return character == '/' || character == '\\' }) {
@@ -136,21 +134,21 @@ func (r *renderer) canonicalPath(filename string, verification *fixVerification)
 }
 
 func (r *renderer) targetResolver(root, projectDirectory string, repository *repositoryPath, verification *fixVerification) func(string) (fixTarget, bool) {
-	project := r.path.resolve(projectDirectory)
+	project := r.resolve(projectDirectory)
 	return func(file string) (fixTarget, bool) {
 		if verification.incomplete || strings.Contains(file, "\x00") {
 			return fixTarget{}, false
 		}
-		absolute := r.path.resolve(root, file)
+		absolute := r.resolve(root, file)
 		canonicalProject, ok := r.canonicalPath(project, verification)
 		if !ok || canonicalProject == "" {
 			return fixTarget{}, false
 		}
-		if !r.isInDirectory(r.path.relative(project, absolute)) && !r.isInDirectory(r.path.relative(canonicalProject, absolute)) {
+		if !r.isInDirectory(r.relative(project, absolute)) && !r.isInDirectory(r.relative(canonicalProject, absolute)) {
 			return fixTarget{}, false
 		}
 		real, ok := r.canonicalPath(absolute, verification)
-		if !ok || real == "" || !r.isInDirectory(r.path.relative(canonicalProject, real)) {
+		if !ok || real == "" || !r.isInDirectory(r.relative(canonicalProject, real)) {
 			return fixTarget{}, false
 		}
 		uriPath := repository.canonical(real)
@@ -167,8 +165,6 @@ func (r *renderer) targetResolver(root, projectDirectory string, repository *rep
 	}
 }
 
-var sourceLineBreak = regexp.MustCompile(`\r?\n`)
-
 func (r *renderer) readSnapshot(file string, verification *fixVerification) *sourceSnapshot {
 	if snapshot, ok := verification.snapshots[file]; ok {
 		return snapshot
@@ -180,11 +176,11 @@ func (r *renderer) readSnapshot(file string, verification *fixVerification) *sou
 			return
 		}
 		text := string(bytes)
-		if strings.Contains(text, "\x00") || strings.ContainsAny(text, sourceSeparatorChange) || hasLoneCarriageReturn(text) {
+		if strings.Contains(text, "\x00") || strings.Contains(text, "\u2028") || strings.Contains(text, "\u2029") || hasLoneCarriageReturn(text) {
 			return
 		}
 		sum := sha256.Sum256(bytes)
-		snapshot = &sourceSnapshot{sha256: hex.EncodeToString(sum[:]), lines: sourceLineBreak.Split(text, -1)}
+		snapshot = &sourceSnapshot{sha256: hex.EncodeToString(sum[:]), lines: strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")}
 	})
 	verification.snapshots[file] = snapshot
 	return snapshot
@@ -271,7 +267,7 @@ func verifyChange(change jsv.Value, read func(string) *fixSource) (verifiedChang
 		startLine:   line,
 		startColumn: float64(start + 1),
 		endColumn:   float64(beforeEnd + 1),
-		inserted:    unitsString(replacementUnits[start:afterEnd]),
+		inserted:    string(utf16.Decode(replacementUnits[start:afterEnd])),
 	}, true
 }
 

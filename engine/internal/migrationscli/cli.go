@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/migrations"
@@ -140,6 +140,10 @@ func parseOptions(argv []string) (parsedOptions, bool, error) {
 		if index+1 >= len(argv) {
 			return "", index, false
 		}
+		// parseArgs rejects a separate value that looks like an option as ambiguous; Node prints that error.
+		if next := argv[index+1]; len(next) > 1 && next[0] == '-' {
+			return "", index, false
+		}
 		return argv[index+1], index + 1, true
 	}
 	for index := 0; index < len(argv); index++ {
@@ -236,9 +240,8 @@ func canonicalPath(target string) string {
 	if err != nil {
 		resolved = target
 	}
-	if real, err := filepath.EvalSymlinks(resolved); err == nil {
-		resolved = real
-	}
+	// Not filepath.EvalSymlinks: it leaves a Windows junction unresolved, while git reports the real path.
+	resolved = filepath.FromSlash(osvfs.FS().Realpath(tspath.NormalizePath(resolved)))
 	if runtime.GOOS == "windows" {
 		return strings.ToLower(resolved)
 	}
@@ -359,44 +362,7 @@ func writeBaselineFile(baselineFile string, loaded []migrations.LoadedMigration)
 	return len(entries), nil
 }
 
-func findingLabel(finding *jsv.Object) string {
-	ruleID := finding.Str("ruleId")
-	id := finding.Str("id")
-	if id != "" {
-		return fmt.Sprintf("[%s #%s]", ruleID, id)
-	}
-	return fmt.Sprintf("[%s]", ruleID)
-}
-
-func hiddenFindingsLine(count int) string {
-	return fmt.Sprintf("%d lower-confidence finding(s) hidden: add --all-findings to show them.", count)
-}
-
-func printFindingSections(findings []*jsv.Object, showContextual bool, printGroup func([]*jsv.Object), printLine func(string)) {
-	var needsReview []*jsv.Object
-	if showContextual {
-		for _, f := range findings {
-			if f.Str("contextualReason") != "" {
-				needsReview = append(needsReview, f)
-			}
-		}
-	}
-	if len(needsReview) > 0 {
-		primary := make([]*jsv.Object, 0, len(findings)-len(needsReview))
-		for _, f := range findings {
-			if f.Str("contextualReason") == "" {
-				primary = append(primary, f)
-			}
-		}
-		printGroup(primary)
-		printLine(fmt.Sprintf("Needs review (lower confidence): %d finding(s)", len(needsReview)))
-		printGroup(needsReview)
-		return
-	}
-	printGroup(findings)
-}
-
-func formatText(result *jsv.Object, scannedFiles int, findings []*jsv.Object, contextualCount int, includeContextual bool) string {
+func formatText(scannedFiles int, findings []*jsv.Object, contextualCount int, includeContextual bool) string {
 	var out strings.Builder
 	printLine := func(line string) {
 		out.WriteString(system.TerminalSafe(line))
@@ -414,16 +380,15 @@ func formatText(result *jsv.Object, scannedFiles int, findings []*jsv.Object, co
 			if contextualReason != "" {
 				suffix = " (" + contextualReason + ")"
 			}
-			printLine(fmt.Sprintf("%s:%s:%s %s %s: %s%s", file, line, column, findingLabel(finding), impactLevel, message, suffix))
+			printLine(fmt.Sprintf("%s:%s:%s %s %s: %s%s", file, line, column, text.FindingLabel(finding), impactLevel, message, suffix))
 		}
 	}
-	printFindingSections(findings, includeContextual, printGroup, printLine)
+	text.PrintFindingSections(findings, includeContextual, printGroup, printLine)
 	out.WriteString(fmt.Sprintf("%d migration file(s) checked, %d finding(s).\n", scannedFiles, len(findings)))
 	if contextualCount > 0 && !includeContextual {
-		out.WriteString(hiddenFindingsLine(contextualCount))
+		out.WriteString(text.HiddenFindingsLine(float64(contextualCount), false))
 		out.WriteByte('\n')
 	}
-	_ = result
 	return out.String()
 }
 
@@ -505,7 +470,8 @@ func Run(opts Options) Result {
 		baselineNorm := tspath.NormalizePath(baselinePath)
 		count, writeErr := writeBaselineFile(baselineNorm, loaded)
 		if writeErr != nil {
-			return failCLI(&stderr, writeErr)
+			// Node reports the same failure in its own words.
+			return Result{Code: FallbackExitCode}
 		}
 		var stdout strings.Builder
 		stdout.WriteString(system.TerminalSafe(fmt.Sprintf("Wrote %d migration file(s) to %s.", count, displayPath(baselinePath, opts.Cwd))))
@@ -620,7 +586,7 @@ func Run(opts Options) Result {
 	if parsed.json {
 		stdout = jsv.MustStringify(result, 2) + "\n"
 	} else {
-		stdout = formatText(result, len(loaded), shown, len(contextual), parsed.includeContextual)
+		stdout = formatText(len(loaded), shown, len(contextual), parsed.includeContextual)
 	}
 	code := 0
 	if len(enforced) > 0 {
@@ -628,5 +594,3 @@ func Run(opts Options) Result {
 	}
 	return Result{Stdout: stdout, Stderr: stderr.String(), Code: code}
 }
-
-var _ = path.Base

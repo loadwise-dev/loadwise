@@ -143,6 +143,10 @@ func Quote(text string) string {
 // escaped (lowercase \u00xx); `<`, `&`, U+2028 and U+2029 stay raw.
 func WriteQuoted(out *strings.Builder, text string) {
 	const hexDigits = "0123456789abcdef"
+	// A POSIX file name can hold any bytes. JavaScript strings cannot, and raw ones would make the JSON invalid.
+	if !utf8.ValidString(text) {
+		text = string([]rune(text))
+	}
 	out.WriteByte('"')
 	start := 0
 	for index := 0; index < len(text); index++ {

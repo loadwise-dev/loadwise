@@ -22,6 +22,17 @@ const (
 // perCheckerBulkFix matches a checker's own "Fix all" line, which the combined report replaces with its preview.
 var perCheckerBulkFix = regexp.MustCompile(perCheckerBulkFixExpression)
 
+// withoutBulkFix removes the perCheckerBulkFix lines. They close a report, so the expression starts at the first line
+// that can hold one instead of walking the whole text.
+func withoutBulkFix(text string) string {
+	first := strings.Index(text, "Fix all: npx loadwise ")
+	if first == -1 {
+		return text
+	}
+	lineStart := strings.LastIndexByte(text[:first], '\n') + 1
+	return text[:lineStart] + perCheckerBulkFix.ReplaceAllString(text[lineStart:], "")
+}
+
 // Checker is one checker `loadwise check` runs (PillarDefinition without its functions).
 type Checker struct {
 	// Name is the subcommand: perf, rel, maint, sec or a11y.
@@ -141,7 +152,7 @@ func PreviewCommand(options CheckOptions) (string, bool) {
 	target := options.ProjectPath
 	var args []string
 	if target != "." {
-		if strings.HasPrefix(target, ".") || (pathFlavor{windows: options.Windows}).isAbsolute(target) {
+		if strings.HasPrefix(target, ".") || pathFlavor(options.Windows).IsAbsolute(target) {
 			args = append(args, target)
 		} else {
 			args = append(args, "./"+target)
@@ -265,7 +276,7 @@ func writeSection(out *strings.Builder, title string, run *ChildRun, hideBulkFix
 	}
 	text := run.Stdout
 	if hideBulkFix {
-		text = perCheckerBulkFix.ReplaceAllString(text, "")
+		text = withoutBulkFix(text)
 	}
 	formatted := StyleTerminalText(FormatCheckText(TerminalSafe(text), columns, title), color)
 	if formatted == "" {

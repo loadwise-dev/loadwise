@@ -12,10 +12,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
+// maxSafeInteger is Number.MAX_SAFE_INTEGER.
+const maxSafeInteger = 1<<53 - 1
+
 func previewOutputBudget(input sitefix.Input) (budget int64, key string, ok bool) {
 	raw, isNum := input.Finding.Get("configuredOutputBudget").(float64)
 	k, isStr := input.Finding.Get("outputCapKey").(string)
-	if !isNum || !isStr || math.IsNaN(raw) || math.IsInf(raw, 0) || math.Trunc(raw) != raw || raw < 1 {
+	if !isNum || !isStr || math.Trunc(raw) != raw || raw < 1 || raw > maxSafeInteger {
 		return 0, "", false
 	}
 	if k != "max_completion_tokens" && k != "max_output_tokens" {

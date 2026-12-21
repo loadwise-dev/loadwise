@@ -13,6 +13,7 @@ import type {
   ParameterDeclaration,
   SourceFile,
   Statement,
+  SyntaxKind,
 } from 'typescript';
 
 const plainHtmlFile = /\.html?$/i;
@@ -259,53 +260,118 @@ function singleStatement(statement: Statement): Statement | undefined {
   return nonEmpty.length === 1 ? nonEmpty[0] : undefined;
 }
 
-function handleIfFallback(statement: IfStatement, known: Map<string, boolean>): boolean {
-  if (statement.elseStatement) return !statementMayExit(statement);
-  if (isRedirectAndReturnBranch(statement.thenStatement)) return true;
-  if (statementMayExit(statement.thenStatement)) return false;
-  // Recognize `if (!x) x = <proven>` or `if (x === 'auto') x = <proven>`.
-  const cond = skipParentheses(statement.expression);
-  const body = singleStatement(statement.thenStatement);
-  if (
-    body &&
-    ts.isExpressionStatement(body) &&
-    ts.isBinaryExpression(body.expression) &&
-    body.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken
-  ) {
-    const left = skipParentheses(body.expression.left);
-    if (ts.isIdentifier(left) && left.text !== 'document') {
-      const isFalsyGuard =
-        ts.isPrefixUnaryExpression(cond) &&
-        cond.operator === ts.SyntaxKind.ExclamationToken &&
-        isIdentifierNamed(cond.operand, left.text);
-      if (isFalsyGuard && provenLanguage(body.expression.right, known)) {
-        known.set(left.text, true);
-      } else if (!provenLanguage(body.expression.right, known)) {
-        known.set(left.text, false);
-      }
-    }
+function isAssignmentOperator(kind: SyntaxKind): boolean {
+  return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
+}
+
+// An assignment target: a name or a destructuring pattern.
+function markTargets(target: Node, known: Map<string, boolean>): void {
+  if (ts.isIdentifier(target)) known.set(target.text, false);
+  else if (ts.isParenthesizedExpression(target) || ts.isSpreadElement(target) || ts.isSpreadAssignment(target))
+    markTargets(target.expression, known);
+  else if (ts.isBinaryExpression(target)) markTargets(target.left, known);
+  else if (ts.isShorthandPropertyAssignment(target)) markTargets(target.name, known);
+  else if (ts.isPropertyAssignment(target)) markTargets(target.initializer, known);
+  else if (ts.isArrayLiteralExpression(target)) for (const element of target.elements) markTargets(element, known);
+  else if (ts.isObjectLiteralExpression(target)) for (const property of target.properties) markTargets(property, known);
+}
+
+function writtenTarget(node: Node): Node | undefined {
+  if (ts.isBinaryExpression(node)) return isAssignmentOperator(node.operatorToken.kind) ? node.left : undefined;
+  if (ts.isPrefixUnaryExpression(node)) {
+    const writes = node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken;
+    return writes ? node.operand : undefined;
   }
+  if (ts.isPostfixUnaryExpression(node)) return node.operand;
+  if (ts.isForInStatement(node) || ts.isForOfStatement(node)) return node.initializer;
+  if (ts.isVariableDeclaration(node) || ts.isBindingElement(node))
+    return ts.isIdentifier(node.name) ? node.name : undefined;
+  return undefined;
+}
+
+// Drops the proof of every identifier the node writes, nested functions included. It covers code that is
+// not modelled exactly, where any of those writes may have run.
+function markAssigned(root: Node, known: Map<string, boolean>): void {
+  const visit = (node: Node): void => {
+    const target = writtenTarget(node);
+    if (target) markTargets(target, known);
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+}
+
+// Matches a branch that is exactly `name = value`.
+function singleAssignment(statement: Statement): { name: string; value: Expression } | undefined {
+  const body = singleStatement(statement);
+  if (!body || !ts.isExpressionStatement(body)) return;
+  const expr = skipParentheses(body.expression);
+  if (!ts.isBinaryExpression(expr) || expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+  const left = skipParentheses(expr.left);
+  if (!ts.isIdentifier(left) || left.text === 'document') return;
+  return { name: left.text, value: expr.right };
+}
+
+function handleIfFallback(statement: IfStatement, known: Map<string, boolean>): boolean {
+  if (statement.elseStatement) {
+    markAssigned(statement, known);
+    return !statementMayExit(statement);
+  }
+  if (isRedirectAndReturnBranch(statement.thenStatement)) {
+    markAssigned(statement.expression, known);
+    return true;
+  }
+  if (statementMayExit(statement.thenStatement)) return false;
+  const assignment = singleAssignment(statement.thenStatement);
+  if (!assignment) {
+    markAssigned(statement, known);
+    return true;
+  }
+  // Recognize `if (!x) x = <proven>`.
+  const cond = skipParentheses(statement.expression);
+  markAssigned(cond, known);
+  markAssigned(assignment.value, known);
+  const isFalsyGuard =
+    ts.isPrefixUnaryExpression(cond) &&
+    cond.operator === ts.SyntaxKind.ExclamationToken &&
+    isIdentifierNamed(cond.operand, assignment.name);
+  if (!provenLanguage(assignment.value, known)) known.set(assignment.name, false);
+  else if (isFalsyGuard) known.set(assignment.name, true);
   return true;
+}
+
+// What an invoked function inherits: a parameter hides the outer variable of its name.
+function withoutShadowed(
+  known: ReadonlyMap<string, boolean>,
+  parameters: readonly ParameterDeclaration[],
+): Map<string, boolean> {
+  return new Map(
+    [...known].map(([name, proven]) => [
+      name,
+      proven && !parameters.some((parameter) => bindingDeclares(parameter.name, name)),
+    ]),
+  );
 }
 
 function statementsSetLanguage(statements: readonly Statement[], inherited?: ReadonlyMap<string, boolean>): boolean {
   const known = new Map<string, boolean>(inherited);
   for (const statement of statements) {
-    if (ts.isEmptyStatement(statement) || ts.isFunctionDeclaration(statement)) continue;
+    if (ts.isEmptyStatement(statement)) continue;
+    if (ts.isFunctionDeclaration(statement)) {
+      markAssigned(statement, known);
+      continue;
+    }
     if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) return false;
     if (ts.isVariableStatement(statement)) {
       for (const declaration of statement.declarationList.declarations) {
-        if (!ts.isIdentifier(declaration.name)) continue;
+        if (!ts.isIdentifier(declaration.name)) {
+          markAssigned(declaration, known);
+          continue;
+        }
         if (declaration.name.text === 'document') return false;
-        known.set(
-          declaration.name.text,
-          declaration.initializer ? provenLanguage(declaration.initializer, known) : false,
-        );
+        const proven = declaration.initializer ? provenLanguage(declaration.initializer, known) : false;
+        markAssigned(declaration, known);
+        known.set(declaration.name.text, proven);
       }
-      continue;
-    }
-    if (ts.isTryStatement(statement)) {
-      if (statementMayExit(statement)) return false;
       continue;
     }
     if (ts.isIfStatement(statement)) {
@@ -319,17 +385,21 @@ function statementsSetLanguage(statements: readonly Statement[], inherited?: Rea
         const left = skipParentheses(expr.left);
         if (isDocumentLanguageTarget(left)) return provenLanguage(expr.right, known);
         if (ts.isIdentifier(left) && left.text !== 'document') {
-          known.set(left.text, provenLanguage(expr.right, known));
+          const proven = provenLanguage(expr.right, known);
+          markAssigned(statement, known);
+          known.set(left.text, proven);
           continue;
         }
       }
       const invoked = invokedFunction(statement);
       if (invoked?.body && ts.isBlock(invoked.body) && !parametersBindDocument(invoked.parameters)) {
-        if (statementsSetLanguage(invoked.body.statements, known)) return true;
+        if (statementsSetLanguage(invoked.body.statements, withoutShadowed(known, invoked.parameters))) return true;
       }
+      markAssigned(statement, known);
       continue;
     }
     if (statementMayExit(statement)) return false;
+    markAssigned(statement, known);
   }
   return false;
 }

@@ -1,6 +1,7 @@
 package rel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,179 +16,81 @@ import (
 
 func parseTestFile(t *testing.T, name, text string) *sitefix.File {
 	t.Helper()
-	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/" + name, Path: tspath.Path("/" + name)}, text, core.ScriptKindTS)
+	kind := core.GetScriptKindFromFileName(name)
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/" + name, Path: tspath.Path("/" + name)}, text, kind)
 	return sitefix.NewFile(name, "/"+name, text, source)
-}
-
-func firstThrowNode(source *ast.SourceFile) *ast.Node {
-	var found *ast.Node
-	tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {
-		if found == nil && ast.IsThrowStatement(node) {
-			found = node
-		}
-	})
-	return found
 }
 
 func applyEdit(text string, edit sitefix.Edit) string {
 	return text[:edit.Start] + edit.NewText + text[edit.End:]
 }
 
-func TestErrorCauseFix(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want string // empty means nil result expected
-	}{
-		{
-			name: "single arg new Error",
-			src:  "try {\n  f();\n} catch (err) {\n  throw new Error(`Failed`);\n}\n",
-			want: "try {\n  f();\n} catch (err) {\n  throw new Error(`Failed`, { cause: err });\n}\n",
-		},
-		{
-			name: "single arg Error call",
-			src:  "try { f(); } catch (e) { throw Error('boom'); }",
-			want: "try { f(); } catch (e) { throw Error('boom', { cause: e }); }",
-		},
-		{
-			name: "two args empty object",
-			src:  "try { f(); } catch (e) { throw new Error('boom', {}); }",
-			want: "try { f(); } catch (e) { throw new Error('boom', { cause: e }); }",
-		},
-		{
-			name: "two args existing property",
-			src:  "try { f(); } catch (e) { throw new Error('boom', { foo: 1 }); }",
-			want: "try { f(); } catch (e) { throw new Error('boom', { cause: e, foo: 1 }); }",
-		},
-		{
-			name: "two args already has cause",
-			src:  "try { f(); } catch (e) { throw new Error('boom', { cause: other }); }",
-			want: "",
-		},
-		{
-			name: "two args proto",
-			src:  "try { f(); } catch (e) { throw new Error('boom', { __proto__: null }); }",
-			want: "",
-		},
-		{
-			name: "spread argument",
-			src:  "try { f(); } catch (e) { throw new Error(...args); }",
-			want: "",
-		},
-		{
-			name: "shadowed Error",
-			src:  "function g(Error: any) { try { f(); } catch (e) { throw new Error('boom'); } }",
-			want: "",
-		},
-		{
-			name: "underscore catch binding",
-			src:  "try { f(); } catch (_err) { throw new Error('boom'); }",
-			want: "",
-		},
-		{
-			name: "multiple statements in catch",
-			src:  "try { f(); } catch (e) { log(); throw new Error('boom'); }",
-			want: "",
-		},
+// causePlanFinding is a finding with the plan the checker attaches: offsets in UTF-16 units.
+func causePlanFinding(source string, start int, end int, text string) *jsv.Object {
+	edit := jsv.NewObject()
+	edit.Set("start", float64(start))
+	edit.Set("end", float64(end))
+	edit.Set("text", text)
+	plan := jsv.NewObject()
+	plan.Set("source", source)
+	plan.Set("edit", edit)
+	finding := jsv.NewObject()
+	finding.SetSymbol("errorCause", plan)
+	return finding
+}
+
+func TestErrorCauseFixReadsPlanOffsetsAsUTF16(t *testing.T) {
+	text := "// caf\u00e9 \U0001F600\ntry { f(); } catch (e) { throw new Error('\u00e9chec'); }"
+	want := "// caf\u00e9 \U0001F600\ntry { f(); } catch (e) { throw new Error('\u00e9chec', { cause: e }); }"
+	file := parseTestFile(t, "test.ts", text)
+	end := tsx.UTF16Len(text[:len(text)-len("); }")])
+	result := errorCauseFix(sitefix.Input{Finding: causePlanFinding(text, end, end, ", { cause: e }"), File: file})
+	if result == nil || !result.RequiresReview || result.Note != errorCauseNote || len(result.Edits) != 1 {
+		t.Fatalf("unexpected result: %+v", result)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			file := parseTestFile(t, "test.ts", tc.src)
-			node := firstThrowNode(file.Source)
-			if node == nil {
-				t.Fatal("no throw statement found")
-			}
-			if res := errorCauseFix(sitefix.Input{
-				Finding: jsv.NewObject(),
-				Node:    node,
-				File:    file,
-			}); res != nil {
-				t.Fatalf("expected nil from errorCauseFix in check mode, got %+v", res)
-			}
-			res := errorCauseFixDirect(sitefix.Input{
-				Finding: jsv.NewObject(),
-				Node:    node,
-				File:    file,
-			})
-			if tc.want == "" {
-				if res != nil {
-					t.Fatalf("expected nil, got %+v", res)
-				}
-				return
-			}
-			if res == nil {
-				t.Fatal("expected fix result, got nil")
-			}
-			if !res.RequiresReview || res.Note != errorCauseNote || len(res.Edits) != 1 {
-				t.Fatalf("unexpected result metadata: %+v", res)
-			}
-			got := applyEdit(tc.src, res.Edits[0])
-			if got != tc.want {
-				t.Fatalf("got:\n%s\nwant:\n%s", got, tc.want)
-			}
-		})
+	if got := applyEdit(text, result.Edits[0]); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 
-func TestPlanThrownStringEdit(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want string
-	}{
-		{
-			name: "simple string literal",
-			src:  "throw 'boom';",
-			want: "throw new Error('boom');",
-		},
-		{
-			name: "adjacent keyword",
-			src:  "throw'boom';",
-			want: "throw new Error('boom');",
-		},
-		{
-			name: "parenthesized literal",
-			src:  "throw ('boom');",
-			want: "throw (new Error('boom'));",
-		},
-		{
-			name: "template literal ignored",
-			src:  "throw `${x}`;",
-			want: "",
-		},
-		{
-			name: "shadowed Error",
-			src:  "const Error = class {}; throw 'boom';",
-			want: "",
-		},
-		{
-			name: "throwNonErrorFix returns nil without review plan",
-			src:  "throw 'boom';",
-			want: "throw new Error('boom');",
-		},
+func TestErrorCauseFixNeedsAPlanForThisText(t *testing.T) {
+	file := parseTestFile(t, "test.ts", "throw 1;")
+	if result := errorCauseFix(sitefix.Input{Finding: jsv.NewObject(), File: file}); result != nil {
+		t.Fatalf("fix without a plan: %+v", result)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			file := parseTestFile(t, "test.ts", tc.src)
-			node := firstThrowNode(file.Source)
-			edit, ok := planThrownStringEdit(file.Source, node)
-			if tc.want == "" {
-				if ok {
-					t.Fatalf("expected no edit, got %+v", edit)
-				}
-				return
-			}
-			if !ok {
-				t.Fatal("expected edit, got none")
-			}
-			if got := applyEdit(tc.src, edit); got != tc.want {
-				t.Fatalf("got %q, want %q", got, tc.want)
-			}
-			if strings.HasPrefix(tc.name, "throwNonErrorFix") {
-				if res := throwNonErrorFix(sitefix.Input{Finding: jsv.NewObject(), Node: node, File: file}); res != nil {
-					t.Fatalf("expected nil from throwNonErrorFix in check mode, got %+v", res)
-				}
-			}
-		})
+	if result := errorCauseFix(sitefix.Input{Finding: causePlanFinding("throw 2;", 0, 0, "x"), File: file}); result != nil {
+		t.Fatalf("fix from a plan for other text: %+v", result)
+	}
+}
+
+func TestThrowStringFixCarriesTheProjectSnapshot(t *testing.T) {
+	text := "// caf\u00e9\nthrow 'boom';"
+	want := "// caf\u00e9\nthrow new Error('boom');"
+	start := tsx.UTF16Len(text[:strings.Index(text, "'boom'")])
+	member := func(key string, value any) jsv.Member { return jsv.Member{Key: key, Value: value} }
+	finding := jsv.NewObject(member("file", "src/a.ts"))
+	finding.SetSymbol("throwString", jsv.NewObject(
+		member("source", jsv.NewObject(member("text", text), member("fileName", "/app/src/a.ts"))),
+		member("snapshot", jsv.NewObject(
+			member("files", []any{"/app/src/a.ts", "/app/b.ts"}),
+			member("hash", "files-hash"),
+			member("membership", jsv.NewObject(member("root", "/app"), member("hash", "root-hash"))))),
+		member("edit", jsv.NewObject(member("start", float64(start)), member("end", float64(start+len("'boom'"))),
+			member("text", "new Error('boom')")))))
+	builder := ThrowStringFix(func(file string) string { return strings.TrimPrefix(strings.TrimPrefix(file, "/app"), "/") })
+	input := sitefix.Input{Finding: finding, File: parseTestFile(t, "a.ts", text)}
+	result := builder(input)
+	if result == nil || !result.RequiresReview || applyEdit(text, result.Edits[0]) != want {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	membership := result.SourceSnapshot.Object("membership")
+	files, _ := result.SourceSnapshot.Get("files").([]any)
+	if membership.Str("root") != "." || membership.Str("hash") != "root-hash" ||
+		result.SourceSnapshot.Str("hash") != "files-hash" || !slices.Equal(files, []any{"src/a.ts", "b.ts"}) {
+		t.Fatalf("unexpected snapshot: %+v %v", membership, files)
+	}
+	input.File = parseTestFile(t, "a.ts", "throw 'other';")
+	if stale := builder(input); stale != nil {
+		t.Fatalf("fix from a plan for other text: %+v", stale)
 	}
 }

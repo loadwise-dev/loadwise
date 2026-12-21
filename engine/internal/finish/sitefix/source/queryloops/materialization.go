@@ -168,7 +168,7 @@ func prismaFirstMaterialization(input sitefix.Input) *sitefix.Result {
 	if read != nil && (ast.IsPropertyAccessExpression(read) || ast.IsElementAccessExpression(read)) && read.Expression() == outer {
 		return &sitefix.Result{Edits: []sitefix.Edit{fixkit.ReplaceNode(source, access, "("+first+")")}}
 	}
-	if read != nil && ast.IsVariableDeclaration(read) && read.Initializer() == access && onlyNullSafeUses(source, read) {
+	if read != nil && ast.IsVariableDeclaration(read) && tsx.Unreparse(read.Initializer()) == access && onlyNullSafeUses(source, read) {
 		return &sitefix.Result{Edits: []sitefix.Edit{fixkit.ReplaceNode(source, access, first)}}
 	}
 	return nil

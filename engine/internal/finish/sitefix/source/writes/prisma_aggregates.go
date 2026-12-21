@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -24,11 +25,6 @@ var (
 	prismaDistinctFix = fixkit.RequireReview(
 		"groupBy orders and nulls rows differently from findMany distinct, so the returned order and rows can change.",
 		distinctFix,
-		nil,
-	)
-	prismaRelationCountFix = fixkit.RequireReview(
-		"Counts are read in separate queries, outside any batch transaction, so they can disagree with the page.",
-		relationCountFix,
 		nil,
 	)
 
@@ -170,7 +166,7 @@ func dropsComment(source *ast.SourceFile, options *ast.Node, keptProperties []*a
 	scan := scanner.NewScanner()
 	scan.SetSkipTrivia(false)
 	scan.SetScriptTarget(core.ScriptTargetLatest)
-	scan.SetLanguageVariant(core.LanguageVariantStandard)
+	scan.SetLanguageVariant(source.LanguageVariant)
 	scan.SetText(source.Text()[start:options.End()])
 	for {
 		token := scan.Scan()
@@ -372,8 +368,7 @@ func parseRelationAttr(rest string) *relationAttribute {
 	}
 }
 
-func schemaTextFor(absFileName string) string {
-	root := schema.FindProjectRoot(osvfs.FS(), filepath.Dir(absFileName))
+func schemaTextOf(root string) string {
 	var texts []string
 	for _, loc := range schemaFiles {
 		if data, err := os.ReadFile(filepath.Join(root, loc)); err == nil {
@@ -384,13 +379,25 @@ func schemaTextFor(absFileName string) string {
 	if entries, err := os.ReadDir(filepath.Join(root, schemaFolder)); err == nil {
 		for _, entry := range entries {
 			if strings.HasSuffix(entry.Name(), ".prisma") {
-				if data, err := os.ReadFile(filepath.Join(root, schemaFolder, entry.Name())); err == nil {
-					texts = append(texts, string(data))
+				data, err := os.ReadFile(filepath.Join(root, schemaFolder, entry.Name()))
+				if err != nil {
+					break
 				}
+				texts = append(texts, string(data))
 			}
 		}
 	}
 	return strings.Join(texts, "\n")
+}
+
+// projectSchemas keeps the models of each project root for one run, so many findings read the schema once.
+type projectSchemas struct {
+	models rule.Memo[string, map[string][]modelField]
+}
+
+func (schemas *projectSchemas) modelsFor(absFileName string) map[string][]modelField {
+	root := schema.FindProjectRoot(osvfs.FS(), filepath.Dir(absFileName))
+	return schemas.models.Get(root, func() map[string][]modelField { return parsePrismaModels(schemaTextOf(root)) })
 }
 
 func parsePrismaModels(text string) map[string][]modelField {
@@ -548,7 +555,7 @@ func batchRowsBinding(be *batchElement) *batchRows {
 	if decl == nil || !ast.IsVariableDeclaration(decl) || decl.Initializer() != awaited {
 		return nil
 	}
-	if decl.Type() != nil || !ast.IsArrayBindingPattern(decl.Name()) {
+	if tsx.DeclaredType(decl) != nil || !ast.IsArrayBindingPattern(decl.Name()) {
 		return nil
 	}
 	list := tsx.Parent(decl)
@@ -569,7 +576,8 @@ func batchRowsBinding(be *batchElement) *batchRows {
 		return nil
 	}
 	elem := elems[idx]
-	if ast.IsOmittedExpression(elem) || !ast.IsIdentifier(elem.Name()) {
+	// A hole of an array pattern is a binding element without a name.
+	if elem.Name() == nil || !ast.IsIdentifier(elem.Name()) {
 		return nil
 	}
 	belem := elem.AsBindingElement()
@@ -635,7 +643,7 @@ func countLines(source *ast.SourceFile, client string, relations []relationCount
 	return lines
 }
 
-func relationCountFix(input sitefix.Input) *sitefix.Result {
+func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Result {
 	node := input.Node
 	if node == nil || input.File == nil || input.File.Source == nil {
 		return nil
@@ -708,7 +716,7 @@ func relationCountFix(input sitefix.Input) *sitefix.Result {
 	if projectionKey == "include" && len(projection.AsObjectLiteralExpression().Properties.Nodes) == 1 {
 		propertyToRemove = projectionProp
 	}
-	models := parsePrismaModels(schemaTextFor(input.File.Absolute))
+	models := schemas.modelsFor(input.File.Absolute)
 	countedProps := countedValue.AsObjectLiteralExpression().Properties.Nodes
 	if len(countedProps) == 0 {
 		return nil

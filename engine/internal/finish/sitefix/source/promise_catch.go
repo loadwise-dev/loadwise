@@ -40,7 +40,7 @@ func isListenerCallback(owner *ast.Node) bool {
 		return false
 	}
 	callback := owner
-	for parent := tsx.Parent(callback); parent != nil && ast.IsOuterExpression(parent, ast.OEKAll) && parent.Expression() == callback; parent = tsx.Parent(callback) {
+	for parent := tsx.Parent(callback); parent != nil && ast.IsOuterExpression(parent, ast.OEKAll) && tsx.Unreparse(parent.Expression()) == callback; parent = tsx.Parent(callback) {
 		callback = parent
 	}
 	call := tsx.Parent(callback)
@@ -137,7 +137,7 @@ func switchAlwaysThrows(statement *ast.Node, tailThrows bool) bool {
 		return false
 	}
 	for i := len(clauses) - 1; i >= 0; i-- {
-		if !statementsAlwaysThrow(clauses[i].AsCaseOrDefaultClause().Statements.Nodes, tailThrows) {
+		if !statementsAlwaysThrow(tsx.Statements(clauses[i]), tailThrows) {
 			return false
 		}
 		tailThrows = true
@@ -152,7 +152,7 @@ func statementsAlwaysThrow(steps []*ast.Node, tailThrows bool) bool {
 		case ast.IsThrowStatement(step):
 			tailThrows = true
 		case ast.IsBlock(step):
-			tailThrows = statementsAlwaysThrow(step.AsBlock().Statements.Nodes, tailThrows)
+			tailThrows = statementsAlwaysThrow(tsx.Statements(step), tailThrows)
 		case ast.IsIfStatement(step):
 			ifs := step.AsIfStatement()
 			elseThrows := tailThrows
@@ -182,7 +182,7 @@ func mayRecoverLocally(statement *ast.Node) bool {
 		if child != ts.TryBlock || ts.CatchClause == nil {
 			continue
 		}
-		if !statementsAlwaysThrow(ts.CatchClause.AsCatchClause().Block.AsBlock().Statements.Nodes, false) {
+		if !statementsAlwaysThrow(tsx.Statements(ts.CatchClause.AsCatchClause().Block), false) {
 			return true
 		}
 	}
@@ -191,7 +191,7 @@ func mayRecoverLocally(statement *ast.Node) bool {
 
 func outermostExpr(node *ast.Node) *ast.Node {
 	current := node
-	for parent := tsx.Parent(current); parent != nil && ast.IsOuterExpression(parent, ast.OEKAll) && parent.Expression() == current; parent = tsx.Parent(current) {
+	for parent := tsx.Parent(current); parent != nil && ast.IsOuterExpression(parent, ast.OEKAll) && tsx.Unreparse(parent.Expression()) == current; parent = tsx.Parent(current) {
 		current = parent
 	}
 	return current
@@ -235,7 +235,7 @@ func returnAwaitFix(input sitefix.Input) *sitefix.Result {
 	if statement == nil || !ast.IsReturnStatement(statement) || statement.Expression() == nil {
 		return nil
 	}
-	value := statement.Expression()
+	value := tsx.Unreparse(statement.Expression())
 	if !ast.IsCallExpression(value) && !ast.IsIdentifier(value) {
 		return nil
 	}
@@ -265,7 +265,7 @@ func returnAwaitFix(input sitefix.Input) *sitefix.Result {
 			closesIterator = true
 		}
 		if ast.IsBlock(parent) {
-			for _, sibling := range parent.AsBlock().Statements.Nodes {
+			for _, sibling := range tsx.Statements(parent) {
 				if ast.IsVariableStatement(sibling) && (sibling.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsUsing) != 0 {
 					return nil
 				}
@@ -407,7 +407,7 @@ func awaitFloatingCall(input sitefix.Input) *sitefix.Result {
 	}
 	iter, hasIter := enclosingIteration(statement)
 	inLoop := hasIter && iter.callback == nil
-	looksLikeBackground := backgroundWorkNameRe.Test(calleeNameOf(call))
+	looksLikeBackground := backgroundWorkNameRe.Test(calleeNameOf(call, skipOuter))
 	requiresReview := inLoop || looksLikeBackground || jsv.Truthy(input.Finding.Get("contextualReason"))
 	note := "The caller now waits for this call and receives its rejection instead of carrying on before it finishes."
 	if inLoop {

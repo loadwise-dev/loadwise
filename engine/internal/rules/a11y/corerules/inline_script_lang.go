@@ -1,6 +1,7 @@
 package corerules
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -383,34 +384,107 @@ func singleStatement(statement *ast.Node) *ast.Node {
 	return found
 }
 
+// markAssigned drops the proof of every identifier the node writes, nested functions included. It covers
+// code that is not modelled exactly, where any of those writes may have run.
+func markAssigned(root *ast.Node, known map[string]bool) {
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		switch {
+		case ast.IsBinaryExpression(node):
+			bin := node.AsBinaryExpression()
+			if bin.OperatorToken.Kind >= ast.KindFirstAssignment && bin.OperatorToken.Kind <= ast.KindLastAssignment {
+				markTargets(bin.Left, known)
+			}
+		case ast.IsPrefixUnaryExpression(node):
+			unary := node.AsPrefixUnaryExpression()
+			if unary.Operator == ast.KindPlusPlusToken || unary.Operator == ast.KindMinusMinusToken {
+				markTargets(unary.Operand, known)
+			}
+		case node.Kind == ast.KindPostfixUnaryExpression:
+			markTargets(node.AsPostfixUnaryExpression().Operand, known)
+		case node.Kind == ast.KindForInStatement || node.Kind == ast.KindForOfStatement:
+			markTargets(node.AsForInOrOfStatement().Initializer, known)
+		case ast.IsVariableDeclaration(node) || ast.IsBindingElement(node):
+			if name := node.Name(); name != nil && ast.IsIdentifier(name) {
+				known[name.Text()] = false
+			}
+		}
+		node.ForEachChild(visit)
+		return false
+	}
+	visit(root)
+}
+
+// markTargets handles an assignment target: a name or a destructuring pattern.
+func markTargets(target *ast.Node, known map[string]bool) {
+	target = tsx.SkipParentheses(target)
+	switch {
+	case ast.IsIdentifier(target):
+		known[target.Text()] = false
+	case ast.IsBinaryExpression(target):
+		markTargets(target.AsBinaryExpression().Left, known)
+	case target.Kind == ast.KindSpreadElement || target.Kind == ast.KindSpreadAssignment:
+		markTargets(target.Expression(), known)
+	case target.Kind == ast.KindShorthandPropertyAssignment:
+		markTargets(target.Name(), known)
+	case target.Kind == ast.KindPropertyAssignment:
+		markTargets(target.Initializer(), known)
+	case target.Kind == ast.KindArrayLiteralExpression:
+		for _, element := range target.AsArrayLiteralExpression().Elements.Nodes {
+			markTargets(element, known)
+		}
+	case target.Kind == ast.KindObjectLiteralExpression:
+		for _, property := range target.AsObjectLiteralExpression().Properties.Nodes {
+			markTargets(property, known)
+		}
+	}
+}
+
+// singleAssignment matches a branch that is exactly `name = value`.
+func singleAssignment(statement *ast.Node) (name string, value *ast.Node, ok bool) {
+	body := singleStatement(statement)
+	if body == nil || !ast.IsExpressionStatement(body) {
+		return "", nil, false
+	}
+	expr := tsx.SkipParentheses(body.Expression())
+	if !ast.IsBinaryExpression(expr) || expr.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
+		return "", nil, false
+	}
+	left := tsx.SkipParentheses(expr.AsBinaryExpression().Left)
+	if !ast.IsIdentifier(left) || left.Text() == "document" {
+		return "", nil, false
+	}
+	return left.Text(), expr.AsBinaryExpression().Right, true
+}
+
 func handleIfFallback(ifStmt *ast.IfStatement, known map[string]bool) bool {
 	if ifStmt.ElseStatement != nil {
+		markAssigned(ifStmt.AsNode(), known)
 		return !statementMayExit(ifStmt.AsNode())
 	}
 	if isRedirectAndReturnBranch(ifStmt.ThenStatement) {
+		markAssigned(ifStmt.Expression, known)
 		return true
 	}
 	if statementMayExit(ifStmt.ThenStatement) {
 		return false
 	}
+	name, value, ok := singleAssignment(ifStmt.ThenStatement)
+	if !ok {
+		markAssigned(ifStmt.AsNode(), known)
+		return true
+	}
 	cond := tsx.SkipParentheses(ifStmt.Expression)
-	body := singleStatement(ifStmt.ThenStatement)
-	if body != nil && ast.IsExpressionStatement(body) {
-		expr := tsx.SkipParentheses(body.Expression())
-		if ast.IsBinaryExpression(expr) && expr.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
-			left := tsx.SkipParentheses(expr.AsBinaryExpression().Left)
-			if ast.IsIdentifier(left) && left.Text() != "document" {
-				isFalsyGuard := ast.IsPrefixUnaryExpression(cond) &&
-					cond.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken &&
-					ast.IsIdentifier(tsx.SkipParentheses(cond.AsPrefixUnaryExpression().Operand)) &&
-					tsx.SkipParentheses(cond.AsPrefixUnaryExpression().Operand).Text() == left.Text()
-				if isFalsyGuard && provenLanguage(expr.AsBinaryExpression().Right, known) {
-					known[left.Text()] = true
-				} else if !provenLanguage(expr.AsBinaryExpression().Right, known) {
-					known[left.Text()] = false
-				}
-			}
-		}
+	markAssigned(cond, known)
+	markAssigned(value, known)
+	isFalsyGuard := ast.IsPrefixUnaryExpression(cond) &&
+		cond.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken &&
+		ast.IsIdentifier(tsx.SkipParentheses(cond.AsPrefixUnaryExpression().Operand)) &&
+		tsx.SkipParentheses(cond.AsPrefixUnaryExpression().Operand).Text() == name
+	if !provenLanguage(value, known) {
+		known[name] = false
+	} else if isFalsyGuard {
+		known[name] = true
 	}
 	return true
 }
@@ -445,13 +519,29 @@ func invokedFunction(statement *ast.Node) *ast.Node {
 	return callee
 }
 
+// withoutShadowed is what an invoked function inherits: a parameter hides the outer variable of its name.
+func withoutShadowed(known map[string]bool, parameters []*ast.Node) map[string]bool {
+	inherited := map[string]bool{}
+	for name, proven := range known {
+		shadowed := slices.ContainsFunc(parameters, func(parameter *ast.Node) bool {
+			return parameter != nil && bindingDeclares(parameter.Name(), name)
+		})
+		inherited[name] = proven && !shadowed
+	}
+	return inherited
+}
+
 func statementsSetLanguage(statements []*ast.Node, inherited map[string]bool) bool {
 	known := map[string]bool{}
 	for name, proven := range inherited {
 		known[name] = proven
 	}
 	for _, statement := range statements {
-		if statement.Kind == ast.KindEmptyStatement || statement.Kind == ast.KindFunctionDeclaration {
+		if statement.Kind == ast.KindEmptyStatement {
+			continue
+		}
+		if statement.Kind == ast.KindFunctionDeclaration {
+			markAssigned(statement, known)
 			continue
 		}
 		if statement.Kind == ast.KindReturnStatement || statement.Kind == ast.KindThrowStatement {
@@ -464,19 +554,16 @@ func statementsSetLanguage(statements []*ast.Node, inherited map[string]bool) bo
 			}
 			for _, decl := range declList.AsVariableDeclarationList().Declarations.Nodes {
 				if !ast.IsIdentifier(decl.Name()) {
+					markAssigned(decl, known)
 					continue
 				}
 				name := decl.Name().Text()
 				if name == "document" {
 					return false
 				}
-				known[name] = decl.Initializer() != nil && provenLanguage(decl.Initializer(), known)
-			}
-			continue
-		}
-		if statement.Kind == ast.KindTryStatement {
-			if statementMayExit(statement) {
-				return false
+				proven := decl.Initializer() != nil && provenLanguage(decl.Initializer(), known)
+				markAssigned(decl, known)
+				known[name] = proven
 			}
 			continue
 		}
@@ -497,20 +584,24 @@ func statementsSetLanguage(statements []*ast.Node, inherited map[string]bool) bo
 					return provenLanguage(expr.AsBinaryExpression().Right, known)
 				}
 				if ast.IsIdentifier(left) && left.Text() != "document" {
-					known[left.Text()] = provenLanguage(expr.AsBinaryExpression().Right, known)
+					proven := provenLanguage(expr.AsBinaryExpression().Right, known)
+					markAssigned(statement, known)
+					known[left.Text()] = proven
 					continue
 				}
 			}
 			if invoked := invokedFunction(statement); invoked != nil {
-				if statementsSetLanguage(tsx.Statements(invoked.Body()), known) {
+				if statementsSetLanguage(tsx.Statements(invoked.Body()), withoutShadowed(known, tsx.Parameters(invoked))) {
 					return true
 				}
 			}
+			markAssigned(statement, known)
 			continue
 		}
 		if statementMayExit(statement) {
 			return false
 		}
+		markAssigned(statement, known)
 	}
 	return false
 }

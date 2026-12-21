@@ -1,7 +1,6 @@
 package writes
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -140,7 +140,7 @@ func insertedIdQuery(call *ast.Node) *insertedIdSite {
 	if block == nil || !ast.IsBlock(block) {
 		return nil
 	}
-	siblings := block.Statements()
+	siblings := tsx.Statements(block)
 	index := slices.Index(siblings, statement)
 	if index <= 0 {
 		return nil
@@ -228,18 +228,27 @@ func databaseDirectory(absFileName string) string {
 	}
 }
 
-func compilerOptionsNeedExtensions(text string) bool {
-	var parsed struct {
-		CompilerOptions struct {
-			Module           string `json:"module"`
-			ModuleResolution string `json:"moduleResolution"`
-		} `json:"compilerOptions"`
-	}
-	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+// compilerOptionsNeedExtensions reads the file as TypeScript does: with comments, trailing commas and exact names.
+func compilerOptionsNeedExtensions(configFile string, text string) bool {
+	type object interface{ Get(string) (any, bool) }
+	fileName := tspath.NormalizePath(configFile)
+	parsed, _ := tsoptions.ParseConfigFileTextToJson(fileName, tspath.Path(fileName), text)
+	config, ok := parsed.(object)
+	if !ok {
 		return false
 	}
-	return (parsed.CompilerOptions.Module != "" && nodeResolutionRe.Test(parsed.CompilerOptions.Module)) ||
-		(parsed.CompilerOptions.ModuleResolution != "" && nodeResolutionRe.Test(parsed.CompilerOptions.ModuleResolution))
+	value, _ := config.Get("compilerOptions")
+	options, ok := value.(object)
+	if !ok {
+		return false
+	}
+	for _, name := range []string{"module", "moduleResolution"} {
+		value, _ := options.Get(name)
+		if setting, ok := value.(string); ok && nodeResolutionRe.Test(setting) {
+			return true
+		}
+	}
+	return false
 }
 
 func resolvesLikeNode(absFileName string, load sitefix.Loader) bool {
@@ -250,7 +259,7 @@ func resolvesLikeNode(absFileName string, load sitefix.Loader) bool {
 	for {
 		configFile := filepath.Join(dir, "tsconfig.json")
 		if config := load.Load(configFile); config != nil {
-			return compilerOptionsNeedExtensions(config.Text)
+			return compilerOptionsNeedExtensions(configFile, config.Text)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
 			return false
@@ -267,7 +276,7 @@ func writesImportExtensions(source *ast.SourceFile, absFileName string, load sit
 	if mtsCtsExtensionRe.Test(absFileName) {
 		return true
 	}
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		var spec *ast.Node
 		if ast.IsImportDeclaration(stmt) {
 			spec = stmt.AsImportDeclaration().ModuleSpecifier
@@ -304,7 +313,7 @@ func importEdit(source *ast.SourceFile, text string, specifier string) sitefix.E
 		newline = "\r\n"
 	}
 	var lastImport *ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) {
 			lastImport = stmt
 		}
@@ -333,10 +342,9 @@ func findSharedHelper(source *ast.SourceFile, text string, absFileName string, r
 	}
 	reported := helperFile
 	if !filepath.IsAbs(reportedFile) {
-		if cwd, err := os.Getwd(); err == nil {
-			if rel, err := filepath.Rel(cwd, helperFile); err == nil {
-				reported = rel
-			}
+		// Relative to the folder the run was asked about, which need not be the folder of this process.
+		if rel, err := filepath.Rel(filepath.Dir(absFileName), helperFile); err == nil {
+			reported = filepath.Join(filepath.Dir(reportedFile), rel)
 		}
 	}
 	var create *sitefix.Target
@@ -413,7 +421,7 @@ func fallbackAccess(source *ast.SourceFile, site *insertedIdSite, block *ast.Nod
 	if site.next == nil {
 		return nil
 	}
-	siblings := block.Statements()
+	siblings := tsx.Statements(block)
 	nextIndex := slices.Index(siblings, site.next)
 	if nextIndex < 0 || nextIndex+1 >= len(siblings) {
 		return nil
@@ -450,7 +458,7 @@ func separateRowRead(source *ast.SourceFile, site *insertedIdSite, extracted *as
 		return nil
 	}
 	result := firstElement(row, false)
-	if result == nil || extracted.Type() != nil || !ast.IsIdentifier(extracted.Name()) {
+	if result == nil || tsx.DeclaredType(extracted) != nil || !ast.IsIdentifier(extracted.Name()) {
 		return nil
 	}
 	access := fallbackAccess(source, site, block, extracted.Name())

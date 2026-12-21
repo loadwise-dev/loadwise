@@ -33,6 +33,7 @@ type parseEntry struct {
 // source file at most once, so the programs share the bound tree as well. Rules must treat trees as read-only.
 type sharedParses struct {
 	entries  sync.Map // parseKey -> *parseEntry
+	held     sync.Map // token -> heldPolyglot; see Session.HoldPolyglot
 	requests atomic.Int64
 	parsed   atomic.Int64
 }

@@ -204,7 +204,7 @@ func loadOf(source *ast.SourceFile, statement *ast.Node, name, repositoryText st
 		return nil
 	}
 	decl := declList.Declarations.Nodes[0]
-	if decl.Type() != nil || !ast.IsIdentifier(decl.Name()) || decl.Name().Text() != name || decl.Initializer() == nil {
+	if tsx.DeclaredType(decl) != nil || !ast.IsIdentifier(decl.Name()) || decl.Name().Text() != name || decl.Initializer() == nil {
 		return nil
 	}
 	awaited := ast.SkipOuterExpressions(decl.Initializer(), ast.OEKAll)
@@ -383,7 +383,7 @@ func freeResultName(shape *loadThenSaveShape) string {
 }
 
 func declaredEntity(source *ast.SourceFile, declaration *ast.Node) string {
-	typ := declaration.Type()
+	typ := tsx.DeclaredType(declaration)
 	if typ != nil && ast.IsTypeReferenceNode(typ) && fixkit.TextOf(source, typ.AsTypeReferenceNode().TypeName) == "Repository" {
 		if typeArgs := typ.AsTypeReferenceNode().TypeArguments; typeArgs != nil && len(typeArgs.Nodes) > 0 {
 			arg := typeArgs.Nodes[0]
@@ -404,7 +404,7 @@ func declaredEntity(source *ast.SourceFile, declaration *ast.Node) string {
 			}
 		}
 	}
-	init := declaration.Initializer()
+	init := tsx.Unreparse(declaration.Initializer())
 	if init != nil && ast.IsAwaitExpression(init) {
 		init = init.AsAwaitExpression().Expression
 	}
@@ -486,74 +486,19 @@ func decoratorCalled(member *ast.Node, name string) bool {
 	return false
 }
 
-// softDeleteColumn checks only classes declared in the same source file (cross-file entity
-// resolution via tsconfig requires TS's module resolver). Returns (col, true) when known,
-// ("", false) when unknown or unresolved.
-func localSoftDeleteColumn(sourceFile *ast.SourceFile, className string) (string, bool) {
-	var klass *ast.Node
-	for _, stmt := range tsx.Statements(sourceFile.AsNode()) {
-		if ast.IsClassDeclaration(stmt) && stmt.Name() != nil && stmt.Name().Text() == className {
-			klass = stmt
-			break
-		}
-	}
-	if klass == nil {
-		return "", false
-	}
-	visited := jskit.NewSet[string]()
-	current := klass
-	for hops := 6; current != nil && hops > 0; hops-- {
-		if current.Name() != nil {
-			if visited.Has(current.Name().Text()) {
-				return "", false
-			}
-			visited.Add(current.Name().Text())
-		}
-		for _, member := range current.Members() {
-			if ast.IsPropertyDeclaration(member) && ast.IsIdentifier(member.Name()) && decoratorCalled(member, "DeleteDateColumn") {
-				return member.Name().Text(), true
-			}
-		}
-		var baseName string
-		hasExtends := false
-		for _, clause := range current.AsClassDeclaration().HeritageClauses.Nodes {
-			if clause.AsHeritageClause().Token == ast.KindExtendsKeyword {
-				hasExtends = true
-				types := clause.AsHeritageClause().Types.Nodes
-				if len(types) == 0 || !ast.IsIdentifier(types[0].Expression()) {
-					return "", false
-				}
-				baseName = types[0].Expression().Text()
-				break
-			}
-		}
-		if !hasExtends {
-			return "", true
-		}
-		var next *ast.Node
-		for _, stmt := range tsx.Statements(sourceFile.AsNode()) {
-			if ast.IsClassDeclaration(stmt) && stmt.Name() != nil && stmt.Name().Text() == baseName {
-				next = stmt
-				break
-			}
-		}
-		current = next
-	}
-	return "", false
-}
-
 type liveRowsWhere struct {
 	text   string
 	edits  []sitefix.Edit
 	column string
 }
 
-func computeLiveRowsWhere(shape *loadThenSaveShape, where *ast.Node, sourceFile *ast.SourceFile) *liveRowsWhere {
+func computeLiveRowsWhere(shape *loadThenSaveShape, where *ast.Node, input sitefix.Input) *liveRowsWhere {
+	sourceFile := input.File.Source
 	entity := repositoryEntity(shape.repositoryText, sourceFile)
 	if entity == "" {
 		return nil
 	}
-	column, known := localSoftDeleteColumn(sourceFile, entity)
+	column, known := newEntityClasses(input.Load).softDeleteColumn(input.File, entity)
 	if !known {
 		return nil
 	}
@@ -572,7 +517,7 @@ func computeLiveRowsWhere(shape *loadThenSaveShape, where *ast.Node, sourceFile 
 	}
 	inner := whereText
 	if len(inner) >= 2 {
-		inner = strings.TrimSpace(inner[1 : len(inner)-1])
+		inner = jskit.Trim(inner[1 : len(inner)-1])
 	}
 	comma := ","
 	if where.AsObjectLiteralExpression().Properties.HasTrailingComma() {
@@ -655,7 +600,7 @@ func loadThenSaveFix(input sitefix.Input) *sitefix.Result {
 	}
 	var updateWhere *liveRowsWhere
 	if rewriteFrom == shape.statement {
-		updateWhere = computeLiveRowsWhere(shape, shape.where, sourceFile)
+		updateWhere = computeLiveRowsWhere(shape, shape.where, input)
 	} else {
 		updateWhere = &liveRowsWhere{text: whereText}
 	}

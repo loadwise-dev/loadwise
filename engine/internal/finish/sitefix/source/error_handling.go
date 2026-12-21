@@ -42,7 +42,7 @@ func wrapBodyEdit(file *sitefix.File, fn *ast.Node, catchStatement string, tryLo
 	if body == nil || !ast.IsBlock(body) {
 		return nil
 	}
-	stmts := body.AsBlock().Statements.Nodes
+	stmts := tsx.Statements(body)
 	if len(stmts) == 0 {
 		return nil
 	}
@@ -222,7 +222,8 @@ func hasModuleLogger(source *ast.SourceFile, fn *ast.Node, bindings logBindingsI
 		if init := binding.Initializer(); init != nil {
 			return ast.IsIdentifier(init) && init.Text() == "console"
 		}
-		return binding.Type() != nil && binding.Type().Kind == ast.KindAnyKeyword
+		declared := tsx.DeclaredType(binding)
+		return declared != nil && declared.Kind == ast.KindAnyKeyword
 	}
 	hasSafeErrorCall := false
 	for _, call := range bindings.errorCalls {
@@ -290,7 +291,7 @@ func callbackTryCatch(input sitefix.Input) *sitefix.Result {
 	if fn == nil || !ast.IsBlock(fn.Body()) || fixkit.Ancestor(fn, ast.IsWithStatement) != nil {
 		return nil
 	}
-	stmts := fn.Body().AsBlock().Statements.Nodes
+	stmts := tsx.Statements(fn.Body())
 	if len(stmts) == 0 || !containsOwnAwait(stmts[len(stmts)-1]) {
 		return nil
 	}

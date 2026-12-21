@@ -70,6 +70,50 @@ test('inline language notes stay off for unproven, conditional, late, shadowed, 
     ['index.html', '<html><body>Hello<script>document.documentElement.lang = "en";</script></body></html>'],
     ['index.html', '<html></html><html><script>document.documentElement.lang = "en";</script></html>'],
     [
+      'index.html',
+      page("<script>let x = 'en'; if (ready) x = 'de'; else x = stored; document.documentElement.lang = x;</script>"),
+    ],
+    [
+      'index.html',
+      page(
+        "<script>let x = 'en'; if (ready) { ready = false; x = stored; } document.documentElement.lang = x;</script>",
+      ),
+    ],
+    [
+      'index.html',
+      page("<script>let x = 'en'; if (x = stored) ready = true; document.documentElement.lang = x;</script>"),
+    ],
+    [
+      'index.html',
+      page("<script>let x = 'en'; try { x = stored; } catch (error) {} document.documentElement.lang = x;</script>"),
+    ],
+    [
+      'index.html',
+      page("<script>let x = 'en'; for (const item of list) x = item; document.documentElement.lang = x;</script>"),
+    ],
+    ['index.html', page("<script>let x = 'en'; for (x of list) {} document.documentElement.lang = x;</script>")],
+    [
+      'index.html',
+      page("<script>let x = 'en'; switch (mode) { case 1: x = stored; } document.documentElement.lang = x;</script>"),
+    ],
+    ['index.html', page("<script>let x = 'en'; x += suffix; document.documentElement.lang = x;</script>")],
+    ['index.html', page("<script>let x = 'en'; x++; document.documentElement.lang = x;</script>")],
+    ['index.html', page("<script>let x = 'en'; [x] = list; document.documentElement.lang = x;</script>")],
+    ['index.html', page("<script>let x = 'en'; ({ x } = options); document.documentElement.lang = x;</script>")],
+    ['index.html', page("<script>var x = 'en'; var { x } = options; document.documentElement.lang = x;</script>")],
+    [
+      'index.html',
+      page("<script>let x = 'en'; function load() { x = stored; } load(); document.documentElement.lang = x;</script>"),
+    ],
+    [
+      'index.html',
+      page("<script>let x = 'en'; (() => { x = stored; })(); document.documentElement.lang = x;</script>"),
+    ],
+    [
+      'index.html',
+      page("<script>const x = 'en'; (function (x) { document.documentElement.lang = x; })(stored);</script>"),
+    ],
+    [
       'App.vue',
       '<template><html><head><script>document.documentElement.lang = "en";</script></head></html></template>',
     ],

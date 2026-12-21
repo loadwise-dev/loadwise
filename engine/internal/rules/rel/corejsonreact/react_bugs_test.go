@@ -280,3 +280,67 @@ export default withIntl({ env: { apiUrl } });`
 		})
 	}
 }
+
+func reactRuleIDs(t *testing.T, source string) []string {
+	t.Helper()
+	context := reactTestContext(t, "/component.tsx", source)
+	var ids []string
+	for _, finding := range checkReactBugs(context, "component.tsx", "") {
+		ids = append(ids, finding.RuleID())
+	}
+	return ids
+}
+
+func TestReactDestructuredHooks(t *testing.T) {
+	const component = `
+export function View() {
+  const [item, setItem] = useState({ count: 0 });
+  useEffect(() => { setItem({ count: 1 }); });
+  function add() { item.count++; setItem(item); }
+  return null;
+}`
+	both := []string{"react-effect-sets-state-every-render", "react-state-mutated-in-place"}
+	for _, test := range []struct {
+		name, hooks string
+		want        []string
+	}{
+		{"namespace", "import * as React from 'react';\nconst { useEffect, useState } = React;", both},
+		{"default", "import React from 'react';\nconst { useEffect, useState } = React;", both},
+		{"renamed", "import * as React from 'react';\nconst { useEffect: useEffect, 'useState': useState } = React;", both},
+		{"let", "import * as React from 'react';\nlet { useEffect, useState } = React;", nil},
+		{"non-React module", "import * as Hooks from './hooks';\nconst { useEffect, useState } = Hooks;", nil},
+		{"local functions", "function useEffect(run: () => void) {}\nfunction useState(value: any): any { return [value, run]; }", nil},
+		{"shadowed namespace", "import * as React from 'react';\ndeclare const fake: any;\nnamespace Inner { const React = fake; }\nconst { useEffect, useState } = fake;", nil},
+	} {
+		got := reactRuleIDs(t, test.hooks+component)
+		slices.Sort(got)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+	shadowed := "import * as React from 'react';\nconst { useEffect, useState } = React;\ndeclare const fake: any;\n" +
+		"function Outer() { const React = fake; const { useEffect, useState } = React;" + component + "}"
+	if got := reactRuleIDs(t, shadowed); got != nil {
+		t.Errorf("shadowed hooks: got %v", got)
+	}
+}
+
+func TestReactUpdaterReturningAssertedValue(t *testing.T) {
+	const imports = "import { useEffect, useState } from 'react';\n"
+	for _, test := range []struct {
+		updater string
+		reports bool
+	}{
+		{"previous => [...previous, 1] as number[]", true},
+		{"previous => [...previous, 1] satisfies number[]", true},
+		{"previous => { return [...previous, 1]!; }", true},
+		{"previous => previous as number[]", false},
+		{"previous => { return previous!; }", false},
+	} {
+		source := imports + "export function View() { const [, setItems] = useState<number[]>([]); useEffect(() => { setItems(" +
+			test.updater + "); }); return null; }"
+		if got := len(reactRuleIDs(t, source)) == 1; got != test.reports {
+			t.Errorf("%s: reported %v, want %v", test.updater, got, test.reports)
+		}
+	}
+}

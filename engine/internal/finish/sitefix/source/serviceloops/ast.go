@@ -36,7 +36,7 @@ func references(node *ast.Node, names *jskit.Set[string]) bool {
 }
 
 func isPropertyName(identifier *ast.Node) bool {
-	parent := identifier.Parent
+	parent := tsx.Parent(identifier)
 	if parent == nil {
 		return false
 	}
@@ -76,7 +76,7 @@ func loopNames(binding *ast.Node, body *ast.Node) *jskit.Set[string] {
 }
 
 func simpleParameterNames(declaration *ast.Node) []string {
-	params := declaration.Parameters()
+	params := tsx.Parameters(declaration)
 	names := make([]string, 0, len(params))
 	for _, parameter := range params {
 		param := parameter.AsParameterDeclaration()
@@ -118,7 +118,7 @@ func hasModifier(declaration *ast.Node, kind ast.Kind) bool {
 	if modifiers == nil {
 		return false
 	}
-	for _, modifier := range modifiers.Nodes {
+	for _, modifier := range tsx.WithoutReparsed(modifiers.Nodes) {
 		if modifier.Kind == kind {
 			return true
 		}
@@ -129,10 +129,4 @@ func hasModifier(declaration *ast.Node, kind ast.Kind) bool {
 func lastSegment(qualifiedName string) string {
 	segments := strings.Split(qualifiedName, ".")
 	return segments[len(segments)-1]
-}
-
-func holdsNestedValue(data *ast.Node) bool {
-	return contains(data, func(node *ast.Node) bool {
-		return node != data && (ast.IsObjectLiteralExpression(node) || ast.IsFunctionLike(node) || ast.IsAwaitExpression(node))
-	})
 }

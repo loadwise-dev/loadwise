@@ -613,12 +613,12 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 		if relation := field(statement.node, "AlterTableStmt", "relation"); relation != nil {
 			location, _ := field(relation, "location").(float64)
 			relname, _ := stringOf(field(relation, "relname"))
-			cursor = byteToCharOffset(statement.text, int(location)) + jskit.Length(relname)
+			cursor = statementText.parserOffset(int(location)) + jskit.Length(relname)
 		}
 		// Sub-commands without a parser location (DROP COLUMN, SET NOT NULL, ...) are placed at their name.
 		commandOffset := func(location any, operation *migrationOperation) int {
 			if offset, ok := isLocation(location); ok {
-				cursor = byteToCharOffset(statement.text, offset)
+				cursor = statementText.parserOffset(offset)
 				return statement.start + cursor
 			}
 			name := nullValue

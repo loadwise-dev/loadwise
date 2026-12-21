@@ -117,6 +117,8 @@ func TestTerminalSafe(t *testing.T) {
 		"\x1b[31mred":         "\uFFFD[31mred",
 		"\u0085\u200f\u2067x": "\uFFFD\uFFFD\uFFFDx",
 		"é and 日本":            "é and 日本",
+		// A raw C1 byte in a POSIX file name is a control sequence to an 8-bit terminal; Node decodes it to U+FFFD.
+		"\x9b31mred": "\uFFFD31mred",
 	}
 	for input, want := range cases {
 		if got := TerminalSafe(input); got != want {
@@ -224,23 +226,47 @@ func TestCombinedReport(t *testing.T) {
 	}
 }
 
-func TestRelativePosix(t *testing.T) {
-	windows := pathFlavor{windows: true}
-	cases := [][3]string{
-		{`C:\Repo`, `C:\repo\src\a.ts`, "src/a.ts"},
-		{`C:\Repo\apps\web`, `C:\Repo\packages\x.ts`, "../../packages/x.ts"},
-		{`C:\Repo`, `D:\other\x.ts`, "D:/other/x.ts"},
-	}
-	for _, testCase := range cases {
-		if got := windows.relativePosix(testCase[0], testCase[1]); got != testCase[2] {
-			t.Errorf("relativePosix(%q, %q) = %q, want %q", testCase[0], testCase[1], got, testCase[2])
+// path.win32 keeps the server and share of a UNC path when the working directory is on another root.
+func TestMaintLocationOutsideTheWorkingDirectoryRoot(t *testing.T) {
+	report := jsv.NewObject(
+		jsv.Member{Key: "mode", Value: "source"},
+		jsv.Member{Key: "scannedFiles", Value: 1.0},
+		jsv.Member{Key: "contractFindingCount", Value: 0.0},
+		jsv.Member{Key: "findings", Value: []any{jsv.NewObject(
+			jsv.Member{Key: "file", Value: "src/a.ts"}, jsv.Member{Key: "line", Value: 1.0}, jsv.Member{Key: "column", Value: 2.0},
+			jsv.Member{Key: "ruleId", Value: "r"}, jsv.Member{Key: "id", Value: "abc"}, jsv.Member{Key: "message", Value: "m"},
+			jsv.Member{Key: "impactLevel", Value: "low"})}},
+	)
+	for root, want := range map[string]string{
+		`\\server\share\repo`: "//server/share/repo/src/a.ts:1:2 [r #abc] low: m\n",
+		`D:\repo`:             "D:/repo/src/a.ts:1:2 [r #abc] low: m\n",
+		`C:\WORK\app`:         "app/src/a.ts:1:2 [r #abc] low: m\n",
+	} {
+		got, _ := MaintOutput(report, MaintOptions{Format: "text", Root: root, Cwd: `C:\work`, Windows: true})
+		if !strings.HasPrefix(got, want) {
+			t.Errorf("root %s: %q, want prefix %q", root, got, want)
 		}
 	}
-	if got := windows.resolve(`C:\Repo`, "src/../lib/a.ts"); got != `C:\Repo\lib\a.ts` {
-		t.Errorf("resolve = %q", got)
+}
+
+func TestQuoteArgumentQuotesNonASCIILetters(t *testing.T) {
+	for argument, want := range map[string]string{"src": "src", "\u017Frc": "'\u017Frc'", "\u212A": "'\u212A'"} {
+		if got := QuoteArgument(argument, false); got != want {
+			t.Errorf("QuoteArgument(%q) = %q, want %q", argument, got, want)
+		}
 	}
-	posix := pathFlavor{}
-	if got := posix.relativePosix("/repo", posix.resolve("/repo", "./src/a.ts")); got != "src/a.ts" {
-		t.Errorf("posix relativePosix = %q", got)
+}
+
+func TestWithoutBulkFix(t *testing.T) {
+	bulk := "Fix all: npx loadwise perf -p . --fix --only 0123456789ab,0123456789ab-2\n"
+	for input, want := range map[string]string{
+		"a\nb\n":                      "a\nb\n",
+		bulk:                          "",
+		"a\n" + bulk + "b\n" + bulk:   "a\nb\n",
+		"quoted " + bulk + bulk + "c": "quoted " + bulk + "c",
+	} {
+		if got := withoutBulkFix(input); got != want {
+			t.Errorf("withoutBulkFix(%q) = %q, want %q", input, got, want)
+		}
 	}
 }

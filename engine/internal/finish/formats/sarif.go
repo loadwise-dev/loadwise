@@ -332,7 +332,7 @@ func (r *renderer) runFor(entry Entry, repository *repositoryPath, fixes []*veri
 		}
 	}
 	// Findings can be relative to the caller's cwd even when this scan only covers a package.
-	scanRoot := r.path.resolve(entry.repositoryDirectory())
+	scanRoot := r.resolve(entry.repositoryDirectory())
 	scope := repository.of(scanRoot)
 	lookup := r.findingFileFor(repository, scanRoot)
 	category := "loadwise/" + entry.Pillar + "/"

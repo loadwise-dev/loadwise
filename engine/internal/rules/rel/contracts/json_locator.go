@@ -3,8 +3,8 @@ package contracts
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -46,6 +46,7 @@ func (n *jsonNode) child(segment string) *jsonNode {
 func newJSONLocator(text string) func(segments []string) position {
 	scanner := jsonScanner{text: text}
 	root := scanner.value()
+	lines := newLineIndex(text)
 	return func(segments []string) position {
 		node := root
 		for _, segment := range segments {
@@ -59,17 +60,33 @@ func newJSONLocator(text string) func(segments []string) position {
 		if node != nil {
 			offset = node.start
 		}
-		return positionAt(text, offset)
+		return lines.position(offset)
 	}
 }
 
-func positionAt(text string, offset int) position {
-	lineStart := strings.LastIndexByte(text[:offset], '\n') + 1
-	column := 0
-	for _, character := range text[lineStart:offset] {
-		column += utf16.RuneLen(character)
+// lineIndex finds a position by the line starts, so locating every finding does not count the lines of the whole
+// document again.
+type lineIndex struct {
+	text   string
+	starts []int
+}
+
+func newLineIndex(text string) lineIndex {
+	starts := []int{0}
+	for offset := range len(text) {
+		if text[offset] == '\n' {
+			starts = append(starts, offset+1)
+		}
 	}
-	return position{line: strings.Count(text[:offset], "\n") + 1, column: column + 1}
+	return lineIndex{text: text, starts: starts}
+}
+
+func (l lineIndex) position(offset int) position {
+	line, found := slices.BinarySearch(l.starts, offset)
+	if !found {
+		line--
+	}
+	return position{line: line + 1, column: utf16Length(l.text[l.starts[line]:offset]) + 1}
 }
 
 type jsonScanner struct {

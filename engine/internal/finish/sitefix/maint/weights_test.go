@@ -17,17 +17,17 @@ type strictPosixFS struct {
 	statCalls []string
 }
 
-func (f *strictPosixFS) UseCaseSensitiveFileNames() bool          { return false }
-func (f *strictPosixFS) FileExists(string) bool                   { return false }
-func (f *strictPosixFS) ReadFile(string) (string, bool)           { return "", false }
-func (f *strictPosixFS) WriteFile(string, string) error           { return vfs.ErrPermission }
-func (f *strictPosixFS) AppendFile(string, string) error          { return vfs.ErrPermission }
-func (f *strictPosixFS) Remove(string) error                      { return vfs.ErrPermission }
+func (f *strictPosixFS) UseCaseSensitiveFileNames() bool            { return false }
+func (f *strictPosixFS) FileExists(string) bool                     { return false }
+func (f *strictPosixFS) ReadFile(string) (string, bool)             { return "", false }
+func (f *strictPosixFS) WriteFile(string, string) error             { return vfs.ErrPermission }
+func (f *strictPosixFS) AppendFile(string, string) error            { return vfs.ErrPermission }
+func (f *strictPosixFS) Remove(string) error                        { return vfs.ErrPermission }
 func (f *strictPosixFS) Chtimes(string, time.Time, time.Time) error { return vfs.ErrPermission }
-func (f *strictPosixFS) DirectoryExists(string) bool              { return false }
-func (f *strictPosixFS) GetAccessibleEntries(string) vfs.Entries  { return vfs.Entries{} }
-func (f *strictPosixFS) WalkDir(string, vfs.WalkDirFunc) error    { return nil }
-func (f *strictPosixFS) Realpath(path string) string              { return path }
+func (f *strictPosixFS) DirectoryExists(string) bool                { return false }
+func (f *strictPosixFS) GetAccessibleEntries(string) vfs.Entries    { return vfs.Entries{} }
+func (f *strictPosixFS) WalkDir(string, vfs.WalkDirFunc) error      { return nil }
+func (f *strictPosixFS) Realpath(path string) string                { return path }
 func (f *strictPosixFS) Stat(path string) vfs.FileInfo {
 	if strings.ContainsRune(path, '\\') || !tspath.IsRootedDiskPath(path) {
 		panic("vfs: path is not normalized absolute POSIX: " + path)
@@ -38,11 +38,11 @@ func (f *strictPosixFS) Stat(path string) vfs.FileInfo {
 
 type stubProject struct{ root string }
 
-func (p stubProject) Root() string                               { return p.root }
-func (p stubProject) ReadFile(string) (string, bool)             { return "", false }
-func (p stubProject) ReadDir(string) ([]string, bool)            { return nil, false }
+func (p stubProject) Root() string                                 { return p.root }
+func (p stubProject) ReadFile(string) (string, bool)               { return "", false }
+func (p stubProject) ReadDir(string) ([]string, bool)              { return nil, false }
 func (p stubProject) CompilerOptions(string) *core.CompilerOptions { return nil }
-func (p stubProject) ListFiles() ([]string, bool)                { return nil, false }
+func (p stubProject) ListFiles() ([]string, bool)                  { return nil, false }
 
 type stubLoader struct{}
 

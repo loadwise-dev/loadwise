@@ -28,6 +28,15 @@ func maintUnsupported(check *lwconfig.CheckOptions) string {
 func (run *maintRun) answer(options Options, planned *maintPlanned) {
 	scan := run.scan
 	scan.Timings.Listing, scan.Timings.Marshal = run.listing, run.marshal
+	var replies []*protocol.Reply
+	var err error
+	if run.unsupported == "" && run.err == nil {
+		started := time.Now()
+		replies, err = options.Engine([]byte(run.request))
+		scan.Timings.Engine = time.Since(started)
+	}
+	// Before anything of the scan is read: a failed analysis wins over it, and its notes precede the engine's.
+	run.settlePolyglot()
 	scan.Stderr = append(scan.Stderr, run.notes...)
 	switch {
 	case run.unsupported != "":
@@ -36,15 +45,11 @@ func (run *maintRun) answer(options Options, planned *maintPlanned) {
 	case run.err != nil:
 		scan.Err = run.err
 		return
-	}
-	started := time.Now()
-	replies, err := options.Engine([]byte(run.request))
-	scan.Timings.Engine = time.Since(started)
-	if err != nil {
+	case err != nil:
 		scan.Unsupported = "a maint engine request that failed (" + err.Error() + ")"
 		return
 	}
-	started = time.Now()
+	started := time.Now()
 	defer func() { scan.Timings.Answer = time.Since(started) }()
 	var answer *protocol.Reply
 	for _, reply := range replies {

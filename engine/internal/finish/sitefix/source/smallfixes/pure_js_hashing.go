@@ -1,14 +1,17 @@
 package smallfixes
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 var (
@@ -47,33 +50,48 @@ func isCompatibleBcryptImport(clause *ast.Node) bool {
 	return true
 }
 
+// declaresNativeBcrypt: the nearest readable package.json decides, like Node's lookup.
 func declaresNativeBcrypt(fileName string) bool {
-	dir := filepath.Dir(fileName)
-	for {
-		manifestPath := filepath.Join(dir, "package.json")
-		if data, err := os.ReadFile(manifestPath); err == nil {
-			var manifest map[string]json.RawMessage
-			if json.Unmarshal(data, &manifest) == nil {
-				for _, field := range dependencyFields {
-					raw, ok := manifest[field]
-					if !ok {
-						continue
-					}
-					var deps map[string]any
-					if json.Unmarshal(raw, &deps) == nil {
-						if _, has := deps["bcrypt"]; has {
-							return true
-						}
-					}
-				}
+	for dir := filepath.Dir(fileName); ; dir = filepath.Dir(dir) {
+		if manifest := readManifest(filepath.Join(dir, "package.json")); jsv.Truthy(manifest) {
+			fields, isObject := manifest.(*jskit.Map[string, any])
+			return isObject && slices.ContainsFunc(dependencyFields, func(field string) bool {
+				value, _ := fields.Get(field)
+				dependencies, isObject := value.(*jskit.Map[string, any])
+				return isObject && dependencies.Has("bcrypt")
+			})
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
+// readManifest is nil for a file that is missing or does not parse.
+func readManifest(file string) any {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	manifest, err := jskit.JSONParse(strings.TrimPrefix(string(data), "\uFEFF"))
+	if err != nil {
+		return nil
+	}
+	return manifest
+}
+
+// resolvesNativeBcrypt is require.resolve('bcrypt/package.json') from the file's folder.
+func resolvesNativeBcrypt(fileName string) bool {
+	for dir := filepath.Dir(fileName); ; dir = filepath.Dir(dir) {
+		if filepath.Base(dir) != "node_modules" {
+			installed, err := os.Stat(filepath.Join(dir, "node_modules", "bcrypt", "package.json"))
+			if err == nil && !installed.IsDir() {
+				return true
 			}
+		}
+		if dir == filepath.Dir(dir) {
 			return false
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return false
-		}
-		dir = parent
 	}
 }
 
@@ -82,11 +100,11 @@ func switchToNativeBcrypt(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	source := input.File.Source
-	if !declaresNativeBcrypt(input.File.Absolute) {
+	if !declaresNativeBcrypt(input.File.Absolute) && !resolvesNativeBcrypt(input.File.Absolute) {
 		return nil
 	}
 	var imports []*ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsImportDeclaration(stmt) {
 			spec := stmt.AsImportDeclaration().ModuleSpecifier
 			if ast.IsStringLiteral(spec) && spec.Text() == "bcryptjs" {

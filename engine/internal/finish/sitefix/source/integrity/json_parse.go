@@ -118,7 +118,7 @@ func answerBadRequest(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	handler := fixkit.Ancestor(block, ast.IsFunctionLike)
-	if handler == nil || handler.Type() != nil || !requestsources.IsRequestHandler(handler) || ast.IsMethodDeclaration(handler) {
+	if handler == nil || tsx.DeclaredType(handler) != nil || !requestsources.IsRequestHandler(handler) || ast.IsMethodDeclaration(handler) {
 		return nil
 	}
 	body := handler.Body()
@@ -145,8 +145,8 @@ func answerBadRequest(input sitefix.Input) *sitefix.Result {
 		exitLines = []string{"  " + replyCall + ";", "  return;"}
 	}
 	typeText := ""
-	if decl.Type() != nil {
-		typeText = ": " + fixkit.TextOf(source, decl.Type())
+	if declared := tsx.DeclaredType(decl); declared != nil {
+		typeText = ": " + fixkit.TextOf(source, declared)
 	}
 	lines := []string{
 		"let " + decl.Name().Text() + typeText + ";",

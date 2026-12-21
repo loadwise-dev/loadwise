@@ -3,6 +3,7 @@ package serviceloops
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
@@ -13,14 +14,13 @@ import (
 )
 
 type readPlan struct {
-	itemIndex      int
-	parameterNames []string
-	listName       string
-	lines          []string
-	bare           bool
-	single         bool
-	needsIn        bool
-	note           string
+	itemIndex int
+	listName  string
+	lines     []string
+	bare      bool
+	single    bool
+	needsIn   bool
+	note      string
 }
 
 type splitRead struct {
@@ -261,13 +261,15 @@ func selectKeyEdit(source *ast.SourceFile, shape *readShape) ([]textEdit, bool, 
 	sel := unwrap(selectProperty.Initializer())
 	if ast.IsArrayLiteralExpression(sel) {
 		elements := sel.AsArrayLiteralExpression().Elements.Nodes
+		selected := false
 		for _, element := range elements {
 			if !ast.IsStringLiteralLike(element) {
 				return nil, false, false
 			}
-			if element.Text() == shape.key {
-				return nil, false, true
-			}
+			selected = selected || element.Text() == shape.key
+		}
+		if selected {
+			return nil, false, true
 		}
 		quote := "'"
 		if len(elements) > 0 && strings.HasPrefix(fixkit.TextOf(source, elements[0]), "\"") {
@@ -331,7 +333,8 @@ func reindented(source *ast.SourceFile, statement *ast.Node, from, to string) []
 }
 
 func rowLookup(single bool, rowsName, rowName, key, parameter string, typed bool, taken func(string) bool) ([]string, string, bool) {
-	mapName := rowsName + "By" + jskit.ToUpperCase(key[:1]) + key[1:]
+	_, firstLength := utf8.DecodeRuneInString(key)
+	mapName := rowsName + "By" + jskit.ToUpperCase(key[:firstLength]) + key[firstLength:]
 	if taken(mapName) {
 		return nil, "", false
 	}
@@ -366,7 +369,7 @@ func planReadBatch(callee calleeHelper, family string, typed bool) *readPlan {
 	if !ast.IsBlock(declaration.Body()) || parameterNames == nil {
 		return nil
 	}
-	statements := declaration.Body().AsBlock().Statements.Nodes
+	statements := tsx.Statements(declaration.Body())
 	parts := splitAroundRead(statements, family)
 	if parts == nil {
 		return nil
@@ -380,7 +383,7 @@ func planReadBatch(callee calleeHelper, family string, typed bool) *readPlan {
 		return nil
 	}
 	itemIndex := slices.Index(parameterNames, shape.parameter)
-	itemParameter := declaration.Parameters()[itemIndex]
+	itemParameter := tsx.Parameters(declaration)[itemIndex]
 	if typed {
 		paramType := itemParameter.Type()
 		if paramType == nil {
@@ -489,13 +492,12 @@ func planReadBatch(callee calleeHelper, family string, typed bool) *readPlan {
 		note += " The lines before the query run once per batch instead of once per item."
 	}
 	return &readPlan{
-		itemIndex:      itemIndex,
-		parameterNames: parameterNames,
-		listName:       listName,
-		lines:          lines,
-		bare:           len(parts.after) == 0,
-		single:         single,
-		needsIn:        family == "typeorm",
-		note:           note,
+		itemIndex: itemIndex,
+		listName:  listName,
+		lines:     lines,
+		bare:      len(parts.after) == 0,
+		single:    single,
+		needsIn:   family == "typeorm",
+		note:      note,
 	}
 }

@@ -41,7 +41,7 @@ type drizzleImportsInfo struct {
 func ensureDrizzleImports(source *ast.SourceFile, names []string) *drizzleImportsInfo {
 	var imports []*ast.Node
 	var importedBindings *ast.Node
-	for _, stmt := range source.Statements.Nodes {
+	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if !ast.IsImportDeclaration(stmt) {
 			continue
 		}

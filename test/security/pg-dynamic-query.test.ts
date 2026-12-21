@@ -454,6 +454,26 @@ test('pg.escapeIdentifier fragments are allowed when bound to pg while lookalike
   assert.deepEqual(reported, marked);
 });
 
+test('escapeIdentifier is recognised on a namespace import and a required pg module', () => {
+  const source = `import * as driver from 'pg';
+    import type { Pool } from 'pg';
+    import * as other from 'other';
+    declare function require(name: 'pg'): typeof driver;
+    const required = require('pg');
+    declare const pool: Pool, col: string;
+    async function run() {
+      await pool.query(\`SELECT \${driver.escapeIdentifier(col)} FROM accounts\`);
+      await pool.query(\`SELECT \${required.escapeIdentifier(col)} FROM accounts\`);
+      await pool.query(\`SELECT \${other.escapeIdentifier(col)} FROM accounts\`); // report
+    }`;
+  const escaper = 'export function escapeIdentifier(str: string): string;';
+  const reported = lint(source, {
+    'node_modules/@types/pg/index.d.ts': `${declarations}\n${escaper}`,
+    'node_modules/other/index.d.ts': escaper,
+  }).map((finding: Finding) => finding.line);
+  assert.deepEqual(reported, [10]);
+});
+
 test('bound numeric placeholder lists from built-in Array.from or map are allowed when values are bound separately', () => {
   const source = `import type { Pool } from 'pg';
     import type { Rows } from 'rows-lib';

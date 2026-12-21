@@ -49,6 +49,8 @@ type maintRun struct {
 	unsupported string
 	// scan is the background scan Options.Engine runs; nil without an engine.
 	scan *MaintScan
+	// pending is the Polyglot call running beside the scan; nil when the request carries the analysis.
+	pending *polyglotCall
 }
 
 func startMaint(options Options, check *lwconfig.CheckOptions, root string, tree *files.WorkingTree, getenv func(string) string) *maintRun {
@@ -180,21 +182,24 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 
 	started = time.Now()
 	polyglot := json.RawMessage(emptyPolyglot)
+	polyglotToken := ""
 	if options.Polyglot != nil && (options.Engine == nil || len(otherSources) > 0) {
 		limit, err := lwconfig.ParameterLimit(settings, root)
 		if err != nil {
 			return nil, asError(err)
 		}
-		result, err := options.Polyglot(PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit})
-		if err != nil {
-			return nil, &Error{Message: err.Error(), ExitCode: 1}
+		request := PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit}
+		if options.Engine != nil && options.HoldPolyglot != nil {
+			run.pending = startPolyglot(options.Polyglot, request)
+			polyglotToken = nextPolyglotToken()
+			options.HoldPolyglot(polyglotToken, run.pending.await)
+		} else {
+			result, err := options.Polyglot(request)
+			if !run.takePolyglot(result, err) {
+				return nil, run.err
+			}
+			polyglot = result.Analysis
 		}
-		if result.Unsupported != "" {
-			run.unsupported = result.Unsupported
-			return nil, nil
-		}
-		polyglot = result.Analysis
-		run.notes = append(run.notes, result.Notes...)
 	} else if options.Engine != nil && len(otherSources) > 0 {
 		// analyzePolyglot runs the ast-grep binary over these files (or notes that it is missing).
 		run.unsupported = "maintainability checks of non-JavaScript sources (" + otherSources[0] + ")"
@@ -252,6 +257,10 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		w.endObject()
 		w.key("polyglot")
 		w.raw(string(polyglot))
+		if polyglotToken != "" {
+			w.key("polyglotToken")
+			w.str(polyglotToken)
+		}
 		w.key("policy")
 		w.raw(jskit.JSONStringify(policy))
 		w.key("options")

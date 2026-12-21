@@ -36,5 +36,5 @@ func supportsReviewDirective(finding *jsv.Object, windows bool) bool {
 	if !ok {
 		return false
 	}
-	return slices.Contains(directive.Extensions, jskit.ToLowerCase(pathFlavor{windows: windows}.extname(file)))
+	return slices.Contains(directive.Extensions, jskit.ToLowerCase(pathFlavor(windows).Extname(file)))
 }

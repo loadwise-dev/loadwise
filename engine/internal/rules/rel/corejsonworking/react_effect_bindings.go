@@ -56,6 +56,9 @@ func reactEffectName(callee *ast.Node, typeChecker *checker.Checker) (string, bo
 		target = unwrapped(expressionOf(member))
 	}
 	binding := coresyntaxast.ResolveImportedBinding(target, typeChecker, nil)
+	if binding == nil && member == nil && ast.IsIdentifier(callee) {
+		binding = collections.DestructuredImportBinding(callee, typeChecker)
+	}
 	if binding == nil {
 		return defaultReactMemberAlias(callee, typeChecker)
 	}

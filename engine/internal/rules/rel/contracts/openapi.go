@@ -609,7 +609,8 @@ func comparePaths(oldDocument *openAPISources, newDocument *openAPISources, repo
 }
 
 // compareOpenApi reports the breaking changes from oldText to newText; options are nil when the test passed none.
-func compareOpenApi(oldText string, newText string, options *referenceOptions) ([]*rule.Finding, error) {
+func compareOpenApi(oldText string, newText string, options *referenceOptions) (findings []*rule.Finding, err error) {
+	defer recoverContractError(&err)
 	oldDocument, err := createSources(oldText, "old", options)
 	if err != nil {
 		return nil, err
@@ -627,7 +628,7 @@ func compareOpenApi(oldText string, newText string, options *referenceOptions) (
 			return nil, err
 		}
 	}
-	findings := reporter.locateFindings()
+	findings = reporter.locateFindings()
 	for _, document := range []*openAPISources{oldDocument, newDocument} {
 		if document.unsupported != nil {
 			return nil, document.unsupported

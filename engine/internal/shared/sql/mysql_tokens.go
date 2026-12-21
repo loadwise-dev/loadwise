@@ -188,6 +188,11 @@ type delimiterMatch struct {
 }
 
 func readDelimiterCommand(text string, index int) *delimiterMatch {
+	// Every statement asks, so look for the end of the line only when the line can be a command.
+	const keyword = "delimiter"
+	if len(text)-index < len(keyword) || !strings.EqualFold(text[index:index+len(keyword)], keyword) {
+		return nil
+	}
 	lineEnd := strings.IndexByte(text[index:], '\n')
 	line := text[index:]
 	if lineEnd != -1 {

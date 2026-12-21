@@ -232,7 +232,8 @@ func prismaLookup(call *ast.Node, sourceFile *ast.SourceFile) *sitefix.Result {
 	}, "null", unique)
 }
 
-func holdsNestedValue(data *ast.Node) bool {
+// HoldsNestedValue reports whether row data holds an object, a function or an await below its top level.
+func HoldsNestedValue(data *ast.Node) bool {
 	return someNode(data, func(node *ast.Node) bool {
 		return node != data && (ast.IsObjectLiteralExpression(node) || ast.IsFunctionLike(node) || ast.IsAwaitExpression(node))
 	})
@@ -247,7 +248,7 @@ func flatData(options *ast.Node) *ast.Node {
 	if data == nil || !ast.IsPropertyAssignment(data) || !ast.IsObjectLiteralExpression(data.Initializer()) {
 		return nil
 	}
-	if holdsNestedValue(data.Initializer()) {
+	if HoldsNestedValue(data.Initializer()) {
 		return nil
 	}
 	return data.Initializer()
@@ -360,7 +361,7 @@ func onlyCreates(callback, call *ast.Node) bool {
 	}
 	stmt := stmts[0]
 	return (ast.IsExpressionStatement(stmt) && stmt.AsExpressionStatement().Expression == outer && outer != call) ||
-		(ast.IsReturnStatement(stmt) && stmt.AsReturnStatement().Expression == outer)
+		(ast.IsReturnStatement(stmt) && tsx.Unreparse(stmt.Expression()) == outer)
 }
 
 func prismaCreateMany(sourceFile *ast.SourceFile, call *ast.Node) *sitefix.Result {

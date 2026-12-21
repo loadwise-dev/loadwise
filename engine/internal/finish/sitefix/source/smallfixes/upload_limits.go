@@ -2,7 +2,6 @@ package smallfixes
 
 import (
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -12,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -26,7 +26,7 @@ var leadingDirectiveRe = jsre.MustCompile("^(?:\\uFEFF)?(?:#![^\\r\\n]*(?:\\r\\n
 func limitDeclarationFor(raw any) string {
 	value := defaultUploadLimitExpr
 	if num, ok := raw.(float64); ok && !math.IsNaN(num) && !math.IsInf(num, 0) && math.Trunc(num) == num && num >= 1 {
-		value = strconv.FormatInt(int64(num), 10)
+		value = jskit.NumberToString(num)
 	}
 	return "const " + uploadLimitName + " = " + value + ";"
 }
@@ -106,7 +106,7 @@ func limitDeclarationEdit(source *ast.SourceFile, text string, decl string) (sit
 	if strings.Contains(text, "\r\n") {
 		newline = "\r\n"
 	}
-	stmts := source.Statements.Nodes
+	stmts := tsx.Statements(source.AsNode())
 	header := len(stmts)
 	for i, stmt := range stmts {
 		if !ast.IsExpressionStatement(stmt) || !ast.IsStringLiteral(stmt.Expression()) {

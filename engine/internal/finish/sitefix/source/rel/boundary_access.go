@@ -124,7 +124,8 @@ func sameReceiverReads(source *ast.SourceFile, access *ast.Node) []*ast.Node {
 	if scope == nil {
 		scope = access
 	}
-	if scope.End()-scope.Pos() > maxReadScopeWidth {
+	if scope.End()-scope.Pos() > maxReadScopeWidth &&
+		tsx.UTF16Len(source.Text()[scope.Pos():scope.End()]) > maxReadScopeWidth {
 		return nil
 	}
 	receiver := fixkit.TextOf(source, access.Expression())

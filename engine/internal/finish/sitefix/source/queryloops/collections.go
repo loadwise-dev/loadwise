@@ -45,7 +45,7 @@ func plainPairNames(elements []*ast.Node) (string, string, bool) {
 	}
 	var names [2]string
 	for i, elem := range elements {
-		if ast.IsOmittedExpression(elem) || !ast.IsIdentifier(elem.Name()) ||
+		if elem.Name() == nil || !ast.IsIdentifier(elem.Name()) ||
 			elem.AsBindingElement().Initializer != nil || elem.AsBindingElement().DotDotDotToken != nil {
 			return "", "", false
 		}
@@ -57,8 +57,11 @@ func plainPairNames(elements []*ast.Node) (string, string, bool) {
 func arrayParameter(source *ast.SourceFile, elements []*ast.Node, result string) string {
 	kept := make([]string, len(elements))
 	for i, elem := range elements {
-		plainName := !ast.IsOmittedExpression(elem) &&
-			ast.IsIdentifier(elem.Name()) &&
+		// typescript-go parses the hole of `[, value]` as a binding element without a name.
+		if elem.Name() == nil {
+			continue
+		}
+		plainName := ast.IsIdentifier(elem.Name()) &&
 			elem.AsBindingElement().Initializer == nil &&
 			elem.AsBindingElement().DotDotDotToken == nil
 		if plainName && !mentions(result, elem.Name().Text()) {
@@ -201,7 +204,8 @@ func isArrayExpression(sourceFile *ast.SourceFile, expression *ast.Node) bool {
 	return arrayProducingMethods.Has(value.Expression().Name().Text()) || arrayStaticCallees.Has(callee)
 }
 
-func collectionKind(sourceFile *ast.SourceFile, expression *ast.Node) string {
+// CollectionKind is "array" or "iterable" for a list a rewrite can read once, "" when it may be neither.
+func CollectionKind(sourceFile *ast.SourceFile, expression *ast.Node) string {
 	if !ast.IsIdentifier(expression) {
 		return "iterable"
 	}
@@ -234,8 +238,8 @@ func collectionKind(sourceFile *ast.SourceFile, expression *ast.Node) string {
 		}
 		return ""
 	}
-	if declaration.Type() != nil {
-		return typeKind(sourceFile, declaration.Type())
+	if declaredType := tsx.DeclaredType(declaration); declaredType != nil {
+		return typeKind(sourceFile, declaredType)
 	}
 	if ast.IsParameterDeclaration(declaration) {
 		return "iterable"
@@ -282,7 +286,7 @@ func fixedList(expression *ast.Node) bool {
 }
 
 func mapCollection(sourceFile *ast.SourceFile, collection *ast.Node, parameter, result string) (string, bool) {
-	kind := collectionKind(sourceFile, collection)
+	kind := CollectionKind(sourceFile, collection)
 	if kind == "" {
 		return "", false
 	}

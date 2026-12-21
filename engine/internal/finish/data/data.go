@@ -79,16 +79,22 @@ type Tables struct {
 	Raw map[string]json.RawMessage `json:"-"`
 }
 
-var load = sync.OnceValue(func() *Tables {
+var load = sync.OnceValue(decodeTables)
+
+func decodeTables() *Tables {
 	tables := &Tables{}
-	if err := json.Unmarshal(finishData, tables); err != nil {
-		panic("finish/data: " + err.Error())
-	}
-	if err := json.Unmarshal(finishData, &tables.Raw); err != nil {
-		panic("finish/data: " + err.Error())
-	}
+	// The outer pass only splits the file, so each section is decoded once.
+	mustDecode("the file", finishData, &tables.Raw)
+	mustDecode("section examples", tables.Raw["examples"], &tables.Examples)
+	mustDecode("section rules", tables.Raw["rules"], &tables.Rules)
 	return tables
-})
+}
+
+func mustDecode(what string, raw []byte, target any) {
+	if err := json.Unmarshal(raw, target); err != nil {
+		panic("finish/data: " + what + ": " + err.Error())
+	}
+}
 
 // Get returns the embedded tables, parsed once per process.
 func Get() *Tables { return load() }
@@ -99,9 +105,7 @@ func Section(name string, target any) bool {
 	if !ok {
 		return false
 	}
-	if err := json.Unmarshal(raw, target); err != nil {
-		panic("finish/data: section " + name + ": " + err.Error())
-	}
+	mustDecode("section "+name, raw, target)
 	return true
 }
 

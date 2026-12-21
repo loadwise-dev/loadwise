@@ -10,9 +10,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
+var attributeBreaks = strings.NewReplacer("\n", "&#10;", "\r", "&#13;", "\t", "&#9;")
+
 // attribute escapes text for an XML attribute value, keeping line breaks and tabs as character references.
 func attribute(text string) string {
-	return strings.NewReplacer("\n", "&#10;", "\r", "&#13;", "\t", "&#9;").Replace(escapeMarkup(text))
+	return attributeBreaks.Replace(escapeMarkup(text))
 }
 
 // locatedRow is a report row placed on a file: a finding without a file in the repository goes on line 1 of the

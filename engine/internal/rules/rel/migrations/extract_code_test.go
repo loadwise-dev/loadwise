@@ -94,3 +94,13 @@ func TestExtractCodeFileEqualsNode(t *testing.T) {
 		}
 	}
 }
+
+// The quote ends at the line break or the end of the file, where the text between the quotes is empty.
+func TestExtractCodeFileReadsAnUnterminatedString(t *testing.T) {
+	for _, ending := range []string{"", "\n", "\n)}}"} {
+		text := "exports.up = function (queryRunner) { queryRunner.query('" + ending
+		if _, err := extractCodeFile(text, "migrations/001.js", "mysql"); err != nil {
+			t.Errorf("%q: %v", ending, err)
+		}
+	}
+}
