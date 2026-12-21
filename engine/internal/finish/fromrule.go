@@ -22,6 +22,21 @@ func FromRule(finding *rule.Finding) (*jsv.Object, error) {
 			object.Set(key, jsv.Undefined)
 		}
 	}
+	if finding.Plans != nil {
+		planText, err := finding.Plans.MarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		planValue, err := jsv.Parse(string(planText))
+		if err != nil {
+			return nil, err
+		}
+		if plansObj, ok := planValue.(*jsv.Object); ok {
+			for _, key := range plansObj.Keys() {
+				object.SetSymbol(key, plansObj.Get(key))
+			}
+		}
+	}
 	return object, nil
 }
 

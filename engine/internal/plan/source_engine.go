@@ -190,6 +190,11 @@ func (run *sourceRun) finishOutcome(reply *protocol.Reply) *finishedOutcome {
 			finished.findings = append(finished.findings, sharedmisc.ToComponentFinding(finding, group.File))
 		}
 	}
+	for _, plan := range reply.Plans {
+		if plan.Finding >= 0 && plan.Finding < len(finished.findings) && plan.Plans != nil {
+			finished.findings[plan.Finding].Plans = plan.Plans
+		}
+	}
 	slices.SortStableFunc(finished.findings, coresyntaxast.CompareFindings)
 	finished.scanned = make([]string, len(outcome.Scanned))
 	for index, file := range outcome.Scanned {

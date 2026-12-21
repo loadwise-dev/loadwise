@@ -28,9 +28,31 @@ type Member struct {
 
 // Object is a plain JavaScript object: string keys in insertion order. Most of the finisher's objects are small and
 // looked up by a linear scan; a large one (a report keyed by file) gets a key index.
+// symbols holds unserialized engine metadata (such as errorCausePlan) that behaves like JS symbol properties.
 type Object struct {
 	members []Member
 	byKey   map[string]int
+	symbols map[string]Value
+}
+
+// SetSymbol attaches an unserialized symbol-keyed value to the object.
+func (o *Object) SetSymbol(key string, value Value) {
+	if o == nil {
+		return
+	}
+	if o.symbols == nil {
+		o.symbols = make(map[string]Value)
+	}
+	o.symbols[key] = value
+}
+
+// GetSymbol returns an unserialized symbol-keyed value previously attached with SetSymbol.
+func (o *Object) GetSymbol(key string) (Value, bool) {
+	if o == nil || o.symbols == nil {
+		return nil, false
+	}
+	v, ok := o.symbols[key]
+	return v, ok
 }
 
 const indexedSize = 24

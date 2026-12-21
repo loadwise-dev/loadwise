@@ -3,6 +3,7 @@ package rel
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -231,13 +232,44 @@ func mentionsCaughtError(clause *ast.Node, name string) bool {
 // errorCauseFix implements error-rethrown-without-cause directly from the AST/source text, matching
 // lib/reliability/site-fixes/error-values.ts addCause and lib/reliability/error-cause-plan.ts planErrorCause.
 // errorCauseFix registers error-rethrown-without-cause in rel.Builders().
-// In JS (lib/reliability/analyze.ts:87 and lib/reliability/site-fixes/error-values.ts:8-17),
-// addCause requires the symbol-keyed errorCausePlan which is only attached when
-// reviewFixesRequested() is true (never during `check` / `check --all-findings`).
-// In check mode JS always returns undefined.
+// Mirrors lib/reliability/site-fixes/error-values.ts addCause: uses the engine-attached
+// errorCausePlan symbol (present only when supportsErrorOptions proved true for the file
+// and the checker produced an edit) and checks that the source snapshot matches verbatim.
 func errorCauseFix(input sitefix.Input) *sitefix.Result {
-	_ = planErrorCause
-	return nil
+	if input.Finding == nil || input.File == nil {
+		return nil
+	}
+	raw, ok := input.Finding.GetSymbol("errorCause")
+	if !ok {
+		return nil
+	}
+	plan, ok := raw.(*jsv.Object)
+	if !ok || plan == nil {
+		return nil
+	}
+	sourceText, okSource := plan.String("source")
+	if !okSource || sourceText != input.File.Text {
+		return nil
+	}
+	edit := plan.Object("edit")
+	if edit == nil {
+		return nil
+	}
+	start, okStart := edit.Int("start")
+	end, okEnd := edit.Int("end")
+	newText, okText := edit.String("text")
+	if !okStart || !okEnd || !okText {
+		return nil
+	}
+	return &sitefix.Result{
+		Edits: []sitefix.Edit{{
+			Start:   start,
+			End:     end,
+			NewText: newText,
+		}},
+		RequiresReview: true,
+		Note:           errorCauseNote,
+	}
 }
 
 // errorCauseFixDirect computes the error-rethrown-without-cause fix directly from the AST.

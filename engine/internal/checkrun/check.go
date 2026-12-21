@@ -104,10 +104,6 @@ func (c *Context) checkSupported(check *lwconfig.CheckOptions) error {
 		return unsupported("--report-unused-dismissals")
 	case values.Confidence:
 		return unsupported("--confidence")
-	case values.IncludeContextual && slices.Contains(check.Selected, "perf"):
-		// The contextual performance findings almost always include a rule whose fix only JavaScript builds, which
-		// would show only after every scan.
-		return unsupported("performance findings with --all-findings")
 	case check.Format != "text" && check.Format != "json" && !slices.Contains(renderedFormats, check.Format):
 		return unsupported("--format %s", check.Format)
 	case c.offersEditorSetup():
