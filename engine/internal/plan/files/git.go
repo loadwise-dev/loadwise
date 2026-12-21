@@ -9,7 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"unicode/utf8"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // gitResult is GitResult of git.ts. A status of -1 is `null`: git did not start or ran out of buffer.
@@ -47,7 +48,7 @@ func runGit(directory string, args []string, limit int) gitResult {
 	stderr := &cappedBuffer{limit: limit}
 	command.Stdout, command.Stderr = stdout, stderr
 	err := command.Run()
-	result := gitResult{status: -1, stdout: decodeUTF8(stdout.Bytes()), stderr: decodeUTF8(stderr.Bytes())}
+	result := gitResult{status: -1, stdout: system.DecodeUTF8(stdout.Bytes()), stderr: system.DecodeUTF8(stderr.Bytes())}
 	var exit *exec.ExitError
 	switch {
 	case stdout.overflow || stderr.overflow:
@@ -80,7 +81,7 @@ func explainFailure(directory string, result gitResult) gitResult {
 		return result
 	}
 	status := command.ProcessState.ExitCode()
-	message := strings.TrimSpace(decodeUTF8(stderr.Bytes()))
+	message := strings.TrimSpace(system.DecodeUTF8(stderr.Bytes()))
 	if status == 0 || status == 1 || (status == 128 && message == "fatal: --local can only be used inside a git repository") {
 		return result
 	}
@@ -100,15 +101,6 @@ func (buffer *cappedBuffer) Write(chunk []byte) (int, error) {
 		return len(chunk), nil
 	}
 	return buffer.Buffer.Write(chunk)
-}
-
-// decodeUTF8 is close to Buffer#toString("utf8"), which replaces each maximal invalid sequence with U+FFFD where
-// this replaces each run of invalid bytes.
-func decodeUTF8(output []byte) string {
-	if utf8.Valid(output) {
-		return string(output)
-	}
-	return strings.ToValidUTF8(string(output), "\uFFFD")
 }
 
 var hooksPath = sync.OnceValue(func() string {

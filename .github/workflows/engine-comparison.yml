@@ -1,0 +1,122 @@
+name: engine-comparison
+
+# Proves the Go engine reports what the TypeScript engine reports on Linux, macOS and Windows, and holds each Go run to
+# the limits in scripts/go-engine/compare-engines.json. A pull request compares the small fast set; the weekly run and a
+# manual run compare every pinned corpus repository. go-engine.yml runs the Go tests on Linux, so this adds the others.
+on:
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'scripts/go-engine/compare-engines*'
+      - 'scripts/go-engine/measure-process.ps1'
+      - '.github/workflows/engine-comparison.yml'
+  schedule:
+    - cron: '41 2 * * 0'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: engine-comparison-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: '1.27.5'
+  GOTOOLCHAIN: local
+
+jobs:
+  compare:
+    name: compare engines (${{ matrix.os }}, shard ${{ matrix.shard }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 150 }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The fast set is one shard. The full set is eight, so that no job holds more than four repositories.
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            engine/go.sum
+            engine/typescript-go.pin.json
+            engine/patches/**
+            engine/_tsgo-additions/**
+      - run: npm ci --prefer-offline --include=optional --ignore-scripts
+      - name: Test the comparison script
+        run: node --test scripts/go-engine/compare-engines.test.mjs
+      - name: Build the CLI and the engine
+        run: |
+          npx tsc -p tsconfig.json
+          node scripts/go-engine/build.mjs --require
+      - name: Compare the engines
+        env:
+          SET: ${{ github.event_name == 'pull_request' && 'fast' || 'full' }}
+          SHARD: ${{ matrix.shard }}/${{ github.event_name == 'pull_request' && 1 || 8 }}
+        run: node scripts/go-engine/compare-engines.mjs --set "$SET" --shard "$SHARD" --out "$RUNNER_TEMP/compare"
+      - name: Keep the differences and measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-comparison-${{ matrix.os }}-${{ matrix.shard }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/compare/summary.json
+            ${{ runner.temp }}/compare/*/differences.txt
+            ${{ runner.temp }}/compare/*/*.err
+
+  test:
+    name: go test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            engine/go.sum
+            engine/typescript-go.pin.json
+            engine/patches/**
+            engine/_tsgo-additions/**
+      - name: Prepare the pinned PostgreSQL parser and compiler
+        run: |
+          npm ci --omit=dev --omit=optional --ignore-scripts
+          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
+          node scripts/go-engine/pin.mjs
+      - name: go test
+        working-directory: engine
+        env:
+          GOFLAGS: -mod=readonly
+        run: |
+          go vet ./...
+          go test -vet=off -ldflags=-w ./...

@@ -5,22 +5,20 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"math/big"
+	mathrand "math/rand/v2"
 	"strings"
 	"testing"
 )
 
 const bodyAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-func randomBody(t *testing.T, length int) string {
-	t.Helper()
+// secretBody is text that looks like a generated secret. It is the same on every run: about one random body in a hundred
+// has too little entropy to be reported.
+func secretBody(length int) string {
+	random := mathrand.New(mathrand.NewPCG(1, uint64(length)))
 	body := make([]byte, length)
 	for index := range body {
-		position, err := rand.Int(rand.Reader, big.NewInt(int64(len(bodyAlphabet))))
-		if err != nil {
-			t.Fatal(err)
-		}
-		body[index] = bodyAlphabet[position.Int64()]
+		body[index] = bodyAlphabet[random.IntN(len(bodyAlphabet))]
 	}
 	return string(body)
 }
@@ -39,7 +37,7 @@ func rsaPkcs8(t *testing.T) string {
 }
 
 func TestTemplateSamplesAreContextual(t *testing.T) {
-	secret := randomBody(t, 40)
+	secret := secretBody(40)
 	text := strings.Join([]string{
 		"# THIS IS A SAMPLE KEY AND SHOULD NEVER BE USED FOR PRODUCTION",
 		"SIGNING_SECRET=" + secret,
@@ -47,7 +45,7 @@ func TestTemplateSamplesAreContextual(t *testing.T) {
 		"ENCRYPTION_SECRET=" + secret,
 		"",
 		"# Optional OAuth app",
-		"GITHUB_CLIENT_ID=" + randomBody(t, 20),
+		"GITHUB_CLIENT_ID=" + secretBody(20),
 		"",
 		"GITHUB_CLIENT_SECRET=" + secret,
 	}, "\n")

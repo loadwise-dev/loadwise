@@ -2,6 +2,7 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -126,7 +127,7 @@ func packageBinary(name string) bool {
 }
 
 type gitOutput struct {
-	strings.Builder
+	bytes.Buffer
 	limit    int
 	cancel   context.CancelFunc
 	overflow bool
@@ -138,7 +139,7 @@ func (output *gitOutput) Write(chunk []byte) (int, error) {
 		output.cancel()
 		return 0, errors.New("git output exceeded maxBuffer")
 	}
-	return output.Builder.Write(chunk)
+	return output.Buffer.Write(chunk)
 }
 
 func gitEnvironment(probe bool) []string {
@@ -181,7 +182,7 @@ func spawnGit(executable, directory string, args []string, options GitRunOptions
 	hideGitWindow(command)
 	started := time.Now()
 	err := command.Run()
-	result := GitResult{Stdout: strings.ToValidUTF8(stdout.String(), "�"), Stderr: strings.ToValidUTF8(stderr.String(), "�")}
+	result := GitResult{Stdout: DecodeUTF8(stdout.Bytes()), Stderr: DecodeUTF8(stderr.Bytes())}
 	var exit *exec.ExitError
 	switch {
 	case stdout.overflow || stderr.overflow:

@@ -1,0 +1,15 @@
+{
+  "fastRepos": ["NodeGoat", "juice-shop", "ghostfolio", "rallly"],
+  "limits": {
+    "note": "INITIAL VALUES from one 20-core, 64 GiB Windows PC, not yet from CI runners. After the first run, set each repository to about twice the largest goWallSeconds and goPeakMemoryMiB in the three platforms' summary.json files.",
+    "default": { "wallSeconds": 600, "peakMemoryMiB": 12288 },
+    "repos": {
+      "NodeGoat": { "wallSeconds": 60, "peakMemoryMiB": 1024 },
+      "juice-shop": { "wallSeconds": 60, "peakMemoryMiB": 2048 },
+      "ghostfolio": { "wallSeconds": 60, "peakMemoryMiB": 3072 },
+      "rallly": { "wallSeconds": 60, "peakMemoryMiB": 2048 },
+      "lobe-chat": { "peakMemoryMiB": 14336 },
+      "n8n": { "peakMemoryMiB": 14336 }
+    }
+  }
+}

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 var (
@@ -170,7 +171,7 @@ func hasGeneratedHeader(file string, nested bool) (bool, error) {
 		if _, err := source.Seek(0, io.SeekStart); err != nil {
 			return false, err
 		}
-		scan := scanGeneratedHeader(strings.ToValidUTF8(string(header[:read]), "\uFFFD"), nested)
+		scan := scanGeneratedHeader(system.DecodeUTF8(header[:read]), nested)
 		if scan != headerExhausted || read < size {
 			return scan == headerGenerated, nil
 		}
