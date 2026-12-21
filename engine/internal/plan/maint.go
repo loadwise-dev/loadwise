@@ -34,7 +34,7 @@ func isOtherSource(file string) bool {
 	return false
 }
 
-// maintRun plans the maint child's scan request in the background.
+// maintRun plans the maint child's scan request in the background; with Options.Engine it also runs the scan there.
 type maintRun struct {
 	root     string
 	done     chan struct{}
@@ -44,21 +44,39 @@ type maintRun struct {
 	listing  time.Duration
 	polyglot time.Duration
 	marshal  time.Duration
+	// unsupported is why Options.Engine cannot finish this child; it stops the plan before the engine request.
+	unsupported string
+	// scan is the background scan Options.Engine runs; nil without an engine.
+	scan *MaintScan
 }
 
 func startMaint(options Options, check *lwconfig.CheckOptions, root string, tree *files.WorkingTree, getenv func(string) string) *maintRun {
 	run := &maintRun{root: root, done: make(chan struct{})}
+	if options.Engine != nil {
+		run.scan = &MaintScan{done: make(chan struct{}), Root: root, tree: tree}
+	}
 	go func() {
 		defer close(run.done)
-		if err := run.plan(options, check, tree, getenv); err != nil {
+		planned, err := run.plan(options, check, tree, getenv)
+		if err != nil {
 			run.err = err
+		}
+		if run.scan != nil {
+			defer close(run.scan.done)
+			run.answer(options, planned)
 		}
 	}()
 	return run
 }
 
-// finish waits for the request and adds it to child.
+// finish waits for the request and adds it to child. With Options.Engine it hands child the background scan instead,
+// so the scan keeps running beside the other children.
 func (run *maintRun) finish(child *Child, timings *PlanTimings) {
+	if run.scan != nil {
+		run.scan.Directory = child.Argv[1]
+		child.Maint = run.scan
+		return
+	}
 	<-run.done
 	child.Notes = append(child.Notes, run.notes...)
 	timings.Listing += run.listing
@@ -71,11 +89,28 @@ func (run *maintRun) finish(child *Child, timings *PlanTimings) {
 	child.Requests = append(child.Requests, []byte(run.request))
 }
 
+// maintPlanned is what scanInGo knows besides its request when the engine answers: the inputs of its PreviewScan.
+type maintPlanned struct {
+	settings   *lwconfig.Settings
+	ignore     []string
+	boundaries []any
+	inventory  []string
+	// reusable is scanInGo's reusable: a full listing with no exclude, ignore or unreadable entry.
+	reusable bool
+	// previewIdentifiers is the CLI's previewIdentifiers (no --ignore).
+	previewIdentifiers bool
+}
+
 // plan is main, scanProject and scanSources of the maintainability CLI up to scanInGo's request.
-func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *files.WorkingTree, getenv func(string) string) *Error {
+func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *files.WorkingTree, getenv func(string) string) (*maintPlanned, *Error) {
 	root := run.root
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		return &Error{Message: "Expected a project directory.", ExitCode: invalidInputCode}
+		return nil, &Error{Message: "Expected a project directory.", ExitCode: invalidInputCode}
+	}
+	if options.Engine != nil {
+		if run.unsupported = maintUnsupported(check); run.unsupported != "" {
+			return nil, nil
+		}
 	}
 	ignore := lwconfig.IgnoredRules(check, "maint")
 	var explicit *string
@@ -85,16 +120,16 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	settings, err := lwconfig.LoadWith(lwconfig.LoadOptions{Directory: root, Explicit: explicit, Ignore: ignore,
 		Cwd: check.Cwd, Getenv: getenv})
 	if err != nil {
-		return asError(err)
+		return nil, asError(err)
 	}
 	run.notes = append(run.notes, settings.Notes...)
 	parsed, err := lwconfig.PolicyFromConfig(settings.Maintainability)
 	if err != nil {
-		return asError(err)
+		return nil, asError(err)
 	}
 	workerLimit, failure := readWorkerLimit(getenv)
 	if failure != nil {
-		return failure
+		return nil, failure
 	}
 
 	started := time.Now()
@@ -121,7 +156,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		Coverage: coverage, Shared: tree})
 	run.listing = time.Since(started)
 	if err != nil {
-		return &Error{Message: err.Error(), ExitCode: invalidInputCode}
+		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
 	run.notes = append(run.notes, coverage.Notes...)
 	jsFiles := []string{}
@@ -136,10 +171,25 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 
 	started = time.Now()
 	polyglot := json.RawMessage(emptyPolyglot)
-	if options.Polyglot != nil {
-		if polyglot, err = options.Polyglot(root, otherSources); err != nil {
-			return &Error{Message: err.Error(), ExitCode: 1}
+	if options.Polyglot != nil && (options.Engine == nil || len(otherSources) > 0) {
+		limit, err := lwconfig.ParameterLimit(settings, root)
+		if err != nil {
+			return nil, asError(err)
 		}
+		result, err := options.Polyglot(PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit})
+		if err != nil {
+			return nil, &Error{Message: err.Error(), ExitCode: 1}
+		}
+		if result.Unsupported != "" {
+			run.unsupported = result.Unsupported
+			return nil, nil
+		}
+		polyglot = result.Analysis
+		run.notes = append(run.notes, result.Notes...)
+	} else if options.Engine != nil && len(otherSources) > 0 {
+		// analyzePolyglot runs the ast-grep binary over these files (or notes that it is missing).
+		run.unsupported = "maintainability checks of non-JavaScript sources (" + otherSources[0] + ")"
+		return nil, nil
 	}
 	run.polyglot = time.Since(started)
 
@@ -156,7 +206,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		Preview:         len(ignore) == 0,
 	})
 	if err != nil {
-		return asError(err)
+		return nil, asError(err)
 	}
 	if len(jsFiles) < parallelMaintFromJSFiles {
 		workerLimit = 1
@@ -200,7 +250,14 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	})
 	w.endObject()
 	run.request = w.String()
-	return nil
+	return &maintPlanned{
+		settings:           settings,
+		ignore:             ignore,
+		boundaries:         parsed.Boundaries,
+		inventory:          inventory,
+		reusable:           len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
+		previewIdentifiers: len(ignore) == 0,
+	}, nil
 }
 
 func asError(err error) *Error {

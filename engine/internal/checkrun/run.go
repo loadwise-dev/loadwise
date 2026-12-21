@@ -1,0 +1,322 @@
+// Package checkrun is `loadwise check` in one Go process: it plans the check (internal/plan), answers every engine
+// request of every checker in one engine.Session, finishes each checker's report (internal/finish) and prints the
+// combined report, byte for byte what the Node CLI prints with the Go engine.
+//
+// A check whose output depends on something only the Node CLI produces returns *Unsupported before anything is
+// printed, so the launcher runs the Node CLI instead.
+package checkrun
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
+)
+
+// Options are the inputs of one `loadwise check`.
+type Options struct {
+	Cwd string
+	// Argv follows `loadwise`: "check" and its arguments.
+	Argv []string
+	// Getenv reads the environment; nil reads the process environment.
+	Getenv      func(string) string
+	PackageRoot string
+	// StdoutTTY and StderrTTY say whether the streams are terminals (process.stdout.isTTY).
+	StdoutTTY, StderrTTY bool
+}
+
+// Result is what the check prints and its exit status.
+type Result struct {
+	Stdout  string
+	Stderr  string
+	Code    int
+	Timings Timings
+}
+
+// Timings are where the check spent its time.
+type Timings struct {
+	// Plan is plan.Build with the engine scans it ran; Maint and Programs are the engine time within it.
+	Plan     plan.PlanTimings
+	Scans    time.Duration
+	Maint    time.Duration
+	Programs time.Duration
+	Finish   time.Duration
+	// Finishes are the checkers' finish times, concurrent within Finish, as "<pillars> <duration>".
+	Finishes []string
+	Total    time.Duration
+}
+
+func (timings Timings) String() string {
+	return fmt.Sprintf("scans %v (maint %v, programs %v), finish %v (%s), total %v; plan: %v",
+		timings.Scans, timings.Maint, timings.Programs, timings.Finish, strings.Join(timings.Finishes, ", "),
+		timings.Total, timings.Plan)
+}
+
+// Unsupported is a check the Go CLI does not produce byte for byte; nothing was printed.
+type Unsupported struct{ Reason string }
+
+func (e *Unsupported) Error() string { return "the Go check does not cover " + e.Reason }
+
+func unsupported(format string, arguments ...any) error {
+	return &Unsupported{Reason: fmt.Sprintf(format, arguments...)}
+}
+
+// Context is what the stages of one check share.
+type Context struct {
+	Options Options
+	Plan    *plan.Plan
+	Session *engine.Session
+	// Env is the finisher's environment over the session's files.
+	Env *finish.Env
+	// Getenv is Options.Getenv, or os.Getenv.
+	Getenv func(string) string
+	// childFinishes is how long each of Plan.Children took to finish.
+	childFinishes []time.Duration
+	// check is Plan.Check, known before the plan is built.
+	check *lwconfig.CheckOptions
+	// maintRuns are the maint children finishing while the plan builds, by scan.
+	maintRuns sync.Map
+	// earlyFailure receives the first of them that cannot be reproduced.
+	earlyFailure chan error
+}
+
+// maintFinish is a maint child finishing in the background.
+type maintFinish struct {
+	done chan struct{}
+	run  *text.ChildRun
+	err  error
+}
+
+// startMaint finishes a maint child as soon as its scan ends, beside the scans still running; plan.Options.StartMaint.
+func (c *Context) startMaint(child plan.Child) {
+	finishing := &maintFinish{done: make(chan struct{})}
+	c.maintRuns.Store(child.Maint, finishing)
+	go func() {
+		defer close(finishing.done)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				finishing.err = fmt.Errorf("the maintainability finish panicked: %v", recovered)
+			}
+			if finishing.err != nil {
+				select {
+				case c.earlyFailure <- finishing.err:
+				default:
+				}
+			}
+		}()
+		finishing.run, finishing.err = c.maintRun(&child)
+	}()
+}
+
+// Run runs `loadwise check` as Options describe. A *Unsupported error means the Node CLI must run it instead; a
+// *plan.Error is a check that ends before any checker runs, with Node's message and exit code.
+func Run(options Options) (*Result, error) {
+	started := time.Now()
+	getenv := options.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	session := engine.NewSession()
+	var engineMutex sync.Mutex
+	var maintTime, programTime time.Duration
+	run := func(request []byte) ([]*protocol.Reply, error) {
+		decoded := &protocol.Request{}
+		if err := json.Unmarshal(request, decoded); err != nil {
+			return nil, err
+		}
+		begun := time.Now()
+		replies, err := session.Run(decoded)
+		elapsed := time.Since(begun)
+		engineMutex.Lock()
+		if len(decoded.Scans) == 1 && decoded.Scans[0].Kind == "maint" {
+			maintTime += elapsed
+		} else {
+			programTime += elapsed
+		}
+		engineMutex.Unlock()
+		return replies, err
+	}
+	context := &Context{Options: options, Session: session, Env: newEnv(options.Cwd, session), Getenv: getenv,
+		earlyFailure: make(chan error, 1)}
+	debugFallback := func(scanned time.Time) {
+		if getenv("LOADWISE_CHECK_DEBUG") == "1" {
+			engineMutex.Lock()
+			defer engineMutex.Unlock()
+			fmt.Fprintf(os.Stderr, "loadwise-engine: scans %v (maint %v, programs %v), finish %v before falling back\n",
+				scanned.Sub(started), maintTime, programTime, time.Since(scanned))
+		}
+	}
+	type planned struct {
+		plan *plan.Plan
+		err  error
+	}
+	building := make(chan planned, 1)
+	go func() {
+		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: run,
+			Polyglot: polyglotScan(options.PackageRoot),
+			Admit: func(check *lwconfig.CheckOptions) error {
+				context.check = check
+				return context.checkSupported(check)
+			},
+			StartSchemaScan: context.startSchemaScan,
+			StartMaint:      context.startMaint,
+		}.Build(options.Cwd, options.Argv, getenv)
+		building <- planned{built, err}
+	}()
+	select {
+	case result := <-building:
+		var notPlanned *plan.UnsupportedError
+		if errors.As(result.err, &notPlanned) {
+			return nil, unsupported("%s", notPlanned.Reason)
+		}
+		if result.err != nil {
+			return nil, result.err
+		}
+		context.Plan = result.plan
+	case err := <-context.earlyFailure:
+		// A maint finish the Node CLI must run ends the check without waiting for the other scans.
+		debugFallback(time.Now())
+		return nil, err
+	}
+	built := context.Plan
+	scanned := time.Now()
+	runs, err := context.childRuns()
+	if err != nil {
+		debugFallback(scanned)
+		return nil, err
+	}
+	result, err := context.checkOutput(runs)
+	if err != nil {
+		return nil, err
+	}
+	result.Timings = Timings{
+		Plan:     built.Timings,
+		Scans:    scanned.Sub(started),
+		Maint:    maintTime,
+		Programs: programTime,
+		Finish:   time.Since(scanned),
+		Total:    time.Since(started),
+	}
+	for index, child := range built.Children {
+		if len(child.Argv) > 0 && child.NotApplicable == "" {
+			result.Timings.Finishes = append(result.Timings.Finishes,
+				fmt.Sprintf("%s %v", strings.Join(child.Pillars, "+"), context.childFinishes[index].Round(time.Millisecond)))
+		}
+	}
+	return result, nil
+}
+
+// childRuns are the runs of the selected checkers, in report order: what runPillars of pillars.ts resolves to. A nil
+// run is a checker skipped for lack of a source configuration.
+// The children finish concurrently; the first that cannot be reproduced ends the check without waiting for the rest.
+func (c *Context) childRuns() ([]*text.ChildRun, error) {
+	for index := range c.Plan.Children {
+		if child := &c.Plan.Children[index]; child.Err != nil {
+			return nil, unsupported("a checker that fails before it scans (%s)", child.Err.Message)
+		}
+	}
+	type finished struct {
+		runs map[string]*text.ChildRun
+		err  error
+	}
+	done := make(chan finished, len(c.Plan.Children))
+	c.childFinishes = make([]time.Duration, len(c.Plan.Children))
+	for index := range c.Plan.Children {
+		go func(index int, child *plan.Child) {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					done <- finished{err: fmt.Errorf("a checker finish panicked: %v", recovered)}
+				}
+			}()
+			begun := time.Now()
+			runs, err := c.childRun(child)
+			c.childFinishes[index] = time.Since(begun)
+			done <- finished{runs, err}
+		}(index, &c.Plan.Children[index])
+	}
+	byPillar := map[string]*text.ChildRun{}
+	for range c.Plan.Children {
+		result := <-done
+		if result.err != nil {
+			return nil, result.err
+		}
+		for pillar, run := range result.runs {
+			byPillar[pillar] = run
+		}
+	}
+	runs := make([]*text.ChildRun, len(c.Plan.Check.Selected))
+	for index, pillar := range c.Plan.Check.Selected {
+		runs[index] = byPillar[pillar]
+	}
+	return runs, nil
+}
+
+// childRun is the runs of one child by pillar; none for a child without a run.
+func (c *Context) childRun(child *plan.Child) (map[string]*text.ChildRun, error) {
+	switch {
+	case child.NotApplicable != "":
+		runs := map[string]*text.ChildRun{}
+		for _, pillar := range child.Pillars {
+			run, err := c.notApplicableRun(pillar, child.NotApplicable)
+			if err != nil {
+				return nil, err
+			}
+			runs[pillar] = run
+		}
+		return runs, nil
+	case len(child.Argv) == 0:
+		return nil, nil
+	case child.Source != nil:
+		return c.sourceRuns(child)
+	case child.Maint != nil:
+		var run *text.ChildRun
+		var err error
+		if started, ok := c.maintRuns.Load(child.Maint); ok {
+			finishing := started.(*maintFinish)
+			<-finishing.done
+			run, err = finishing.run, finishing.err
+		} else {
+			run, err = c.maintRun(child)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return map[string]*text.ChildRun{"maint": run}, nil
+	default:
+		return nil, unsupported("the checker run `loadwise %v`", child.Argv)
+	}
+}
+
+// newEnv is the finisher's environment for a check run in cwd, reading files through the session's caches.
+func newEnv(cwd string, session *engine.Session) *finish.Env {
+	temp, _ := realpath(os.TempDir())
+	home, _ := os.UserHomeDir()
+	home, _ = realpath(home)
+	flavor := nodepath.Posix
+	if runtime.GOOS == "windows" {
+		flavor = nodepath.Win32
+	}
+	return &finish.Env{
+		Cwd:      cwd,
+		Path:     flavor,
+		Sources:  sessionSources{session: session},
+		Realpath: realpath,
+		FS:       osvfs.FS(),
+		TempDir:  os.TempDir(),
+		TempRoot: temp,
+		HomeRoot: home,
+	}
+}

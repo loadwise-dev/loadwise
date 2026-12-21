@@ -379,8 +379,8 @@ func typedParameters(variables []*freeVariable, returned *freeVariable, typeChec
 			variableType = typeChecker.GetTypeAtLocation(variable.first)
 		}
 		// The checker ends object types with `; }`, where formatters write ` }`.
-		typeText := strings.ReplaceAll(checkedTypeText(typeChecker.TypeToStringEx(variableType, enclosing,
-			extractionTypeFormat, nil)), "; }", " }")
+		typeText := strings.ReplaceAll(checkedTypeText(typeChecker, variableType, enclosing, extractionTypeFormat),
+			"; }", " }")
 		if unprintableType.MatchString(typeText) || uselessParameterType.MatchString(jskit.Trim(typeText)) {
 			return nil, false
 		}

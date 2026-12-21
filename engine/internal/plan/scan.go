@@ -16,7 +16,11 @@ import (
 // scan is scan of scanSources: the program jobs of one config's roots, or of the standalone sweep when config is "".
 func (run *sourceRun) scan(configRoots []string, options *tsconfig.Object, analyzes func(string) bool, config string) {
 	started := time.Now()
+	componentSkips := len(run.skipped.Entries)
 	selection := run.components.Select(configRoots, analyzes, isSourceInput)
+	if run.options.Engine != nil && len(run.skipped.Entries) > componentSkips {
+		stopUnsupported("a Vue or Svelte component whose scripts cannot be extracted")
+	}
 	if len(selection.Inputs) == 0 {
 		run.timings.Batching += time.Since(started)
 		return
@@ -74,6 +78,8 @@ func (run *sourceRun) scan(configRoots []string, options *tsconfig.Object, analy
 			recordsSchemaToolingFiles: recordsFiles,
 			enablesSchemaTooling:      enables,
 			recordsEmails:             run.onlyFiles == nil && run.analyzesSchemaTooling,
+			merges:                    run.usesReferences || run.mergesFindings() || len(batches) > 1,
+			skipOffset:                len(run.skipped.Entries),
 		}
 		run.plannedPrograms++
 		for _, root := range programRoots {
@@ -166,10 +172,20 @@ func (run *sourceRun) batchedInputs(roots, inputs []string, allInputs *jskit.Set
 		SizeOf:     run.sizeOf,
 		Limit:      limit,
 	})
+	if len(planned.Batches) > 1 {
+		run.batchedConfigs = append(run.batchedConfigs, BatchedConfig{Config: relativePosix(run.cwd, config), Batches: len(planned.Batches)})
+	}
 	for _, note := range planned.Notes {
 		run.note(note)
 	}
 	return planned.Batches, planned.RetainedFacts
+}
+
+// mergesFindings is mergesFindings of scanSources: several configs can include the same file, which must report once.
+func (run *sourceRun) mergesFindings() bool {
+	return run.sharesFilesAcrossConfigs || slices.ContainsFunc(run.source.Entries, func(entry workspace.ScanEntry) bool {
+		return entry.Companion
+	})
 }
 
 // batchSourceBytes is batchSourceBytes of program-batches.ts.
@@ -211,14 +227,18 @@ func (run *sourceRun) commonWorkspace() [][2]string {
 	return first
 }
 
-// runPending is runPending of scanSources: the pending jobs go to the engine in one request. Only the first is
-// planned, so the replay stops there.
+// runPending is runPending of scanSources: the pending jobs go to the engine in one request. Without Options.Engine
+// only the first is planned, so the replay stops there.
 func (run *sourceRun) runPending() {
 	if len(run.pending) == 0 {
 		return
 	}
 	jobs := run.pending
 	run.pending = nil
-	run.request = run.programRequest(jobs)
+	if run.options.Engine != nil {
+		run.executePending(jobs)
+		return
+	}
+	run.request, _ = run.programRequest(jobs)
 	panic(stopScan{})
 }

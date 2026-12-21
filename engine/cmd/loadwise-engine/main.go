@@ -34,7 +34,7 @@ func main() {
 		encoded, _ := json.Marshal(engine.Hello())
 		fmt.Println(string(encoded))
 	case "scan":
-		tuneGC()
+		tuneGC(concurrentEngines)
 		request := &protocol.Request{}
 		if err := json.NewDecoder(os.Stdin).Decode(request); err != nil {
 			fail(fmt.Errorf("the scan request is not valid JSON: %w", err))
@@ -43,7 +43,7 @@ func main() {
 			fail(err)
 		}
 	case "serve":
-		tuneGC()
+		tuneGC(concurrentEngines)
 		if err := engine.Serve(os.Stdin, os.Stdout); err != nil {
 			fail(err)
 		}

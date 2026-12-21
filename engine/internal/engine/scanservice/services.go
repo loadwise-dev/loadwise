@@ -61,18 +61,19 @@ func ParsedDocument(scan *rule.Scan, kind string, file string) (document json.Ra
 // gitEnabled is held while a scan kind that runs git is answering. A program job has no git service, and the
 // functions the engine shares with it cannot tell which scan they run for, so the switch is process-wide: the engine
 // answers the scans of a request after its jobs, never beside them.
-var gitEnabled atomic.Bool
+// It counts the scans that hold it, so scans that overlap in one process each keep it on until they end.
+var gitEnabled atomic.Int64
 
 // EnableGit switches the git service on for the scan kind that runs now and returns the call that restores it.
 func EnableGit() (restore func()) {
-	previous := gitEnabled.Swap(true)
-	return func() { gitEnabled.Store(previous) }
+	gitEnabled.Add(1)
+	return sync.OnceFunc(func() { gitEnabled.Add(-1) })
 }
 
 // RequireGit is called by the code that runs git. In a program job it fails with a plain error, as the TypeScript
 // engine's git service never runs there either.
 func RequireGit() {
-	if !gitEnabled.Load() {
+	if gitEnabled.Load() <= 0 {
 		panic("git is not available in a program job; only the maint and files scans run git")
 	}
 }

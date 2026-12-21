@@ -6,24 +6,28 @@ func TestScanGCSettings(t *testing.T) {
 	const gib = 1 << 30
 	cases := []struct {
 		total       uint64
+		engines     int
 		wantPercent int
 		wantLimit   int64
 	}{
-		{0, scanGCPercent, 0},
-		{64 * gib, scanGCPercent, 16 * gib},
-		{32 * gib, scanGCPercent, 8 * gib},
-		{30 * gib, scanGCPercent, 7.5 * gib},
-		{16 * gib, defaultGCPercent, 10.5 * gib},
-		{8 * gib, defaultGCPercent, 4.5 * gib},
-		{4 * gib, defaultGCPercent, 1.5 * gib},
-		{3 * gib, defaultGCPercent, gib},
-		{2 * gib, defaultGCPercent, gib},
-		{gib, defaultGCPercent, gib},
+		{0, concurrentEngines, scanGCPercent, 0},
+		{64 * gib, concurrentEngines, scanGCPercent, 16 * gib},
+		{64 * gib, checkEngines, scanGCPercent, 32 * gib},
+		{32 * gib, concurrentEngines, scanGCPercent, 8 * gib},
+		{32 * gib, checkEngines, scanGCPercent, 16 * gib},
+		{30 * gib, concurrentEngines, scanGCPercent, 7.5 * gib},
+		{16 * gib, concurrentEngines, defaultGCPercent, 10.5 * gib},
+		{16 * gib, checkEngines, defaultGCPercent, 10.5 * gib},
+		{8 * gib, concurrentEngines, defaultGCPercent, 4.5 * gib},
+		{4 * gib, concurrentEngines, defaultGCPercent, 1.5 * gib},
+		{3 * gib, concurrentEngines, defaultGCPercent, gib},
+		{2 * gib, concurrentEngines, defaultGCPercent, gib},
+		{gib, concurrentEngines, defaultGCPercent, gib},
 	}
 	for _, c := range cases {
-		percent, limit := scanGCSettings(c.total)
+		percent, limit := scanGCSettings(c.total, c.engines)
 		if percent != c.wantPercent || limit != c.wantLimit {
-			t.Errorf("scanGCSettings(%v GiB) = %d, %d; want %d, %d", float64(c.total)/gib, percent, limit, c.wantPercent, c.wantLimit)
+			t.Errorf("scanGCSettings(%v GiB, %d engines) = %d, %d; want %d, %d", float64(c.total)/gib, c.engines, percent, limit, c.wantPercent, c.wantLimit)
 		}
 	}
 	if totalMemory() == 0 {

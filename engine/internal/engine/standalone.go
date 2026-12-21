@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"runtime/debug"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -115,11 +118,39 @@ func (r *scanRun) checkStandaloneFile(fileName string) (result protocol.Standalo
 	}()
 	// The bounded reader goes directly to the OS, including when Node must handle the file.
 	r.watch.file(fileName)
+	if r.request.ReadStandaloneSources {
+		return r.readAndCheckStandalone(fileName)
+	}
 	text, ok := readStandaloneSource(fileName)
 	if !ok {
 		return protocol.StandaloneFile{File: fileName, Deferred: true}
 	}
 	return checkStandaloneSource(r.scan, fileName, text)
+}
+
+// readAndCheckStandalone is checkStandaloneFile with its own read, for a caller that records a failed read itself.
+func (r *scanRun) readAndCheckStandalone(fileName string) protocol.StandaloneFile {
+	contents, err := system.ReadBoundedSourceBytes(r.scan.FS, fileName, "Standalone", compactInlineImages)
+	if err != nil {
+		reason := "Could not read standalone source"
+		if code := system.ErrorCode(err); code != "" {
+			reason += " (" + code + ")"
+		}
+		if rangeError, isRangeError := err.(*system.RangeError); isRangeError {
+			reason = rangeError.Message
+		}
+		return protocol.StandaloneFile{File: fileName, Skipped: reason}
+	}
+	return checkStandaloneSource(r.scan, fileName, system.DecodeUTF8(contents))
+}
+
+// compactInlineImages adapts relmisc.CompactInlineImages, which reads the opened file, to the whole contents.
+func compactInlineImages(contents []byte, size int, limit int) []byte {
+	compact, ok := relmisc.CompactInlineImages(bytes.NewReader(contents), size, limit)
+	if !ok {
+		return nil
+	}
+	return compact
 }
 
 // standaloneReply answers the request's standalone files, in the order Node listed them.

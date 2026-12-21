@@ -15,7 +15,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/rootowners"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
@@ -40,6 +43,9 @@ type programJob struct {
 	enablesSchemaTooling      bool
 	recordsEmails             bool
 	sourceBytes               int
+	// merges and skipOffset are the PendingProgram fields of program-merge.ts.
+	merges     bool
+	skipOffset int
 }
 
 // sourceRun replays the source child of check up to its first program request.
@@ -81,6 +87,29 @@ type sourceRun struct {
 	plannedPrograms          int
 	notes                    *[]string
 	request                  string
+
+	// The fields below are the scan's state once Options.Engine runs its requests (source_engine.go).
+	argv               []string
+	noteKeys           map[string]bool
+	carrier            *scanCarrier
+	skipped            *coveragenotes.SkippedFiles
+	merged             *mergedScan
+	printedWorkerLines map[string]bool
+	standaloneRoots    *jskit.Set[string]
+	sweepFiles         func(directory string) []string
+	batchedConfigs     []BatchedConfig
+	result             *SourceScan
+}
+
+// mergedScan is the state of scanSources the programs' outcomes land in (MergeTargets of program-merge.ts).
+type mergedScan struct {
+	findings          []*rule.Finding
+	referenceFindings *jskit.Map[string, *rule.Finding]
+	scanned           *jskit.Set[string]
+	unresolved        *jskit.Set[string]
+	analyzerSkips     map[string][]model.SkippedFile
+	emails            *perfanalysis.EmailProgramSet
+	taint             taintTotals
 }
 
 type parsedConfig struct {
@@ -98,8 +127,13 @@ func (run *sourceRun) plan(child *Child) {
 	run.notes = &child.Notes
 	run.sharedPillars = len(source.Commands) >= 2
 	run.pillars = sourcePillars(source.Commands)
+	if run.options.Engine != nil {
+		run.argv = child.Argv
+		child.Source = run.execute()
+		return
+	}
 	if source.Markup != nil && len(source.Markup.Files) > 0 {
-		request, err := run.markupRequest()
+		request, err := run.markupRequest(source.Markup)
 		if err != nil {
 			child.Err = &Error{Message: err.Error(), ExitCode: invalidInputCode}
 			return
@@ -173,8 +207,8 @@ func (run *sourceRun) prepare() {
 	source.Entries = withNativeExclusions(source.Entries)
 	run.host = tsconfig.OSHost(run.cwd)
 	run.fileSystem = cachedvfs.From(osvfs.FS())
-	skipped := []model.SkippedFile{}
-	run.components = sharedmisc.NewComponentScripts(run.fileSystem, &skipped, func(file string) string {
+	run.skipped = &coveragenotes.SkippedFiles{Entries: []model.SkippedFile{}}
+	run.components = sharedmisc.NewComponentScripts(run.fileSystem, &run.skipped.Entries, func(file string) string {
 		return canonicalFileName(filepath.ToSlash(file))
 	})
 	run.parsed = map[string]parsedConfig{}
@@ -327,20 +361,43 @@ func (run *sourceRun) scanSources() {
 	if len(source.Entries) > 1 || run.sharesFilesAcrossConfigs {
 		run.sharedLibs = true
 	}
+	run.standaloneRoots = jskit.NewSet[string]()
+	if slices.Contains(run.pillars, reliabilityPillar) {
+		for _, root := range source.StandaloneScope {
+			run.standaloneRoots.Add(root)
+		}
+	}
 	for _, entry := range source.Entries {
 		run.visitConfig(entry)
 	}
 	run.runPending()
-	run.sweep()
+	leftOut := run.sweep()
 	run.runPending()
+	if run.options.Engine != nil {
+		leftOut.Note()
+		run.printCarrierNotes()
+		run.finishScan()
+	}
+}
+
+// isScanned is isScanned of scanSources: whether a program analyzed the file. Nothing is scanned before the first
+// request when no engine runs them.
+func (run *sourceRun) isScanned(file string) bool {
+	return run.merged != nil && run.merged.scanned.Has(run.resolvedKey(file))
 }
 
 // sweep is the standalone scan of scanSources: JavaScript a config without allowJs left out, configless sources and
-// the sources of unprepared folders. Nothing is scanned before the first request.
-func (run *sourceRun) sweep() {
+// the sources of unprepared folders.
+func (run *sourceRun) sweep() perfanalysis.UnscannedJavaScriptResult {
 	source := run.source
-	leftOut := perfanalysis.UnscannedJavaScript(run.fileSystem, run.scopesWithoutJs, func(string) bool { return false },
-		run.onlyFiles, nil)
+	var filesIn func(string) []string
+	var fileSystem vfs.FS = run.fileSystem
+	if run.options.Engine != nil {
+		fileSystem = run.carrier
+		filesIn = perfanalysis.SourceSweepFiles(run.carrier, run.scopesWithoutJs, run.standaloneRoots)
+		run.sweepFiles = filesIn
+	}
+	leftOut := perfanalysis.UnscannedJavaScript(fileSystem, run.scopesWithoutJs, run.isScanned, run.onlyFiles, filesIn)
 	files := []string{}
 	swept := map[string]bool{}
 	for _, file := range leftOut.Files {
@@ -349,17 +406,18 @@ func (run *sourceRun) sweep() {
 		swept[native] = true
 	}
 	for _, file := range source.StandaloneFiles {
-		if run.onlyFiles == nil || run.onlyFiles(file) {
+		if !run.isScanned(file) && (run.onlyFiles == nil || run.onlyFiles(file)) {
 			files = append(files, file)
 			swept[file] = true
 		}
 	}
 	for _, file := range run.unpreparedSources {
-		if !swept[file] && (run.onlyFiles == nil || run.onlyFiles(file)) {
+		if !run.isScanned(file) && !swept[file] && (run.onlyFiles == nil || run.onlyFiles(file)) {
 			files = append(files, file)
 		}
 	}
 	run.scan(files, run.standaloneOptions(), func(string) bool { return true }, "")
+	return leftOut
 }
 
 // standaloneOptions are the options of explicit files and left-out JavaScript; check always has a policy.
@@ -445,6 +503,13 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	}
 	run.recordJavaScriptBoundary(entry, allowsJs, checksFolder)
 	rootFiles := run.existingRootFiles(filename, parsed.FileNames)
+	if run.source.StandaloneScope == nil && slices.Contains(run.pillars, reliabilityPillar) && run.options.Engine != nil {
+		sources := slices.DeleteFunc(slices.Clone(rootFiles), sharedmisc.IsComponentFile)
+		visited := orm.VisitedConfig{Config: filename, Scope: entry.Scope, Explicit: entry.Explicit, FileNames: sources}
+		for _, folder := range orm.SweptFolders(run.carrier, visited) {
+			run.standaloneRoots.Add(resolveNative(folder))
+		}
+	}
 	if entry.Companion {
 		run.runPending()
 	}
@@ -453,9 +518,10 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 			return !declarationFile.MatchString(file) && !run.onlyFiles(file)
 		})
 	}
-	// Nothing is scanned before the first request, so a companion's files are all new.
+	// Without an engine nothing is scanned before the first request, so a companion's files are all new.
 	analyzes := func(file string) bool {
-		return (entry.Scope == "" || system.IsPathInsideOrEqual(entry.Scope, file)) && !entry.ExcludedRoots[fileKey(file)]
+		return (entry.Scope == "" || system.IsPathInsideOrEqual(entry.Scope, file)) &&
+			(!entry.Companion || !run.isScanned(file)) && !entry.ExcludedRoots[fileKey(file)]
 	}
 	run.scan(rootFiles, compilerOptions, analyzes, filename)
 }

@@ -1,0 +1,105 @@
+package checkrun
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
+)
+
+// scanCarrier is a file system that carries the scan the schema checks read process.cwd() and their caches from.
+type scanCarrier struct {
+	vfs.FS
+	scan    *rule.Scan
+	program *rule.Program
+}
+
+func (carrier *scanCarrier) LoadwiseScan() *rule.Scan       { return carrier.scan }
+func (carrier *scanCarrier) LoadwiseProgram() *rule.Program { return carrier.program }
+
+// startSchemaScan starts the Prisma schema checks of the source child that runs argv, so they read migrations beside
+// its program scans; plan.Options.StartSchemaScan.
+func (c *Context) startSchemaScan(argv []string, source *workspace.Source) plan.SchemaFindings {
+	if !slices.ContainsFunc(source.Commands, func(command string) bool { return command != "a11y" }) {
+		return nil
+	}
+	values, err := parseSourceArgv(argv)
+	if err != nil {
+		return nil
+	}
+	projects := []string{values.project}
+	if source.Workspace != nil {
+		projects = source.Workspace.Configs
+	}
+	var findings []*rule.Finding
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				err = fmt.Errorf("the Prisma schema checks panicked: %v", recovered)
+			}
+		}()
+		findings, err = c.prismaSchemaFindings(projects)
+	}()
+	return func() ([]*rule.Finding, error) {
+		<-done
+		return findings, err
+	}
+}
+
+// prismaSchemaFindings is appendPrismaSchemaFindings of lib/performance/cli/prisma-schema-findings.ts without a
+// changed-line scope: the redundant indexes of every project root's schema and migrations, then the foreign keys of
+// its schema.prisma.
+func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, error) {
+	redundant := rule.DirectFor("perf", "checkRedundantSchemaIndexes")
+	schemaFile := rule.DirectFor("perf", "checkSchemaFile")
+	if redundant == nil || schemaFile == nil {
+		return nil, unsupported("the Prisma schema checks")
+	}
+	carrier := &scanCarrier{FS: osvfs.FS()}
+	carrier.scan = &rule.Scan{CurrentDirectory: system.NormalizeSlashes(c.Env.Cwd), FS: carrier, SQLParser: true}
+	carrier.program = &rule.Program{Scan: carrier.scan, FS: carrier}
+	roots := jskit.NewSet[string]()
+	for _, project := range projects {
+		roots.Add(system.NormalizeSlashes(c.Env.FindProjectRoot(c.Env.Resolve(project))))
+	}
+	var findings []*rule.Finding
+	for _, root := range roots.Values() {
+		options, err := json.Marshal(map[string]string{"dialect": schema.ProjectDialect(carrier, root)})
+		if err != nil {
+			return nil, err
+		}
+		found, err := redundant.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root,
+			Arguments: map[string]json.RawMessage{"options": options}})
+		if err != nil {
+			return nil, schemaUnsupported(err)
+		}
+		findings = append(findings, found...)
+	}
+	for _, root := range roots.Values() {
+		found, err := schemaFile.Run(&rule.DirectCall{Scan: carrier.scan, Program: carrier.program, Root: root})
+		if err != nil {
+			return nil, schemaUnsupported(err)
+		}
+		findings = append(findings, found...)
+	}
+	return findings, nil
+}
+
+func schemaUnsupported(err error) error {
+	var reason rule.UnsupportedError
+	if errors.As(err, &reason) {
+		return unsupported("a Prisma schema check (%s)", reason.Reason)
+	}
+	return unsupported("a Prisma schema check that fails (%v)", err)
+}

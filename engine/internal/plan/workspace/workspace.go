@@ -87,7 +87,12 @@ type Source struct {
 	Programs           []Program
 	// Markup is the payload of the child's first markup request; nil when it sends none.
 	Markup *MarkupPayload
-	Notes  []string
+	// AccessibilityMarkup is the payload of the a11y markup scan the child's accessibility report runs; nil when it
+	// sends none. MarkupIncomplete says a markup listing skipped files or failed, which the child reports as skipped
+	// files that neither payload carries.
+	AccessibilityMarkup *MarkupPayload
+	MarkupIncomplete    bool
+	Notes               []string
 }
 
 // Target is what `loadwise check` runs for a folder.
@@ -261,7 +266,10 @@ func (p *planner) planSource(source *Source) {
 	}
 	withPerformance := slices.Contains(commands, "perf")
 	if withPerformance && len(p.options.Files) == 0 {
-		source.Markup = p.markupPayload("perf", workspace, isPerfMarkupFile)
+		source.Markup = p.markupPayload("perf", workspace, isPerfMarkupFile, &source.MarkupIncomplete)
+	}
+	if slices.Contains(commands, "a11y") && len(p.options.Files) == 0 {
+		source.AccessibilityMarkup = p.markupPayload("a11y", workspace, isMarkupFile, &source.MarkupIncomplete)
 	}
 	markupOnly := withPerformance && len(p.options.Files) == 0 && workspace == nil && source.InferredFiles == nil &&
 		p.isConfiglessDirectory(source.Project) && p.mayHavePerfMarkup(source.Directory)

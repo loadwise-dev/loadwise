@@ -36,8 +36,8 @@ type scanRun struct {
 	watch   *inputWatch
 	libPath string
 	parses  *sharedParses
-	output  *bufio.Writer
-	mutex   sync.Mutex
+	// sink receives each reply; it is safe for concurrent use.
+	sink func(*protocol.Reply)
 }
 
 // Hello describes the binary: protocol version, compiler version and what is ported.
@@ -56,6 +56,32 @@ func Hello() *protocol.Reply {
 // Jobs can run concurrently within a request. Calls to Run and RunFixtures must not overlap in a process
 // because each scan kind scopes the process-wide Git permission to its handler.
 func Run(request *protocol.Request, output io.Writer) error {
+	buffered := bufio.NewWriterSize(output, 1<<16)
+	var mutex sync.Mutex
+	send := func(reply *protocol.Reply) {
+		encoded, err := json.Marshal(reply)
+		if err != nil {
+			index := -1
+			if reply.Outcome != nil {
+				index = reply.Outcome.Index
+			}
+			encoded, _ = json.Marshal(&protocol.Reply{Kind: "error", Index: &index, Message: "the engine could not encode a reply: " + err.Error()})
+		}
+		mutex.Lock()
+		defer mutex.Unlock()
+		buffered.Write(encoded)
+		buffered.WriteByte('\n')
+		buffered.Flush()
+	}
+	if err := runRequest(request, newDiskScanFS(), &sharedParses{}, send); err != nil {
+		return err
+	}
+	return buffered.Flush()
+}
+
+// runRequest answers request over fileSystem and parses, handing each reply to send as it is ready. send may be
+// called from several goroutines at once.
+func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedParses, send func(*protocol.Reply)) error {
 	if request.Version < protocol.OldestVersion || request.Version > protocol.Version {
 		return fmt.Errorf("the CLI speaks engine protocol %d and this binary speaks %d; rebuild the engine", request.Version, protocol.Version)
 	}
@@ -65,10 +91,10 @@ func Run(request *protocol.Request, output io.Writer) error {
 	start := time.Now()
 	run := &scanRun{
 		request: request,
-		fs:      newDiskScanFS(),
+		fs:      fileSystem,
 		libPath: bundled.LibPath(),
-		parses:  &sharedParses{},
-		output:  bufio.NewWriterSize(output, 1<<16),
+		parses:  parses,
+		sink:    send,
 	}
 	if len(request.Scans) > 0 && request.Version < protocol.ScansVersion {
 		return fmt.Errorf("the request names scans, which need engine protocol %d; it speaks %d", protocol.ScansVersion, request.Version)
@@ -103,7 +129,7 @@ func Run(request *protocol.Request, output io.Writer) error {
 		Parses:    run.parses.parsed.Load(),
 		FileLoads: run.parses.requests.Load(),
 	}})
-	return run.output.Flush()
+	return nil
 }
 
 // newScan is the scan a request's programs share, or the scan one scan kind runs in, over the file system that kind
@@ -194,19 +220,7 @@ func largestFirst(jobs []protocol.Job) []int {
 }
 
 func (r *scanRun) send(reply *protocol.Reply) {
-	encoded, err := json.Marshal(reply)
-	if err != nil {
-		index := -1
-		if reply.Outcome != nil {
-			index = reply.Outcome.Index
-		}
-		encoded, _ = json.Marshal(&protocol.Reply{Kind: "error", Index: &index, Message: "the engine could not encode a reply: " + err.Error()})
-	}
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-	r.output.Write(encoded)
-	r.output.WriteByte('\n')
-	r.output.Flush()
+	r.sink(reply)
 }
 
 // runJob loads and scans one program. A failure the TypeScript engine would throw becomes an error reply.

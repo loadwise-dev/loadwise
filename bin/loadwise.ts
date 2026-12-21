@@ -1,15 +1,25 @@
 #!/usr/bin/env node
-import {
-  checkCrashFlag,
-  checkHelpFlag,
-  commandTag,
-  crashReportOption,
-  recognizedCommands,
-} from '../lib/shared/check-options.js';
-import { packageManifest } from '../lib/shared/package-root.js';
+import { fallbackExitCode, goCheck, runGoCheck } from './go-check.js';
+
+// A check the Go engine runs on its own exits here, before the CLI loads anything else.
+const goCheckRun = goCheck(process.argv.slice(2), process.env, import.meta.dirname, process.cwd());
+if (goCheckRun) {
+  const code = await runGoCheck(goCheckRun);
+  if (code !== fallbackExitCode) process.exit(code);
+}
+
+const [
+  { checkCrashFlag, checkHelpFlag, commandTag, crashReportOption, recognizedCommands },
+  { packageManifest },
+  { respawnWithLargerHeap, shouldRespawnWithLargerHeap },
+  { concurrencyVariable, parseConcurrency },
+] = await Promise.all([
+  import('../lib/shared/check-options.js'),
+  import('../lib/shared/package-root.js'),
+  import('../lib/shared/system/heap-limit.js'),
+  import('../lib/performance/parallel/concurrency.js'),
+]);
 const { version } = packageManifest;
-import { respawnWithLargerHeap, shouldRespawnWithLargerHeap } from '../lib/shared/system/heap-limit.js';
-import { concurrencyVariable, parseConcurrency } from '../lib/performance/parallel/concurrency.js';
 
 const usage = `Usage: loadwise [command] [options]
 

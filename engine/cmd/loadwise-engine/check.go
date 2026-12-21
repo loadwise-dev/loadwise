@@ -8,24 +8,90 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 )
 
 // unplannedExitCode ends a check the planner does not cover, so a launcher can fall back to the Node CLI.
 const unplannedExitCode = 3
 
-// checkUsage describes the debug check command, which only plans: it scans nothing yet.
-const checkUsage = `usage: loadwise-engine check [--plan-requests] [--plan-out <dir>] [--plan-repeat <n>] [loadwise check flags]
-Prints the engine requests ` + "`loadwise check`" + ` would send first, with the planner's timings.`
+// checkUsage describes the check command.
+const checkUsage = `usage: loadwise-engine check [loadwise check flags]
+       loadwise-engine check --plan [--plan-requests] [--plan-out <dir>] [--plan-repeat <n>] [loadwise check flags]
+Runs ` + "`loadwise check`" + ` in this process and exits with its status, or exits 3 without output when the Node CLI
+must run it. With --plan, prints the engine requests it would send first, with the planner's timings.`
 
-// runCheck prints the plan of `loadwise check <args>` in the working directory as JSON. --plan-requests inlines the
-// requests, --plan-out writes each to <dir>/<child>-<n>.json and --plan-repeat plans n times to time warm runs.
+// timingsVariable names a file each check appends its phase timings to.
+const timingsVariable = "LOADWISE_CHECK_TIMINGS"
+
+// runCheck runs `loadwise check <args>`, or plans it when a --plan flag is given.
 func runCheck(args []string) {
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--plan" || arg == "--plan-requests" || arg == "--plan-out" || arg == "--plan-repeat" {
+			runCheckPlan(args)
+			return
+		}
+	}
+	tuneGC(checkEngines)
+	started := time.Now()
+	cwd, err := os.Getwd()
+	if err != nil {
+		fail(err)
+	}
+	result, err := checkrun.Run(checkrun.Options{
+		Cwd:         cwd,
+		Argv:        append([]string{"check"}, args...),
+		PackageRoot: packageRoot(),
+		StdoutTTY:   isTerminal(os.Stdout),
+		StderrTTY:   isTerminal(os.Stderr),
+	})
+	var failure *plan.Error
+	switch {
+	case errors.As(err, &failure):
+		fmt.Fprintln(os.Stderr, failure.Message)
+		os.Exit(failure.ExitCode)
+	case err != nil:
+		// Unsupported checks and internal errors alike leave the check to the Node CLI.
+		if os.Getenv("LOADWISE_CHECK_DEBUG") == "1" {
+			fmt.Fprintln(os.Stderr, "loadwise-engine: "+err.Error())
+		}
+		os.Exit(unplannedExitCode)
+	}
+	os.Stdout.WriteString(result.Stdout)
+	os.Stderr.WriteString(result.Stderr)
+	if file := os.Getenv(timingsVariable); file != "" {
+		appendTimings(file, result.Timings.String()+fmt.Sprintf(", process %v", time.Since(started)))
+	}
+	os.Exit(result.Code)
+}
+
+func appendTimings(file, line string) {
+	output, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer output.Close()
+	fmt.Fprintln(output, line)
+}
+
+func isTerminal(file *os.File) bool {
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// runCheckPlan prints the plan of `loadwise check <args>` in the working directory as JSON. --plan-requests inlines
+// the requests, --plan-out writes each to <dir>/<child>-<n>.json and --plan-repeat plans n times to time warm runs.
+func runCheckPlan(args []string) {
 	inline, out, repeat := false, "", 1
 	checkArgs := []string{"check"}
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
+		case "--plan":
 		case "--plan-requests":
 			inline = true
 		case "--plan-out", "--plan-repeat":

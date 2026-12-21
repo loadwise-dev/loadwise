@@ -1,0 +1,538 @@
+package checkrun
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
+)
+
+// reportNames is reportNames of lib/shared/reporting/checker-names.ts for the source checkers.
+var reportNames = map[string]string{"perf": "performance", "rel": "reliability", "sec": "security", "a11y": "accessibility"}
+
+const taintLimitsNoteKey = "taint-limits"
+
+// sourceRuns is checkWithPillars of cli-scan.ts from the finished shared pass to the envelope the parent splits: one
+// run per pillar of the source child, keyed by checker name (perf, rel, sec, a11y), as runSharedSourceCheck of
+// pillars.ts hands them on: the child's stderr and its fix signal go with its first report.
+func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, error) {
+	scan := child.Source
+	if scan.Unsupported != "" {
+		return nil, unsupported("%s", scan.Unsupported)
+	}
+	commands := scan.Source.Commands
+	if len(commands) < 2 {
+		return nil, unsupported("a source checker run without --with")
+	}
+	values, err := parseSourceArgv(child.Argv)
+	if err != nil {
+		return nil, err
+	}
+	check := c.Plan.Check
+	if !samePath(c.Env.Resolve(scan.Source.Directory), c.Env.Resolve(check.Directory)) && values.loadwiseConfig == "" {
+		return nil, unsupported("a source checker whose settings folder differs from the check's")
+	}
+	stderr := slices.Clone(child.Notes)
+	noteOnce := func(key, line string) {
+		if !scan.NoteKeys[key] {
+			scan.NoteKeys[key] = true
+			stderr = append(stderr, line)
+		}
+	}
+	withSecurity := slices.Contains(commands, "sec")
+	var taintCoverage *jsv.Object
+	if withSecurity {
+		if message := taintLimitMessage(scan.Taint); message != "" {
+			noteOnce(taintLimitsNoteKey, message)
+			taintCoverage = jsv.NewObject()
+			taintCoverage.Set("status", "incomplete")
+			taintCoverage.Set("callDepth", float64(scan.Taint.CallDepth))
+			taintCoverage.Set("helperSize", float64(scan.Taint.HelperSize))
+			taintCoverage.Set("callSiteCap", float64(scan.Taint.CallSiteCap))
+		}
+	}
+	result, err := scanResult(scan)
+	if err != nil {
+		return nil, err
+	}
+	result.Set("engine", "go")
+	project := values.project
+	workspace := scan.Source.Workspace
+	if workspace != nil {
+		project = c.Env.Path.RelativePosix(c.Env.Cwd, c.Env.Cwd, workspace.Directory)
+		if project == "" {
+			project = "."
+		}
+	}
+	if slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
+		projects := []string{project}
+		if workspace != nil {
+			projects = workspace.Configs
+		}
+		schemaScan := scan.SchemaFindings
+		if schemaScan == nil {
+			schemaScan = func() ([]*rule.Finding, error) { return c.prismaSchemaFindings(projects) }
+		}
+		schemaFindings, err := schemaScan()
+		if err != nil {
+			return nil, err
+		}
+		if err := appendRuleFindings(result, schemaFindings); err != nil {
+			return nil, err
+		}
+	}
+	if workspace != nil {
+		packages := make([]any, len(workspace.Packages))
+		for index, directory := range workspace.Packages {
+			entry := jsv.NewObject()
+			entry.Set("name", directory.Name)
+			entry.Set("directory", directory.Directory)
+			packages[index] = entry
+		}
+		result.Set("packages", packages)
+	}
+	var securityFiles secfiles.Result
+	if withSecurity {
+		if values.online {
+			return nil, unsupported("the dependency vulnerability checks of --online")
+		}
+		found, err := scan.SecurityFiles()
+		if err != nil {
+			return nil, unsupported("a security file scan that fails (%v)", err)
+		}
+		securityFiles = found
+		stderr = append(stderr, found.Stderr...)
+		directory := system.NormalizeSlashes(c.Env.Resolve(scan.Source.Directory))
+		if secfiles.HasLockfile(osvfs.FS(), directory) {
+			stderr = append(stderr, secfiles.OfflineNote)
+		}
+	}
+
+	reports := make([]*jsv.Object, len(commands))
+	reportNotes := make([][]string, len(commands))
+	for index, command := range commands {
+		report, notes, err := c.pillarReport(scan, result, command, taintCoverage, securityFiles)
+		if err != nil {
+			return nil, err
+		}
+		reports[index], reportNotes[index] = report, notes
+	}
+	readOnly := workspace != nil && workspace.ReadOnly
+	outcomes := make([]finish.Outcome, len(commands))
+	var group sync.WaitGroup
+	for index, command := range commands {
+		group.Go(func() {
+			fixCommand := ""
+			if !readOnly {
+				fixCommand = c.fixAllCommand(command, project, values)
+			}
+			outcomes[index] = c.finishPillar(command, reports[index], project, scan.Source.Directory, fixCommand, values)
+		})
+	}
+	group.Wait()
+
+	runs := map[string]*text.ChildRun{}
+	var childStderr strings.Builder
+	for _, line := range stderr {
+		childStderr.WriteString(line + "\n")
+	}
+	hasAutomaticFixes := false
+	for index, command := range commands {
+		outcome := outcomes[index]
+		if len(outcome.Fallback) > 0 {
+			return nil, unsupported("%s fixes only JavaScript builds (%s)", reportNames[command], strings.Join(outcome.Fallback, ", "))
+		}
+		for _, line := range reportNotes[index] {
+			childStderr.WriteString(line + "\n")
+		}
+		childStderr.WriteString(outcome.Stderr)
+		code := outcome.Code
+		if skipped, _ := reports[index].Get("skippedFiles").([]any); len(skipped) > 0 {
+			code = invalidInputExitCode
+		}
+		run := &text.ChildRun{Code: code, Stdout: outcome.Stdout}
+		if outcome.Signals.Text {
+			count := outcome.Signals.FindingCount
+			run.FindingCount = &count
+			hasAutomaticFixes = hasAutomaticFixes || outcome.Signals.HasAutomaticFixes
+		}
+		runs[command] = run
+	}
+	first := runs[commands[0]]
+	first.Stderr = childStderr.String()
+	first.HasAutomaticFixes = hasAutomaticFixes
+	return runs, nil
+}
+
+// invalidInputExitCode is invalidInputExitCode of lib/shared/system/exit-codes.ts.
+const invalidInputExitCode = 2
+
+// sourceValues are the options of the source child's command line this port reads.
+type sourceValues struct {
+	project        string
+	loadwiseConfig string
+	json           bool
+	includeContext bool
+	failOn         string
+	minImpact      string
+	ignore         []string
+	workspace      []string
+	skipHidden     bool
+	online         bool
+}
+
+// parseSourceArgv reads the child's command line as checkers.ts builds it (sharedArgs and pillarFlags of check.ts);
+// an option this port does not reproduce returns *Unsupported.
+func parseSourceArgv(argv []string) (sourceValues, error) {
+	values := sourceValues{failOn: "all"}
+	if len(argv) == 0 {
+		return values, unsupported("a source checker without a command")
+	}
+	for index := 1; index < len(argv); index++ {
+		argument := argv[index]
+		name, inline, hasInline := strings.Cut(argument, "=")
+		value := func() string {
+			if hasInline {
+				return inline
+			}
+			index++
+			if index < len(argv) {
+				return argv[index]
+			}
+			return ""
+		}
+		switch name {
+		case "-p":
+			values.project = value()
+		case "--with":
+			value()
+		case "--workspace":
+			values.workspace = append(values.workspace, value())
+		case "--loadwise-config":
+			values.loadwiseConfig = value()
+		case "--fail-on":
+			values.failOn = value()
+		case "--min-impact":
+			values.minImpact = value()
+		case "--ignore":
+			values.ignore = append(values.ignore, value())
+		case "--json":
+			values.json = true
+		case "--include-contextual":
+			values.includeContext = true
+		case "--skip-hidden-rules":
+			values.skipHidden = true
+		case "--online":
+			values.online = true
+		default:
+			return values, unsupported("the source checker option %s", name)
+		}
+	}
+	return values, nil
+}
+
+func samePath(left, right string) bool {
+	return strings.EqualFold(strings.TrimRight(left, `\/`), strings.TrimRight(right, `\/`))
+}
+
+// taintLimitMessage is noteFor of lib/security/taint/limits.ts; "" when no limit was reached.
+func taintLimitMessage(totals plan.TaintTotals) string {
+	plural := func(count int) string {
+		if count == 1 {
+			return ""
+		}
+		return "s"
+	}
+	var details []string
+	if count := totals.CallDepth; count > 0 {
+		details = append(details, fmt.Sprintf("stopped at the call-chain depth limit %d time%s", count, plural(count)))
+	}
+	if count := totals.HelperSize; count > 0 {
+		details = append(details, fmt.Sprintf("skipped %d helper function%s too long to summarize", count, plural(count)))
+	}
+	if count := totals.CallSiteCap; count > 0 {
+		details = append(details, fmt.Sprintf("capped the call sites examined for %d function%s", count, plural(count)))
+	}
+	if len(details) == 0 {
+		return ""
+	}
+	return "Note: taint analysis " + strings.Join(details, ", ") + "; findings through deeper call chains or larger helpers may be missing."
+}
+
+// scanResult is the ScanResult analyzeCliSources returns for the scan (scanSources of projects.ts), or the empty
+// result of a child that skips the program.
+func scanResult(scan *plan.SourceScan) (*jsv.Object, error) {
+	result := jsv.NewObject()
+	if scan.Skipped {
+		result.Set("scannedFiles", float64(0))
+		result.Set("findings", []any{})
+		return result, nil
+	}
+	result.Set("scannedFiles", float64(scan.ScannedFiles))
+	if coverage := scan.StandaloneCoverage; coverage != nil {
+		result.Set("standaloneCoverage", standaloneCoverageObject(coverage))
+	}
+	result.Set("findings", []any{})
+	if err := appendRuleFindings(result, scan.Findings); err != nil {
+		return nil, err
+	}
+	if len(scan.SkippedFiles) > 0 {
+		result.Set("skippedFiles", skippedFileValues(scan.SkippedFiles))
+	}
+	if len(scan.BatchedConfigs) > 0 {
+		batched := make([]any, len(scan.BatchedConfigs))
+		for index, config := range scan.BatchedConfigs {
+			entry := jsv.NewObject()
+			entry.Set("config", config.Config)
+			entry.Set("batches", float64(config.Batches))
+			batched[index] = entry
+		}
+		result.Set("batchedConfigs", batched)
+	}
+	return result, nil
+}
+
+func standaloneCoverageObject(coverage *model.StandaloneCoverage) *jsv.Object {
+	object := jsv.NewObject()
+	object.Set("checked", float64(coverage.Checked))
+	object.Set("skipped", float64(coverage.Skipped))
+	object.Set("excluded", float64(coverage.Excluded))
+	return object
+}
+
+func skippedFileValues(files []model.SkippedFile) []any {
+	values := make([]any, len(files))
+	for index, file := range files {
+		entry := jsv.NewObject()
+		entry.Set("file", file.File)
+		entry.Set("reason", file.Reason)
+		values[index] = entry
+	}
+	return values
+}
+
+// appendRuleFindings pushes engine findings onto result.findings.
+func appendRuleFindings(result *jsv.Object, findings []*rule.Finding) error {
+	items, _ := result.Get("findings").([]any)
+	for _, finding := range findings {
+		converted, err := finish.FromRule(finding)
+		if err != nil {
+			return unsupported("a finding that does not convert (%v)", err)
+		}
+		items = append(items, converted)
+	}
+	result.Set("findings", items)
+	return nil
+}
+
+// pillarOfFinding is pillarOfFinding of source-pillars.ts.
+func pillarOfFinding(finding *jsv.Object) string {
+	if pillar, ok := finding.Get("pillar").(string); ok {
+		return pillar
+	}
+	if pillar := lwconfig.PillarOfRule(finding.Str("ruleId")); pillar != "" {
+		return pillar
+	}
+	return "performance"
+}
+
+// pillarReport is reportPillar of checkWithPillars up to printResult: pillarReport of source-pillars.ts and what each
+// report adds (security's files and taint coverage, the markup scans). It returns the lines the report printed.
+func (c *Context) pillarReport(scan *plan.SourceScan, result *jsv.Object, command string, taintCoverage *jsv.Object, securityFiles secfiles.Result) (*jsv.Object, []string, error) {
+	pillar := reportNames[command]
+	report := result.Clone()
+	var taken []any
+	for _, item := range finish.Findings(result) {
+		if pillarOfFinding(item) == pillar {
+			item.Delete("pillar")
+			taken = append(taken, item)
+		}
+	}
+	if taken == nil {
+		taken = []any{}
+	}
+	report.Set("findings", taken)
+	scanned := func() float64 { value, _ := report.Get("scannedFiles").(float64); return value }
+	if coverage, ok := report.Get("standaloneCoverage").(*jsv.Object); ok && pillar != "reliability" {
+		checked, _ := coverage.Get("checked").(float64)
+		report.Set("scannedFiles", scanned()-checked)
+		report.Delete("standaloneCoverage")
+	}
+	own := scan.AnalyzerSkips[pillar]
+	var shared, standalone []model.SkippedFile
+	if pillar == "reliability" {
+		shared = scan.AnalyzerSkips["performance"]
+		standalone = scan.AnalyzerSkips["standaloneReliability"]
+	}
+	if len(own) > 0 || len(shared) > 0 || len(standalone) > 0 {
+		// Both analyzers can fail on the same input. Standalone skips and virtual scripts never entered the common
+		// source count, so neither is subtracted.
+		failed := map[string]bool{}
+		for _, skipped := range slices.Concat(shared, own) {
+			if !componentFile(skipped.File) {
+				failed[skipped.File] = true
+			}
+		}
+		report.Set("scannedFiles", scanned()-float64(len(failed)))
+		appendSkippedFiles(report, skippedFileValues(slices.Concat(shared, own, standalone)))
+	}
+	var notes []string
+	switch command {
+	case "sec":
+		if taintCoverage != nil {
+			report.Set("taintCoverage", taintCoverage)
+		}
+		if err := appendRuleFindings(report, securityFiles.Findings); err != nil {
+			return nil, nil, err
+		}
+		if len(securityFiles.SkippedFiles) > 0 {
+			appendSkippedFiles(report, skippedFileValues(securityFiles.SkippedFiles))
+		}
+	case "perf":
+		if scan.PerformanceMarkup != nil {
+			if err := c.appendMarkupFindings(report, scan.PerformanceMarkup); err != nil {
+				return nil, nil, err
+			}
+		}
+	case "a11y":
+		if scan.AccessibilityMarkup == nil {
+			return nil, nil, unsupported("an accessibility report without its markup scan")
+		}
+		notes = scan.AccessibilityMarkup.Notes
+		if err := c.appendMarkupFindings(report, scan.AccessibilityMarkup); err != nil {
+			return nil, nil, err
+		}
+	}
+	return report, notes, nil
+}
+
+func componentFile(file string) bool {
+	lower := strings.ToLower(file)
+	return strings.HasSuffix(lower, ".vue") || strings.HasSuffix(lower, ".svelte")
+}
+
+// appendSkippedFiles is `report.skippedFiles = [...(report.skippedFiles ?? []), ...added]`.
+func appendSkippedFiles(report *jsv.Object, added []any) {
+	existing, _ := report.Get("skippedFiles").([]any)
+	report.Set("skippedFiles", slices.Concat(existing, added))
+}
+
+// appendMarkupFindings is appendMarkupFindings of cli-markup.ts over the result scanMarkupInGo of engine-markup.ts
+// returns: undefined keys restored and related paths in the platform's spelling.
+func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupResult) error {
+	parsed, err := jsv.Parse(string(markup.Result))
+	if err != nil {
+		return unsupported("a markup result that does not parse (%v)", err)
+	}
+	result, ok := parsed.(*jsv.Object)
+	if !ok {
+		return unsupported("a markup result that is not an object")
+	}
+	markupScanned, _ := result.Get("scannedFiles").(float64)
+	scanned, _ := report.Get("scannedFiles").(float64)
+	report.Set("scannedFiles", scanned+markupScanned)
+	items, _ := report.Get("findings").([]any)
+	for _, finding := range finish.Findings(result) {
+		for _, key := range finding.Keys() {
+			if marker, ok := finding.Get(key).(*jsv.Object); ok && marker.Len() == 1 && marker.Get("$undefined") == true {
+				finding.Set(key, jsv.Undefined)
+			}
+		}
+		if related, ok := finding.Get("related").([]any); ok {
+			for _, location := range related {
+				if object, ok := location.(*jsv.Object); ok {
+					if file, ok := object.Get("file").(string); ok {
+						object.Set("file", c.Env.Path.Normalize(file))
+					}
+				}
+			}
+		}
+		items = append(items, finding)
+	}
+	report.Set("findings", items)
+	if skipped, ok := result.Get("skippedFiles").([]any); ok {
+		appendSkippedFiles(report, skipped)
+	}
+	return nil
+}
+
+// finishPillar is printResult of cli-output.ts (or of source-report.ts for security) for one report, with the values
+// reportPillar gives it.
+func (c *Context) finishPillar(command string, report *jsv.Object, project, directory, fixCommand string, values sourceValues) finish.Outcome {
+	check := c.Plan.Check
+	pillar := reportNames[command]
+	settings := finish.NewSettings(c.Env, c.settingsInput(check.Settings, nil))
+	skipHidden := values.skipHidden && !values.includeContext
+	registry := source.BuildersWith(c.Env.SourceBuilderOptions())
+	loader := c.Env.Loader()
+	format := "text"
+	if values.json {
+		format = "json"
+	}
+	includeContextual := values.includeContext
+	run := finish.SourceRun{
+		Pillar:            pillar,
+		Result:            report,
+		Project:           project,
+		HasProject:        true,
+		Settings:          settings,
+		Skipped:           finish.SelectSkippedRules(skipHidden, settings.MayShowHiddenRule),
+		Ignore:            values.ignore,
+		IncludeContextual: &includeContextual,
+		MinImpact:         values.minImpact,
+		FailOn:            values.failOn,
+		AttachFixes: func(findings []*jsv.Object) string {
+			return sitefix.AttachSource(findings, loader, registry, sitefix.Options{})
+		},
+		NeedsJavaScriptFix: finish.PortedExcept(source.AllJavaScriptRules(), func(ruleID string) bool {
+			_, ported := registry[ruleID]
+			return ported
+		}),
+		Output: text.SourceOptions{
+			Format:              format,
+			FixCommand:          fixCommand,
+			IncludeContextual:   values.includeContext,
+			FailOn:              values.failOn,
+			Pillar:              pillar,
+			Root:                c.Env.Cwd,
+			RepositoryDirectory: directory,
+		},
+	}
+	if command == "sec" {
+		return c.Env.FinishSecurity(run)
+	}
+	return c.Env.FinishSourcePillar(run)
+}
+
+// fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files
+// and no changed-line scope; the child names no engine, so perf and rel add `--engine js` beside --with.
+func (c *Context) fixAllCommand(command string, project string, values sourceValues) string {
+	inputs := []string{"-p", project}
+	for _, name := range values.workspace {
+		inputs = append(inputs, "--workspace", name)
+	}
+	if values.loadwiseConfig != "" {
+		inputs = append(inputs, "--loadwise-config", values.loadwiseConfig)
+	}
+	if command == "perf" || command == "rel" {
+		inputs = append(inputs, "--engine", "js")
+	}
+	parts := []string{"npx loadwise " + command}
+	for _, input := range inputs {
+		parts = append(parts, text.QuoteArgument(input, c.Env.Path.IsWindows()))
+	}
+	return strings.Join(parts, " ")
+}

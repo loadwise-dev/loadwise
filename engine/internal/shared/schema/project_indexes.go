@@ -3,7 +3,9 @@ package schema
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -438,29 +440,73 @@ func decodeUTF8(raw []byte) string {
 	return string([]rune(string(raw)))
 }
 
+// migrationRead is one migration's events, or why it has none.
+type migrationRead struct {
+	events  []migrationEvent
+	skipped bool
+	// failure is what reading or analyzing the file panicked with; the scan stops at that file.
+	failure any
+}
+
+// readMigrations reads and analyzes files concurrently; the results keep the files' order.
+func readMigrations(fileSystem vfs.FS, files []string) []migrationRead {
+	results := make([]migrationRead, len(files))
+	next := make(chan int)
+	var group sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(files)) {
+		group.Go(func() {
+			for index := range next {
+				results[index] = readMigration(fileSystem, files[index])
+			}
+		})
+	}
+	for index := range files {
+		next <- index
+	}
+	close(next)
+	group.Wait()
+	return results
+}
+
+func readMigration(fileSystem vfs.FS, filename string) (file migrationRead) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			file = migrationRead{failure: recovered}
+		}
+	}()
+	size := int64(0)
+	if info := fileSystem.Stat(filename); info != nil {
+		size = info.Size()
+	}
+	if size > maxMigrationBytes {
+		return migrationRead{skipped: true}
+	}
+	// readFileSync(filename, 'utf8') keeps a byte order mark as U+FEFF, which the file system's ReadFile drops, and
+	// every offset of an event counts it.
+	raw, readable := rule.ReadFileBytes(fileSystem, filename)
+	if !readable {
+		// readFileSync throws; the file's analysis stops there.
+		return migrationRead{failure: fmt.Errorf("cannot read migration file %s", filename)}
+	}
+	return migrationRead{events: migrationEvents(decodeUTF8(raw), filename)}
+}
+
 func scanMigrations(fileSystem vfs.FS, root string) *MigrationScan {
 	directories := migrationDirectories(fileSystem, root)
 	files := migrationFiles(fileSystem, directories)
 	// Indexes in creation order; a later drop removes those with its name.
 	live := []model.LiveIndex{}
 	opaqueTables := jskit.NewSet[string]()
-	for _, filename := range files {
-		size := int64(0)
-		if info := fileSystem.Stat(filename); info != nil {
-			size = info.Size()
+	for index, file := range readMigrations(fileSystem, files) {
+		if file.failure != nil {
+			panic(file.failure)
 		}
-		if size > maxMigrationBytes {
+		if file.skipped {
 			continue
 		}
+		filename := files[index]
 		directory := owningDirectory(directories, filename)
-		// readFileSync(filename, 'utf8') keeps a byte order mark as U+FEFF, which the file system's ReadFile drops, and
-		// every offset of an event counts it.
-		raw, readable := rule.ReadFileBytes(fileSystem, filename)
-		if !readable {
-			// readFileSync throws; the file's analysis stops there.
-			panic(fmt.Errorf("cannot read migration file %s", filename))
-		}
-		for _, event := range migrationEvents(decodeUTF8(raw), filename) {
+		for _, event := range file.events {
 			live = applyMigrationEvent(live, event, filename, directory, opaqueTables)
 		}
 	}

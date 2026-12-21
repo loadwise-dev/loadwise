@@ -218,7 +218,8 @@ func drizzleIndexFix(input sitefix.Input) *sitefix.Result {
 	entry := ancestor(node, func(current *ast.Node) bool {
 		parent := current.Parent
 		if parent == nil {
-			return false
+			// ts.isArrayLiteralExpression(sourceFile.parent) throws, which the builder reports as a failure.
+			panic("TypeError: Cannot read properties of undefined (reading 'kind')")
 		}
 		if ast.IsArrayLiteralExpression(parent) && slices.Contains(parent.Elements(), current) {
 			return true

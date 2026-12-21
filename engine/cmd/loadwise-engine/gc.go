@@ -18,14 +18,15 @@ const (
 	// twice the live heap of a large program scan. A 32 GB machine reports slightly less than 32 GiB.
 	largeMemory = 30 << 30
 	// concurrentEngines: during a check Node runs the maintainability scan beside the program scan, each in its own
-	// engine process.
+	// engine process. `loadwise-engine check` runs both in one process (checkEngines).
 	concurrentEngines = 2
+	checkEngines      = 1
 )
 
 // tuneGC sets the collector for a one-shot scan, unless GOGC or GOMEMLIMIT already choose (GOGC=off is the opt-in for
 // no collection at all).
-func tuneGC() {
-	percent, limit := scanGCSettings(totalMemory())
+func tuneGC(engines int) {
+	percent, limit := scanGCSettings(totalMemory(), engines)
 	if _, set := os.LookupEnv("GOGC"); !set {
 		debug.SetGCPercent(percent)
 	}
@@ -37,18 +38,18 @@ func tuneGC() {
 	}
 }
 
-// scanGCSettings is the GOGC and the memory limit of one engine process; the limit is 0 when the total is unknown.
+// scanGCSettings is the GOGC and the memory limit of one engine process among engines; the limit is 0 when the total is unknown.
 //
 // On a large machine the limit is a soft ceiling that keeps scanGCPercent from growing the heap past half of the
 // machine's memory, shared between the engine processes of a check. On a smaller one that share falls below the live
 // heap of a large scan and the collector runs back to back, so the engine keeps Go's GOGC and each process may use
 // three quarters of what the reserve leaves: the maintainability scan's heap is a fraction of the program scan's.
-func scanGCSettings(total uint64) (percent int, limit int64) {
+func scanGCSettings(total uint64, engines int) (percent int, limit int64) {
 	if total == 0 {
 		return scanGCPercent, 0
 	}
 	if total >= largeMemory {
-		return scanGCPercent, int64(min(total/2, total-memoryReserve) / concurrentEngines)
+		return scanGCPercent, int64(min(total/2, total-memoryReserve) / uint64(engines))
 	}
 	if total <= memoryReserve {
 		return defaultGCPercent, minimumMemoryLimit

@@ -102,8 +102,7 @@ func (r *scanRun) runScanKind(scanRequest *protocol.ScanRequest) (reply *protoco
 	if !found {
 		return failure(fmt.Sprintf("this engine has no %q scan; rebuild the engine", scanRequest.Kind), nil)
 	}
-	shared := newScanFS(r.fs.FS)
-	shared.onDisk = r.fs.onDisk
+	shared := r.fs.sibling()
 	scan := r.newScan(r.request, shared)
 	program := &rule.Program{Scan: scan, FS: shared}
 	fileSystem := &kindFS{scanFS: shared, program: program}

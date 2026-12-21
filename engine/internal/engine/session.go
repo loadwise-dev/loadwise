@@ -1,0 +1,39 @@
+package engine
+
+import (
+	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+)
+
+// Session answers the requests of one `loadwise check` in this process. Its requests read through one set of file
+// caches and share parsed trees, so the checkers read and parse each file once; they may run concurrently.
+//
+// The git permission of the maint scan kind is process-wide (scanservice.EnableGit): while a maint request runs beside
+// a program request, a program rule that reaches git runs it instead of failing. No ported program rule does.
+type Session struct {
+	fs     *scanFS
+	parses *sharedParses
+}
+
+// NewSession starts a session over the disk.
+func NewSession() *Session {
+	return &Session{fs: newDiskScanFS(), parses: &sharedParses{}}
+}
+
+// Run answers request as Run does and returns its replies in the order the engine produced them.
+func (s *Session) Run(request *protocol.Request) ([]*protocol.Reply, error) {
+	var mutex sync.Mutex
+	var replies []*protocol.Reply
+	err := runRequest(request, s.fs.sibling(), s.parses, func(reply *protocol.Reply) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		replies = append(replies, reply)
+	})
+	return replies, err
+}
+
+// ReadFile is the text of a file a request of the session read, read now when none has; false when it cannot be read.
+func (s *Session) ReadFile(path string) (string, bool) {
+	return s.fs.sibling().ReadFile(path)
+}

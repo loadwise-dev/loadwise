@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/rootowners"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 // Plan is what `loadwise check` sends the engine before it has any engine answer.
@@ -22,10 +23,21 @@ type Plan struct {
 	// Notes are the stderr lines check itself prints before its children report.
 	Notes   []string
 	Timings PlanTimings
+	// Check is the parsed `loadwise check` command line and settings.
+	Check *lwconfig.CheckOptions
+	// Directory is the folder check runs for (Target.Directory).
+	Directory string
+	// CheckFolder answers what check asks about a folder once its scan found automatic fixes, with the plan's file
+	// listing.
+	CheckFolder func(directory string) (workspace.CheckFolder, error)
 }
 
 // Child is one checker process of check and the engine requests it sends first.
 type Child struct {
+	// Pillars are the checkers whose reports the child prints, in report order.
+	Pillars []string
+	// NotApplicable is the reason a checker was skipped, such as "no-frontend-sources"; Argv is then empty.
+	NotApplicable string
 	// Argv follows `loadwise`.
 	Argv []string
 	// Requests are the JSON texts the child writes to the engine, in order: for the source child its markup scan and
@@ -35,6 +47,10 @@ type Child struct {
 	Notes []string
 	// Err is the failure that ends the child before it sends another request; nil when it gets that far.
 	Err *Error
+	// Source is the finished scan of the source child, set when Options.Engine ran it (source_scan.go).
+	Source *SourceScan
+	// Maint is the finished scan of the maint child, set when Options.Engine ran it (maint_scan.go).
+	Maint *MaintScan
 }
 
 // Error is a failure Node reports with a message and an exit code.
@@ -56,13 +72,29 @@ type AnalyzesRoot = rootowners.AnalyzesRoot
 // (component scripts first, then the disk). rootowners.New is the default.
 type RootOwners func(entries []workspace.ScanEntry, parse func(config string) (*tsconfig.Parsed, error), read func(file string) (string, bool)) AnalyzesRoot
 
+// PolyglotRequest is what analyzePolyglot reads: the project, its non-JavaScript sources (project-relative, forward
+// slashes) and the long-parameter-list limit of each.
+type PolyglotRequest struct {
+	Root           string
+	Files          []string
+	ParameterLimit func(file string) float64
+}
+
+// PolyglotResult is the analysis JSON with the notes the scan writes to stderr, or the reason the JavaScript must run
+// the scan instead.
+type PolyglotResult struct {
+	Analysis    json.RawMessage
+	Notes       []string
+	Unsupported string
+}
+
 // Options are the parts of a plan this package does not compute itself.
 type Options struct {
 	// PackageRoot is the folder of the installed Loadwise package that Node sends as packageRoot.
 	PackageRoot string
 	// Polyglot is analyzePolyglot of lib/maintainability/polyglot.ts for the maint request's non-JavaScript sources,
-	// as the JSON Node sends. Nil sends an empty analysis.
-	Polyglot func(root string, files []string) (json.RawMessage, error)
+	// as the JSON Node sends. Nil sends an empty analysis, unless Engine is set and there are such sources.
+	Polyglot func(request PolyglotRequest) (PolyglotResult, error)
 	// AstroDocument is astroDocument of lib/accessibility/astro-document.ts: the parsed document of an Astro
 	// component's source, as JSON. Nil sends null, as Node does for a component the compiler cannot parse.
 	AstroDocument func(file, source string) (json.RawMessage, error)
@@ -70,7 +102,21 @@ type Options struct {
 	RootOwners RootOwners
 	// Resources overrides the cores and free memory of the machine.
 	Resources *Resources
+	// Engine runs the children's engine requests in this process. When set, Build runs every child to its end instead
+	// of stopping at its first request, and leaves the finished scans on Child.Source and Child.Maint.
+	Engine Engine
+	// Admit, when set, refuses a parsed check before any scan starts.
+	Admit func(check *lwconfig.CheckOptions) error
+	// StartSchemaScan, when set, starts the schema file checks of a source child with the argv it runs, beside its
+	// program scans; the scan keeps the result on SourceScan.SchemaFindings.
+	StartSchemaScan func(argv []string, source *workspace.Source) SchemaFindings
+	// StartMaint, when set, receives a maint child as soon as its background scan is planned, before the other
+	// children run; Child.Maint is set.
+	StartMaint func(child Child)
 }
+
+// SchemaFindings waits for the schema file checks a source child started.
+type SchemaFindings func() ([]*rule.Finding, error)
 
 // Build plans `loadwise <argv>` run in cwd with the environment env (nil reads the process environment), with the
 // default Options. LOADWISE_ENGINE is always "go".
@@ -94,6 +140,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	cwd = filepath.Clean(cwd)
 	plan := &Plan{}
 	timings := &plan.Timings
+	defer func() { timings.Total = time.Since(started) }()
 	phase := time.Now()
 	check, err := lwconfig.ParseCommandLine(argv, cwd, getenv)
 	timings.Config = time.Since(phase)
@@ -103,11 +150,17 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	if err := supported(check); err != nil {
 		return nil, err
 	}
+	if options.Admit != nil {
+		if err := options.Admit(check); err != nil {
+			return nil, err
+		}
+	}
 	concurrency, err := concurrencySetting(argv, getenv)
 	if err != nil {
 		return nil, err
 	}
 	plan.Notes = append(plan.Notes, check.Notes...)
+	plan.Check = check
 	tree := files.NewWorkingTree()
 
 	var maint *maintRun
@@ -124,24 +177,56 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
 	plan.Notes = append(plan.Notes, target.Notes...)
+	plan.Directory = target.Directory
+	plan.CheckFolder = func(directory string) (workspace.CheckFolder, error) {
+		return workspace.CheckFolderFacts(cwd, directory, lister)
+	}
 	if source := target.Source; source != nil && len(source.Commands) == 1 && source.Commands[0] == "a11y" {
 		// Its markup request covers every template in "a11y" mode, which discovery does not list.
 		return nil, &UnsupportedError{Reason: "the accessibility checker run alone"}
 	}
 
 	resources := options.machineResources()
-	for _, child := range target.Children {
+	isMaint := func(child workspace.Child) bool {
+		return len(child.Argv) > 0 && child.Argv[0] == "maint" && maint != nil
+	}
+	planMaint := func(child workspace.Child) Child {
+		planned := Child{Pillars: child.Pillars, NotApplicable: child.NotApplicable, Argv: child.Argv}
+		root := resolvePath(cwd, child.Argv[1])
+		if root != maint.root {
+			maint = startMaint(options, check, root, tree, getenv)
+		}
+		maint.finish(&planned, timings)
+		if options.StartMaint != nil && planned.Maint != nil {
+			options.StartMaint(planned)
+		}
+		return planned
+	}
+	// With an engine the maint children take their background scans first, so StartMaint finishes them beside the
+	// source child's programs.
+	early := map[int]Child{}
+	if options.Engine != nil {
+		for index, child := range target.Children {
+			if isMaint(child) {
+				early[index] = planMaint(child)
+			}
+		}
+	}
+	for index, child := range target.Children {
 		if len(child.Argv) == 0 {
+			if options.Engine != nil {
+				plan.Children = append(plan.Children, Child{Pillars: child.Pillars, NotApplicable: child.NotApplicable})
+			}
 			continue
 		}
-		planned := Child{Argv: child.Argv}
+		planned, started := early[index]
+		if !started {
+			planned = Child{Pillars: child.Pillars, NotApplicable: child.NotApplicable, Argv: child.Argv}
+		}
 		switch {
-		case child.Argv[0] == "maint" && maint != nil:
-			root := resolvePath(cwd, child.Argv[1])
-			if root != maint.root {
-				maint = startMaint(options, check, root, tree, getenv)
-			}
-			maint.finish(&planned, timings)
+		case started:
+		case isMaint(child):
+			planned = planMaint(child)
 		case target.Source != nil && isSourceChild(child, target.Source):
 			source := &sourceRun{
 				options:     options,

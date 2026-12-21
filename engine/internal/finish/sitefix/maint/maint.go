@@ -50,18 +50,13 @@ type Options struct {
 	// would build from other files than TypeScript. Only with Undecided set does Attach run the builders that can print
 	// such a type (ExtractionBuilders).
 	Undecided func(finding *jsv.Object)
+	// Stop, when set and true, ends the run before its next build: a caller that falls back on any undecided finding
+	// needs no further fixes.
+	Stop func() bool
 }
 
 // undecidedTypeOrder is the panic value a builder raises when only the JavaScript builder can decide its fix.
 type undecidedTypeOrder struct{}
-
-// checkedTypeText is a checker-printed type, which must not hold a union (see Options.Undecided).
-func checkedTypeText(typeText string) string {
-	if strings.Contains(typeText, "|") {
-		panic(undecidedTypeOrder{})
-	}
-	return typeText
-}
 
 // Project is the read-only project access of the builders: the directory listing, the nearest tsconfig's options
 // and the file listing the JavaScript takes from the disk.
@@ -167,6 +162,9 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 		if jsv.Truthy(finding.Get("fix")) || builders[finding.Str("ruleId")] == nil || !moduleCreatingRules[finding.Str("ruleId")] {
 			continue
 		}
+		if r.stopped() {
+			return r.comments
+		}
 		if fix := r.safeBuildFix(finding, builders); fix != nil {
 			finding.Set("fix", fix)
 		}
@@ -195,6 +193,9 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 			defer wait.Done()
 			for group := range work {
 				for _, finding := range group {
+					if r.stopped() {
+						break
+					}
 					if fix := r.safeBuildFix(finding, builders); fix != nil {
 						finding.Set("fix", fix)
 					}
@@ -209,6 +210,8 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 	wait.Wait()
 	return r.comments
 }
+
+func (r *run) stopped() bool { return r.options.Stop != nil && r.options.Stop() }
 
 func relatedCount(finding *jsv.Object) int {
 	related, _ := finding.Array("related")

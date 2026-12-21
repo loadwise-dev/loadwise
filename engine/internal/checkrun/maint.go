@@ -1,0 +1,101 @@
+package checkrun
+
+import (
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/maint"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+)
+
+// showUnprovenRulesVariable is the variable createSettings reads (LOADWISE_SHOW_UNPROVEN_RULES).
+const showUnprovenRulesVariable = "LOADWISE_SHOW_UNPROVEN_RULES"
+
+// maintRun is the maint child from its finished scan to what the parent receives: the maintainability report main
+// prints from scanProject's sort on, its stderr and exit status, and the signals reportTextFindings sends.
+func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
+	scan := child.Maint.Wait()
+	switch {
+	case scan.Err != nil:
+		return nil, unsupported("a checker that fails before it scans (%s)", scan.Err.Message)
+	case scan.Unsupported != "":
+		return nil, unsupported("%s", scan.Unsupported)
+	}
+	check := c.check
+	values := check.Values
+	format := "text"
+	if check.Format != "text" {
+		format = "json"
+	}
+	minImpact := ""
+	if values.MinImpact != nil {
+		minImpact = *values.MinImpact
+	}
+	output := text.MaintOptions{
+		Format:    format,
+		Root:      scan.Root,
+		Cwd:       c.Env.Cwd,
+		Directory: scan.Directory,
+		Values: text.MaintValues{
+			Ignore:            scan.Ignore,
+			IncludeContextual: values.IncludeContextual,
+		},
+		PolicyHasBoundaries: len(scan.Boundaries) > 0,
+		Windows:             c.Env.Path == nodepath.Win32,
+	}
+	if filename := check.Settings.Filename; filename != "" {
+		output.Values.LoadwiseConfig = &filename
+	}
+	registry := maint.Builders()
+	options := &fixOptions{byFile: map[string]*fileOptions{}}
+	outcome := c.Env.FinishMaint(finish.MaintRun{
+		Report:            scan.Report,
+		Root:              scan.Root,
+		Settings:          finish.NewSettings(c.Env, c.settingsInput(scan.Settings, scan.Ignore)),
+		MinImpact:         minImpact,
+		IncludeContextual: values.IncludeContextual,
+		FailOnAll:         values.FailOn != nil && *values.FailOn == "all",
+		AttachFixes:       c.maintFixes(scan, options),
+		NeedsJavaScriptFix: finish.PortedExcept(maint.AllJavaScriptRules(), func(ruleID string) bool {
+			_, ported := registry[ruleID]
+			return ported || maint.ExtractionBuilders()[ruleID] != nil
+		}),
+		Output: output,
+	})
+	if len(outcome.Fallback) > 0 {
+		return nil, unsupported("maintainability fixes only JavaScript builds (%s)", strings.Join(outcome.Fallback, ", "))
+	}
+	fixNotes, ordered := options.notes()
+	if !ordered {
+		return nil, unsupported("maintainability fixes that note different missing tsconfig bases")
+	}
+	var stderr strings.Builder
+	for _, line := range append(append([]string{}, scan.Stderr...), fixNotes...) {
+		stderr.WriteString(line + "\n")
+	}
+	stderr.WriteString(outcome.Stderr)
+	run := &text.ChildRun{Code: outcome.Code, Stdout: outcome.Stdout, Stderr: stderr.String()}
+	if outcome.Signals.Text {
+		count := outcome.Signals.FindingCount
+		run.FindingCount = &count
+		run.HasAutomaticFixes = outcome.Signals.HasAutomaticFixes
+	}
+	return run, nil
+}
+
+// settingsInput is what createSettings made the child's settings from: the config chain, outermost first, its
+// --ignore ids and LOADWISE_SHOW_UNPROVEN_RULES.
+func (c *Context) settingsInput(settings *lwconfig.Settings, ignore []string) finish.SettingsInput {
+	input := finish.SettingsInput{CLIIgnore: ignore, ShowUnprovenRulesVariable: c.Getenv(showUnprovenRulesVariable)}
+	for loaded := settings.Loaded(); loaded != nil; loaded = loaded.Parent {
+		config, _ := jsv.Parse(jskit.JSONStringify(loaded.Config))
+		object, _ := config.(*jsv.Object)
+		input.Chain = append([]finish.ConfigLayer{{Filename: loaded.Filename, Directory: loaded.Directory, Config: object}}, input.Chain...)
+	}
+	return input
+}

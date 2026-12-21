@@ -7,10 +7,12 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 )
 
-// programRequest is runPlannedPrograms and engineRequest of go-engine.ts for the jobs of one runPending.
-func (run *sourceRun) programRequest(jobs []*programJob) string {
+// programRequest is runPlannedPrograms and engineRequest of go-engine.ts for the jobs of one runPending. It returns
+// the jobs the request holds: the parts of a split program take its place, in order.
+func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob) {
 	started := time.Now()
 	defer func() { run.timings.Marshal += time.Since(started) }()
 	var workers int
@@ -62,7 +64,7 @@ func (run *sourceRun) programRequest(jobs []*programJob) string {
 	}
 	w.endArray()
 	w.endObject()
-	return w.String()
+	return w.String(), jobs
 }
 
 func estimatedSize(jobs []*programJob) int {
@@ -165,11 +167,10 @@ func scanEnvelope(w *jsonWriter, cwd, packageRoot string, getenv func(string) st
 	w.endArray()
 }
 
-// markupRequest is scanMarkupInGo of engine-markup.ts for the markup files discovery planned.
-func (run *sourceRun) markupRequest() (string, error) {
+// markupRequest is scanMarkupInGo of engine-markup.ts for markup files discovery planned.
+func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, error) {
 	started := time.Now()
 	defer func() { run.timings.Marshal += time.Since(started) }()
-	markup := run.source.Markup
 	type document struct{ file, text string }
 	documents := []document{}
 	w := &jsonWriter{}

@@ -31,9 +31,7 @@ import (
 // visits, and on Windows each probe of a missing name costs as much as listing the directory once.
 type scanFS struct {
 	observedFS
-	contents  sync.Map // path -> *fileContent
-	listings  sync.Map // directory -> *directoryListing
-	realpaths sync.Map // path -> *resolvedPath
+	*scanCaches
 	// scan is set once the scan that reads through the file system exists.
 	scan *rule.Scan
 	// onDisk says the files are the operating system's, so their bytes can be read as they are stored.
@@ -70,8 +68,20 @@ type directoryListing struct {
 	digest      string
 }
 
+// scanCaches are what a scanFS read: a Session's requests share them, each through its own scanFS.
+type scanCaches struct {
+	contents  sync.Map // path -> *fileContent
+	listings  sync.Map // directory -> *directoryListing
+	realpaths sync.Map // path -> *resolvedPath
+}
+
 func newScanFS(inner vfs.FS) *scanFS {
-	return &scanFS{observedFS: observedFS{FS: inner}}
+	return &scanFS{observedFS: observedFS{FS: inner}, scanCaches: &scanCaches{}}
+}
+
+// sibling is a file system over the same files and caches that serves another scan.
+func (fileSystem *scanFS) sibling() *scanFS {
+	return &scanFS{observedFS: observedFS{FS: fileSystem.FS}, scanCaches: fileSystem.scanCaches, onDisk: fileSystem.onDisk}
 }
 
 // newDiskScanFS is the file system of a real scan.

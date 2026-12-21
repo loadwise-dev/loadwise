@@ -174,13 +174,18 @@ type MarkupPayload struct {
 }
 
 // markupFiles is planMarkupFiles of markup-files.ts for the folders of a markup scan, as absolute native paths.
-func (p *planner) markupFiles(roots []string, accepts func(string) bool) []string {
+// incomplete is set when a listing skipped files or failed.
+func (p *planner) markupFiles(roots []string, accepts func(string) bool, incomplete *bool) []string {
 	seen := map[string]bool{}
 	files := []string{}
 	for _, root := range roots {
 		var listing Listing
 		if caught(func() { listing = p.frontendCandidates(root) }) {
+			*incomplete = true
 			continue
+		}
+		if len(listing.SkippedFiles) > 0 {
+			*incomplete = true
 		}
 		for _, file := range listing.Files {
 			if sharedmisc.IsVendoredMinified(file) {
@@ -216,8 +221,9 @@ func (p *planner) markupRoots(workspace *Workspace) []string {
 }
 
 // markupPayload builds the payload the source child sends, or nil when it lists no file and sends none.
-func (p *planner) markupPayload(mode string, workspace *Workspace, accepts func(string) bool) *MarkupPayload {
-	files := p.markupFiles(p.markupRoots(workspace), accepts)
+// incomplete is set when a listing skipped files or failed.
+func (p *planner) markupPayload(mode string, workspace *Workspace, accepts func(string) bool, incomplete *bool) *MarkupPayload {
+	files := p.markupFiles(p.markupRoots(workspace), accepts, incomplete)
 	if len(files) == 0 {
 		return nil
 	}

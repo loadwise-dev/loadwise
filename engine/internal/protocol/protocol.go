@@ -66,6 +66,9 @@ type Request struct {
 	// Standalone lists source files no program holds, by absolute name, for the reliability entries that read syntax
 	// only (lib/reliability/standalone-sources.ts). The engine answers them in one standalone reply.
 	Standalone []string `json:"standalone,omitempty"`
+	// ReadStandaloneSources asks the engine to read every standalone file as checkStandaloneFile does, shortening an
+	// oversized one and decoding invalid UTF-8, and to answer a failed read with Skipped instead of deferring the file.
+	ReadStandaloneSources bool `json:"readStandaloneSources,omitempty"`
 	// Scans are the scans of the request that are not program jobs: one entry per scan kind the engine has a handler
 	// for (maint, files, markup), each answered by one "scan" reply, in order, after the jobs. Version 3.
 	Scans []ScanRequest `json:"scans,omitempty"`
@@ -217,6 +220,8 @@ type StandaloneFile struct {
 	// Deferred says the engine did not check the file: it is not a plain readable source within the size limit. Node
 	// checks it, which reports a failure to read in its own words.
 	Deferred bool `json:"deferred,omitempty"`
+	// Skipped is why the file could not be read, with ReadStandaloneSources.
+	Skipped string `json:"skipped,omitempty"`
 	// Findings carry the absolute file name, as checkStandaloneFile returns them. Plans pairs a finding's position
 	// among them with its fix plans.
 	Findings []*rule.Finding `json:"findings,omitempty"`

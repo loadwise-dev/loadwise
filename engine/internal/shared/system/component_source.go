@@ -130,6 +130,9 @@ func utf8SequenceShape(lead byte) (continuations int, lowest byte, highest byte)
 	return 0, 0, 0
 }
 
+// DecodeUTF8 is `buffer.toString('utf8')`, as decodeUTF8Lossy.
+func DecodeUTF8(bytes []byte) string { return decodeUTF8Lossy(bytes) }
+
 // ReadBoundedSource is the file's UTF-8 text. Bytes that are not valid UTF-8 become U+FFFD, as `toString('utf8')`, and
 // a byte order mark stays as U+FEFF.
 func ReadBoundedSource(fileSystem vfs.FS, file string, description string) (string, error) {
