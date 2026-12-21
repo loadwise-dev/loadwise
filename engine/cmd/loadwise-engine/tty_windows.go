@@ -8,7 +8,17 @@ import (
 	"unsafe"
 )
 
-var getConsoleScreenBufferInfo = syscall.NewLazyDLL("kernel32.dll").NewProc("GetConsoleScreenBufferInfo")
+var (
+	kernel32                   = syscall.NewLazyDLL("kernel32.dll")
+	getConsoleScreenBufferInfo = kernel32.NewProc("GetConsoleScreenBufferInfo")
+	getConsoleMode             = kernel32.NewProc("GetConsoleMode")
+)
+
+func isTerminal(file *os.File) bool {
+	var mode uint32
+	ret, _, _ := getConsoleMode.Call(file.Fd(), uintptr(unsafe.Pointer(&mode)))
+	return ret != 0
+}
 
 type consoleCoord struct {
 	x, y int16

@@ -85,11 +85,6 @@ func appendTimings(file, line string) {
 	fmt.Fprintln(output, line)
 }
 
-func isTerminal(file *os.File) bool {
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
 // runCheckPlan prints the plan of `loadwise check <args>` in the working directory as JSON. --plan-requests inlines
 // the requests, --plan-out writes each to <dir>/<child>-<n>.json and --plan-repeat plans n times to time warm runs.
 func runCheckPlan(args []string) {
