@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -224,6 +225,10 @@ func (cache *files) realpath(filename string) (string, error) {
 	if known, ok := cache.reals[filename]; ok {
 		return known, nil
 	}
+	if real, ok := cache.realListedChild(filename); ok {
+		cache.reals[filename] = real
+		return real, nil
+	}
 	real, err := filepath.EvalSymlinks(filename)
 	if err != nil {
 		return "", err
@@ -234,6 +239,33 @@ func (cache *files) realpath(filename string) (string, error) {
 	}
 	cache.reals[filename] = real
 	return real, nil
+}
+
+// realListedChild resolves an entry whose parent folder's real path and listing are already known. A plain file or
+// folder entry is no link, so its real path is the parent's plus its listed name. A workspace pattern such as `**`
+// visits every folder top-down, and EvalSymlinks would otherwise stat and, on Windows, case-normalize every
+// component of each one.
+func (cache *files) realListedChild(filename string) (string, bool) {
+	parent := filepath.Dir(filename)
+	if parent == filename {
+		return "", false
+	}
+	parentReal, known := cache.reals[parent]
+	if !known {
+		return "", false
+	}
+	name := filepath.Base(filename)
+	entries := cache.entries[parent]
+	index, found := slices.BinarySearchFunc(entries, name, func(entry os.DirEntry, target string) int {
+		return strings.Compare(entry.Name(), target)
+	})
+	if !found {
+		return "", false
+	}
+	if kind := entries[index].Type(); kind != 0 && kind != fs.ModeDir {
+		return "", false
+	}
+	return filepath.Join(parentReal, name), true
 }
 
 // realDirectory is lib/shared/project-root.ts realDirectory.
