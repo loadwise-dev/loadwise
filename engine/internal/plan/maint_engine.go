@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
-	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -13,15 +12,6 @@ import (
 // undefinedMarkerKey is undefinedMarkerKey of go-engine.ts: the engine writes a finding key whose value is undefined
 // as {"$undefined": true}.
 const undefinedMarkerKey = "$undefined"
-
-// maintUnsupported is why the maint child of check cannot run in this process, "" when it can: the plan already
-// leaves out changed lines, --watch and --write-baseline, so only --baseline remains.
-func maintUnsupported(check *lwconfig.CheckOptions) string {
-	if check.Baseline.Baseline != nil {
-		return "maint with --baseline"
-	}
-	return ""
-}
 
 // answer runs the planned request through Options.Engine and fills run.scan: runScanKind and the rest of scanInGo,
 // withoutSourceDetails and the ignored-sources note of scanProject.

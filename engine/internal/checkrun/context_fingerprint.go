@@ -3,6 +3,7 @@ package checkrun
 import (
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -55,12 +56,18 @@ func contextHashOf(realFile string, line int, column int, hasColumn bool) string
 		return ""
 	}
 	names := finish.IndexDeclarationPaths(source, map[float64]bool{float64(line): true})[float64(line)]
+	return contextFingerprint(source, statement, 0, line, column, hasColumn, names)
+}
+
+// contextFingerprint is fingerprintAt for a statement's ordinal-th requested line.
+func contextFingerprint(source *ast.SourceFile, statement *ast.Node, ordinal, line, column int, hasColumn bool,
+	names []string) string {
 	diagOffset, hasDiag := diagnosticOffset(source, line, column, hasColumn)
 	tokens := statementTokens(source, statement, diagOffset, hasDiag)
-	parts := make([]string, 0, len(names)+4)
+	parts := make([]string, 0, len(names)+5)
 	parts = append(parts, contextFingerprintVersion)
 	parts = append(parts, names...)
-	parts = append(parts, "\x00", strings.Join(tokens, " "), "\x00", "0")
+	parts = append(parts, "\x00", strings.Join(tokens, " "), "\x00", strconv.Itoa(ordinal))
 	return finish.HashParts(parts...)
 }
 
@@ -176,9 +183,13 @@ func statementTokens(source *ast.SourceFile, statement *ast.Node, diagOffset int
 	regexps, templates := literalRescans(source, statement)
 	end := statement.End()
 	startPos := scanner.GetTokenPosOfNode(statement, source, false)
-	scan := scanner.GetScannerForSourceFile(source, startPos)
+	// The standard variant, as Node's scanner: JSX scans as operators and words.
+	scan := scanner.NewScanner()
+	scan.SetText(text)
+	scan.SetSkipTrivia(true)
+	scan.ResetPos(startPos)
 	var tokens []string
-	for kind := scan.Token(); kind != ast.KindEndOfFile && scan.TokenStart() < end; kind = scan.Scan() {
+	for kind := scan.Scan(); kind != ast.KindEndOfFile && scan.TokenStart() < end; kind = scan.Scan() {
 		start := scan.TokenStart()
 		var elided *[2]int
 		for i := range blocks {

@@ -11,6 +11,9 @@ func trustedAncestor(info os.FileInfo, cacheOwned, isCacheDirectory bool) bool {
 	return info.IsDir() && info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0
 }
 
+// userStateDirectory is storageAt's check of the state base: Windows has no owner to compare.
+func userStateDirectory(os.FileInfo) bool { return true }
+
 // privateDirectory is isPrivateDirectory of notify-editor.ts on Windows, which has no process.getuid.
 func privateDirectory(os.FileInfo) bool { return true }
 

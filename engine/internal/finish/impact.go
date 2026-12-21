@@ -20,6 +20,9 @@ func ImpactRank(level jsv.Value) int {
 	return -1
 }
 
+// ImpactByRule is a checker's rulesByPillar impact table, by report name.
+func ImpactByRule(pillar string) map[string]string { return rules().Pillars[pillar].ImpactByRule }
+
 // AnnotateImpact is annotateImpact: `finding.impactLevel = impactByRule[finding.ruleId] ?? finding.impactLevel`. The
 // assignment always happens, so a finding without either gets an undefined impactLevel key in that position.
 func AnnotateImpact(findings []*jsv.Object, impactByRule map[string]string) []*jsv.Object {

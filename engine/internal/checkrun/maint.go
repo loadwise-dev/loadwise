@@ -23,8 +23,12 @@ const showUnprovenRulesVariable = "LOADWISE_SHOW_UNPROVEN_RULES"
 func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	scan := child.Maint.Wait()
 	switch {
+	case scan.Err != nil && isExpectedCheckerError(scan.Err.Message):
+		return failedRun(scan.Stderr, scan.Err.Message), nil
 	case scan.Err != nil:
 		return nil, unsupported("a checker that fails before it scans (%s)", scan.Err.Message)
+	case scan.Unsupported == maintNoSourcesReason:
+		return failedRun(scan.Stderr, strings.TrimSuffix(strings.TrimPrefix(scan.Unsupported, "a maint scan the engine failed ("), ")")), nil
 	case scan.Unsupported != "":
 		return nil, unsupported("%s", scan.Unsupported)
 	}
@@ -84,7 +88,29 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 			return findings
 		}
 	}
+	maintRun.Baseline = c.baselineFor(baselineScan{
+		checker:        "maint",
+		pillar:         "maintainability",
+		projectRoot:    scan.Root,
+		idRoot:         scan.Root,
+		absoluteFileOf: func(file string) string { return c.Env.Resolve(scan.Root, file) },
+		scannedPaths:   []string{scan.Root},
+		workspaces:     values.Workspace,
+		ignoredRules:   scan.Ignore,
+		minImpact:      minImpact,
+		partial: values.Staged || values.ChangedSince != nil || len(values.Workspace) > 0 || len(scan.Ignore) > 0 ||
+			minImpact != "",
+		projectRules: scan.Settings.DeclarativeRules,
+	})
 	outcome := c.Env.FinishMaint(maintRun)
+	failureLine := ""
+	if outcome.Failure != nil {
+		message, err := baselineMessage(outcome.Failure)
+		if err != nil {
+			return nil, err
+		}
+		failureLine = message + "\n"
+	}
 	if len(outcome.Fallback) > 0 {
 		return nil, unsupported("maintainability fixes only JavaScript builds (%s)", strings.Join(outcome.Fallback, ", "))
 	}
@@ -93,6 +119,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		stderr.WriteString(line + "\n")
 	}
 	stderr.WriteString(outcome.Stderr)
+	stderr.WriteString(failureLine)
 	run := &text.ChildRun{Code: outcome.Code, Stdout: outcome.Stdout, Stderr: stderr.String()}
 	if outcome.Signals.Text {
 		count := outcome.Signals.FindingCount

@@ -111,11 +111,6 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return nil, &Error{Message: "Expected a project directory.", ExitCode: invalidInputCode}
 	}
-	if options.Engine != nil {
-		if run.unsupported = maintUnsupported(check); run.unsupported != "" {
-			return nil, nil
-		}
-	}
 	ignore := lwconfig.IgnoredRules(check, "maint")
 	var explicit *string
 	if filename := check.Settings.Filename; filename != "" {

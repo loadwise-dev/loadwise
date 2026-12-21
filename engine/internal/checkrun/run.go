@@ -18,6 +18,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
@@ -97,6 +98,11 @@ type Context struct {
 	earlyFailure chan error
 	// folderFacts is the last checkFolder answer, since fixFacts asks it twice about the checked folder.
 	folderFacts *checkedFolder
+	// report is the structured report, which --review saves.
+	report *jsv.Object
+	// pendingBaselines are the sections --write-baseline holds back until every checker succeeded, by checker.
+	baselineMutex    sync.Mutex
+	pendingBaselines map[string]*pendingBaseline
 }
 
 // maintFinish is a maint child finishing in the background.
@@ -130,6 +136,62 @@ func (c *Context) startMaint(child plan.Child) {
 // Run runs `loadwise check` as Options describe. A *Unsupported error means the Node CLI must run it instead; a
 // *plan.Error is a check that ends before any checker runs, with Node's message and exit code.
 func Run(options Options) (*Result, error) {
+	started := time.Now()
+	var asked *lwconfig.CheckOptions
+	scanned, err := scanCheck(options, func(check *lwconfig.CheckOptions) { asked = check })
+	if errors.Is(err, errHelp) {
+		return helpResult(options.Argv, asked), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	context, runs := scanned.context, scanned.runs
+	if err := context.writeBaselines(runs); err != nil {
+		return nil, err
+	}
+	var dismissals *dismissalReport
+	if context.check.Values.ReportUnusedDismissals {
+		if dismissals, err = context.scanUnusedDismissals(); err != nil {
+			return nil, err
+		}
+	}
+	result, err := context.checkOutput(runs, dismissals)
+	if err != nil {
+		return nil, err
+	}
+	if notice := scanned.verdicts.Announcement(); notice != "" {
+		result.Stderr = notice + result.Stderr
+	}
+	built := context.Plan
+	result.Timings = Timings{
+		Plan:     built.Timings,
+		Scans:    scanned.finished.Sub(started),
+		Maint:    scanned.maintTime,
+		Programs: scanned.programTime,
+		Finish:   time.Since(scanned.finished),
+		Total:    time.Since(started),
+	}
+	for index, child := range built.Children {
+		if len(child.Argv) > 0 && child.NotApplicable == "" {
+			result.Timings.Finishes = append(result.Timings.Finishes,
+				fmt.Sprintf("%s %v", strings.Join(child.Pillars, "+"), context.childFinishes[index].Round(time.Millisecond)))
+		}
+	}
+	return result, nil
+}
+
+// checkScan is the checkers' finished runs, with what reporting them needs.
+type checkScan struct {
+	context                *Context
+	runs                   []*text.ChildRun
+	verdicts               *verdictGuard
+	finished               time.Time
+	maintTime, programTime time.Duration
+}
+
+// scanCheck plans the check and runs every checker (scanCheck of check.ts). adjust, when set, changes the parsed
+// command line before anything is planned.
+func scanCheck(options Options, adjust func(*lwconfig.CheckOptions)) (*checkScan, error) {
 	started := time.Now()
 	getenv := options.Getenv
 	if getenv == nil {
@@ -181,7 +243,13 @@ func Run(options Options) (*Result, error) {
 		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: run, FS: session.FS(),
 			Polyglot: polyglotScan(options.PackageRoot), HoldPolyglot: session.HoldPolyglot,
 			Admit: func(check *lwconfig.CheckOptions) error {
+				if adjust != nil {
+					adjust(check)
+				}
 				context.check = check
+				if check.Values.Help {
+					return errHelp
+				}
 				return context.checkSupported(check)
 			},
 			StartSchemaScan: context.startSchemaScan,
@@ -195,6 +263,14 @@ func Run(options Options) (*Result, error) {
 		var notPlanned *plan.UnsupportedError
 		if errors.As(result.err, &notPlanned) {
 			return nil, unsupported("%s", notPlanned.Reason)
+		}
+		var failure *plan.Error
+		if errors.As(result.err, &failure) && asksForHelp(options.Argv) {
+			return nil, unsupported("--help beside an invalid command line")
+		}
+		// An error Node does not expect is one it reports when asked to.
+		if failure != nil && strings.Count(failure.Stderr(), "\n") > 1 && reportsCrashes(options.Argv, getenv) {
+			return nil, unsupported("a crash report of an invalid command line")
 		}
 		if result.err != nil {
 			return nil, result.err
@@ -222,28 +298,8 @@ func Run(options Options) (*Result, error) {
 		debugFallback(scanned)
 		return nil, unsupported("remembered review verdicts")
 	}
-	result, err := context.checkOutput(runs)
-	if err != nil {
-		return nil, err
-	}
-	if notice := verdicts.Announcement(); notice != "" {
-		result.Stderr = notice + result.Stderr
-	}
-	result.Timings = Timings{
-		Plan:     built.Timings,
-		Scans:    scanned.Sub(started),
-		Maint:    maintTime,
-		Programs: programTime,
-		Finish:   time.Since(scanned),
-		Total:    time.Since(started),
-	}
-	for index, child := range built.Children {
-		if len(child.Argv) > 0 && child.NotApplicable == "" {
-			result.Timings.Finishes = append(result.Timings.Finishes,
-				fmt.Sprintf("%s %v", strings.Join(child.Pillars, "+"), context.childFinishes[index].Round(time.Millisecond)))
-		}
-	}
-	return result, nil
+	return &checkScan{context: context, runs: runs, verdicts: verdicts, finished: scanned,
+		maintTime: maintTime, programTime: programTime}, nil
 }
 
 // childRuns are the runs of the selected checkers, in report order: what runPillars of pillars.ts resolves to. A nil

@@ -297,9 +297,9 @@ type UnusedDismissal struct {
 }
 
 // UnusedDismissalsText is printUnusedDismissals: a section of stale dismissal comments, one line each.
-func UnusedDismissalsText(unused []UnusedDismissal) string {
+func UnusedDismissalsText(unused []UnusedDismissal, color bool) string {
 	var out output
-	out.line(sectionHeader("Unused dismissals"))
+	out.line(StyleSectionHeader("Unused dismissals", color))
 	for _, dismissal := range unused {
 		out.safe(dismissal.File + ":" + jskit.NumberToString(float64(dismissal.Line)) + "  " + dismissal.RuleID + "  " +
 			dismissal.Message)

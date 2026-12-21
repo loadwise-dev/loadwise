@@ -30,6 +30,12 @@ func trustedAncestor(info os.FileInfo, cacheOwned, isCacheDirectory bool) bool {
 	return !isCacheDirectory || mode&0o077 == 0
 }
 
+// userStateDirectory is storageAt's check of the state base: the user's own, closed to others' writes.
+func userStateDirectory(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == uint32(os.Getuid()) && uint32(stat.Mode)&0o022 == 0
+}
+
 // privateDirectory is isPrivateDirectory of notify-editor.ts: owned by the user and closed to others.
 func privateDirectory(info os.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)

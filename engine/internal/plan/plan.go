@@ -60,6 +60,17 @@ type Child struct {
 type Error struct {
 	Message  string
 	ExitCode int
+	// Printed is all Node writes to stderr for the failure when that is more than Message: a command line error it
+	// does not expect also gets the crash-report hint.
+	Printed string
+}
+
+// Stderr is what the check prints for the failure.
+func (e *Error) Stderr() string {
+	if e.Printed != "" {
+		return e.Printed
+	}
+	return e.Message + "\n"
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -196,6 +207,10 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	timings.Discovery = time.Since(phase) - lister.elapsed
 	timings.Listing += lister.elapsed
 	if err != nil {
+		// Under --workspace the checkers fail one by one, each with its own report of it.
+		if len(check.Values.Workspace) > 0 {
+			return nil, &UnsupportedError{Reason: "a --workspace selection that fails (" + err.Error() + ")"}
+		}
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
 	plan.Notes = append(plan.Notes, target.Notes...)
@@ -293,7 +308,7 @@ func programBuilders(selected []string, source *workspace.Source) int {
 func checkError(err error) error {
 	var checkErr *lwconfig.Error
 	if errors.As(err, &checkErr) {
-		return &Error{Message: checkErr.Message, ExitCode: checkErr.ExitCode()}
+		return &Error{Message: checkErr.Message, ExitCode: checkErr.ExitCode(), Printed: checkErr.Stderr()}
 	}
 	return &Error{Message: err.Error(), ExitCode: invalidInputCode}
 }
@@ -309,12 +324,8 @@ func (e *UnsupportedError) Error() string { return "plan: " + e.Reason + " is no
 func (e *UnsupportedError) Unwrap() error { return errUnsupported }
 
 func supported(check *lwconfig.CheckOptions) error {
-	values := check.Values
-	switch {
-	case values.Watch:
+	if check.Values.Watch {
 		return &UnsupportedError{Reason: "--watch"}
-	case check.Baseline.WriteBaseline != nil:
-		return &UnsupportedError{Reason: "--write-baseline"}
 	}
 	return nil
 }

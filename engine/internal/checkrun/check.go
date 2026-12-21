@@ -39,7 +39,7 @@ func (c *Context) notApplicableRun(pillar, reason string) (*text.ChildRun, error
 
 // checkOutput is runCheck of lib/shared/check.ts from the checkers' runs to what check prints and its exit status,
 // with the agent review prompt bin/loadwise.ts adds after it.
-func (c *Context) checkOutput(runs []*text.ChildRun) (*Result, error) {
+func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport) (*Result, error) {
 	check := c.Plan.Check
 	if err := c.checkSupported(check); err != nil {
 		return nil, err
@@ -47,19 +47,9 @@ func (c *Context) checkOutput(runs []*text.ChildRun) (*Result, error) {
 	runs = dedupeMissingBaseNotes(runs)
 	selected := checkers(check.Selected)
 	var notes strings.Builder
-	emittedByRuns := map[string]bool{}
-	for _, run := range runs {
-		if run != nil && run.NotApplicable == noFrontendSources && run.Stderr != "" {
-			for _, line := range strings.Split(strings.TrimSuffix(run.Stderr, "\n"), "\n") {
-				emittedByRuns[line] = true
-			}
-		}
-	}
-	for _, note := range c.Plan.Notes {
-		if emittedByRuns[note] {
-			continue
-		}
-		notes.WriteString(note + "\n")
+	writeNotes(&notes, c.Plan.Notes, runs)
+	if dismissals != nil {
+		notes.WriteString(dismissals.stderr)
 	}
 	result := &Result{}
 	if check.Format == "text" {
@@ -67,19 +57,29 @@ func (c *Context) checkOutput(runs []*text.ChildRun) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		result.Code = combinedExitCode(runs, false)
+		result.Code = withDismissalCode(combinedExitCode(runs, false), dismissals)
 		if err := c.fixFacts(&options, runs, result.Code); err != nil {
 			return nil, err
 		}
 		stdout, stderr := text.CheckText(options, runs, result.Code)
 		result.Stdout = text.ScanScope(options, "") + stdout
+		if dismissals != nil && len(dismissals.unused) > 0 {
+			result.Stdout += "\n" + text.UnusedDismissalsText(dismissals.lines(), c.supportsColor())
+		}
 		notes.WriteString(stderr)
 	} else {
-		stdout, code, err := c.structuredReport(check, selected, runs, &notes)
+		stdout, code, err := c.structuredReport(check, selected, runs, &notes, dismissals)
 		if err != nil {
 			return nil, err
 		}
 		result.Stdout, result.Code = stdout, code
+		if check.Values.Review {
+			handoff, err := c.reviewHandoff(c.report, code, reviewNotes(selected, runs))
+			if err != nil {
+				return nil, err
+			}
+			notes.WriteString(handoff)
+		}
 	}
 	if c.promptsReview() {
 		notes.WriteString(reviewPrompt + "\n")
@@ -91,19 +91,38 @@ func (c *Context) checkOutput(runs []*text.ChildRun) (*Result, error) {
 	return result, nil
 }
 
+func reviewNotes(selected []text.Checker, runs []*text.ChildRun) []reviewNote {
+	notes := make([]reviewNote, len(selected))
+	for index, checker := range selected {
+		notes[index].pillar = checker.JSONKey
+		if index < len(runs) && runs[index] != nil {
+			notes[index].stderr = runs[index].Stderr
+		}
+	}
+	return notes
+}
+
+// writeNotes writes check's own notes, without those a checker's run already carries.
+func writeNotes(out *strings.Builder, notes []string, runs []*text.ChildRun) {
+	emittedByRuns := map[string]bool{}
+	for _, run := range runs {
+		if run != nil && run.NotApplicable == noFrontendSources && run.Stderr != "" {
+			for _, line := range strings.Split(strings.TrimSuffix(run.Stderr, "\n"), "\n") {
+				emittedByRuns[line] = true
+			}
+		}
+	}
+	for _, note := range notes {
+		if !emittedByRuns[note] {
+			out.WriteString(note + "\n")
+		}
+	}
+}
+
 // checkSupported refuses a check whose output depends on what this port does not reproduce: a terminal (colors,
 // the terminal width, the editor setup hint), a second scan, a saved review handoff or scan cache notes.
 func (c *Context) checkSupported(check *lwconfig.CheckOptions) error {
-	values := check.Values
 	switch {
-	case values.Help:
-		return unsupported("--help")
-	case values.Review:
-		return unsupported("--review")
-	case values.ReportUnusedDismissals:
-		return unsupported("--report-unused-dismissals")
-	case values.Confidence:
-		return unsupported("--confidence")
 	case check.Format != "text" && check.Format != "json" && !slices.Contains(renderedFormats, check.Format):
 		return unsupported("--format %s", check.Format)
 	case c.offersEditorSetup():
@@ -178,7 +197,7 @@ func combinedExitCode(runs []*text.ChildRun, failed bool) int {
 // structuredReport is runCheck's branch for the structured formats: it writes the checkers' notes to notes and
 // returns the report printStructuredReport prints, with the exit status.
 func (c *Context) structuredReport(check *lwconfig.CheckOptions, selected []text.Checker, runs []*text.ChildRun,
-	notes *strings.Builder) (string, int, error) {
+	notes *strings.Builder, dismissals *dismissalReport) (string, int, error) {
 	input := text.CombinedInput{Format: check.Format, Selected: selected, Runs: runs, Unreadable: map[int]bool{}}
 	for index := range selected {
 		var run *text.ChildRun
@@ -186,13 +205,30 @@ func (c *Context) structuredReport(check *lwconfig.CheckOptions, selected []text
 			run = runs[index]
 		}
 		report, unreadable := parsedReport(run)
+		// A successful baseline write sends its confirmation to stderr instead of printing a report.
+		if check.Baseline.WriteBaseline != nil && run != nil && run.Code == 0 && jskit.Trim(run.Stdout) == "" {
+			report, unreadable = nil, false
+		}
+		if check.Values.Confidence && report != nil {
+			findings, _ := report.Array("findings")
+			for _, finding := range findings {
+				explainFinding(finding.(*jsv.Object))
+			}
+		}
 		input.Parsed = append(input.Parsed, report)
 		if unreadable {
 			input.Unreadable[index] = true
 		}
 	}
-	code := combinedExitCode(runs, len(input.Unreadable) > 0)
+	code := withDismissalCode(combinedExitCode(runs, len(input.Unreadable) > 0), dismissals)
+	if dismissals != nil {
+		input.UnusedDismissals = dismissals.values()
+		if len(dismissals.unused) > 0 && check.Format != "json" {
+			notes.WriteString(text.UnusedDismissalsText(dismissals.lines(), c.supportsColor()))
+		}
+	}
 	report := text.CombinedReport(input)
+	c.report = report
 	notes.WriteString(text.StructuredNotes(input))
 	if check.Format == "json" {
 		return text.CheckJSON(report), code, nil
@@ -207,7 +243,7 @@ func (c *Context) structuredReport(check *lwconfig.CheckOptions, selected []text
 	return output, code, nil
 }
 
-// parsedReport is parsedReport of check.ts without --confidence: the checker's JSON report, nil when it has none,
+// parsedReport is parsedReport of check.ts before --confidence: the checker's JSON report, nil when it has none,
 // and whether its output was unreadable.
 func parsedReport(run *text.ChildRun) (*jsv.Object, bool) {
 	if run == nil || run.NotApplicable != "" || (run.Code != 0 && run.Code != thresholdMetCode && run.Code != invalidInputCode) {

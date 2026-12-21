@@ -107,6 +107,40 @@ func (e *Env) ApplyReviewDirectives(findings []*jsv.Object, root string) map[str
 	return sourceLines
 }
 
+// ReviewDirective is one `loadwise-reviewed` comment. It dismisses a finding on the next line, or on line 1 when it is
+// line 1.
+type ReviewDirective struct {
+	RuleID string
+	Line   int
+}
+
+// ListReviewDirectives is listReviewDirectives: the comments ApplyReviewDirectives would honour in a file's text,
+// whether or not a finding sits below them.
+func (e *Env) ListReviewDirectives(file, contents string) []ReviewDirective {
+	kind, ok := e.reviewScriptKind(file)
+	contents = strings.TrimPrefix(contents, "\uFEFF")
+	if !ok || !strings.Contains(contents, "-reviewed") {
+		return nil
+	}
+	var tree *ast.SourceFile
+	var directives []ReviewDirective
+	offset := 0
+	for index, rawLine := range strings.Split(contents, "\n") {
+		line := strings.TrimSuffix(rawLine, "\r")
+		if match := reviewDirective.Exec(line); match != nil {
+			if tree == nil {
+				tree = parseWithKind(file, contents, kind)
+			}
+			if isLineComment(tree, offset+strings.Index(line, "//")) {
+				ruleID, _ := match.Group(1)
+				directives = append(directives, ReviewDirective{RuleID: ruleID, Line: index + 1})
+			}
+		}
+		offset += len(rawLine) + 1
+	}
+	return directives
+}
+
 func parseWithKind(name, text string, kind core.ScriptKind) *ast.SourceFile {
 	normalized := tspath.NormalizePath(name)
 	options := ast.SourceFileParseOptions{FileName: normalized, Path: tspath.Path(normalized)}

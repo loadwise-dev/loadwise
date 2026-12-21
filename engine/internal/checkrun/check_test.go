@@ -136,7 +136,7 @@ func checkOutputOf(recorded *recording) (*Result, error) {
 			FindingCount:      run.FindingCount,
 		}
 	}
-	return context.checkOutput(runs)
+	return context.checkOutput(runs, nil)
 }
 
 func firstDifference(got, want string) string {
@@ -296,7 +296,7 @@ func TestCheckOutputDeduplicatesNoFrontendSourcesNote(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := ctx.checkOutput([]*text.ChildRun{run})
+			result, err := ctx.checkOutput([]*text.ChildRun{run}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

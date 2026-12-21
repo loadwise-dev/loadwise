@@ -21,10 +21,52 @@ type Outcome struct {
 	// Fallback lists the shown findings' rules whose fix builder only JavaScript has, in first-seen order. When it is
 	// set nothing was printed: the caller finishes this checker's raw report in JavaScript instead.
 	Fallback []string
+	// Failure is why --baseline or --write-baseline stopped the report: nothing was printed and Code is 2.
+	Failure error
 }
 
-// SourceRun is one performance, reliability, accessibility or security report to finish: the printResult inputs
-// without --baseline, --write-baseline or changed lines, which NeedsJavaScript sends back to JavaScript.
+// BaselineResult is what applyBaselineOptions did to the shown findings.
+type BaselineResult struct {
+	// Findings are those the baseline does not account for.
+	Findings []*jsv.Object
+	// Note is what a --baseline report says beside them.
+	Note *text.Baseline
+	// Written is set by --write-baseline, which prints no report.
+	Written bool
+	Err     error
+}
+
+// ApplyBaseline applies --baseline or --write-baseline to a report's shown findings.
+type ApplyBaseline func(report *jsv.Object, findings []*jsv.Object) BaselineResult
+
+// apply is the baseline step of printResult: the findings left to report and their note, or false when the report ends
+// here with outcome.
+func (apply ApplyBaseline) apply(report *jsv.Object, findings []*jsv.Object, outcome *Outcome) ([]*jsv.Object, *text.Baseline, bool) {
+	if apply == nil {
+		return findings, nil, true
+	}
+	result := apply(report, findings)
+	switch {
+	case result.Err != nil:
+		outcome.Failure, outcome.Code = result.Err, invalidInputExitCode
+		return nil, nil, false
+	case result.Written:
+		if hasSkippedFiles(report) {
+			outcome.Code = invalidInputExitCode
+		}
+		return nil, nil, false
+	}
+	SetFindings(report, result.Findings)
+	report.Set("baselineHidden", float64(result.Note.Hidden))
+	if result.Note.Stale == nil {
+		report.Set("baselineStale", nil)
+	} else {
+		report.Set("baselineStale", float64(*result.Note.Stale))
+	}
+	return result.Findings, result.Note, true
+}
+
+// SourceRun is one performance, reliability, accessibility or security report to finish: the printResult inputs.
 type SourceRun struct {
 	// Pillar is "performance", "reliability", "accessibility" or "security".
 	Pillar string
@@ -46,6 +88,8 @@ type SourceRun struct {
 	FilterFindings func([]*jsv.Object) []*jsv.Object
 	// ChangedLines selects the terse changed-lines output format.
 	ChangedLines bool
+	// Baseline is set under --baseline and --write-baseline.
+	Baseline ApplyBaseline
 	// AttachFixes is attachSiteFixes over the shown findings; it returns what the builders wrote to stderr.
 	AttachFixes func(findings []*jsv.Object) string
 	// NeedsJavaScriptFix reports a rule whose fix builder is not ported; nil when every builder is.
@@ -127,17 +171,21 @@ func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
 		findings = run.FilterFindings(findings)
 	}
 	SetFindings(result, findings)
+	var outcome Outcome
+	findings, baseline, reported := run.Baseline.apply(result, findings, &outcome)
+	if !reported {
+		return outcome
+	}
 	contractOnly := run.FailOn == "contract"
 	isContract := pillarContracts("performance", "reliability")
 	if contractOnly {
 		result.Set("contractFindingCount", float64(countWhere(findings, isContract)))
 	}
-	var outcome Outcome
 	if !e.attachFixesAndExamples(run, findings, &outcome) {
 		return outcome
 	}
 	output := run.Output
-	output.Baseline, output.ChangedLines = nil, run.ChangedLines
+	output.Baseline, output.ChangedLines = baseline, run.ChangedLines
 	outcome.Stdout, outcome.Signals = text.SourcePillarOutput(result, output)
 	switch {
 	case hasSkippedFiles(result):
@@ -158,17 +206,24 @@ func (e *Env) FinishSecurity(run SourceRun) Outcome {
 		SetFindings(result, findings)
 	}
 	incomplete := IncompleteDependencyCoverage(result, false)
+	var outcome Outcome
+	findings, baseline, reported := run.Baseline.apply(result, findings, &outcome)
+	if !reported {
+		if outcome.Failure == nil {
+			outcome.Code = 0
+		}
+		return outcome
+	}
 	contractOnly := run.FailOn == "contract"
 	isContract := pillarContracts("security")
 	if contractOnly {
 		result.Set("contractFindingCount", float64(countWhere(findings, isContract)))
 	}
-	var outcome Outcome
 	if !e.attachFixesAndExamples(run, findings, &outcome) {
 		return outcome
 	}
 	output := run.Output
-	output.Baseline, output.ChangedLines, output.Incomplete = nil, run.ChangedLines, incomplete
+	output.Baseline, output.ChangedLines, output.Incomplete = baseline, run.ChangedLines, incomplete
 	outcome.Stdout, outcome.Signals = text.SecurityOutput(result, output)
 	switch {
 	case incomplete != "":
@@ -220,9 +275,8 @@ func IncompleteDependencyCoverage(result *jsv.Object, requireEveryIdentity bool)
 	return ""
 }
 
-// MaintRun is one maintainability report to finish: scanProject from the sort on, filterAdvisories, the no-baseline
-// processBaseline, the site fixes and printScanReport. Workspace scope, changed lines, baselines and --fix stay in
-// JavaScript (NeedsJavaScript).
+// MaintRun is one maintainability report to finish: scanProject from the sort on, filterAdvisories, processBaseline,
+// the site fixes and printScanReport. --fix stays in JavaScript.
 type MaintRun struct {
 	// Report is the scan's report; Root the scanned project folder.
 	Report   *jsv.Object
@@ -237,6 +291,8 @@ type MaintRun struct {
 	FilterFindings func([]*jsv.Object) []*jsv.Object
 	// ChangedLines selects the terse changed-lines output format.
 	ChangedLines bool
+	// Baseline is set under --baseline and --write-baseline.
+	Baseline ApplyBaseline
 	// AttachFixes is prepareScanFixes for a source scan. It returns, in first-seen order, the rules of findings whose
 	// fix only JavaScript can decide (maint.Options.Undecided); the report then falls back like an unported rule.
 	// NeedsJavaScriptFix is as in SourceRun.
@@ -263,8 +319,12 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	}
 	SetFindings(report, findings)
 	FilterMaintAdvisories(report, run.MinImpact, run.IncludeContextual)
-	CountMaintContracts(report)
 	var outcome Outcome
+	_, baseline, reported := run.Baseline.apply(report, Findings(report), &outcome)
+	if !reported {
+		return outcome
+	}
+	CountMaintContracts(report)
 	if report.Get("mode") == "source" {
 		if outcome.Fallback = UnportedFixRules(Findings(report), run.NeedsJavaScriptFix); len(outcome.Fallback) > 0 {
 			return outcome
@@ -276,7 +336,7 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 		}
 	}
 	output := run.Output
-	output.Baseline, output.ChangedLines = nil, run.ChangedLines
+	output.Baseline, output.ChangedLines = baseline, run.ChangedLines
 	outcome.Stdout, outcome.Signals = text.MaintOutput(report, output)
 	switch {
 	case hasSkippedFiles(report):

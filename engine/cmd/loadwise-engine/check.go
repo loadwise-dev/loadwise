@@ -60,7 +60,7 @@ func runCheck(args []string) {
 	var failure *plan.Error
 	switch {
 	case errors.As(err, &failure):
-		fmt.Fprintln(os.Stderr, failure.Message)
+		os.Stderr.WriteString(failure.Stderr())
 		os.Exit(failure.ExitCode)
 	case err != nil:
 		// Unsupported checks and internal errors alike leave the check to the Node CLI.

@@ -30,6 +30,15 @@ const taintLimitsNoteKey = "taint-limits"
 // pillars.ts hands them on: the child's stderr and its fix signal go with its first report.
 func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, error) {
 	scan := child.Source
+	// Node's shared child then prints no report, and its parent fails every checker of it.
+	if scan.Unsupported == sourceNoSourcesReason && len(scan.Source.Commands) >= 2 && c.check.Baseline.WriteBaseline == nil {
+		runs := map[string]*text.ChildRun{}
+		for _, command := range scan.Source.Commands {
+			runs[command] = &text.ChildRun{Code: invalidInputExitCode}
+		}
+		runs[scan.Source.Commands[0]] = failedRun(child.Notes, noSourceFiles)
+		return runs, nil
+	}
 	if scan.Unsupported != "" {
 		return nil, unsupported("%s", scan.Unsupported)
 	}
@@ -145,7 +154,12 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	group.Wait()
 
 	runs := map[string]*text.ChildRun{}
-	var childStderr strings.Builder
+	writingBaseline := check.Baseline.WriteBaseline != nil
+	// Node writes a baseline with one child per checker, whose own notes this shared scan cannot tell apart.
+	if writingBaseline && len(child.Notes) > 0 {
+		return nil, unsupported("--write-baseline with notes of the source scan")
+	}
+	var childStderr, failures strings.Builder
 	for _, line := range stderr {
 		childStderr.WriteString(line + "\n")
 	}
@@ -155,10 +169,20 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		if len(outcome.Fallback) > 0 {
 			return nil, unsupported("%s fixes only JavaScript builds (%s)", reportNames[command], strings.Join(outcome.Fallback, ", "))
 		}
+		if writingBaseline && command != "sec" && (len(outcome.Stderr) > 0 || command != "a11y" && len(reportNotes[index]) > 0) {
+			return nil, unsupported("--write-baseline with notes of the %s report", reportNames[command])
+		}
 		for _, line := range reportNotes[index] {
 			childStderr.WriteString(line + "\n")
 		}
 		childStderr.WriteString(outcome.Stderr)
+		if outcome.Failure != nil {
+			message, err := baselineMessage(outcome.Failure)
+			if err != nil {
+				return nil, err
+			}
+			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
+		}
 		code := outcome.Code
 		if skipped, _ := reports[index].Get("skippedFiles").([]any); len(skipped) > 0 {
 			code = invalidInputExitCode
@@ -172,7 +196,23 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		runs[command] = run
 	}
 	first := runs[commands[0]]
+	// The reports fail in a later turn of Node's event loop, after every report has printed its notes.
+	childStderr.WriteString(failures.String())
 	first.Stderr = childStderr.String()
+	if writingBaseline {
+		// Each checker's own child would print these: the security scan's notes, and the markup notes.
+		first.Stderr = ""
+		for index, command := range commands {
+			switch command {
+			case "sec":
+				runs[command].Stderr = childStderr.String()
+			case "a11y":
+				for _, line := range reportNotes[index] {
+					runs[command].Stderr += line + "\n"
+				}
+			}
+		}
+	}
 	first.HasAutomaticFixes = hasAutomaticFixes
 	return runs, nil
 }
@@ -237,6 +277,8 @@ func parseSourceArgv(argv []string) (sourceValues, error) {
 			values.includeContext = true
 		case "--skip-hidden-rules":
 			values.skipHidden = true
+		case "--baseline":
+			value()
 		case "--online":
 			values.online = true
 		case "--staged":
@@ -539,6 +581,19 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project, dire
 			}
 		}
 	}
+	ignored := values.ignore
+	run.Baseline = c.baselineFor(baselineScan{
+		checker:        command,
+		pillar:         pillar,
+		projectRoot:    directory,
+		idRoot:         c.Env.FindProjectRoot(c.Env.Resolve(project)),
+		absoluteFileOf: func(file string) string { return c.Env.Resolve(file) },
+		workspaces:     values.workspace,
+		ignoredRules:   ignored,
+		minImpact:      values.minImpact,
+		partial: values.staged || values.changedSince != "" || len(values.workspace) > 0 || len(ignored) > 0 ||
+			values.minImpact != "",
+	})
 	if command == "sec" {
 		return c.Env.FinishSecurity(run)
 	}
