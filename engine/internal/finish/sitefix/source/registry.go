@@ -35,15 +35,27 @@ func Builders() sitefix.Registry { return BuildersWith(Options{}) }
 // per run.
 func BuildersWith(options Options) sitefix.Registry {
 	registry := sitefix.Registry{
-		"array-repeated-membership":         membershipFix,
-		"array-repeated-find":               findFix,
-		"http-call-without-timeout":         timeoutFix,
-		"index-redundant-prefix":            redundantPrefixFix,
-		"pg-transaction-on-pool":            transactionOnPool,
-		"unreachable-code":                  unreachableFix,
-		"secret-compared-non-constant-time": secretComparisonFix(options.ComparisonProof),
-		"a11y-invalid-aria":                 ariaTypo,
-		"a11y-button-missing-type":          buttonTypeFix,
+		"array-repeated-membership":          membershipFix,
+		"array-repeated-find":                findFix,
+		"filter-for-existence":               filterExistenceFix,
+		"numeric-sort-for-extreme":           sortExtremeFix,
+		"reduce-copy-accumulator":            reduceCopyFix,
+		"loop-copy-accumulator":              loopCopyFix,
+		"rebuild-lookup-in-loop":             rebuildLookupFix,
+		"promise-combinator-serial-await":    promiseCombinatorFix,
+		"known-reads-awaited-serially":       knownReadsFix,
+		"serial-awaits-in-literal":           serialLiteralFix,
+		"async-route-unhandled-rejection":    asyncRouteFix,
+		"async-callback-unhandled-rejection": asyncCallbackFix,
+		"promise-return-escapes-catch":       returnAwaitFix,
+		"floating-promise":                   floatingPromiseFix,
+		"http-call-without-timeout":          timeoutFix,
+		"index-redundant-prefix":             redundantPrefixFix,
+		"pg-transaction-on-pool":             transactionOnPool,
+		"unreachable-code":                   unreachableFix,
+		"secret-compared-non-constant-time":  secretComparisonFix(options.ComparisonProof),
+		"a11y-invalid-aria":                  ariaTypo,
+		"a11y-button-missing-type":           buttonTypeFix,
 	}
 	if options.FS != nil {
 		registry["a11y-html-missing-lang"] = languageFix(options.FS)
