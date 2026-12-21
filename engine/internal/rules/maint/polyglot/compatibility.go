@@ -47,8 +47,9 @@ var (
 	kotlinAnnotationName    = regexp.MustCompile(`^@[A-Za-z_][\w.]*`)
 	cTypeofAddress          = regexp.MustCompile(`^(` + latin1Space + `*\(` + latin1Space + `*)&` + latin1Space + `*[A-Za-z_]\w*` +
 		latin1Space + `*\)`)
-	goGenericMethod     = regexp.MustCompile(`^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*(\[([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)\])`)
-	goGenericMethodTail = regexp.MustCompile(`^[ \t]*\(`)
+	goGenericMethod          = regexp.MustCompile(`^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*(\[([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)\])`)
+	goGenericMethodCandidate = regexp.MustCompile(`(?m)^func[ \t]+\([A-Za-z_]\w*[ \t]+\*?[A-Za-z_]\w*\)[ \t]+[A-Za-z_]\w*\[[A-Za-z_]\w*[ \t]+[A-Za-z_]\w*\][ \t]*\(`)
+	goGenericMethodTail      = regexp.MustCompile(`^[ \t]*\(`)
 	goReserved          = wordSet("break default func interface select case defer go map struct chan else goto package " +
 		"switch const fallthrough if range type continue for import return var")
 	assignmentFollows = regexp.MustCompile(`^` + latin1Space + `*=`)
@@ -142,14 +143,14 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 		skipProbe := false
 		switch language {
 		case "Go":
-			skipProbe = !bytes.Contains(original, []byte("new"))
+			skipProbe = !hasGoNewCallCandidate(original)
 		case "Kotlin":
 			skipProbe = !bytes.Contains(original, []byte("@"))
 		case "C":
 			skipProbe = !bytes.Contains(original, []byte("typeof"))
 		}
 		if skipProbe {
-			if language != "Go" || !bytes.Contains(original, []byte("func ")) {
+			if language != "Go" || !goGenericMethodCandidate.Match(original) {
 				return nil, nil
 			}
 		} else {
@@ -190,6 +191,47 @@ func (s *scan) retryCompatibility(rules string, filename string, evidence []*mat
 }
 
 func isCandidate(parsed *match) bool { return compatibilityCandidates[parsed.RuleID] }
+
+// hasGoNewCallCandidate checks whether original contains a standalone `new` identifier followed by
+// optional latin1 whitespace and `(`. Without one, goNewCandidateID can never rewrite the file.
+func hasGoNewCallCandidate(original []byte) bool {
+	for offset := 0; offset < len(original); {
+		idx := bytes.Index(original[offset:], []byte("new"))
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + 3
+		offset = start + 1
+		if start > 0 {
+			prev := original[start-1]
+			if prev == '_' || (prev >= '0' && prev <= '9') || (prev|0x20 >= 'a' && prev|0x20 <= 'z') {
+				continue
+			}
+		}
+		i := end
+		for i < len(original) {
+			b := original[i]
+			if b == ' ' || (b >= '\t' && b <= '\r') {
+				i++
+				continue
+			}
+			if b == 0xa0 {
+				i++
+				continue
+			}
+			if b == 0xc2 && i+1 < len(original) && original[i+1] == 0xa0 {
+				i += 2
+				continue
+			}
+			break
+		}
+		if i < len(original) && original[i] == '(' {
+			return true
+		}
+	}
+	return false
+}
 
 func withOriginalText(matches []*match, original []byte) ([]*match, error) {
 	kept := []*match{}
@@ -722,14 +764,14 @@ func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[
 			skipProbe := false
 			switch language {
 			case "Go":
-				skipProbe = !bytes.Contains(original, []byte("new"))
+				skipProbe = !hasGoNewCallCandidate(original)
 			case "Kotlin":
 				skipProbe = !bytes.Contains(original, []byte("@"))
 			case "C":
 				skipProbe = !bytes.Contains(original, []byte("typeof"))
 			}
 			if skipProbe {
-				if language != "Go" || !bytes.Contains(original, []byte("func ")) {
+				if language != "Go" || !goGenericMethodCandidate.Match(original) {
 					out[job.file] = retryResult{}
 					continue
 				}

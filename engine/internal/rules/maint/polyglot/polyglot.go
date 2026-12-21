@@ -522,40 +522,6 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 			largeGoFiles = append(largeGoFiles, file)
 		}
 	}
-	if len(largeGoFiles) > 0 {
-		s.largeGoOnce.Do(func() {
-			s.largeGoDeadline = time.Now().Add(largeGoRetryBudget)
-		})
-		output.largeGoByFile = make(map[string]retryResult, len(largeGoFiles))
-		results := make([]retryResult, len(largeGoFiles))
-		if len(largeGoFiles) == 1 {
-			matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[0]))
-			results[0] = retryResult{matches: matches, err: err}
-		} else {
-			workers := min(runtime.GOMAXPROCS(0), 6, len(largeGoFiles))
-			next := make(chan int, len(largeGoFiles))
-			for i := range largeGoFiles {
-				next <- i
-			}
-			close(next)
-			var wg sync.WaitGroup
-			for range workers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					for i := range next {
-						matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[i]))
-						results[i] = retryResult{matches: matches, err: err}
-					}
-				}()
-			}
-			wg.Wait()
-		}
-		for i, file := range largeGoFiles {
-			output.largeGoByFile[file] = results[i]
-		}
-	}
-
 	var retryJobs []compatRetryJob
 	for _, file := range output.fileOrder {
 		if _, found := output.unverified[file]; found {
@@ -573,16 +539,54 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 		}
 		retryJobs = append(retryJobs, compatRetryJob{file: file, filename: filepath.Join(s.request.Root, file), evidence: evidence})
 	}
-	if len(retryJobs) == 0 {
-		return
+
+	var largeGoWG sync.WaitGroup
+	if len(largeGoFiles) > 0 {
+		s.largeGoOnce.Do(func() {
+			s.largeGoDeadline = time.Now().Add(largeGoRetryBudget)
+		})
+		output.largeGoByFile = make(map[string]retryResult, len(largeGoFiles))
+		largeGoWG.Add(1)
+		go func() {
+			defer largeGoWG.Done()
+			results := make([]retryResult, len(largeGoFiles))
+			if len(largeGoFiles) == 1 {
+				matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[0]))
+				results[0] = retryResult{matches: matches, err: err}
+			} else {
+				workers := min(runtime.GOMAXPROCS(0), 6, len(largeGoFiles))
+				next := make(chan int, len(largeGoFiles))
+				for i := range largeGoFiles {
+					next <- i
+				}
+				close(next)
+				var wg sync.WaitGroup
+				for range workers {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						for i := range next {
+							matches, err := s.retryLargeGo(language.Rules, filepath.Join(s.request.Root, largeGoFiles[i]))
+							results[i] = retryResult{matches: matches, err: err}
+						}
+					}()
+				}
+				wg.Wait()
+			}
+			for i, file := range largeGoFiles {
+				output.largeGoByFile[file] = results[i]
+			}
+		}()
 	}
+
 	if len(retryJobs) == 1 {
 		job := retryJobs[0]
 		retried, err := s.retryCompatibility(language.Rules, job.filename, job.evidence)
 		output.retriedByFile = map[string]retryResult{job.file: {matches: retried, err: err}}
-		return
+	} else if len(retryJobs) > 1 {
+		output.retriedByFile = s.retryCompatibilityBatch(language.Rules, retryJobs)
 	}
-	output.retriedByFile = s.retryCompatibilityBatch(language.Rules, retryJobs)
+	largeGoWG.Wait()
 }
 
 // recordBatch is the recording half of scanBatch, in the JavaScript's order: unverified files, then each file's matches.
