@@ -72,14 +72,23 @@ func programInputs(job *protocol.Job, program *rule.Program) ([]programInput, er
 	return inputs, nil
 }
 
+// shardBudget is what the shards of one program may use.
+type shardBudget struct {
+	// cores is the program's share of analysisSlots among the programs its request analyses at once.
+	cores int
+	// forkBytes is the memory the program's forks may take; negative when unknown, which leaves memory out.
+	forkBytes int64
+}
+
 // shardCount is the number of shards for a program's inputs. A fixed count applies to every program with as many
-// inputs. Otherwise every core may take a shard, but a shard has at least minimumShardFiles files, and there are no
-// more shards than the largest file divides the program's bytes by: no plan finishes before its largest file does.
-func shardCount(inputs []programInput, cores int) int {
+// inputs. Otherwise each of the budget's cores may take a shard, but a shard has at least minimumShardFiles files,
+// there are no more shards than the largest file divides the program's bytes by (no plan finishes before its largest
+// file does), and the forks beyond the loaded program fit the budget's memory (estimatedForkBytes each).
+func shardCount(inputs []programInput, budget shardBudget) int {
 	if fixed, ok := fixedShardCount(); ok {
 		return max(1, min(fixed, len(inputs)))
 	}
-	count := min(cores, len(inputs)/minimumShardFiles)
+	count := min(budget.cores, len(inputs)/minimumShardFiles)
 	total, largest := 0, 0
 	for _, input := range inputs {
 		size := len(input.file.Text())
@@ -88,6 +97,9 @@ func shardCount(inputs []programInput, cores int) int {
 	}
 	if largest > 0 {
 		count = min(count, (total+largest-1)/largest)
+	}
+	if budget.forkBytes >= 0 {
+		count = min(count, 1+int(budget.forkBytes/estimatedForkBytes(total)))
 	}
 	return max(1, count)
 }
@@ -197,8 +209,14 @@ func forkProgram(loaded *loadedProgram) (*rule.Program, func()) {
 // program. The loaded program analyses the first shard; the others run on forks, released when their shard is done.
 // When the shards decided a program-wide cache differently (rule.Program.Decide), analyze is called again for every
 // input in order on one fresh fork, whose calls replace the shards'. It returns the taint limits each shard reached.
+// The budget is every slot and the memory left to the process.
 func inShards(loaded *loadedProgram, inputs []programInput, analyze func(program *rule.Program, index int)) []taintpath.TaintLimitHits {
-	hits, decisions := inParallelShards(loaded, inputs, analyze)
+	return inShardsWithin(loaded, inputs, programShardBudget(1), analyze)
+}
+
+// inShardsWithin is inShards within a budget.
+func inShardsWithin(loaded *loadedProgram, inputs []programInput, budget shardBudget, analyze func(program *rule.Program, index int)) []taintpath.TaintLimitHits {
+	hits, decisions := inParallelShards(loaded, inputs, budget, analyze)
 	if agree(decisions) {
 		return hits
 	}
@@ -225,8 +243,8 @@ func agree(decisions []map[string]string) bool {
 }
 
 // inParallelShards is inShards without the check of the shards' decisions, which it returns by shard.
-func inParallelShards(loaded *loadedProgram, inputs []programInput, analyze func(program *rule.Program, index int)) ([]taintpath.TaintLimitHits, []map[string]string) {
-	count := shardCount(inputs, cap(analysisSlots()))
+func inParallelShards(loaded *loadedProgram, inputs []programInput, budget shardBudget, analyze func(program *rule.Program, index int)) ([]taintpath.TaintLimitHits, []map[string]string) {
+	count := shardCount(inputs, budget)
 	if count == 1 {
 		for index := range inputs {
 			analyze(loaded.program, index)
@@ -280,7 +298,7 @@ func inParallelShards(loaded *loadedProgram, inputs []programInput, analyze func
 // reached.
 func (r *scanRun) analyzeInputs(loaded *loadedProgram, inputs []programInput) ([]fileResult, []taintpath.TaintLimitHits) {
 	results := make([]fileResult, len(inputs))
-	hits := inShards(loaded, inputs, func(program *rule.Program, index int) {
+	hits := inShardsWithin(loaded, inputs, programShardBudget(r.programsAtOnce()), func(program *rule.Program, index int) {
 		results[index] = r.analyzeInput(program, inputs[index])
 	})
 	return results, hits

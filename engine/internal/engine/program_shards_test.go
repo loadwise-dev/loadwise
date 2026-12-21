@@ -1,11 +1,16 @@
 package engine
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
 
 func TestPlanShardsBalancesLargestFirst(t *testing.T) {
@@ -72,12 +77,67 @@ func TestPlanShardsCoversEveryItemOnce(t *testing.T) {
 func TestFixedShardCount(t *testing.T) {
 	inputs := make([]programInput, 3)
 	t.Setenv(programCheckersVariable, "8")
-	if got := shardCount(inputs, 2); got != 3 {
+	if got := shardCount(inputs, shardBudget{cores: 2, forkBytes: 0}); got != 3 {
 		t.Fatalf("a fixed count above the inputs gives %d shards, want 3", got)
 	}
 	t.Setenv(programCheckersVariable, "1")
-	if got := shardCount(inputs, 16); got != 1 {
+	if got := shardCount(inputs, shardBudget{cores: 16, forkBytes: -1}); got != 1 {
 		t.Fatalf("a fixed count of 1 gives %d shards", got)
+	}
+}
+
+// sizedInputs is count inputs of size bytes each.
+func sizedInputs(count, size int) []programInput {
+	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/a.ts", Path: "/p/a.ts"}, strings.Repeat(" ", size), core.ScriptKindTS)
+	inputs := make([]programInput, count)
+	for index := range inputs {
+		inputs[index] = programInput{file: file}
+	}
+	return inputs
+}
+
+func TestShardCountWithinTheBudget(t *testing.T) {
+	t.Setenv(programCheckersVariable, "")
+	os.Unsetenv(programCheckersVariable)
+	// 5000 files of 5 KB: 25 MB, about Twenty's largest programs.
+	inputs := sizedInputs(5000, 5000)
+	fork := estimatedForkBytes(25_000_000)
+	cases := []struct {
+		name   string
+		budget shardBudget
+		want   int
+	}{
+		{"every core, memory unknown", shardBudget{cores: 20, forkBytes: -1}, 19},
+		{"the cores of one of five programs", shardBudget{cores: 4, forkBytes: -1}, 4},
+		{"memory for two forks", shardBudget{cores: 20, forkBytes: 2*fork + 1}, 3},
+		{"no memory for a fork", shardBudget{cores: 20, forkBytes: 0}, 1},
+		{"a single core", shardBudget{cores: 1, forkBytes: 1 << 40}, 1},
+	}
+	for _, testCase := range cases {
+		if got := shardCount(inputs, testCase.budget); got != testCase.want {
+			t.Errorf("%s: %d shards, want %d", testCase.name, got, testCase.want)
+		}
+	}
+	if got := shardCount(sizedInputs(300, 10), shardBudget{cores: 20, forkBytes: -1}); got != 1 {
+		t.Errorf("a program under two shards of minimumShardFiles gives %d shards", got)
+	}
+}
+
+func TestProgramShardBudgetSplitsTheSlots(t *testing.T) {
+	slots := cap(analysisSlots())
+	if got := programShardBudget(1).cores; got != slots {
+		t.Fatalf("one program gets %d cores, want %d", got, slots)
+	}
+	if got := programShardBudget(slots * 2).cores; got != 1 {
+		t.Fatalf("more programs than slots get %d cores each, want 1", got)
+	}
+	run := &scanRun{request: &protocol.Request{Concurrency: 5, Jobs: make([]protocol.Job, 17)}}
+	if got := run.programsAtOnce(); got != 5 {
+		t.Fatalf("programsAtOnce = %d, want the concurrency 5", got)
+	}
+	run.request.Jobs = run.request.Jobs[:2]
+	if got := run.programsAtOnce(); got != 2 {
+		t.Fatalf("programsAtOnce = %d, want the 2 jobs", got)
 	}
 }
 
