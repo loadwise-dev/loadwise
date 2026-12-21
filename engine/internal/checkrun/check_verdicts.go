@@ -69,6 +69,11 @@ type verdictFileLines struct {
 	hashCounts map[string]int
 }
 
+type realpathEntry struct {
+	path string
+	ok   bool
+}
+
 // verdictGuard replays saved Loadwise review-history verdicts natively,
 // falling back to Node (via Detected() -> *Unsupported) only when the state
 // directory or a matching store directory is unreadable or symlinked.
@@ -77,17 +82,30 @@ type verdictGuard struct {
 	flavor      nodepath.Flavor
 	realpathFn  func(string) (string, bool)
 	noStore     bool
+	storeDirs   map[string]bool
 	detected    atomic.Bool
 
 	mu              sync.Mutex
 	hiddenByVerdict map[string]bool
+
+	cacheMu           sync.Mutex
+	homeResolved      bool
+	home              string
+	realpathCache     map[string]realpathEntry
+	exactProjectByDir map[string]string
+	markerRootByDir   map[string]string
+	storesByProject   map[string][]verdictStore
 }
 
 func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdictGuard {
 	guard := &verdictGuard{
-		flavor:          flavor,
-		realpathFn:      realpath,
-		hiddenByVerdict: make(map[string]bool),
+		flavor:            flavor,
+		realpathFn:        realpath,
+		hiddenByVerdict:   make(map[string]bool),
+		realpathCache:     make(map[string]realpathEntry),
+		exactProjectByDir: make(map[string]string),
+		markerRootByDir:   make(map[string]string),
+		storesByProject:   make(map[string][]verdictStore),
 	}
 	base := stateHome(getenv)
 	if base == "" {
@@ -116,7 +134,57 @@ func newVerdictGuard(getenv func(string) string, flavor nodepath.Flavor) *verdic
 	if realBase, ok := guard.realpathFn(historyBase); ok {
 		guard.historyBase = realBase
 	}
+	entries, err := os.ReadDir(guard.historyBase)
+	if err != nil {
+		guard.detected.Store(true)
+		return guard
+	}
+	if len(entries) == 0 {
+		guard.noStore = true
+		return guard
+	}
+	guard.storeDirs = make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		guard.storeDirs[entry.Name()] = true
+	}
 	return guard
+}
+
+func (g *verdictGuard) cachedRealpath(p string) (string, bool) {
+	g.cacheMu.Lock()
+	if entry, ok := g.realpathCache[p]; ok {
+		g.cacheMu.Unlock()
+		return entry.path, entry.ok
+	}
+	g.cacheMu.Unlock()
+	r, ok := g.realpathFn(p)
+	g.cacheMu.Lock()
+	g.realpathCache[p] = realpathEntry{path: r, ok: ok}
+	g.cacheMu.Unlock()
+	return r, ok
+}
+
+func (g *verdictGuard) homeDir() string {
+	g.cacheMu.Lock()
+	if g.homeResolved {
+		h := g.home
+		g.cacheMu.Unlock()
+		return h
+	}
+	g.cacheMu.Unlock()
+	home := ""
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		if r, ok := g.cachedRealpath(h); ok {
+			home = r
+		} else {
+			home = h
+		}
+	}
+	g.cacheMu.Lock()
+	g.home = home
+	g.homeResolved = true
+	g.cacheMu.Unlock()
+	return home
 }
 
 // stateHome mirrors lib/shared/fix/history-store.ts stateHome().
@@ -178,8 +246,6 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 	if g.noStore || g.detected.Load() {
 		return nil
 	}
-	storesByProject := make(map[string][]verdictStore)
-	projectByDir := make(map[string]string)
 	filesByPath := make(map[string]*verdictFileLines)
 	contexts := make(map[string]string)
 	claimedBy := make(map[*reviewOutcome]string)
@@ -187,12 +253,10 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 	var localMu sync.Mutex
 
 	storesFor := func(dir string) []verdictStore {
-		project, ok := projectByDir[dir]
-		if !ok {
-			project = g.findProjectRoot(dir)
-			projectByDir[dir] = project
-		}
-		stores, ok := storesByProject[project]
+		project := g.findProjectRoot(dir)
+		g.cacheMu.Lock()
+		stores, ok := g.storesByProject[project]
+		g.cacheMu.Unlock()
 		if !ok {
 			histories, unsafe := g.readableHistory(project)
 			if unsafe {
@@ -200,7 +264,13 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 				return nil
 			}
 			stores = loadVerdictStores(histories)
-			storesByProject[project] = stores
+			g.cacheMu.Lock()
+			if existing, exists := g.storesByProject[project]; exists {
+				stores = existing
+			} else {
+				g.storesByProject[project] = stores
+			}
+			g.cacheMu.Unlock()
 		}
 		return stores
 	}
@@ -274,7 +344,7 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 		defer localMu.Unlock()
 
 		for _, store := range storesFor(g.flavor.Dirname(abs)) {
-			real, ok := g.realpathFn(abs)
+			real, ok := g.cachedRealpath(abs)
 			if !ok {
 				continue
 			}
@@ -332,33 +402,68 @@ func sameVerdictSite(outcome *reviewOutcome, contextHash string, line int) bool 
 
 func (g *verdictGuard) findProjectRoot(start string) string {
 	dir := g.flavor.Resolve(start)
-	home := ""
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
-		if r, ok := g.realpathFn(h); ok {
-			home = r
-		} else {
-			home = h
-		}
+	g.cacheMu.Lock()
+	if cached, ok := g.exactProjectByDir[dir]; ok {
+		g.cacheMu.Unlock()
+		return cached
 	}
+	g.cacheMu.Unlock()
+
+	home := g.homeDir()
 	var configRoot string
+	configIdx := -1
+	visited := make([]string, 0, 8)
 	for candidate := dir; ; {
-		if real, ok := g.realpathFn(candidate); ok && home != "" && real == home {
+		g.cacheMu.Lock()
+		if root, ok := g.markerRootByDir[candidate]; ok {
+			for _, d := range visited {
+				g.markerRootByDir[d] = root
+				g.exactProjectByDir[d] = root
+			}
+			g.cacheMu.Unlock()
+			return root
+		}
+		g.cacheMu.Unlock()
+
+		visited = append(visited, candidate)
+		if real, ok := g.cachedRealpath(candidate); ok && home != "" && real == home {
+			g.cacheMu.Lock()
 			if configRoot != "" {
+				for _, d := range visited[:configIdx+1] {
+					g.exactProjectByDir[d] = configRoot
+				}
+				g.cacheMu.Unlock()
 				return configRoot
 			}
+			g.exactProjectByDir[dir] = dir
+			g.cacheMu.Unlock()
 			return dir
 		}
 		if pathExists(filepath.Join(candidate, "package.json")) || pathExists(filepath.Join(candidate, ".git")) {
+			g.cacheMu.Lock()
+			for _, d := range visited {
+				g.markerRootByDir[d] = candidate
+				g.exactProjectByDir[d] = candidate
+			}
+			g.cacheMu.Unlock()
 			return candidate
 		}
 		if configRoot == "" && (pathExists(filepath.Join(candidate, "tsconfig.json")) || pathExists(filepath.Join(candidate, "jsconfig.json"))) {
 			configRoot = candidate
+			configIdx = len(visited) - 1
 		}
 		parent := g.flavor.Dirname(candidate)
 		if parent == candidate {
+			g.cacheMu.Lock()
 			if configRoot != "" {
+				for _, d := range visited[:configIdx+1] {
+					g.exactProjectByDir[d] = configRoot
+				}
+				g.cacheMu.Unlock()
 				return configRoot
 			}
+			g.exactProjectByDir[dir] = dir
+			g.cacheMu.Unlock()
 			return dir
 		}
 		candidate = parent
@@ -366,14 +471,7 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 }
 
 func (g *verdictGuard) historyCandidates(projectRoot string) []string {
-	home := ""
-	if h, err := os.UserHomeDir(); err == nil && h != "" {
-		if r, ok := g.realpathFn(h); ok {
-			home = r
-		} else {
-			home = h
-		}
-	}
+	home := g.homeDir()
 	stateFolder := filepath.Dir(g.historyBase)
 	var candidates []string
 	for current := projectRoot; ; {
@@ -394,7 +492,11 @@ func (g *verdictGuard) historyCandidates(projectRoot string) []string {
 
 func (g *verdictGuard) storageAt(root, suffix string) (historyStorage, bool, bool) {
 	sum := sha256.Sum256([]byte(root))
-	dir := filepath.Join(g.historyBase, hex.EncodeToString(sum[:])+suffix)
+	name := hex.EncodeToString(sum[:]) + suffix
+	if g.storeDirs != nil && !g.storeDirs[name] {
+		return historyStorage{}, false, false
+	}
+	dir := filepath.Join(g.historyBase, name)
 	info, err := os.Lstat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -409,7 +511,7 @@ func (g *verdictGuard) storageAt(root, suffix string) (historyStorage, bool, boo
 }
 
 func (g *verdictGuard) readableHistory(project string) ([]historyStorage, bool) {
-	root, ok := g.realpathFn(g.findProjectRoot(project))
+	root, ok := g.cachedRealpath(g.findProjectRoot(project))
 	if !ok {
 		return nil, true
 	}

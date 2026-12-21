@@ -84,12 +84,11 @@ func TestVerdictStoreEmptyHistoryDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
-	fn := guard.remembered(project)
-	if fn == nil {
-		t.Fatal("expected remembered callback when review-history exists")
+	if !guard.noStore {
+		t.Fatal("expected noStore=true when review-history directory is empty")
 	}
-	if got := fn(findingObj("r1", "src/index.ts", 1)); got != "" {
-		t.Fatalf("expected empty verdict string, got %q", got)
+	if fn := guard.remembered(project); fn != nil {
+		t.Fatal("expected nil remembered callback when review-history directory is empty")
 	}
 	if guard.Detected() || guard.Announcement() != "" {
 		t.Fatal("expected no fallback and no announcement when no root hash matches")
@@ -248,14 +247,59 @@ func TestVerdictStoreContextHashFallback(t *testing.T) {
 func TestVerdictGuardConservativeOnBadRealpath(t *testing.T) {
 	stateBase := t.TempDir()
 	project := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(stateBase, "loadwise", "review-history"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeHistoryStore(t, stateBase, project, "")
 	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
 	guard.realpathFn = func(string) (string, bool) { return "", false }
 	fn := guard.remembered(project)
 	_ = fn(findingObj("r1", "missing/index.ts", 1))
 	if !guard.Detected() {
 		t.Fatal("expected Detected()=true when realpath fails")
+	}
+}
+
+func TestVerdictGuardCachesAncestorsAndNonMatchingStores(t *testing.T) {
+	stateBase := t.TempDir()
+	project := t.TempDir()
+	makeHistoryStore(t, stateBase, filepath.Join(project, "other-repo"), "")
+	if err := os.MkdirAll(filepath.Join(project, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nestedA := filepath.Join(project, "packages", "a", "src", "nested")
+	nestedB := filepath.Join(project, "packages", "b", "src")
+	for _, dir := range []string{nestedA, nestedB} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
+	if guard.noStore {
+		t.Fatal("expected noStore=false when review-history contains an unrelated store")
+	}
+	if len(guard.storeDirs) != 1 {
+		t.Fatalf("expected 1 cached storeDir, got %d", len(guard.storeDirs))
+	}
+	fn1 := guard.remembered(project)
+	fn2 := guard.remembered(project)
+	if got := fn1(findingObj("r1", "packages/a/src/nested/x.ts", 1)); got != "" {
+		t.Fatalf("expected empty verdict, got %q", got)
+	}
+	if got := fn2(findingObj("r2", "packages/a/src/nested/y.ts", 1)); got != "" {
+		t.Fatalf("expected empty verdict, got %q", got)
+	}
+	if got := fn2(findingObj("r3", "packages/b/src/z.ts", 1)); got != "" {
+		t.Fatalf("expected empty verdict, got %q", got)
+	}
+	realProject, _ := realpath(project)
+	if got := guard.findProjectRoot(nestedA); got != realProject && got != guard.flavor.Resolve(project) {
+		t.Fatalf("unexpected project root for nestedA: %q (want %q)", got, project)
+	}
+	if _, ok := guard.markerRootByDir[guard.flavor.Resolve(filepath.Join(project, "packages", "a"))]; !ok {
+		t.Fatal("expected ancestor directory packages/a to be memoized in markerRootByDir")
+	}
+	if _, ok := guard.storesByProject[guard.flavor.Resolve(project)]; !ok {
+		t.Fatal("expected project store lookup to be shared in storesByProject")
+	}
+	if guard.Detected() {
+		t.Fatal("expected no fallback on unrelated store dir")
 	}
 }
