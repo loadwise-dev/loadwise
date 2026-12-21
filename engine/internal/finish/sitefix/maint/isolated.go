@@ -3,7 +3,9 @@ package maint
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -18,7 +20,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 // isolated-program.ts: the file is checked alone against the standard library, imports left unresolved. The library
@@ -53,6 +54,34 @@ type isolatedProgram struct {
 	checker *checker.Checker
 }
 
+type singleFileFS struct {
+	fileName      string
+	text          string
+	caseSensitive bool
+}
+
+var _ vfs.FS = singleFileFS{}
+
+func (f singleFileFS) matches(path string) bool {
+	if f.caseSensitive {
+		return path == f.fileName
+	}
+	return strings.EqualFold(path, f.fileName)
+}
+
+func (f singleFileFS) UseCaseSensitiveFileNames() bool          { return f.caseSensitive }
+func (f singleFileFS) FileExists(path string) bool              { return f.matches(path) }
+func (f singleFileFS) ReadFile(path string) (string, bool)      { if f.matches(path) { return f.text, true }; return "", false }
+func (f singleFileFS) WriteFile(string, string) error           { return vfs.ErrPermission }
+func (f singleFileFS) AppendFile(string, string) error          { return vfs.ErrPermission }
+func (f singleFileFS) Remove(string) error                      { return vfs.ErrPermission }
+func (f singleFileFS) Chtimes(string, time.Time, time.Time) error { return vfs.ErrPermission }
+func (f singleFileFS) DirectoryExists(string) bool              { return false }
+func (f singleFileFS) GetAccessibleEntries(string) vfs.Entries  { return vfs.Entries{} }
+func (f singleFileFS) Stat(string) vfs.FileInfo                 { return nil }
+func (f singleFileFS) WalkDir(string, vfs.WalkDirFunc) error    { return nil }
+func (f singleFileFS) Realpath(path string) string              { return path }
+
 func programFor(source *ast.SourceFile) *isolatedProgram {
 	fileName := source.FileName()
 	if !tspath.IsRootedDiskPath(fileName) || tspath.NormalizePath(fileName) != fileName {
@@ -63,7 +92,7 @@ func programFor(source *ast.SourceFile) *isolatedProgram {
 	host := &isolatedHost{
 		file:      source,
 		directory: directory,
-		fs:        bundled.WrapFS(vfstest.FromMap(map[string]string{fileName: source.Text()}, caseSensitive)),
+		fs:        bundled.WrapFS(singleFileFS{fileName: fileName, text: source.Text(), caseSensitive: caseSensitive}),
 	}
 	commandLine := tsoptions.NewParsedCommandLine(isolatedOptions(), []string{fileName}, tspath.ComparePathsOptions{
 		UseCaseSensitiveFileNames: caseSensitive,

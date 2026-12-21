@@ -172,7 +172,13 @@ func parseSource(fileSystem vfs.FS, root, file string, text *string, options mod
 		disk = model.DiskFacts{Size: *options.Disk.Size, UTF16: options.Disk.UTF16}
 	}
 	filename := platformJoin(root, file)
-	source := createSourceFile(filename, sourceText)
+	var source *ast.SourceFile
+	if options.ParseFile != nil && (options.Disk == nil || !options.Disk.UTF16) && utf8.ValidString(sourceText) {
+		source = options.ParseFile(filename, sourceText)
+	}
+	if source == nil {
+		source = createSourceFile(filename, sourceText)
+	}
 	isolatedChecker := architecturequalitydata.IsolatedChecker(fileSystem, source)
 	parsed := parsedSource{source: source, isolatedChecker: isolatedChecker, disk: disk}
 	errors := coresyntaxast.RemainingSyntaxFailures(fileSystem, filename, source.Diagnostics(), coresyntaxast.LocateDiagnostic, &sourceText)

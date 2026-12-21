@@ -34,13 +34,17 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 		if c.Session != nil {
 			sessionFS = c.Session.FS()
 		}
-		maint.Attach(findings, newMaintLoader(c.Env.Path, root, sessionFS), maint.Options{
+		maintFS := c.Env.FS
+		if sessionFS != nil {
+			maintFS = sessionFS
+		}
+		maint.Attach(findings, newMaintLoader(c.Env.Path, root, sessionFS, c.Session), maint.Options{
 			IdentifierIndex:     scan.IdentifierIndex,
 			IdentifierWitnesses: scan.IdentifierWitnesses,
 			ProjectFiles:        scan.ProjectFiles,
 			Project:             maintProject{root: root, scan: scan, options: options, session: c.Session, fs: sessionFS},
 			Paths:               &c.Env.Path,
-			FS:                  c.Env.FS,
+			FS:                  maintFS,
 			Boundaries:          scan.Boundaries,
 			Undecided: func(finding *jsv.Object) {
 				mutex.Lock()
@@ -63,10 +67,11 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 // maintLoader is createFileCache of maintainability/cli/site-fix.ts: project-relative files read once, refused
 // outside the root or when not valid UTF-8, with a byte order mark dropped. Different files load concurrently.
 type maintLoader struct {
-	paths nodepath.Flavor
-	root  string
-	fs    vfs.FS
-	files sync.Map // name -> *maintEntry
+	paths   nodepath.Flavor
+	root    string
+	fs      vfs.FS
+	session *engine.Session
+	files   sync.Map // name -> *maintEntry
 }
 
 type maintEntry struct {
@@ -74,8 +79,8 @@ type maintEntry struct {
 	file *sitefix.File
 }
 
-func newMaintLoader(paths nodepath.Flavor, root string, fs vfs.FS) *maintLoader {
-	return &maintLoader{paths: paths, root: root, fs: fs}
+func newMaintLoader(paths nodepath.Flavor, root string, fs vfs.FS, session *engine.Session) *maintLoader {
+	return &maintLoader{paths: paths, root: root, fs: fs, session: session}
 }
 
 func (l *maintLoader) Load(name string) *sitefix.File {
@@ -115,7 +120,13 @@ func (l *maintLoader) read(name string) *sitefix.File {
 	if !utf8.Valid(raw) {
 		return nil
 	}
-	return sitefix.NewFile(name, absolute, strings.TrimPrefix(string(raw), "\uFEFF"), nil)
+	text := strings.TrimPrefix(string(raw), "\uFEFF")
+	if l.session != nil && !strings.HasPrefix(string(raw), "\uFEFF") {
+		if parsed := l.session.ParseFile(absolute, text); parsed != nil {
+			return sitefix.NewFile(name, absolute, text, parsed)
+		}
+	}
+	return sitefix.NewFile(name, absolute, text, nil)
 }
 
 // maintProject is the project access of the maintainability builders, reading through the engine session cache.

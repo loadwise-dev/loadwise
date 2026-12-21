@@ -18,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -184,6 +185,42 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 			groups = append(groups, nil)
 		}
 		groups[index] = append(groups[index], finding)
+	}
+	if len(groups) > 1 {
+		weights := make([]int64, len(groups))
+		for i, group := range groups {
+			weight := int64(len(group))
+			if r.options.FS != nil && r.options.Project != nil && len(group) > 0 {
+				if file, ok := group[0].Get("file").(string); ok {
+					fullPath := r.paths().Resolve(r.options.Project.Root(), r.options.Project.Root(), file)
+					normalized := r.paths().ToPosix(fullPath)
+					if tspath.IsRootedDiskPath(normalized) {
+						if info := r.options.FS.Stat(normalized); info != nil && info.Size() > 0 {
+							weight *= info.Size()
+						}
+					}
+				}
+			}
+			weights[i] = weight
+		}
+		order := make([]int, len(groups))
+		for i := range order {
+			order[i] = i
+		}
+		jskit.SortStable(order, func(left, right int) int {
+			if weights[left] == weights[right] {
+				return 0
+			}
+			if weights[left] > weights[right] {
+				return -1
+			}
+			return 1
+		})
+		sorted := make([][]*jsv.Object, len(groups))
+		for i, idx := range order {
+			sorted[i] = groups[idx]
+		}
+		groups = sorted
 	}
 	work := make(chan []*jsv.Object)
 	var wait sync.WaitGroup

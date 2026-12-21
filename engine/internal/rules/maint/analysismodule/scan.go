@@ -18,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -25,6 +26,7 @@ import (
 type ScanHost struct {
 	WorkerLimit    int
 	NewWorkerFS    func() vfs.FS
+	ParseFile      func(fileName string, text string) *ast.SourceFile
 	ChangedFiles   []string
 	NoteOnce       func(string, string)
 	WithoutGit     bool
@@ -78,9 +80,10 @@ const maxPreparedSources = 8
 const preparedSourcesPerWorker = 4
 
 func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
+	analysisOptions.ParseFile = host.ParseFile
 	results := make([]model.SourceAnalysis, len(jsFiles))
-	maxSources := max(maxPreparedSources, min(runtime.GOMAXPROCS(0), 16))
-	count := min(host.WorkerLimit, maxSources, runtime.GOMAXPROCS(0), len(jsFiles))
+	maxSources := runtime.GOMAXPROCS(0)
+	count := min(host.WorkerLimit, maxSources, len(jsFiles))
 	if count < 2 || host.NewWorkerFS == nil || analysisOptions.CacheEnvironment != nil || analysisOptions.cachedFactsFor != nil {
 		resolve := host.CreateResolver(root, jsFiles, nil)
 		entries := ReadSourceFiles(fileSystem, root, jsFiles)

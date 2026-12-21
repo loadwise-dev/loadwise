@@ -261,6 +261,8 @@ type ConfigBatchPlanInput struct {
 	ReadFile   func(filename string) (string, bool)
 	// SizeOf is nil when undefined: the size of the file on disk, 0 when unknown.
 	SizeOf func(file string) int
+	// IsFactFile, when set, replaces isProjectFactFile(file, ReadFile) with a precomputed lookup.
+	IsFactFile func(file string) bool
 	// Limit is 0 when undefined: LOADWISE_BATCH_SOURCE_BYTES, else 24 MiB.
 	Limit int
 	// RetainedBytes is nil when undefined.
@@ -305,7 +307,11 @@ func PlanConfigBatches(fileSystem vfs.FS, input ConfigBatchPlanInput) ConfigBatc
 	}
 	if inputBytes+nonInputBytes > limit {
 		for _, file := range input.Inputs {
-			if isProjectFactFile(file, input.ReadFile) {
+			if input.IsFactFile != nil {
+				if input.IsFactFile(file) {
+					retainedFacts.Add(file)
+				}
+			} else if isProjectFactFile(file, input.ReadFile) {
 				retainedFacts.Add(file)
 			}
 		}

@@ -556,11 +556,7 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 		}
 	}
 
-	type retryJob struct {
-		file     string
-		evidence []*match
-	}
-	var retryJobs []retryJob
+	var retryJobs []compatRetryJob
 	for _, file := range output.fileOrder {
 		if _, found := output.unverified[file]; found {
 			continue
@@ -575,41 +571,18 @@ func (s *scan) prepareBatchRetries(language *language, output *batchOutput) {
 				evidence = append(evidence, candidate)
 			}
 		}
-		retryJobs = append(retryJobs, retryJob{file: file, evidence: evidence})
+		retryJobs = append(retryJobs, compatRetryJob{file: file, filename: filepath.Join(s.request.Root, file), evidence: evidence})
 	}
 	if len(retryJobs) == 0 {
 		return
 	}
-	output.retriedByFile = make(map[string]retryResult, len(retryJobs))
-	results := make([]retryResult, len(retryJobs))
 	if len(retryJobs) == 1 {
 		job := retryJobs[0]
-		retried, err := s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, job.file), job.evidence)
-		results[0] = retryResult{matches: retried, err: err}
-	} else {
-		workers := min(runtime.GOMAXPROCS(0), 8, len(retryJobs))
-		next := make(chan int, len(retryJobs))
-		for i := range retryJobs {
-			next <- i
-		}
-		close(next)
-		var wg sync.WaitGroup
-		for range workers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for i := range next {
-					job := retryJobs[i]
-					retried, err := s.retryCompatibility(language.Rules, filepath.Join(s.request.Root, job.file), job.evidence)
-					results[i] = retryResult{matches: retried, err: err}
-				}
-			}()
-		}
-		wg.Wait()
+		retried, err := s.retryCompatibility(language.Rules, job.filename, job.evidence)
+		output.retriedByFile = map[string]retryResult{job.file: {matches: retried, err: err}}
+		return
 	}
-	for i, job := range retryJobs {
-		output.retriedByFile[job.file] = results[i]
-	}
+	output.retriedByFile = s.retryCompatibilityBatch(language.Rules, retryJobs)
 }
 
 // recordBatch is the recording half of scanBatch, in the JavaScript's order: unverified files, then each file's matches.

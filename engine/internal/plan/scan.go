@@ -152,11 +152,11 @@ func (run *sourceRun) batchedInputs(roots, inputs []string, allInputs *jskit.Set
 	for _, file := range roots {
 		total += run.sizeOf(file)
 	}
-	readFile := run.readFile
+	var isFactFile func(file string) bool
 	if total > limit {
 		// Only an over-budget config reads its inputs, for the project-wide fact files.
 		read := time.Now()
-		readFile = run.factFileReader(inputs)
+		isFactFile = run.factFileMatcher(inputs)
 		elapsed := time.Since(read)
 		run.timings.FactFiles += elapsed
 		// scan adds its whole time to Batching.
@@ -168,7 +168,8 @@ func (run *sourceRun) batchedInputs(roots, inputs []string, allInputs *jskit.Set
 		AllInputs:  allInputs,
 		ConfigName: relativePosix(run.cwd, config),
 		PackageOf:  run.packageOf,
-		ReadFile:   readFile,
+		ReadFile:   run.readFile,
+		IsFactFile: isFactFile,
 		SizeOf:     run.sizeOf,
 		Limit:      limit,
 	})

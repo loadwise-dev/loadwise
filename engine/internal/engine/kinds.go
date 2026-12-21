@@ -41,6 +41,7 @@ type KindRun struct {
 	FS vfs.FS
 	// Program carries the notes of the scan and is what rule.ProgramOfFS(FS) returns; it has no compiler program.
 	Program *rule.Program
+	parses  *sharedParses
 }
 
 var (
@@ -107,7 +108,7 @@ func (r *scanRun) runScanKind(scanRequest *protocol.ScanRequest) (reply *protoco
 	program := &rule.Program{Scan: scan, FS: shared}
 	fileSystem := &kindFS{scanFS: shared, program: program}
 	scan.FS = fileSystem
-	run := &KindRun{Request: r.request, Scan: scan, FS: fileSystem, Program: program}
+	run := &KindRun{Request: r.request, Scan: scan, FS: fileSystem, Program: program, parses: r.parses}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			reply = r.withNotes(failure(fmt.Sprintf("the Go engine failed on the %s scan: %v", kind.Name, recovered), []string{string(debug.Stack())}), program.TakeKeyedNotes())

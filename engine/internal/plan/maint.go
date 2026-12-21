@@ -138,7 +138,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		return nil, failure
 	}
 	if options.Engine != nil && getenv(maintWorkersVariable) == "" {
-		workerLimit = max(1, min(runtime.NumCPU(), 16))
+		workerLimit = max(1, runtime.NumCPU())
 	}
 
 	started := time.Now()

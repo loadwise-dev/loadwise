@@ -353,7 +353,19 @@ func RelativeToProject(fileSystem vfs.FS, file string, fromWorkingDirectoryWhenM
 	return createProjectRelativizer(fileSystem, workingDirectory)(file, fromWorkingDirectoryWhenMarkerless)
 }
 
+var isTestSourceKey = rule.NewKey[*rule.Memo[string, bool]]("requestnode.isTestSource")
+
 func IsTestSource(fileSystem vfs.FS, file string) bool {
+	if provider, ok := fileSystem.(interface{ LoadwiseScan() *rule.Scan }); ok {
+		if scan := provider.LoadwiseScan(); scan != nil {
+			memo := isTestSourceKey.InScan(scan, func() *rule.Memo[string, bool] {
+				return &rule.Memo[string, bool]{}
+			})
+			return memo.Get(file, func() bool {
+				return sharedmisc.TestPathKindInProject(fileSystem, file, nil) != sharedmisc.TestPathNone
+			})
+		}
+	}
 	return sharedmisc.TestPathKindInProject(fileSystem, file, nil) != sharedmisc.TestPathNone
 }
 

@@ -14,7 +14,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes/flowskips"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
@@ -36,7 +39,7 @@ func runMaint(run *KindRun, payload json.RawMessage) (any, error) {
 	if preview {
 		request.Options.IndexIdentifiers = false
 	}
-	result, err := scanMaint(run.Program, request)
+	result, err := scanMaintWithParses(run.Program, request, run.parses)
 	if diagnostic, ok := err.(maintinputs.ConfigError); ok {
 		diagnostic.Filename = filepath.FromSlash(diagnostic.Filename)
 		return nil, diagnostic
@@ -149,10 +152,18 @@ func (fileSystem *scanFS) UncachedFS() vfs.FS {
 }
 
 func scanMaint(program *rule.Program, request protocol.MaintRequest) (model.SourceScan, error) {
-	return scanMaintWithPolicy(program, request, maintPolicy(request.Policy))
+	return scanMaintWithPolicyAndParses(program, request, maintPolicy(request.Policy), nil)
+}
+
+func scanMaintWithParses(program *rule.Program, request protocol.MaintRequest, parses *sharedParses) (model.SourceScan, error) {
+	return scanMaintWithPolicyAndParses(program, request, maintPolicy(request.Policy), parses)
 }
 
 func scanMaintWithPolicy(program *rule.Program, request protocol.MaintRequest, policy model.MaintainabilityPolicy) (result model.SourceScan, err error) {
+	return scanMaintWithPolicyAndParses(program, request, policy, nil)
+}
+
+func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintRequest, policy model.MaintainabilityPolicy, parses *sharedParses) (result model.SourceScan, err error) {
 	// The JS scan throws for input errors. Only internal faults should reach the engine's panic reporter.
 	defer func() {
 		switch failure := recover().(type) {
@@ -216,6 +227,18 @@ func scanMaintWithPolicy(program *rule.Program, request protocol.MaintRequest, p
 			worker := &kindFS{scanFS: shared, program: &rule.Program{Scan: scan}}
 			worker.program.FS = worker
 			return worker
+		}
+	}
+	if parses != nil {
+		caseSensitive := fileSystem.UseCaseSensitiveFileNames()
+		host.ParseFile = func(fileName string, text string) *ast.SourceFile {
+			normalized := tspath.NormalizePath(fileName)
+			scriptKind := core.GetScriptKindFromFileName(normalized)
+			if scriptKind == core.ScriptKindUnknown {
+				return nil
+			}
+			path := tspath.ToPath(normalized, "", caseSensitive)
+			return parses.get(ast.SourceFileParseOptions{FileName: normalized, Path: path}, text, scriptKind)
 		}
 	}
 	host.Polyglot.Unparsable = request.Polyglot.Unparsable

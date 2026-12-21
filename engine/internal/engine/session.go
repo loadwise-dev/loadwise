@@ -4,6 +4,9 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -48,4 +51,15 @@ func (s *Session) ReadFile(path string) (string, bool) {
 // FS returns a sibling file system sharing the session's file, directory, realpath, and migration caches.
 func (s *Session) FS() vfs.FS {
 	return s.fs.sibling()
+}
+
+// ParseFile returns the shared syntax tree for fileName and text when fileName has a known script kind.
+func (s *Session) ParseFile(fileName string, text string) *ast.SourceFile {
+	normalized := tspath.NormalizePath(fileName)
+	scriptKind := core.GetScriptKindFromFileName(normalized)
+	if scriptKind == core.ScriptKindUnknown {
+		return nil
+	}
+	path := tspath.ToPath(normalized, "", s.fs.UseCaseSensitiveFileNames())
+	return s.parses.get(ast.SourceFileParseOptions{FileName: normalized, Path: path}, text, scriptKind)
 }

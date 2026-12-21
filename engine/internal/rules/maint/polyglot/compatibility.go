@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -555,4 +557,335 @@ func (s *scan) scanInput(inlineRules string, input []byte) ([]*match, error) {
 		return nil, waitErr
 	}
 	return matches, nil
+}
+
+type compatRetryJob struct {
+	file     string
+	filename string
+	evidence []*match
+}
+
+// scanBatchTemp scans multiple rewritten in-memory files with a single ast-grep process per chunk,
+// eliminating per-file process spawn overhead on Windows. Returns nil, nil when ast-grep exits non-zero.
+func (s *scan) scanBatchTemp(inlineRules string, keys []string, inputs map[string][]byte) (map[string][]*match, error) {
+	tmpDir, err := os.MkdirTemp("", "loadwise-polyglot-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	keyByName := make(map[string]string, len(keys))
+	names := make([]string, 0, len(keys))
+	for i, key := range keys {
+		ext := extname(key)
+		name := strconv.Itoa(i) + ext
+		if err := os.WriteFile(filepath.Join(tmpDir, name), inputs[key], 0o600); err != nil {
+			return nil, err
+		}
+		keyByName[name] = key
+		names = append(names, name)
+	}
+
+	results := make(map[string][]*match, len(keys))
+	for _, key := range keys {
+		results[key] = []*match{}
+	}
+	baseArgs := []string{"scan", "--config", s.config, "--inline-rules", inlineRules, "--custom-languages",
+		"ignore", "--json=stream", "--"}
+	used := 0
+	for _, arg := range append([]string{s.binary}, baseArgs...) {
+		used += jskit.Length(arg)*2 + 3
+	}
+	budget := maxCommandUnits - used
+	for start := 0; start < len(names); {
+		end := start
+		current := 0
+		for end < len(names) && end-start < maxFilesPerBatch {
+			units := jskit.Length(names[end])*2 + 3
+			if end > start && current+units > budget {
+				break
+			}
+			current += units
+			end++
+		}
+		chunk := names[start:end]
+		start = end
+		command := exec.Command(s.binary, append(append([]string{}, baseArgs...), chunk...)...)
+		command.Dir = tmpDir
+		command.Stderr = io.Discard
+		stdout, err := command.StdoutPipe()
+		if err != nil {
+			return nil, err
+		}
+		if err := command.Start(); err != nil {
+			return nil, decline("maintainability checks of non-JavaScript sources: could not start ast-grep (" + err.Error() + ")")
+		}
+		var parseErr error
+		reader := bufio.NewReaderSize(stdout, 1<<20)
+		for {
+			line, readErr := reader.ReadString('\n')
+			line = strings.TrimRight(line, "\r\n")
+			if parseErr == nil && strings.HasPrefix(jskit.TrimStart(line), "{") {
+				parsed := &match{}
+				if err := json.Unmarshal([]byte(line), parsed); err != nil || parsed.Range.Start == nil {
+					parseErr = decline("maintainability checks of non-JavaScript sources: ast-grep returned an unreadable match")
+				} else {
+					base := filepath.Base(parsed.File)
+					if key, ok := keyByName[base]; ok {
+						results[key] = append(results[key], parsed)
+					}
+				}
+			}
+			if readErr != nil {
+				break
+			}
+		}
+		waitErr := command.Wait()
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if waitErr != nil {
+			if _, exited := waitErr.(*exec.ExitError); exited {
+				return nil, nil
+			}
+			return nil, waitErr
+		}
+	}
+	return results, nil
+}
+
+// retryCompatibilityBatch runs compatibility retries for a group of files in one language using
+// batched ast-grep invocations per phase/round, matching retryCompatibility semantics.
+func (s *scan) retryCompatibilityBatch(rules string, jobs []compatRetryJob) map[string]retryResult {
+	out := make(map[string]retryResult, len(jobs))
+	type state struct {
+		job      compatRetryJob
+		language string
+		original []byte
+		source   []byte
+		pending  []*match
+	}
+	var states []*state
+	var phpKeys []string
+	phpInputs := map[string][]byte{}
+	var probeKeys []string
+	probeInputs := map[string][]byte{}
+	probeRule := ""
+	batchLang := ""
+	var fallback []compatRetryJob
+
+	for _, job := range jobs {
+		language := ""
+		for _, parsed := range job.evidence {
+			if isSyntaxError(parsed) {
+				language = parsed.Language
+				break
+			}
+		}
+		if language != "Java" && language != "CSharp" && language != "Php" && grammarGapCandidates[language] == nil {
+			out[job.file] = retryResult{}
+			continue
+		}
+		info, err := os.Stat(job.filename)
+		if err != nil || !info.Mode().IsRegular() {
+			out[job.file] = retryResult{err: decline("maintainability checks of a rejected file that could not be reread (" + job.filename + ")")}
+			continue
+		}
+		if info.Size() > maxComponentSourceBytes {
+			out[job.file] = retryResult{}
+			continue
+		}
+		original, err := os.ReadFile(job.filename)
+		if err != nil || int64(len(original)) != info.Size() {
+			out[job.file] = retryResult{err: decline("maintainability checks of a rejected file that could not be reread (" + job.filename + ")")}
+			continue
+		}
+		if batchLang == "" {
+			batchLang = language
+		} else if batchLang != language {
+			fallback = append(fallback, job)
+			continue
+		}
+		if language == "Php" {
+			input := maskPhpTemplate(original)
+			if input == nil {
+				out[job.file] = retryResult{}
+				continue
+			}
+			states = append(states, &state{job: job, language: language, original: original})
+			phpKeys = append(phpKeys, job.file)
+			phpInputs[job.file] = input
+			continue
+		}
+		st := &state{job: job, language: language, original: original, source: original, pending: job.evidence}
+		if candidate := grammarGapCandidates[language]; candidate != nil && !containsMatch(job.evidence, isCandidate) {
+			skipProbe := false
+			switch language {
+			case "Go":
+				skipProbe = !bytes.Contains(original, []byte("new"))
+			case "Kotlin":
+				skipProbe = !bytes.Contains(original, []byte("@"))
+			case "C":
+				skipProbe = !bytes.Contains(original, []byte("typeof"))
+			}
+			if skipProbe {
+				if language != "Go" || !bytes.Contains(original, []byte("func ")) {
+					out[job.file] = retryResult{}
+					continue
+				}
+			} else {
+				if probeRule == "" {
+					probeBytes, _ := json.Marshal(map[string]any{"id": candidate["id"], "rule": candidate["rule"], "language": language,
+						"severity": "hint", "message": candidateMessage})
+					probeRule = string(probeBytes)
+				}
+				probeKeys = append(probeKeys, job.file)
+				probeInputs[job.file] = original
+			}
+		}
+		states = append(states, st)
+	}
+
+	if len(phpKeys) > 0 {
+		batched, err := s.scanBatchTemp(rules, phpKeys, phpInputs)
+		if err != nil {
+			for _, st := range states {
+				out[st.job.file] = retryResult{err: err}
+			}
+		} else if batched == nil {
+			for _, st := range states {
+				m, e := s.retryCompatibility(rules, st.job.filename, st.job.evidence)
+				out[st.job.file] = retryResult{matches: m, err: e}
+			}
+		} else {
+			for _, st := range states {
+				matches := batched[st.job.file]
+				if matches == nil || containsMatch(matches, isSyntaxError) {
+					out[st.job.file] = retryResult{}
+					continue
+				}
+				kept, e := withOriginalText(matches, st.original)
+				out[st.job.file] = retryResult{matches: kept, err: e}
+			}
+		}
+		for _, job := range fallback {
+			m, e := s.retryCompatibility(rules, job.filename, job.evidence)
+			out[job.file] = retryResult{matches: m, err: e}
+		}
+		return out
+	}
+
+	if len(probeKeys) > 0 {
+		probed, err := s.scanBatchTemp(probeRule, probeKeys, probeInputs)
+		if err != nil {
+			for _, st := range states {
+				out[st.job.file] = retryResult{err: err}
+			}
+			for _, job := range fallback {
+				m, e := s.retryCompatibility(rules, job.filename, job.evidence)
+				out[job.file] = retryResult{matches: m, err: e}
+			}
+			return out
+		}
+		if probed == nil {
+			for _, st := range states {
+				m, e := s.retryCompatibility(rules, st.job.filename, st.job.evidence)
+				out[st.job.file] = retryResult{matches: m, err: e}
+			}
+			for _, job := range fallback {
+				m, e := s.retryCompatibility(rules, job.filename, job.evidence)
+				out[job.file] = retryResult{matches: m, err: e}
+			}
+			return out
+		}
+		active := states[:0]
+		for _, st := range states {
+			if _, wasProbed := probeInputs[st.job.file]; wasProbed {
+				p := probed[st.job.file]
+				if p == nil || (len(p) == 0 && st.language != "Go") {
+					out[st.job.file] = retryResult{}
+					continue
+				}
+				st.pending = append(append([]*match{}, st.pending...), p...)
+			}
+			active = append(active, st)
+		}
+		states = active
+	}
+
+	inlineRules := rules
+	if batchLang == "CSharp" {
+		inlineRules += "\n---\n" + csharpMissingAssignmentValue
+	}
+	for range maxRetryRounds {
+		if len(states) == 0 {
+			break
+		}
+		var roundKeys []string
+		roundInputs := map[string][]byte{}
+		var nextStates []*state
+		for _, st := range states {
+			input, err := applyRewrites(st.language, st.pending, st.source)
+			if err != nil {
+				out[st.job.file] = retryResult{err: err}
+				continue
+			}
+			if input == nil {
+				out[st.job.file] = retryResult{}
+				continue
+			}
+			roundKeys = append(roundKeys, st.job.file)
+			roundInputs[st.job.file] = input
+			st.source = input
+			nextStates = append(nextStates, st)
+		}
+		if len(roundKeys) == 0 {
+			break
+		}
+		batched, err := s.scanBatchTemp(inlineRules, roundKeys, roundInputs)
+		if err != nil {
+			for _, st := range nextStates {
+				out[st.job.file] = retryResult{err: err}
+			}
+			break
+		}
+		if batched == nil {
+			// Batch exited non-zero; fall back per file for exact semantics.
+			for _, st := range nextStates {
+				m, e := s.retryCompatibility(rules, st.job.filename, st.job.evidence)
+				out[st.job.file] = retryResult{matches: m, err: e}
+			}
+			break
+		}
+		states = states[:0]
+		for _, st := range nextStates {
+			matches := batched[st.job.file]
+			if matches == nil {
+				out[st.job.file] = retryResult{}
+				continue
+			}
+			if !containsMatch(matches, isSyntaxError) {
+				kept, e := withOriginalText(matches, st.original)
+				out[st.job.file] = retryResult{matches: kept, err: e}
+				continue
+			}
+			st.pending = st.pending[:0:0]
+			for _, parsed := range matches {
+				if isCompatibilityMatch(parsed) {
+					st.pending = append(st.pending, parsed)
+				}
+			}
+			states = append(states, st)
+		}
+	}
+	for _, st := range states {
+		if _, done := out[st.job.file]; !done {
+			out[st.job.file] = retryResult{}
+		}
+	}
+	for _, job := range fallback {
+		m, e := s.retryCompatibility(rules, job.filename, job.evidence)
+		out[job.file] = retryResult{matches: m, err: e}
+	}
+	return out
 }
