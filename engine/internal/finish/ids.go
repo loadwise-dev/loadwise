@@ -357,6 +357,12 @@ type declarationRequest struct {
 	position int
 }
 
+// IndexDeclarationPaths walks source once in source order, returning the enclosing declaration
+// names for each requested 1-based line.
+func IndexDeclarationPaths(source *ast.SourceFile, lines map[float64]bool) map[float64][]string {
+	return indexDeclarationPaths(source, lines)
+}
+
 // indexDeclarationPaths walks the tree once in source order, consuming each requested line's first non-blank position
 // in the first child that contains it.
 func indexDeclarationPaths(source *ast.SourceFile, lines map[float64]bool) map[float64][]string {

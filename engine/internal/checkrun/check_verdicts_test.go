@@ -3,6 +3,7 @@ package checkrun
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,22 +29,36 @@ func testStateEnv(base string) func(string) string {
 	}
 }
 
-func makeHistoryStore(t *testing.T, stateBase, root, suffix string) {
+func makeHistoryStore(t *testing.T, stateBase, root, suffix string) string {
 	t.Helper()
 	sum := sha256.Sum256([]byte(root))
 	dir := filepath.Join(stateBase, "loadwise", "review-history", hex.EncodeToString(sum[:])+suffix)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return dir
 }
 
-func findingObj(file string) *jsv.Object {
+func writeReviewFile(t *testing.T, dir, name string, outcomes []reviewOutcome) {
+	t.Helper()
+	raw, err := json.Marshal(historyReceipt{Outcomes: outcomes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func findingObj(ruleID, file string, line float64) *jsv.Object {
 	obj := jsv.NewObject()
+	obj.Set("ruleId", ruleID)
 	obj.Set("file", file)
+	obj.Set("line", line)
 	return obj
 }
 
-func TestVerdictGuardNoStore(t *testing.T) {
+func TestVerdictStoreNoStore(t *testing.T) {
 	stateBase := t.TempDir()
 	project := t.TempDir()
 	src := filepath.Join(project, "src")
@@ -55,20 +70,16 @@ func TestVerdictGuardNoStore(t *testing.T) {
 		t.Fatal("expected Detected()=false when review-history does not exist")
 	}
 	if fn := guard.remembered(project); fn != nil {
-		_ = fn(findingObj("src/index.ts"))
+		_ = fn(findingObj("r1", "src/index.ts", 1))
 	}
-	if guard.Detected() {
-		t.Fatal("expected Detected()=false after checking finding with no store")
+	if guard.Detected() || guard.Announcement() != "" {
+		t.Fatal("expected no fallback and no announcement when no store exists")
 	}
 }
 
-func TestVerdictGuardEmptyHistoryDirDoesNotTrigger(t *testing.T) {
+func TestVerdictStoreEmptyHistoryDir(t *testing.T) {
 	stateBase := t.TempDir()
 	project := t.TempDir()
-	src := filepath.Join(project, "src")
-	if err := os.MkdirAll(src, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(stateBase, "loadwise", "review-history"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -77,15 +88,15 @@ func TestVerdictGuardEmptyHistoryDirDoesNotTrigger(t *testing.T) {
 	if fn == nil {
 		t.Fatal("expected remembered callback when review-history exists")
 	}
-	if got := fn(findingObj("src/index.ts")); got != "" {
+	if got := fn(findingObj("r1", "src/index.ts", 1)); got != "" {
 		t.Fatalf("expected empty verdict string, got %q", got)
 	}
-	if guard.Detected() {
-		t.Fatal("expected Detected()=false when no root hash matches")
+	if guard.Detected() || guard.Announcement() != "" {
+		t.Fatal("expected no fallback and no announcement when no root hash matches")
 	}
 }
 
-func TestVerdictGuardDetectsSuffixesAndAncestors(t *testing.T) {
+func TestVerdictStoreReplaysVerdictsAcrossSuffixesAndAncestors(t *testing.T) {
 	for _, suffix := range []string{"", ".agent", ".reversal"} {
 		for _, onAncestor := range []bool{false, true} {
 			name := "suffix=" + suffix
@@ -100,30 +111,137 @@ func TestVerdictGuardDetectsSuffixesAndAncestors(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				stateBase := t.TempDir()
 				project := t.TempDir()
+				if err := os.MkdirAll(filepath.Join(project, ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
 				pkg := filepath.Join(project, "packages", "app")
 				src := filepath.Join(pkg, "src")
 				if err := os.MkdirAll(src, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				target := src
+				if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				codeLine := "console.log('hello');"
+				if err := os.WriteFile(filepath.Join(src, "index.ts"), []byte(codeLine+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				target := pkg
+				relFile := "src/index.ts"
 				if onAncestor {
 					target = project
+					relFile = "packages/app/src/index.ts"
 				}
-				makeHistoryStore(t, stateBase, target, suffix)
+				realTarget, _ := realpath(target)
+				storeDir := makeHistoryStore(t, stateBase, realTarget, suffix)
+				line := 1
+				writeReviewFile(t, storeDir, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{
+					{
+						ID:       "f1",
+						Checker:  "perf",
+						RuleID:   "no-console",
+						RootFile: relFile,
+						Line:     &line,
+						LineHash: hashVerdictLine("  console.log('hello');  "),
+						Status:   "false-positive",
+						Evidence: "intentional test log",
+					},
+				})
 
 				guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
 				fn := guard.remembered(pkg)
 				if fn == nil {
-					t.Fatal("expected remembered callback when review-history exists")
+					t.Fatal("expected remembered callback")
 				}
-				if got := fn(findingObj("src/index.ts")); got != "" {
-					t.Fatalf("expected empty verdict string, got %q", got)
+				got := fn(findingObj("no-console", "src/index.ts", 1))
+				if guard.Detected() {
+					t.Fatal("expected native verdict replay without exit-3 fallback")
 				}
-				if !guard.Detected() {
-					t.Fatalf("expected Detected()=true for store on %s (suffix %q)", target, suffix)
+				if got != "Reviewed by an agent: intentional test log" {
+					t.Fatalf("unexpected verdict reason: %q", got)
+				}
+				wantAnnounce := "1 finding hidden by earlier review verdicts (loadwise agent verdicts list)\n"
+				if ann := guard.Announcement(); ann != wantAnnounce {
+					t.Fatalf("announcement = %q, want %q", ann, wantAnnounce)
 				}
 			})
 		}
+	}
+}
+
+func TestVerdictStoreLaterVerifiedLiftsFalsePositive(t *testing.T) {
+	stateBase := t.TempDir()
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "a.ts"), []byte("const x = 1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realProject, _ := realpath(project)
+	storeDir := makeHistoryStore(t, stateBase, realProject, "")
+	lh := hashVerdictLine("const x = 1;")
+	line := 1
+	writeReviewFile(t, storeDir, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{
+		{ID: "f1", Checker: "maint", RuleID: "r1", RootFile: "a.ts", Line: &line, LineHash: lh, Status: "false-positive", Evidence: "old"},
+	})
+	writeReviewFile(t, storeDir, "1700000000002-00000000000000000001-00000000-0000-0000-0000-000000000002.review.json", []reviewOutcome{
+		{ID: "f1", Checker: "maint", RuleID: "r1", RootFile: "a.ts", Line: &line, LineHash: lh, Status: "verified", Evidence: "re-opened"},
+	})
+
+	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
+	fn := guard.remembered(project)
+	if got := fn(findingObj("r1", "a.ts", 1)); got != "" {
+		t.Fatalf("expected verified verdict to lift earlier false-positive, got %q", got)
+	}
+	if guard.HiddenCount() != 0 {
+		t.Fatalf("expected HiddenCount=0, got %d", guard.HiddenCount())
+	}
+}
+
+func TestVerdictStoreContextHashFallback(t *testing.T) {
+	stateBase := t.TempDir()
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(project, "a.ts")
+	original := "function f(a: number, b: number) {\n  return a + b;\n}\n"
+	if err := os.WriteFile(file, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realFile, _ := realpath(file)
+	ctx := contextHashOf(realFile, 2, 10, true)
+	if ctx == "" {
+		t.Fatal("expected non-empty contextHash for TS statement")
+	}
+	// Reformat the line (trailing semicolon removed): lineHash changes, contextHash stays identical.
+	reformatted := "function f(a: number, b: number) {\n  return a + b\n}\n"
+	if err := os.WriteFile(file, []byte(reformatted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realProject, _ := realpath(project)
+	storeDir := makeHistoryStore(t, stateBase, realProject, "")
+	line := 2
+	writeReviewFile(t, storeDir, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{
+		{
+			ID:          "f1",
+			Checker:     "perf",
+			RuleID:      "r1",
+			RootFile:    "a.ts",
+			Line:        &line,
+			LineHash:    hashVerdictLine("return a + b;"),
+			ContextHash: &ctx,
+			Status:      "intentional",
+			Evidence:    "reformatted line",
+		},
+	})
+	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
+	fn := guard.remembered(project)
+	f := findingObj("r1", "a.ts", 2)
+	f.Set("column", float64(10))
+	if got := fn(f); got != "Reviewed by an agent: reformatted line" {
+		t.Fatalf("expected contextHash fallback match, got %q", got)
 	}
 }
 
@@ -136,7 +254,7 @@ func TestVerdictGuardConservativeOnBadRealpath(t *testing.T) {
 	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
 	guard.realpathFn = func(string) (string, bool) { return "", false }
 	fn := guard.remembered(project)
-	_ = fn(findingObj("missing/index.ts"))
+	_ = fn(findingObj("r1", "missing/index.ts", 1))
 	if !guard.Detected() {
 		t.Fatal("expected Detected()=true when realpath fails")
 	}

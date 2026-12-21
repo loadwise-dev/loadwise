@@ -215,6 +215,9 @@ func Run(options Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if notice := verdicts.Announcement(); notice != "" {
+		result.Stderr = notice + result.Stderr
+	}
 	result.Timings = Timings{
 		Plan:     built.Timings,
 		Scans:    scanned.Sub(started),
