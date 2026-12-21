@@ -196,10 +196,16 @@ func Run(options Options) (*Result, error) {
 	}
 	built := context.Plan
 	scanned := time.Now()
-	runs, err := context.childRuns()
-	if err != nil {
-		debugFallback(scanned)
-		return nil, err
+	var runs []*text.ChildRun
+	if built.ChangedLines != nil && built.ChangedLines.ShortCircuit {
+		runs = context.changedShortCircuitRuns()
+	} else {
+		var childErr error
+		runs, childErr = context.childRuns()
+		if childErr != nil {
+			debugFallback(scanned)
+			return nil, childErr
+		}
 	}
 	if verdicts.Detected() {
 		debugFallback(scanned)

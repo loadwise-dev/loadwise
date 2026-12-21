@@ -3,6 +3,7 @@ package checkrun
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
@@ -53,7 +54,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	}
 	registry := maint.Builders()
 	options := &fixOptions{byFile: map[string]*fileOptions{}}
-	outcome := c.Env.FinishMaint(finish.MaintRun{
+	maintRun := finish.MaintRun{
 		Report:            scan.Report,
 		Root:              scan.Root,
 		Settings:          finish.NewSettings(c.Env, c.settingsInput(scan.Settings, scan.Ignore)),
@@ -66,7 +67,15 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 			return ported || maint.ExtractionBuilders()[ruleID] != nil
 		}),
 		Output: output,
-	})
+	}
+	if c.Plan != nil && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil {
+		maintRun.ChangedLines = true
+		maintChanges := c.Plan.ChangedLines.Maint
+		maintRun.FilterFindings = func(findings []*jsv.Object) []*jsv.Object {
+			return changes.FilterMaintToChangedLines(findings, maintChanges)
+		}
+	}
+	outcome := c.Env.FinishMaint(maintRun)
 	if len(outcome.Fallback) > 0 {
 		return nil, unsupported("maintainability fixes only JavaScript builds (%s)", strings.Join(outcome.Fallback, ", "))
 	}

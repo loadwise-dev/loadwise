@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/changes"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
@@ -192,6 +193,8 @@ type sourceValues struct {
 	workspace      []string
 	skipHidden     bool
 	online         bool
+	staged         bool
+	changedSince   string
 }
 
 // parseSourceArgv reads the child's command line as checkers.ts builds it (sharedArgs and pillarFlags of check.ts);
@@ -237,6 +240,10 @@ func parseSourceArgv(argv []string) (sourceValues, error) {
 			values.skipHidden = true
 		case "--online":
 			values.online = true
+		case "--staged":
+			values.staged = true
+		case "--changed-since":
+			values.changedSince = value()
 		default:
 			return values, unsupported("the source checker option %s", name)
 		}
@@ -510,6 +517,28 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project, dire
 			Root:                c.Env.Cwd,
 			RepositoryDirectory: directory,
 		},
+	}
+	if scope := c.Plan.ChangedLines; scope != nil && scope.Source != nil {
+		run.ChangedLines = true
+		changed := scope.Source
+		if command == "sec" {
+			run.FilterFindings = func(findings []*jsv.Object) []*jsv.Object {
+				var sourceFindings, deps []*jsv.Object
+				for _, f := range findings {
+					if f.Get("ruleId") == "dependency-known-vulnerability" {
+						deps = append(deps, f)
+					} else {
+						sourceFindings = append(sourceFindings, f)
+					}
+				}
+				kept := changes.KeepChangedFindings(sourceFindings, changed, c.Env.Cwd, c.Env.Path)
+				return append(kept, deps...)
+			}
+		} else {
+			run.FilterFindings = func(findings []*jsv.Object) []*jsv.Object {
+				return changes.KeepChangedFindings(findings, changed, c.Env.Cwd, c.Env.Path)
+			}
+		}
 	}
 	if command == "sec" {
 		return c.Env.FinishSecurity(run)

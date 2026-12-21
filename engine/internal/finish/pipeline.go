@@ -42,6 +42,10 @@ type SourceRun struct {
 	IncludeContextual *bool
 	MinImpact         string
 	FailOn            string
+	// FilterFindings, when set, filters shown findings for changed-lines mode after selection/sorting and before baselines.
+	FilterFindings func([]*jsv.Object) []*jsv.Object
+	// ChangedLines selects the terse changed-lines output format.
+	ChangedLines bool
 	// AttachFixes is attachSiteFixes over the shown findings; it returns what the builders wrote to stderr.
 	AttachFixes func(findings []*jsv.Object) string
 	// NeedsJavaScriptFix reports a rule whose fix builder is not ported; nil when every builder is.
@@ -119,6 +123,9 @@ func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
 	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
 	findings := e.SelectSourceFindings(result, run.Skipped, run.selectOptions())
 	findings = SortByImpactWithinFiles(FilterMinImpact(AnnotateImpact(findings, watchImpactByRule()), run.MinImpact))
+	if run.FilterFindings != nil {
+		findings = run.FilterFindings(findings)
+	}
 	SetFindings(result, findings)
 	contractOnly := run.FailOn == "contract"
 	isContract := pillarContracts("performance", "reliability")
@@ -130,7 +137,7 @@ func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
 		return outcome
 	}
 	output := run.Output
-	output.Baseline, output.ChangedLines = nil, false
+	output.Baseline, output.ChangedLines = nil, run.ChangedLines
 	outcome.Stdout, outcome.Signals = text.SourcePillarOutput(result, output)
 	switch {
 	case hasSkippedFiles(result):
@@ -146,6 +153,10 @@ func (e *Env) FinishSecurity(run SourceRun) Outcome {
 	result := run.Result
 	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
 	findings := e.SelectSecurityFindings(result, run.Skipped, run.selectOptions())
+	if run.FilterFindings != nil {
+		findings = run.FilterFindings(findings)
+		SetFindings(result, findings)
+	}
 	incomplete := IncompleteDependencyCoverage(result, false)
 	contractOnly := run.FailOn == "contract"
 	isContract := pillarContracts("security")
@@ -157,7 +168,7 @@ func (e *Env) FinishSecurity(run SourceRun) Outcome {
 		return outcome
 	}
 	output := run.Output
-	output.Baseline, output.ChangedLines, output.Incomplete = nil, false, incomplete
+	output.Baseline, output.ChangedLines, output.Incomplete = nil, run.ChangedLines, incomplete
 	outcome.Stdout, outcome.Signals = text.SecurityOutput(result, output)
 	switch {
 	case incomplete != "":
@@ -222,6 +233,10 @@ type MaintRun struct {
 	IncludeContextual bool
 	// FailOnAll is --fail-on all; the default is contract.
 	FailOnAll bool
+	// FilterFindings, when set, filters shown findings for changed-lines mode after settings.Apply.
+	FilterFindings func([]*jsv.Object) []*jsv.Object
+	// ChangedLines selects the terse changed-lines output format.
+	ChangedLines bool
 	// AttachFixes is prepareScanFixes for a source scan. It returns, in first-seen order, the rules of findings whose
 	// fix only JavaScript can decide (maint.Options.Undecided); the report then falls back like an unported rule.
 	// NeedsJavaScriptFix is as in SourceRun.
@@ -243,6 +258,9 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	if run.Settings != nil {
 		findings = run.Settings.Apply(findings, run.Root)
 	}
+	if run.FilterFindings != nil {
+		findings = run.FilterFindings(findings)
+	}
 	SetFindings(report, findings)
 	FilterMaintAdvisories(report, run.MinImpact, run.IncludeContextual)
 	CountMaintContracts(report)
@@ -258,7 +276,7 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 		}
 	}
 	output := run.Output
-	output.Baseline, output.ChangedLines = nil, false
+	output.Baseline, output.ChangedLines = nil, run.ChangedLines
 	outcome.Stdout, outcome.Signals = text.MaintOutput(report, output)
 	switch {
 	case hasSkippedFiles(report):

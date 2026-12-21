@@ -27,6 +27,8 @@ type Plan struct {
 	Check *lwconfig.CheckOptions
 	// Directory is the folder check runs for (Target.Directory).
 	Directory string
+	// ChangedLines holds pre-read git changes for `--staged`, `--uncommitted`, or `--changed-since`, when active.
+	ChangedLines *ChangedScope
 	// CheckFolder answers what check asks about a folder once its scan found automatic fixes, with the plan's file
 	// listing.
 	CheckFolder func(directory string) (workspace.CheckFolder, error)
@@ -161,6 +163,17 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	}
 	plan.Notes = append(plan.Notes, check.Notes...)
 	plan.Check = check
+	plan.Directory = check.Directory
+	if changed, done, err := prepareChangedLines(check, options.Engine != nil); err != nil {
+		return nil, err
+	} else if changed != nil {
+		plan.ChangedLines = changed
+		plan.Notes = append(plan.Notes, changed.Notices...)
+		if done {
+			timings.Total = time.Since(started)
+			return plan, nil
+		}
+	}
 	tree := files.NewWorkingTree()
 
 	var maint *maintRun
@@ -291,8 +304,6 @@ func (e *UnsupportedError) Unwrap() error { return errUnsupported }
 func supported(check *lwconfig.CheckOptions) error {
 	values := check.Values
 	switch {
-	case values.Staged || values.Uncommitted || values.ChangedSince != nil:
-		return &UnsupportedError{Reason: "a changed-lines check"}
 	case values.Watch:
 		return &UnsupportedError{Reason: "--watch"}
 	case check.Baseline.WriteBaseline != nil:
