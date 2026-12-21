@@ -1,0 +1,52 @@
+[
+ {
+  "project": "integrity-app",
+  "stderr": "",
+  "findings": [
+   {
+    "file": "src/app.ts",
+    "line": 29,
+    "column": 19,
+    "ruleId": "json-parse-unguarded",
+    "message": "`JSON.parse` throws on malformed input, and this value comes from outside the process with no try/catch around the parse. Wrap the parse in try/catch and answer or skip the bad input, or validate it with a schema parser that returns an error instead of throwing.",
+    "contextualReason": "Express catches a synchronous throw in a handler and answers 500; a 400 for bad input is still clearer.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "fd39589b0ec6",
+    "impactLevel": "medium"
+   }
+  ],
+  "after": [
+   {
+    "file": "src/app.ts",
+    "line": 29,
+    "column": 19,
+    "ruleId": "json-parse-unguarded",
+    "message": "`JSON.parse` throws on malformed input, and this value comes from outside the process with no try/catch around the parse. Wrap the parse in try/catch and answer or skip the bad input, or validate it with a schema parser that returns an error instead of throwing.",
+    "contextualReason": "Express catches a synchronous throw in a handler and answers 500; a 400 for bad input is still clearer.",
+    "hotPath": {
+     "rank": "request",
+     "reason": "inside a request handler"
+    },
+    "id": "fd39589b0ec6",
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/app.ts",
+       "line": 29,
+       "before": "  const payload = JSON.parse(req.body.raw);",
+       "after": "  // Loadwise json-parse-unguarded: Malformed input is caught and answered with\n  // 400, instead of throwing out of the handler.\n  let payload;\n  try {\n    payload = JSON.parse(req.body.raw);\n  } catch {\n    res.status(400).json({ error: 'Invalid JSON' });\n    return;\n  }"
+      }
+     ],
+     "note": "The handler now answers 400 for malformed input instead of throwing, which changes the response clients see. The variable is now declared with let before the try. Check that a 400 with this body matches your API's error format.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "It catches a parse failure, which changes what callers see on bad input."
+    }
+   }
+  ]
+ }
+]
