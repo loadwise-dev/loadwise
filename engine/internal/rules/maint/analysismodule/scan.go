@@ -196,7 +196,12 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 		// file order even if another worker fails sooner.
 		defer func() { slot.failure = recover() }()
 		slot.running <- struct{}{}
-		defer func() { <-slot.running }()
+		holding := true
+		defer func() {
+			if holding {
+				<-slot.running
+			}
+		}()
 		if finish != nil {
 			finish()
 		}
@@ -204,11 +209,15 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 		if index >= len(files) {
 			return
 		}
+		<-slot.running
+		holding = false
 		slot.fileIndex = index
 		file := files[index]
-		// Overlap source opens with preparation instead of retaining all decoded
-		// copies until the last file has been analysed.
+		// Overlap source opens with preparation without holding a CPU worker slot
+		// while waiting on disk I/O.
 		entry := readSourceFile(slot.fileSystem, platformJoin(root, file))
+		slot.running <- struct{}{}
+		holding = true
 		options.Disk = &entry
 		slot.options = options
 		parsed := parseSource(slot.fileSystem, root, file, entry.Text, options)
