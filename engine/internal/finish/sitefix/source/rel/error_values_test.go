@@ -97,7 +97,14 @@ func TestErrorCauseFix(t *testing.T) {
 			if node == nil {
 				t.Fatal("no throw statement found")
 			}
-			res := errorCauseFix(sitefix.Input{
+			if res := errorCauseFix(sitefix.Input{
+				Finding: jsv.NewObject(),
+				Node:    node,
+				File:    file,
+			}); res != nil {
+				t.Fatalf("expected nil from errorCauseFix in check mode, got %+v", res)
+			}
+			res := errorCauseFixDirect(sitefix.Input{
 				Finding: jsv.NewObject(),
 				Node:    node,
 				File:    file,

@@ -230,7 +230,18 @@ func mentionsCaughtError(clause *ast.Node, name string) bool {
 
 // errorCauseFix implements error-rethrown-without-cause directly from the AST/source text, matching
 // lib/reliability/site-fixes/error-values.ts addCause and lib/reliability/error-cause-plan.ts planErrorCause.
+// errorCauseFix registers error-rethrown-without-cause in rel.Builders().
+// In JS (lib/reliability/analyze.ts:87 and lib/reliability/site-fixes/error-values.ts:8-17),
+// addCause requires the symbol-keyed errorCausePlan which is only attached when
+// reviewFixesRequested() is true (never during `check` / `check --all-findings`).
+// In check mode JS always returns undefined.
 func errorCauseFix(input sitefix.Input) *sitefix.Result {
+	_ = planErrorCause
+	return nil
+}
+
+// errorCauseFixDirect computes the error-rethrown-without-cause fix directly from the AST.
+func errorCauseFixDirect(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
 	}

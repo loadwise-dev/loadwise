@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -22,15 +23,13 @@ const (
 )
 
 var (
-	crlfRe             = jsre.MustCompile(`\r?\n`, "")
-	indentStepRe       = jsre.MustCompile(`^( +)(?=[^ *\r\n])`, "gm")
-	identifierNameRe   = jsre.MustCompile(`^[A-Za-z_$][\w$]*$`, "")
-	shorthandGapRe     = jsre.MustCompile(`^\s*:\s*$`, "")
-	blankLineStartRe   = jsre.MustCompile(`^[ \t]*\r?(?:\n|$)`, "")
-	wordSplitRe        = jsre.MustCompile(`(?=[A-Z])|_`, "")
-	testRelativePathRe = jsre.MustCompile(`(?:^|[\\/])(?:__tests__|tests?|spec|__mocks__|mocks?|__fixtures__|fixtures?)(?:[\\/]|$)|\.(?:test|spec)\.[cm]?[jt]sx?$`, "i")
-
-	unbindableNames = jskit.NewSet(
+	crlfRe           = jsre.MustCompile(`\r?\n`, "")
+	indentStepRe     = jsre.MustCompile(`^( +)(?=[^ *\r\n])`, "gm")
+	identifierNameRe = jsre.MustCompile(`^[A-Za-z_$][\w$]*$`, "")
+	shorthandGapRe   = jsre.MustCompile(`^\s*:\s*$`, "")
+	blankLineStartRe = jsre.MustCompile(`^[ \t]*\r?(?:\n|$)`, "")
+	wordSplitRe      = jsre.MustCompile(`(?=[A-Z])|_`, "")
+	unbindableNames  = jskit.NewSet(
 		"arguments", "eval", "await", "yield", "let", "static", "implements", "interface",
 		"package", "private", "protected", "public", "undefined", "Promise",
 	)
@@ -835,7 +834,7 @@ func looksLikeWrite(source *ast.SourceFile, awaited *ast.Node) bool {
 }
 
 func isTestSourceFile(fileName string) bool {
-	return testRelativePathRe.Test(fileName)
+	return sharedmisc.TestPathKindOf(fileName) != sharedmisc.TestPathNone
 }
 
 func serialLiteralFix(input sitefix.Input) *sitefix.Result {
