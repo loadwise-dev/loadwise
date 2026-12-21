@@ -149,7 +149,10 @@ func Run(options Options) (*Result, error) {
 		engineMutex.Unlock()
 		return replies, err
 	}
-	context := &Context{Options: options, Session: session, Env: newEnv(options.Cwd, session), Getenv: getenv,
+	env := newEnv(options.Cwd, session)
+	verdicts := newVerdictGuard(getenv, env.Path)
+	env.Remembered = verdicts.remembered
+	context := &Context{Options: options, Session: session, Env: env, Getenv: getenv,
 		earlyFailure: make(chan error, 1)}
 	debugFallback := func(scanned time.Time) {
 		if getenv("LOADWISE_CHECK_DEBUG") == "1" {
@@ -197,6 +200,10 @@ func Run(options Options) (*Result, error) {
 	if err != nil {
 		debugFallback(scanned)
 		return nil, err
+	}
+	if verdicts.Detected() {
+		debugFallback(scanned)
+		return nil, unsupported("remembered review verdicts")
 	}
 	result, err := context.checkOutput(runs)
 	if err != nil {
