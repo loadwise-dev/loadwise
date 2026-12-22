@@ -204,8 +204,21 @@ func (project *projectResolver) reportBroken(config string, parsed *tsoptions.Pa
 			reportSyntax(parsed.ConfigFile.SourceFile, own[0])
 		}
 	}
+	// The compiler does not say which config names a base, so the planner's parser finds those that yield nothing.
+	var lostBases []tsconfig.BrokenConfig
+	// A scan that cannot list what it lost keeps failing on it.
+	if project.onBrokenConfig != nil && slices.ContainsFunc(configDiagnostics, mayLoseBase) {
+		lostBases = tsconfig.LostBasesBy(config, project.fs, project.folder)
+		for _, base := range lostBases {
+			project.onBrokenConfig(base)
+		}
+	}
 	for _, diagnostic := range configDiagnostics {
 		switch source := diagnostic.File(); {
+		case len(lostBases) > 0 && mayLoseBase(diagnostic):
+			if _, tolerated := sharedcore.MissingPackageBase(diagnostic, tspath.GetDirectoryPath(config)); tolerated {
+				continue
+			}
 		// A file that does not exist is a missing base, not a broken one.
 		case diagnostic.Code() == diagnostics.Cannot_read_file_0.Code() && project.fs.FileExists(diagnostic.MessageArgs()[0]):
 			ownBroken = ownBroken || parsed == nil
@@ -220,6 +233,16 @@ func (project *projectResolver) reportBroken(config string, parsed *tsoptions.Pa
 		lost[diagnostic] = true
 	}
 	return ownBroken, lost
+}
+
+// mayLoseBase reports a diagnostic a missing or circular base raises.
+func mayLoseBase(diagnostic *ast.Diagnostic) bool {
+	switch diagnostic.Code() {
+	case diagnostics.File_0_not_found.Code(), diagnostics.Cannot_read_file_0.Code(),
+		diagnostics.Circularity_detected_while_resolving_configuration_Colon_0.Code():
+		return true
+	}
+	return false
 }
 
 // noteIgnoredOptions says what a standalone maintainability scan ignores; a check's planner has the same notes.
@@ -424,11 +447,11 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 		if diagnostic == nil || lost[reported] || tsconfig.Tolerated(diagnostic) || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
 			continue
 		}
-		if base, missing := sharedcore.MissingPackageBase(diagnostic); missing {
+		if base, missing := sharedcore.MissingPackageBase(diagnostic, tspath.GetDirectoryPath(config)); missing {
 			if project.program != nil {
 				// Node parses the loaded config object, so a missing base has no source location there.
 				detail := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), "\n", locale.Default)
-				message := "Note: " + detail + " Checked with this config's own settings until it is installed. " + sharedcore.GeneratedConfigHint(base, true)
+				message := "Note: " + detail + " Checked with this config's own settings until it is installed. " + tsconfig.GeneratedHint(base)
 				project.program.NoteOnce("maint-base:"+base, strings.TrimRight(message, " "))
 			}
 			continue

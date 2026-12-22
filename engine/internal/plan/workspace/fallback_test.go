@@ -50,15 +50,16 @@ func TestMarkupListingKeepsSkippedFoldersAndOversizedAstro(t *testing.T) {
 func TestSourceReplayFailureLeavesTheOtherChildren(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, map[string]string{
-		"package.json":  `{"name":"fixture"}`,
-		"tsconfig.json": `{"files":[],"references":[{"path":"./missing"}]}`,
-		"src/a.ts":      "export const a = 1;\n",
+		"package.json":     `{"name":"fixture"}`,
+		"tsconfig.json":    `{"files":[],"references":[{"path":"./folder.json"}]}`,
+		"folder.json/keep": "",
+		"src/a.ts":         "export const a = 1;\n",
 	})
 	target, err := Discover(root, Options{Project: ".", Checkers: []string{"perf", "rel", "maint"}, Lister: newSystemLister(root)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Project config does not exist: " + filepath.ToSlash(root) + "/missing/tsconfig.json"
+	want := "No tsconfig.json or jsconfig.json in " + filepath.ToSlash(root) + "/folder.json. Pass source files explicitly."
 	if target.SourceError != want || len(target.Children) == 0 {
 		t.Fatalf("source error = %q, children = %d", target.SourceError, len(target.Children))
 	}

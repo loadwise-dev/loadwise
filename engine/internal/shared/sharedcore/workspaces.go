@@ -9,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -398,38 +399,6 @@ const (
 	unreadableFileCode = 5083
 )
 
-// generatedConfigEntry is one `[folder, hint]` pair of generatedConfigHints.
-type generatedConfigEntry struct {
-	folder *jsre.Regexp
-	hint   string
-}
-
-// Framework tooling writes these folders on install or build, so a fresh checkout lacks the configs
-// inside; each names the command that regenerates it.
-var generatedConfigHints = []generatedConfigEntry{
-	{jsre.MustCompile(`(?:^|[\\/])\.nuxt[\\/]`, ""), "Run `nuxi prepare` for full coverage."},
-	{jsre.MustCompile(`(?:^|[\\/])\.svelte-kit[\\/]`, ""), "Run `svelte-kit sync` for full coverage."},
-	{jsre.MustCompile(`(?:^|[\\/])\.astro[\\/]`, ""), "Run `astro sync` for full coverage."},
-	{jsre.MustCompile(`(?:^|[\\/])\.nitro[\\/]`, ""), "Run `nitro prepare` for full coverage."},
-	{jsre.MustCompile(`(?:^|[\\/])\.next[\\/]`, ""), "Run `next typegen` for full coverage."},
-	{jsre.MustCompile(`(?:^|[\\/])\.output[\\/]`, ""), "Run the framework build for full coverage."},
-	{jsre.MustCompile(`(?:^|[\\/])\.react-router[\\/]`, ""), "Run `react-router typegen` for full coverage."},
-}
-
-// IsGeneratedConfigPath is isGeneratedConfigPath.
-//
-// A missing non-relative tsconfig base (`"extends": "@org/tsconfig/base.json"`) is a package that
-// is not installed, and an unreadable base inside a generated folder (`./.nuxt/tsconfig.json`) is
-// a project that was never prepared; any other missing relative base or input file stays fatal.
-func IsGeneratedConfigPath(filename string) bool {
-	for _, hint := range generatedConfigHints {
-		if hint.folder.Test(filename) {
-			return true
-		}
-	}
-	return false
-}
-
 var (
 	quotedName       = jsre.MustCompile(`'([^']+)'`, "")
 	relativeOrRooted = jsre.MustCompile(`^(?:\.|\/|[a-z]:)`, "i")
@@ -449,40 +418,28 @@ func flattenDiagnosticMessageText(diagnostic *ast.Diagnostic, newLine string, in
 	return result
 }
 
-// MissingPackageBase returns ok == false where TypeScript returns undefined.
-func MissingPackageBase(diagnostic *ast.Diagnostic) (string, bool) {
+// MissingPackageBase is the base config a diagnostic names when a check goes on without it: an uninstalled package,
+// or a config not generated yet, seen from fromFolder, the folder of the config that was read.
+//
+// A missing non-relative tsconfig base (`"extends": "@org/tsconfig/base.json"`) is a package that is not installed;
+// any other missing base outside a generated folder costs that config its content.
+func MissingPackageBase(diagnostic *ast.Diagnostic, fromFolder string) (string, bool) {
 	match := quotedName.Exec(flattenDiagnosticMessageText(diagnostic, " ", 0))
 	if match == nil {
 		return "", false
 	}
 	missing, _ := match.Group(1)
-	if diagnostic.Code() == unreadableFileCode {
-		if IsGeneratedConfigPath(missing) {
+	switch diagnostic.Code() {
+	case unreadableFileCode:
+		if tsconfig.IsGenerated(fromFolder, missing) {
 			return missing, true
 		}
-		return "", false
-	}
-	if diagnostic.Code() != missingFileCode {
-		return "", false
-	}
-	if !relativeOrRooted.Test(missing) {
-		return missing, true
-	}
-	return "", false
-}
-
-// GeneratedConfigHint names the command that generates a missing base so the note tells the user how to regain
-// coverage. `found` is false for TypeScript's undefined, so MissingPackageBase's result can be passed straight in.
-func GeneratedConfigHint(base string, found bool) string {
-	if !found {
-		return ""
-	}
-	for _, hint := range generatedConfigHints {
-		if hint.folder.Test(base) {
-			return hint.hint
+	case missingFileCode:
+		if !relativeOrRooted.Test(missing) || tsconfig.IsGenerated(fromFolder, missing) {
+			return missing, true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // listFiles is system.ListFiles, which throws in TypeScript and returns an error here.

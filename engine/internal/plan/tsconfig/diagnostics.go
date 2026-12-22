@@ -18,6 +18,10 @@ type Diagnostic struct {
 	source *sourceFile
 	// unreadable is the path of a config that exists but cannot be read.
 	unreadable string
+	// lostBaseOf is the config naming a base that yields nothing: it is missing, or extends back into its chain.
+	lostBaseOf string
+	// generatedBase marks a missing base that a tool has not written yet (see IsGenerated).
+	generatedBase bool
 }
 
 // LineAndCharacter returns the zero-based line and UTF-16 column of the diagnostic start, as TypeScript's

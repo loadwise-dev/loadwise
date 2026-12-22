@@ -23,7 +23,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfcore"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -510,7 +509,11 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	allowsJs := allowsJavaScript(parsed.Options)
 	broken := parsed.BrokenConfigs()
 	run.noteBrokenConfigs(broken)
-	if blocking := parsed.BlockingErrors(run.blockingConfigErrors(parsed, missingBases, allowsJs, entry.Explicit)); len(blocking) > 0 {
+	blocking := parsed.BlockingErrors(run.blockingConfigErrors(parsed, missingBases, allowsJs, entry.Explicit))
+	if entry.Named {
+		blocking = append(parsed.LostBases(), blocking...)
+	}
+	if len(blocking) > 0 {
 		texts := make([]string, len(blocking))
 		for index, diagnostic := range blocking {
 			texts[index] = tsconfig.DiagnosticText(diagnostic)
@@ -521,18 +524,23 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	run.noteIgnoredOptions(parsed.Ignored)
 
 	var followed, unprepared []string
+	var absent []tsconfig.BrokenConfig
 	for _, reference := range parsed.ProjectReferences {
 		path := tsconfig.ResolveProjectReferencePath(reference)
 		_, err := observed.Stat(path)
 		switch {
-		case err != nil && generatedConfig.MatchString(path):
+		case err != nil && tsconfig.IsGenerated(filepath.Dir(filename), path):
 			unprepared = append(unprepared, path)
 		case err != nil && len(broken) > 0:
 			// A reference recovered from broken text may name nothing.
+		case err != nil && !entry.Named:
+			absent = append(absent, tsconfig.MissingConfig(filename, path))
 		default:
 			followed = append(followed, path)
 		}
 	}
+	run.noteBrokenConfigs(absent)
+	broken = append(broken, absent...)
 	hasOwnSources := slices.ContainsFunc(parsed.FileNames, func(file string) bool {
 		return (isSourceInput(file) || componentFileName.MatchString(file)) && run.fileExists(file)
 	})
@@ -658,7 +666,7 @@ func (run *sourceRun) noteMissingBases(missingBases []*tsconfig.Diagnostic, pars
 			jsx = " and JSX enabled"
 		}
 		run.note(strings.TrimRight("Note: "+tsconfig.DiagnosticText(diagnostic)+" Checked with this config's own settings"+
-			jsx+" until it is installed. "+sharedcore.GeneratedConfigHint(base, true), " \t\n\r\v\f\u00a0\u2028\u2029\ufeff"))
+			jsx+" until it is installed. "+tsconfig.GeneratedHint(base), " \t\n\r\v\f\u00a0\u2028\u2029\ufeff"))
 	}
 }
 

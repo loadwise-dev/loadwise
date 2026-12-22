@@ -18,7 +18,9 @@ func (parse *parser) parseConfig(file *sourceFile, basePath, configFileName stri
 	basePath = tspath.NormalizeSlashes(basePath)
 	resolvedPath := tspath.GetNormalizedAbsolutePath(configFileName, basePath)
 	if slices.Contains(resolutionStack, resolvedPath) {
-		parse.errors = append(parse.errors, newCompilerDiagnostic(diagnosticCircularity, strings.Join(append(slices.Clone(resolutionStack), resolvedPath), " -> ")))
+		circular := newCompilerDiagnostic(diagnosticCircularity, strings.Join(append(slices.Clone(resolutionStack), resolvedPath), " -> "))
+		circular.lostBaseOf = resolutionStack[len(resolutionStack)-1]
+		parse.errors = append(parse.errors, circular)
 		converter := &configConverter{parse: parse, file: file}
 		return parsedConfig{raw: converter.convertConfigFileToObjectWithoutOptions()}
 	}
@@ -97,7 +99,7 @@ func (parse *parser) extendedConfig(path string, resolutionStack []string) *pars
 		if parse.host.FileExists(path) {
 			parse.errors = append(parse.errors, unreadableDiagnostic(path))
 		} else {
-			parse.errors = append(parse.errors, newCompilerDiagnostic(diagnosticCannotReadFile, path))
+			parse.addMissingBase(newCompilerDiagnostic(diagnosticCannotReadFile, path), resolutionStack[len(resolutionStack)-1], path)
 		}
 		return nil
 	}
@@ -108,6 +110,16 @@ func (parse *parser) extendedConfig(path string, resolutionStack []string) *pars
 	}
 	parsed := parse.parseConfig(file, tspath.GetDirectoryPath(path), tspath.GetBaseFileName(path), resolutionStack)
 	return &parsed
+}
+
+// addMissingBase records that the base config named by configFile does not exist.
+func (parse *parser) addMissingBase(diagnostic *Diagnostic, configFile, missing string) {
+	if IsGenerated(tspath.GetDirectoryPath(tspath.NormalizeSlashes(configFile)), missing) {
+		diagnostic.generatedBase = true
+	} else {
+		diagnostic.lostBaseOf = configFile
+	}
+	parse.errors = append(parse.errors, diagnostic)
 }
 
 // extendsConfigPaths is getExtendsConfigPathOrArray. set is false when the value names no base config, which an
@@ -149,7 +161,7 @@ func (parse *parser) extendsConfigPath(extendedConfig, basePath string, valueNod
 		if !parse.host.FileExists(path) && !strings.HasSuffix(path, ".json") {
 			path += ".json"
 			if !parse.host.FileExists(path) {
-				parse.errors = append(parse.errors, nodeDiagnostic(file, valueNode, diagnosticFileNotFound, extendedConfig))
+				parse.addMissingBase(nodeDiagnostic(file, valueNode, diagnosticFileNotFound, extendedConfig), file.fileName, extendedConfig)
 				return ""
 			}
 		}

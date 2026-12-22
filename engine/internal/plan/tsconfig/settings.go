@@ -72,9 +72,8 @@ func HasMissingPackageBase(errors []*Diagnostic) bool {
 }
 
 var (
-	quotedName          = regexp.MustCompile(`'([^']+)'`)
-	rootedOrRelative    = regexp.MustCompile(`(?i)^(?:\.|/|[a-z]:)`)
-	generatedConfigPath = regexp.MustCompile(`(?:^|[\\/])\.(?:nuxt|svelte-kit|astro|nitro|next|output|react-router)[\\/]`)
+	quotedName       = regexp.MustCompile(`'([^']+)'`)
+	rootedOrRelative = regexp.MustCompile(`(?i)^(?:\.|/|[a-z]:)`)
 )
 
 // MissingPackageBase is missingPackageBase in lib/shared/workspaces.ts: the base config a TS6053 or TS5083 error
@@ -87,9 +86,9 @@ func MissingPackageBase(diagnostic *Diagnostic) (string, bool) {
 	missing := match[1]
 	switch diagnostic.Code {
 	case diagnosticCannotReadFile.code:
-		return missing, generatedConfigPath.MatchString(missing)
+		return missing, diagnostic.generatedBase
 	case diagnosticFileNotFound.code:
-		return missing, !rootedOrRelative.MatchString(missing)
+		return missing, diagnostic.generatedBase || !rootedOrRelative.MatchString(missing)
 	}
 	return "", false
 }

@@ -6,15 +6,18 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 )
 
 // ScanEntry is one config to scan (source-inputs.ts ScanEntry): Scope is the folder whose files it reports, "" for
 // every file it includes; Companion marks a jsconfig that only adds files.
 type ScanEntry struct {
-	Config        string
-	Scope         string
-	Companion     bool
-	Explicit      bool
+	Config    string
+	Scope     string
+	Companion bool
+	Explicit  bool
+	// Named marks a config file the user gave as the project, whose own faults stop the scan.
+	Named         bool
 	ExcludedRoots map[string]bool
 }
 
@@ -56,7 +59,7 @@ func (p *planner) projectConfigs(input string) []ScanEntry {
 	if isFolder {
 		scope = resolveFrom(p.cwd, input)
 	}
-	entries := []ScanEntry{{Config: config, Scope: scope, Explicit: !isFolder}}
+	entries := []ScanEntry{{Config: config, Scope: scope, Explicit: !isFolder, Named: !isFolder}}
 	if companion := p.companionOf(config); isFolder && companion != "" {
 		entries = append(entries, ScanEntry{Config: companion, Scope: scope, Companion: true})
 	}
@@ -202,7 +205,8 @@ func (planner *programPlanner) visit(entry ScanEntry) {
 	parsed := p.configs.parseProjectConfig(entry.Config)
 	for _, reference := range parsed.references {
 		missing := p.fs.statIfPresent(filepath.FromSlash(reference)) == nil
-		if missing && (parsed.broken || isGeneratedConfigPath(reference)) {
+		// The source scan reports a reference that names nothing.
+		if missing && (!entry.Named || parsed.broken || tsconfig.IsGenerated(filepath.Dir(entry.Config), reference)) {
 			continue
 		}
 		planner.visit(ScanEntry{Config: p.resolveConfig(reference), Scope: entry.Scope, Explicit: entry.Explicit})
@@ -227,10 +231,6 @@ func (planner *programPlanner) visit(entry ScanEntry) {
 	packages, _ := p.packagesAround(filepath.Dir(entry.Config))
 	planner.scan(rootFiles, analyzes, entry.Config, packages)
 }
-
-var generatedConfigFolder = regexp.MustCompile(`(?:^|[\\/])\.(?:nuxt|svelte-kit|astro|nitro|next|output|react-router)[\\/]`)
-
-func isGeneratedConfigPath(filename string) bool { return generatedConfigFolder.MatchString(filename) }
 
 // planPrograms lists the program jobs of the source scan: each entry's referenced configs first, then the entry, and
 // last the standalone sweep of the configless sources no config scanned.

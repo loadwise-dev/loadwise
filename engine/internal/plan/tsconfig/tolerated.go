@@ -42,6 +42,21 @@ func IgnoredBy(config string, fileSystem vfs.FS, currentDirectory string) []*Dia
 	return parsed.Ignored
 }
 
+// LostBasesBy are the configs, config or one it extends, that name a missing or circular base, for readers that
+// parse with the compiler.
+func LostBasesBy(config string, fileSystem vfs.FS, currentDirectory string) []BrokenConfig {
+	parsed, err := Parse(filepath.FromSlash(config), optionsHost{fileSystem: fileSystem, currentDirectory: currentDirectory})
+	if err != nil {
+		return nil
+	}
+	var lost []BrokenConfig
+	for _, diagnostic := range parsed.LostBases() {
+		broken, _ := diagnostic.lostContent()
+		lost = append(lost, broken)
+	}
+	return lost
+}
+
 // Tolerated reports a compiler diagnostic about an option or option value Loadwise ignores.
 func Tolerated(diagnostic *ast.Diagnostic) bool {
 	switch int(diagnostic.Code()) {

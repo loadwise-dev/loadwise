@@ -9,7 +9,7 @@ import (
 
 const brokenSource = "export async function load(ids: string[]) {\n  for (const id of ids) await fetch(\"/u/\" + id);\n}\n"
 
-// A config that cannot be parsed leaves the run incomplete, with one note for it and the rest of the project scanned.
+// A config that cannot be parsed, or that names a base or project that yields nothing, leaves the run incomplete, with one note for it and the rest of the project scanned.
 func TestBrokenConfigLeavesRunIncomplete(t *testing.T) {
 	packageRoot, err := filepath.Abs("../../..")
 	if err != nil {
@@ -23,6 +23,8 @@ func TestBrokenConfigLeavesRunIncomplete(t *testing.T) {
 		// broken is the config the note names, slash separated; empty when every config is valid.
 		broken, message string
 		scanned         int
+		// commands default to every kind of run; maintainability reads no project references.
+		commands []string
 	}{
 		{name: "only a brace", files: map[string]string{"package.json": manifest, "tsconfig.json": "{\n", "src/a.ts": brokenSource},
 			broken: "tsconfig.json", message: "'}' expected.", scanned: 1},
@@ -46,6 +48,26 @@ func TestBrokenConfigLeavesRunIncomplete(t *testing.T) {
 		{name: "comments and trailing commas", files: map[string]string{"package.json": manifest,
 			"tsconfig.json": "// a\n{ \"compilerOptions\": { \"strict\": true, /* b */ }, \"include\": [\"src\",], }\n", "src/a.ts": brokenSource},
 			scanned: 1},
+		{name: "missing base", files: map[string]string{"package.json": manifest,
+			"tsconfig.json": `{"extends":"../tsconfig.missing.json","include":["src"]}`, "src/a.ts": brokenSource},
+			broken: "tsconfig.json", message: "Cannot read file '{parent}tsconfig.missing.json'.", scanned: 1},
+		{name: "missing base without extension", files: map[string]string{"package.json": manifest,
+			"tsconfig.json": `{"extends":"./missing","include":["src"]}`, "src/a.ts": brokenSource},
+			broken: "tsconfig.json", message: "File './missing' not found.", scanned: 1},
+		{name: "missing base of a referenced project", files: map[string]string{"package.json": manifest,
+			"tsconfig.json":     `{"files":[],"references":[{"path":"./src"},{"path":"./web"}]}`,
+			"src/tsconfig.json": `{}`, "src/a.ts": brokenSource,
+			"web/tsconfig.json": `{"extends":"./missing.json"}`, "web/b.ts": brokenSource},
+			broken: "web/tsconfig.json", message: "Cannot read file '{project}web/missing.json'.", scanned: 2},
+		{name: "missing referenced project", files: map[string]string{"package.json": manifest,
+			"tsconfig.json":     `{"files":[],"references":[{"path":"./src"},{"path":"./gone"}]}`,
+			"src/tsconfig.json": `{}`, "src/a.ts": brokenSource},
+			broken: "tsconfig.json", message: "Cannot read file '{project}gone/tsconfig.json'.", scanned: 1,
+			commands: []string{"check", "perf", "sec"}},
+		{name: "extends cycle", files: map[string]string{"package.json": manifest,
+			"tsconfig.json": `{"extends":"./base.json","include":["src"]}`, "base.json": `{"extends":"./tsconfig.json"}`,
+			"src/a.ts": brokenSource},
+			broken: "base.json", message: "Circularity detected while resolving configuration: {slashed}tsconfig.json -> {slashed}base.json -> {slashed}tsconfig.json", scanned: 1},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -53,9 +75,19 @@ func TestBrokenConfigLeavesRunIncomplete(t *testing.T) {
 			t.Chdir(project)
 			note := ""
 			if testCase.broken != "" {
-				note = "Invalid compiler configuration " + filepath.Join(project, filepath.FromSlash(testCase.broken)) + ": " + testCase.message
+				message := strings.NewReplacer(
+					"{parent}tsconfig.missing.json", filepath.Join(project, "..", "tsconfig.missing.json"),
+					"{project}web/missing.json", filepath.Join(project, "web", "missing.json"),
+					"{project}gone/tsconfig.json", filepath.Join(project, "gone", "tsconfig.json"),
+					"{slashed}", filepath.ToSlash(project)+"/").Replace(testCase.message)
+				note = "Invalid compiler configuration " + filepath.Join(project, filepath.FromSlash(testCase.broken)) + ": " + message
 			}
-			for _, command := range [][]string{{"check"}, {"perf"}, {"maint"}, {"sec"}} {
+			commands := testCase.commands
+			if commands == nil {
+				commands = []string{"check", "perf", "maint", "sec"}
+			}
+			for _, name := range commands {
+				command := []string{name}
 				for _, format := range [][]string{nil, {"--json"}} {
 					argv := append(append([]string{}, command...), format...)
 					run := RunStandalone
@@ -86,6 +118,33 @@ func TestBrokenConfigLeavesRunIncomplete(t *testing.T) {
 						t.Errorf("%v: want %d scanned files:\n%s", argv, testCase.scanned, result.Stdout)
 					}
 				}
+			}
+		})
+	}
+}
+
+// The project the user names with -p must be sound: a missing base or reference of its own stops the checker.
+func TestNamedConfigWithoutItsBaseFails(t *testing.T) {
+	packageRoot, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, testCase := range map[string]struct{ config, message string }{
+		"base":      {`{"extends":"./missing.json","include":["src"]}`, "Cannot read file"},
+		"reference": {`{"files":[],"references":[{"path":"./gone"}]}`, "Project config does not exist"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := writeProject(t, map[string]string{"package.json": `{"name":"fixture"}`,
+				"tsconfig.json": testCase.config, "src/a.ts": brokenSource})
+			t.Chdir(project)
+			result, err := RunStandalone(Options{Cwd: project, Argv: []string{"perf", "-p", "tsconfig.json"},
+				PackageRoot: packageRoot, Getenv: modeEnvironment(t.TempDir())})
+			printed := result.Stderr
+			if err != nil {
+				printed += err.Error()
+			}
+			if result.Stdout != "" || !strings.Contains(printed, testCase.message) {
+				t.Errorf("want a failure naming %q, got exit %d:\n%s%s", testCase.message, result.Code, result.Stdout, printed)
 			}
 		})
 	}

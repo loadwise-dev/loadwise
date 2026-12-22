@@ -7,7 +7,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-// BrokenConfig is a config whose content is lost to a check: it has a JSON syntax error or cannot be read.
+// BrokenConfig is a config whose content is lost to a check, in part or whole: it has a JSON syntax error, cannot be
+// read, or names a config that is missing or circular.
 type BrokenConfig struct {
 	File    string
 	Message string
@@ -47,6 +48,13 @@ func unreadableDiagnostic(path string) *Diagnostic {
 // lostContent reports a diagnostic that says a config's content was not read.
 func (diagnostic *Diagnostic) lostContent() (BrokenConfig, bool) {
 	switch {
+	case diagnostic.lostBaseOf != "":
+		message := diagnostic.Text
+		if diagnostic.Code == diagnosticCannotReadFile.code {
+			missing := quotedName.FindStringSubmatch(message)[1]
+			message = formatMessage(diagnosticCannotReadFile, []string{filepath.FromSlash(missing)})
+		}
+		return BrokenConfig{File: filepath.FromSlash(diagnostic.lostBaseOf), Message: message}, true
 	case diagnostic.unreadable != "":
 		file := filepath.FromSlash(diagnostic.unreadable)
 		return BrokenConfig{File: file, Message: formatMessage(diagnosticCannotReadFile, []string{file})}, true
@@ -73,6 +81,18 @@ func (parsed *Parsed) BrokenConfigs() []BrokenConfig {
 		add(diagnostic)
 	}
 	return broken
+}
+
+// LostBases are the errors about a base config that yields nothing. A scan tolerates them for a config it found by
+// itself, not for one the user named.
+func (parsed *Parsed) LostBases() []*Diagnostic {
+	return slices.DeleteFunc(slices.Clone(parsed.Errors), func(diagnostic *Diagnostic) bool { return diagnostic.lostBaseOf == "" })
+}
+
+// MissingConfig is the BrokenConfig of configFile when it names a project config that does not exist.
+func MissingConfig(configFile, missing string) BrokenConfig {
+	message := formatMessage(diagnosticCannotReadFile, []string{filepath.FromSlash(missing)})
+	return BrokenConfig{File: filepath.FromSlash(configFile), Message: message}
 }
 
 // BlockingErrors are the diagnostics of errors that still stop a scan of parsed. A broken config's own values are

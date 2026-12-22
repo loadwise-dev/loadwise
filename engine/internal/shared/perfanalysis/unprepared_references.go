@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
@@ -23,7 +23,7 @@ func UnpreparedReferencesNote(currentDirectory string, config string, unprepared
 	}
 	hintSet := jskit.NewSet[string]()
 	for _, reference := range unprepared {
-		if hint := sharedcore.GeneratedConfigHint(reference, true); hint != "" {
+		if hint := tsconfig.GeneratedHint(reference); hint != "" {
 			hintSet.Add(hint)
 		}
 	}

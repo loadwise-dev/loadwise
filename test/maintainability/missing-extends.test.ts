@@ -46,16 +46,18 @@ test('a scan reports each missing base once however many files share it', (conte
   assert.equal(result.stderr.match(/@internal\/cfg-typescript\/node\.json/g)?.length, 1, result.stderr);
 });
 
-test('a tsconfig extending a missing relative base still fails', (context) => {
+test('a tsconfig extending a missing relative base is named and the rest is still scanned', (context) => {
   const root = project(context, '{"extends":"./configs/missing.json"}');
   const result = scan(root);
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /Invalid compiler configuration|missing\.json/);
+  assert.match(result.stderr, /Note: Invalid compiler configuration .*missing\.json/);
+  assert.match(result.stdout, /long-parameter-list/);
 });
 
 for (const [generator, command] of [
   ['.nuxt', 'nuxi prepare'],
   ['.svelte-kit', 'svelte-kit sync'],
+  ['.wxt', 'wxt prepare'],
 ] as const) {
   test(`a tsconfig extending an ungenerated ${generator} base scans with a note naming ${command}`, (context) => {
     const root = project(context, `{"extends":"./${generator}/tsconfig.json","include":["src"]}`);

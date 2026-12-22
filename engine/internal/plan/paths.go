@@ -46,7 +46,6 @@ func relativePosix(from, to string) string {
 var (
 	declarationFile   = regexp.MustCompile(`(?i)\.d\.[cm]?ts$`)
 	analyzableSource  = regexp.MustCompile(`(?i)\.[cm]?[jt]sx?$`)
-	generatedConfig   = regexp.MustCompile(`(?:^|[\\/])\.(?:nuxt|svelte-kit|astro|nitro|next|output|react-router)[\\/]`)
 	lineBreaks        = regexp.MustCompile("[\r\n\u0085\u2028\u2029]")
 	componentFileName = regexp.MustCompile(`(?i)\.(?:vue|svelte)$`)
 )

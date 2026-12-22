@@ -200,6 +200,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if err != nil {
 		return nil, &Error{Message: err.Error(), ExitCode: invalidInputCode}
 	}
+	inventory = withoutObjectiveCHeaders(root, inventory)
 	run.notes = append(run.notes, coverage.Notes...)
 	// scanChangedFiles of scan-changed.ts: a change this large takes the full scan, which keeps every rule.
 	if len(changedFiles) >= lwconfig.MaintainabilityParallelFrom {
