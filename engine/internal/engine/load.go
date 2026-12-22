@@ -165,6 +165,7 @@ func (s *scanRun) load(job *protocol.Job) (*loadedProgram, error) {
 		fs:                fileSystem,
 		libPath:           s.libPath,
 		parses:            s.parses,
+		listed:            s.listed,
 		workspacePackages: make(map[string]string, len(job.WorkspacePackages)),
 		workspaceEntries:  &workspaceEntries{fs: fileSystem},
 	}

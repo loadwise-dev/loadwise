@@ -94,6 +94,7 @@ type programHost struct {
 	workspaceEntries  *workspaceEntries
 	configuredPaths   *collections.OrderedMap[string, []string]
 	virtualParses     map[string]*ast.SourceFile
+	listed            listedNames
 	references        sync.Map // tspath.Path -> *tsoptions.ParsedCommandLine
 }
 
@@ -113,6 +114,10 @@ func (h *programHost) ConfiguredPathPatterns() iter.Seq[string] {
 }
 
 func (h *programHost) GetSourceFile(options ast.SourceFileParseOptions) *ast.SourceFile {
+	// The path stays, so the program still finds the file under every spelling.
+	if name := h.listed[options.Path]; name != "" {
+		options.FileName = name
+	}
 	text, ok := h.fs.ReadFile(options.FileName)
 	if !ok {
 		return nil

@@ -36,6 +36,7 @@ type scanRun struct {
 	watch   *inputWatch
 	libPath string
 	parses  *sharedParses
+	listed  listedNames
 	// sink receives each reply; it is safe for concurrent use.
 	sink func(*protocol.Reply)
 }
@@ -100,6 +101,7 @@ func runRequest(request *protocol.Request, fileSystem *scanFS, parses *sharedPar
 		return fmt.Errorf("the request names scans, which need engine protocol %d; it speaks %d", protocol.ScansVersion, request.Version)
 	}
 	run.scan = run.newScan(request, run.fs)
+	run.listed = listedNamesOf(request.Jobs, run.scan.CurrentDirectory, run.fs.UseCaseSensitiveFileNames())
 	run.send(Hello())
 
 	slots := make(chan struct{}, run.concurrency())
