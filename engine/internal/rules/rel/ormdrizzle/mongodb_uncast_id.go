@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -211,7 +212,7 @@ func filtersOf(call *ast.Node, method string, context *rule.Context) []*ast.Node
 		filterIndex = 1
 	}
 	var first *ast.Node
-	if filter := argumentAt(call, filterIndex); filter != nil {
+	if filter := astkit.RawArgument(call, filterIndex); filter != nil {
 		first = filterLiteral(filter, context)
 	}
 	if first == nil {
@@ -392,7 +393,7 @@ func collectionKey(receiver *ast.Node, context *rule.Context) string {
 		callee := tsx.Unreparse(value.Expression())
 		name, hasName := "", false
 		if callee.Name().Text() == "collection" {
-			name, hasName = perfanalysis.StringValue(argumentAt(value, 0))
+			name, hasName = perfanalysis.StringValue(astkit.RawArgument(value, 0))
 		}
 		if hasName {
 			database := constOrigin(callee.Expression(), context)

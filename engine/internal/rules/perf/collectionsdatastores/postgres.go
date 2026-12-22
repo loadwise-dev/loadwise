@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
@@ -115,7 +116,7 @@ func runsNonBatchableCommand(argument *ast.Node) bool {
 // `for (const statement of statements) client.query(statement)`: the SQL text is the item itself,
 // so there is no per-item value to fold into a parameter array.
 func runsLoopItemAsSql(call *ast.Node, typeChecker *checker.Checker) bool {
-	argument := skipOuterExpressions(argumentAt(call, 0))
+	argument := skipOuterExpressions(astkit.Argument(call, 0))
 	if !ast.IsIdentifier(argument) {
 		return false
 	}
@@ -164,7 +165,7 @@ func scansOrderedStatements(owner model.RepeatOwner, context *rule.Context) bool
 		if ast.IsFunctionLike(node) {
 			return false
 		}
-		if ast.IsCallExpression(node) && len(arguments(node)) != 0 {
+		if ast.IsCallExpression(node) && len(astkit.Arguments(node)) != 0 {
 			method := queryMember(node)
 			// Preserve the existing dot-call heuristic and require pg type evidence for new call shapes.
 			if method != nil &&
@@ -207,7 +208,7 @@ func DirectRowCount(rows *ast.Node) *ast.Node {
 		return length
 	}
 	if ast.IsCallExpression(parent) {
-		for _, argument := range arguments(parent) {
+		for _, argument := range astkit.Arguments(parent) {
 			if argument == countUsage {
 				return length
 			}
@@ -253,7 +254,7 @@ type RowReads struct {
 func CheckPostgresCall(call *ast.Node, context *rule.Context) {
 	typeChecker := context.Checker
 	method := queryMember(call)
-	if method == nil || len(arguments(call)) == 0 {
+	if method == nil || len(astkit.Arguments(call)) == 0 {
 		return
 	}
 
@@ -314,8 +315,8 @@ func CheckPostgresCall(call *ast.Node, context *rule.Context) {
 }
 
 func reportsLoopQuery(call *ast.Node, owner model.RepeatOwner, context *rule.Context) bool {
-	parameters := skipOuterExpressions(argumentAt(call, 1))
-	queryText, _ := literalQueryText(argumentAt(call, 0))
+	parameters := skipOuterExpressions(astkit.Argument(call, 1))
+	queryText, _ := literalQueryText(astkit.Argument(call, 0))
 	if parameters != nil &&
 		ast.IsArrayLiteralExpression(parameters) &&
 		len(parameters.Elements()) == 1 &&
@@ -323,7 +324,7 @@ func reportsLoopQuery(call *ast.Node, owner model.RepeatOwner, context *rule.Con
 		queryloopsquery.IsBatchCollection(parameters.Elements()[0], owner, context.Checker, 0) {
 		return false
 	}
-	return !runsNonBatchableCommand(argumentAt(call, 0)) &&
+	return !runsNonBatchableCommand(astkit.Argument(call, 0)) &&
 		!runsLoopItemAsSql(call, context.Checker) &&
 		!appliesOrderedStatements(owner, context) &&
 		!ormorm.IsSequentialByDesign(call, owner) &&
@@ -331,9 +332,9 @@ func reportsLoopQuery(call *ast.Node, owner model.RepeatOwner, context *rule.Con
 }
 
 func reportRowMaterialization(call *ast.Node, reads RowReads, context *rule.Context) {
-	queryText, _ := literalQueryText(argumentAt(call, 0))
+	queryText, _ := literalQueryText(astkit.Argument(call, 0))
 	if queryText != "" {
-		ReportRowReads(queryText, argumentAt(call, 0), reads, context)
+		ReportRowReads(queryText, astkit.Argument(call, 0), reads, context)
 	}
 }
 

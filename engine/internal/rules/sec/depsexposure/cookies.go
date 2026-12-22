@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -65,23 +66,6 @@ type cookieAssessment struct {
 	definite bool
 }
 
-func nameOf(expression *ast.Node) string {
-	node := sharedmisc.UnwrapExpression(expression)
-	if node == nil {
-		return ""
-	}
-	if ast.IsStringLiteralLike(node) || ast.IsIdentifier(node) {
-		return node.Text()
-	}
-	if ast.IsTemplateExpression(node) {
-		return node.AsTemplateExpression().Head.Text()
-	}
-	if ast.IsPropertyAccessExpression(node) {
-		return node.Name().Text()
-	}
-	return ""
-}
-
 func isSensitiveName(name string) bool {
 	spaced := cookiesAcronymBoundary.Replace(name, func(match *jsre.Match) string {
 		first, _ := match.Group(1)
@@ -98,7 +82,7 @@ func isSensitiveName(name string) bool {
 
 // isSensitiveCookie: valueArgument is nil where the TS has undefined.
 func isSensitiveCookie(nameArgument *ast.Node, valueArgument *ast.Node) bool {
-	return isSensitiveName(nameOf(nameArgument)) || (valueArgument != nil && isSensitiveName(nameOf(valueArgument)))
+	return isSensitiveName(astkit.StaticName(nameArgument)) || (valueArgument != nil && isSensitiveName(astkit.StaticName(valueArgument)))
 }
 
 // numberOfLiteral is Number(text) of a numeric literal; NaN is reported as ok false.
@@ -235,7 +219,7 @@ func joinList(items []string) string {
 
 // IsScriptReadableCookieName is isScriptReadableCookieName of cookies.ts.
 func IsScriptReadableCookieName(expression *ast.Node) bool {
-	return scriptReadableNamePattern.Test(nameOf(expression))
+	return scriptReadableNamePattern.Test(astkit.StaticName(expression))
 }
 
 func isNullishLiteral(expression *ast.Node) bool {
@@ -248,14 +232,14 @@ func propertyNameOf(name *ast.Node) string {
 		return name.Text()
 	}
 	if ast.IsComputedPropertyName(name) {
-		return nameOf(name.Expression())
+		return astkit.StaticName(name.Expression())
 	}
 	return ""
 }
 
 func isNonCredentialMetadataValue(expression *ast.Node) bool {
 	node := sharedmisc.UnwrapExpression(expression)
-	if credentialValuePattern.Test(nameOf(node)) {
+	if credentialValuePattern.Test(astkit.StaticName(node)) {
 		return false
 	}
 	if !ast.IsObjectLiteralExpression(node) {
@@ -324,7 +308,7 @@ func isScriptReadableMetadataCookie(nameArgument *ast.Node, valueArgument *ast.N
 	if options == nil || !secexposure.IsFalse(valueOf(secexposure.LiteralsFindProperty(options, "httpOnly"))) {
 		return false
 	}
-	if credentialNamePattern.Test(nameOf(nameArgument)) {
+	if credentialNamePattern.Test(astkit.StaticName(nameArgument)) {
 		return false
 	}
 	return isSerializedMetadata(valueArgument, typeChecker, 0)
@@ -404,7 +388,7 @@ func checkCookieWrite(write *CookieWrite, context *rule.Context) {
 		return
 	}
 	scriptReadable := nameArgument != nil &&
-		(scriptReadableNamePattern.Test(nameOf(nameArgument)) ||
+		(scriptReadableNamePattern.Test(astkit.StaticName(nameArgument)) ||
 			(valueArgument != nil && isScriptReadableMetadataCookie(nameArgument, valueArgument, options, context.Checker)))
 	cookiesReport(write.Node, context, assess(options, cookieFlagContext{CookieDefaults: write.Defaults, scriptReadable: scriptReadable}))
 }
@@ -534,7 +518,7 @@ func checkStringifySetCookie(call *ast.Node, context *rule.Context) {
 	if name == nil || value == nil || !isSensitiveCookie(name, value) || isClearingCookie(value, options) {
 		return
 	}
-	scriptReadable := scriptReadableNamePattern.Test(nameOf(name)) ||
+	scriptReadable := scriptReadableNamePattern.Test(astkit.StaticName(name)) ||
 		isScriptReadableMetadataCookie(name, value, options, context.Checker)
 	cookiesReport(callee, context, assess(options, cookieFlagContext{
 		CookieDefaults: CookieDefaults{HttpOnlyDefault: false},

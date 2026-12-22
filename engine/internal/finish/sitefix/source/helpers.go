@@ -6,22 +6,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // finished is a builder result that waits for review.
 func finished(edits []sitefix.Edit, note string) *sitefix.Result {
 	return &sitefix.Result{Edits: edits, Note: note, RequiresReview: true}
-}
-
-// ancestor is ast-helpers ancestor: the node itself or the nearest ancestor that matches.
-func ancestor(node *ast.Node, predicate func(*ast.Node) bool) *ast.Node {
-	for current := node; current != nil; current = tsx.Parent(current) {
-		if predicate(current) {
-			return current
-		}
-	}
-	return nil
 }
 
 // start is node.getStart().

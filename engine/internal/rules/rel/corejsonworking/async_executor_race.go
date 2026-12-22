@@ -3,6 +3,7 @@
 package corejsonworking
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -73,7 +74,7 @@ func raceTimeoutExecutor(promise *ast.Node, typeChecker *checker.Checker) *ast.N
 	if peer == nil || !ast.IsNewExpression(peer) || !coresyntaxast.IsUnshadowedGlobal(expressionOf(peer), "Promise", typeChecker) {
 		return nil
 	}
-	executor := unwrapped(tsx.Unreparse(firstArgument(peer)))
+	executor := unwrapped(tsx.Unreparse(astkit.RawArgument(peer, 0)))
 	if executor == nil || !(ast.IsArrowFunction(executor) || ast.IsFunctionExpression(executor)) ||
 		hasModifiers(executor) ||
 		(ast.IsFunctionExpression(executor) && executor.AsFunctionExpression().AsteriskToken != nil) {

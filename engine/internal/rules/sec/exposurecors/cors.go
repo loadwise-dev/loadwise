@@ -3,6 +3,7 @@ package exposurecors
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -63,7 +64,7 @@ func isAlwaysAllowCallback(origin *ast.Node) bool {
 	if !ast.IsIdentifier(callback) || !ast.IsCallExpression(statement) {
 		return false
 	}
-	errorArgument, allowed := argument(statement, 0), argument(statement, 1)
+	errorArgument, allowed := astkit.Argument(statement, 0), astkit.Argument(statement, 1)
 	callee := tsx.Unreparse(statement.Expression())
 	answersCallback := ast.IsIdentifier(callee) && callee.Text() == callback.Text()
 	if !answersCallback || errorArgument == nil || errorArgument.Kind != ast.KindNullKeyword || allowed == nil {
@@ -193,7 +194,7 @@ func isCorsMiddleware(call *ast.Node, context *model.SecurityRuleContext) bool {
 }
 
 func isFastifyCorsRegistration(call *ast.Node, context *model.SecurityRuleContext) bool {
-	plugin := unwrap(argument(call, 0))
+	plugin := unwrap(astkit.Argument(call, 0))
 	method, _ := secexposure.MethodName(call)
 	if method != "register" || plugin == nil || !ast.IsIdentifier(plugin) {
 		return false
@@ -208,7 +209,7 @@ func checkManualHeaders(call *ast.Node, context *model.SecurityRuleContext) {
 	if !headerSetters(setter) || len(tsx.Arguments(call)) < 2 {
 		return
 	}
-	name, value := argument(call, 0), argument(call, 1)
+	name, value := astkit.Argument(call, 0), astkit.Argument(call, 1)
 	if !ast.IsStringLiteralLike(name) || jskit.ToLowerCase(name.Text()) != "access-control-allow-origin" {
 		return
 	}
@@ -297,7 +298,7 @@ func testsMembership(condition *ast.Node, origin originCheck) bool {
 }
 
 func passesOrigin(call *ast.Node, origin originCheck) bool {
-	first := argument(call, 0)
+	first := astkit.Argument(call, 0)
 	if first == nil {
 		return false
 	}
@@ -360,7 +361,7 @@ func passesOrigin(call *ast.Node, origin originCheck) bool {
 		return false
 	}
 	predicateCallee := unwrap(predicate.Expression())
-	tested := unwrap(argument(predicate, 0))
+	tested := unwrap(astkit.Argument(predicate, 0))
 	return ast.IsPropertyAccessExpression(predicateCallee) && nodeText(unwrap(predicateCallee.Expression())) == entry.Text() && tested != nil && nodeText(tested) == origin.text
 }
 
@@ -401,7 +402,7 @@ func allowsCredentials(scope *ast.Node) bool {
 		}
 		if ast.IsCallExpression(node) {
 			if setter, _ := secexposure.MethodName(node); headerSetters(setter) {
-				name, value := argument(node, 0), argument(node, 1)
+				name, value := astkit.Argument(node, 0), astkit.Argument(node, 1)
 				found = name != nil && ast.IsStringLiteralLike(name) && jskit.ToLowerCase(name.Text()) == "access-control-allow-credentials" &&
 					value != nil && (secexposure.IsTrue(unwrap(value)) || ast.IsStringLiteralLike(value) && value.Text() == "true")
 			}
@@ -414,9 +415,9 @@ func allowsCredentials(scope *ast.Node) bool {
 
 func checkCall(call *ast.Node, context *model.SecurityRuleContext) {
 	if isCorsMiddleware(call, context) || isEnableCorsCall(call) {
-		checkOptions(argument(call, 0), context)
+		checkOptions(astkit.Argument(call, 0), context)
 	} else if isFastifyCorsRegistration(call, context) {
-		checkOptions(argument(call, 1), context)
+		checkOptions(astkit.Argument(call, 1), context)
 	}
 	checkManualHeaders(call, context)
 	checkTestCall(call, context)

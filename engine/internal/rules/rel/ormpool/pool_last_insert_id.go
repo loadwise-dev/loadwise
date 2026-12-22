@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -428,7 +429,7 @@ func mysql2Insert(expression *ast.Node, receiverText string, typeChecker *checke
 	if !mysql2Queries[name.Text()] || nodeText(receiver) != receiverText {
 		return false
 	}
-	text, _ := mysql2InsertText(argumentAt(call, 0), typeChecker)
+	text, _ := mysql2InsertText(astkit.Argument(call, 0), typeChecker)
 	return insertText.Test(text)
 }
 
@@ -460,7 +461,7 @@ var libraries = poolLibraries{
 			return len(methods) == 1 &&
 				methods[0] == "raw" &&
 				ast.IsCallExpression(call) &&
-				insertText.Test(queryTextOrEmpty(argumentAt(call, 0)))
+				insertText.Test(queryTextOrEmpty(astkit.Argument(call, 0)))
 		},
 		hint: "on MySQL, Knex `insert()` already resolves to the new ID (`const [id] = await knex(table).insert(row)`)",
 	},
@@ -492,11 +493,11 @@ func idLookup(call *ast.Node, context *rule.Context) (receiver *ast.Node, librar
 		symbol := perfanalysis.ResolvedSymbol(tag, context.Checker)
 		fromKysely := symbol != nil && symbol.Name == "sql" && perfanalysis.DeclaredInPackage(context.FS(), tag, context.Checker, []string{"kysely"})
 		if fromKysely {
-			return argumentAt(call, 0), libraries.kysely
+			return astkit.Argument(call, 0), libraries.kysely
 		}
 		return nil, nil
 	}
-	if !idQuery.Test(queryTextOrEmpty(argumentAt(call, 0))) {
+	if !idQuery.Test(queryTextOrEmpty(astkit.Argument(call, 0))) {
 		return nil, nil
 	}
 	if callee.Name().Text() == "raw" {

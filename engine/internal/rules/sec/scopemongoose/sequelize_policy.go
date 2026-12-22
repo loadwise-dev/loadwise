@@ -23,11 +23,11 @@ var sequelizePackages = []string{"sequelize", "@sequelize/core", "sequelize-type
 
 var sequelizeScopes = rule.NewKey[scopeTable]("scopemongoose.sequelize-scopes")
 
-var optionCalls = setOf("findAll", "findOne", "findAndCountAll", "count", "destroy", "restore", "findOrCreate")
+var optionCalls = jskit.SetOf("findAll", "findOne", "findAndCountAll", "count", "destroy", "restore", "findOrCreate")
 
 // `Model.max('total', { where })`: the options follow the attribute or values.
-var secondOptionCalls = setOf("max", "min", "sum", "increment", "decrement", "update")
-var sequelizeCreates = setOf("create", "bulkCreate")
+var secondOptionCalls = jskit.SetOf("max", "min", "sum", "increment", "decrement", "update")
+var sequelizeCreates = jskit.SetOf("create", "bulkCreate")
 
 // sequelizeOperator is `[Op.and]` with `Op` imported from Sequelize.
 func sequelizeOperator(name *ast.Node, typeChecker *checker.Checker) (string, bool) {

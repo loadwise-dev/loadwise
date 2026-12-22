@@ -3,6 +3,7 @@
 package exposureprototype
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposuremass"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -57,7 +58,7 @@ func libraryDataMethod(method string) bool {
 }
 
 func dataAt(call *ast.Node, index int) []*ast.Node {
-	argument := argumentAt(call, index)
+	argument := astkit.Argument(call, index)
 	if argument == nil {
 		return []*ast.Node{}
 	}
@@ -78,7 +79,7 @@ func prismaData(call *ast.Node, context *model.SecurityRuleContext) []*ast.Node 
 	if !ast.IsPropertyAccessExpression(receiver) {
 		return []*ast.Node{}
 	}
-	options := secexposure.ObjectLiteralOf(argumentAt(call, 0), context.Checker)
+	options := secexposure.ObjectLiteralOf(astkit.Argument(call, 0), context.Checker)
 	if options == nil {
 		return []*ast.Node{}
 	}
@@ -96,7 +97,7 @@ func prismaData(call *ast.Node, context *model.SecurityRuleContext) []*ast.Node 
 }
 
 func sequelizeData(call *ast.Node, method string) []*ast.Node {
-	options := unwrap(argumentAt(call, sequelizeOptionsIndex[method]))
+	options := unwrap(astkit.Argument(call, sequelizeOptionsIndex[method]))
 	if options != nil && ast.IsObjectLiteralExpression(options) && secexposure.LiteralsFindProperty(options, "fields") != nil {
 		return []*ast.Node{}
 	}
@@ -109,7 +110,7 @@ func mongooseData(call *ast.Node, method string, context *model.SecurityRuleCont
 	data := dataAt(call, mongooseDataIndex[method])
 	var update *ast.Node
 	if mongooseUpdateMethods[method] {
-		update = secexposure.ObjectLiteralOf(argumentAt(call, 1), context.Checker)
+		update = secexposure.ObjectLiteralOf(astkit.Argument(call, 1), context.Checker)
 	}
 	if update == nil {
 		return data
@@ -230,7 +231,7 @@ func classOf(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
 func baseClassExpression(heritageExpression *ast.Node) *ast.Node {
 	expression := unwrap(heritageExpression)
 	if ast.IsCallExpression(expression) {
-		return argumentAt(expression, 0)
+		return astkit.Argument(expression, 0)
 	}
 	return expression
 }
@@ -313,7 +314,7 @@ func massAssignmentCheckCall(call *ast.Node, context *model.SecurityRuleContext)
 
 // `new User(request.body)` on a Mongoose model.
 func massAssignmentCheckNew(node *ast.Node, context *model.SecurityRuleContext) {
-	argument := argumentAt(node, 0)
+	argument := astkit.Argument(node, 0)
 	if argument != nil && isPackageType(context, tsx.Unreparse(node.Expression()), []string{"mongoose"}, []string{"Model"}) {
 		massAssignmentCheckData(argument, context)
 	}

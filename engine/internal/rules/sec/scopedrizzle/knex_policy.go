@@ -22,7 +22,7 @@ const knexPolicyRuleId = "knex-scope-unverified"
 
 var knexScopes = rule.NewKey[*scopeTable]("scopedrizzle.knex-scopes")
 
-var scopingSteps = setOf("where", "andWhere")
+var scopingSteps = jskit.SetOf("where", "andWhere")
 
 const storedReason = "Builder stored before execution; verify its scope."
 

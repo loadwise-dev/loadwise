@@ -250,15 +250,6 @@ func everyOf[Item any](items []Item, test func(item Item) bool) bool {
 	return true
 }
 
-// setOf builds a `new Set([...])` that is only tested for membership.
-func setOf(names ...string) map[string]bool {
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
-}
-
 // callExpressionChecks is `{ CallExpression: [check] }`.
 func callExpressionChecks(check model.SecurityCheck) *jskit.Map[string, []model.SecurityCheck] {
 	checks := jskit.NewMap[string, []model.SecurityCheck]()

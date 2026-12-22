@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -267,7 +268,7 @@ func statementPlacement(source *ast.SourceFile, statement *ast.Node, name string
 }
 
 func enclosingStatement(node *ast.Node) *ast.Node {
-	return ancestor(node, func(current *ast.Node) bool {
+	return fixkit.Ancestor(node, func(current *ast.Node) bool {
 		parent := tsx.Parent(current)
 		return ast.IsStatement(current) && parent != nil && (ast.IsBlock(parent) || parent.Kind == ast.KindSourceFile)
 	})
@@ -336,7 +337,7 @@ func hoistPlacement(source *ast.SourceFile, node *ast.Node, name string) *placem
 	iterationNode := found.node
 	if iterationNode.Kind == ast.KindForOfStatement || iterationNode.Kind == ast.KindForInStatement {
 		statement := iterationNode.AsForInOrOfStatement().Statement
-		if ancestor(node, func(current *ast.Node) bool { return current == statement }) == nil {
+		if fixkit.Ancestor(node, func(current *ast.Node) bool { return current == statement }) == nil {
 			return nil
 		}
 	}

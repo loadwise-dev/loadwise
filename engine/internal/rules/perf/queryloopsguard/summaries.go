@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -83,7 +85,7 @@ func IsProjectSource(sourceFile *ast.SourceFile) bool {
 
 // The project-local function a call resolves to, or nil (external, unresolved, or an overload set).
 func localCallee(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	declaration := resolvedDeclaration(call, typeChecker)
+	declaration := queryloopstransaction.DeclarationOf(call, typeChecker)
 	if declaration == nil {
 		declaration = constructorMethod(call, typeChecker)
 	}
@@ -94,15 +96,6 @@ func localCallee(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 		return declaration
 	}
 	return nil
-}
-
-// checker.getResolvedSignature(call)?.declaration.
-func resolvedDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	signature := typeChecker.GetResolvedSignature(call)
-	if signature == nil {
-		return nil
-	}
-	return signature.Declaration()
 }
 
 // TypeScript 7 no longer types JavaScript constructor functions, so `dao.find(id)` after `const dao = new Dao(db)`
@@ -559,7 +552,7 @@ func (engine *taintSummaryEngine) CallSites(fn *ast.Node) []*ast.Node {
 			engine.cappedNames[name] = true
 		}
 		for _, call := range candidates[:min(len(candidates), maxCallSiteCandidates)] {
-			target := resolvedDeclaration(call, engine.checker)
+			target := queryloopstransaction.DeclarationOf(call, engine.checker)
 			if target == nil {
 				target = constructorMethod(call, engine.checker)
 			}
@@ -597,7 +590,7 @@ func ArgumentValidations(call *ast.Node, program *compiler.Program) []ValidatedA
 	validates := functionSummariesOf(program).validatesOfCall(call)
 	validated := []ValidatedArgument{}
 	for _, validation := range validates {
-		argument := argumentAt(call, validation.ParameterIndex)
+		argument := astkit.Argument(call, validation.ParameterIndex)
 		if argument != nil {
 			validated = append(validated, ValidatedArgument{
 				ArgumentValidation: model.ArgumentValidation{

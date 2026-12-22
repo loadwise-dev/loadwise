@@ -23,11 +23,11 @@ const mikroOrmPolicyRuleId = "mikro-orm-scope-unverified"
 
 var mikroOrmScopes = rule.NewKey[*scopeTable]("scopedrizzle.mikro-orm-scopes")
 
-var managers = setOf("EntityManager", "SqlEntityManager")
-var repositories = setOf("EntityRepository", "SqlEntityRepository")
+var managers = jskit.SetOf("EntityManager", "SqlEntityManager")
+var repositories = jskit.SetOf("EntityRepository", "SqlEntityRepository")
 
 // `em.find(Invoice, where, options)`; repositories drop the entity argument.
-var whereCalls = setOf(
+var whereCalls = jskit.SetOf(
 	"find",
 	"findOne",
 	"findOneOrFail",

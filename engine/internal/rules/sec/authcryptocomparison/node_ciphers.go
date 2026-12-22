@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -62,7 +63,7 @@ func isStaticInitializationVector(node *ast.Node, context *model.SecurityRuleCon
 		return true
 	}
 	if ast.IsNewExpression(value) && coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(value.Expression()), "Uint8Array", context.Checker) {
-		input := callArgument(value, 0)
+		input := astkit.Argument(value, 0)
 		return input != nil &&
 			(ast.IsNumericLiteral(input) ||
 				(ast.IsArrayLiteralExpression(input) && everyNumericLiteral(input.Elements())))
@@ -122,10 +123,10 @@ func isRfc3394DefaultIv(node *ast.Node, context *model.SecurityRuleContext) bool
 		return false
 	}
 	var first, second *ast.Node
-	if argument := callArgument(value, 0); argument != nil {
+	if argument := astkit.Argument(value, 0); argument != nil {
 		first = ast.SkipOuterExpressions(argument, ast.OEKAll)
 	}
-	if argument := callArgument(value, 1); argument != nil {
+	if argument := astkit.Argument(value, 1); argument != nil {
 		second = ast.SkipOuterExpressions(argument, ast.OEKAll)
 	}
 	if name == "alloc" {
@@ -158,7 +159,7 @@ func isReadOnlyIvUse(reference *ast.Node) bool {
 	if call != nil && ast.IsPropertyAccessExpression(call) && receiverOf(call) == use {
 		return call.Name().Text() == "length" || call.Name().Text() == "byteLength"
 	}
-	if call == nil || !ast.IsCallExpression(call) || callArgument(call, ivArgumentIndex) != use {
+	if call == nil || !ast.IsCallExpression(call) || astkit.Argument(call, ivArgumentIndex) != use {
 		return false
 	}
 	callee := ast.SkipOuterExpressions(calleeOf(call), ast.OEKAll)
@@ -187,7 +188,7 @@ func weaknessOf(name string, call *ast.Node, context *model.SecurityRuleContext)
 		return "the deprecated `" + name + "` derives its key without a salt and uses no IV", true
 	}
 	var algorithmNode *ast.Node
-	if first := callArgument(call, 0); first != nil {
+	if first := astkit.Argument(call, 0); first != nil {
 		algorithmNode = secexposure.ResolveConstant(first, context.Checker, 0)
 	}
 	algorithm := ""
@@ -201,7 +202,7 @@ func weaknessOf(name string, call *ast.Node, context *model.SecurityRuleContext)
 		return algorithm + " is a broken or outdated cipher", true
 	}
 	// Decryption must use the IV stored with the ciphertext, whatever it is.
-	if iv := callArgument(call, 2); name == "createCipheriv" && iv != nil && isFixedNodeIv(iv, call, context) {
+	if iv := astkit.Argument(call, 2); name == "createCipheriv" && iv != nil && isFixedNodeIv(iv, call, context) {
 		if algorithm != "" && aesKeyWrapAlgorithm.Test(algorithm) && isRfc3394DefaultIv(iv, context) {
 			return "", false
 		}
@@ -214,13 +215,13 @@ func weaknessOf(name string, call *ast.Node, context *model.SecurityRuleContext)
 // by name: a decipher must keep reading existing data and a fixed IV would become a reused nonce.
 func upgradesToGcm(name string, call *ast.Node, context *model.SecurityRuleContext) bool {
 	var algorithm, iv *ast.Node
-	if first := callArgument(call, 0); first != nil {
+	if first := astkit.Argument(call, 0); first != nil {
 		algorithm = ast.SkipOuterExpressions(first, ast.OEKAll)
 	}
 	if name != "createCipheriv" || algorithm == nil || !ast.IsStringLiteralLike(algorithm) {
 		return false
 	}
-	if argument := callArgument(call, ivArgumentIndex); argument != nil {
+	if argument := astkit.Argument(call, ivArgumentIndex); argument != nil {
 		iv = ast.SkipOuterExpressions(argument, ast.OEKAll)
 	}
 	if iv == nil || !ast.IsCallExpression(iv) || !brokenCipher.Test(algorithm.Text()) {
@@ -276,7 +277,7 @@ func vectorMessage(cipher *ast.Node, context *model.SecurityRuleContext) *ast.No
 		if access.Name().Text() == "final" || access.Name().Text() == "getAuthTag" {
 			continue
 		}
-		input := callArgument(use, 0)
+		input := astkit.Argument(use, 0)
 		if message != nil || access.Name().Text() != "update" || !literalBuffer(input, "from", context.Checker) {
 			return nil
 		}
@@ -300,7 +301,7 @@ func testVectorReason(call *ast.Node, context *model.SecurityRuleContext) (strin
 		return "", false
 	}
 	typeChecker := context.Checker
-	algorithm, key, iv := callArgument(call, 0), callArgument(call, 1), callArgument(call, 2)
+	algorithm, key, iv := astkit.Argument(call, 0), astkit.Argument(call, 1), astkit.Argument(call, 2)
 	if algorithm == nil || !ast.IsStringLiteralLike(algorithm) || !aesGcmAlgorithm.Test(algorithm.Text()) {
 		return "", false
 	}
@@ -322,7 +323,7 @@ func testVectorReason(call *ast.Node, context *model.SecurityRuleContext) (strin
 		if !ast.IsCallExpression(assertion) || len(callArguments(assertion)) < 2 {
 			continue
 		}
-		if secexposure.ResolveConstant(callArgument(assertion, 1), typeChecker, 0) != message {
+		if secexposure.ResolveConstant(astkit.Argument(assertion, 1), typeChecker, 0) != message {
 			continue
 		}
 		method, _ := secexposure.LibraryFunction(assertion, context, []string{"assert", "assert/strict"})

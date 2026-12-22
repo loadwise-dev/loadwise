@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sort"
-	"strings"
 	"sync"
 	"testing"
 
@@ -15,42 +14,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
-
-// diskLoader is the JavaScript createFileCache: files read from disk relative to the recorded working directory, one
-// *File per absolute path. Like readFileSync it keeps a byte order mark.
-type diskLoader struct {
-	cwd   string
-	mutex sync.Mutex
-	files map[string]*sitefix.File
-}
-
-func newDiskLoader(cwd string) *diskLoader {
-	return &diskLoader{cwd: cwd, files: map[string]*sitefix.File{}}
-}
-
-func (l *diskLoader) Load(name string) *sitefix.File {
-	absolute := name
-	if !filepath.IsAbs(absolute) {
-		absolute = filepath.Join(l.cwd, name)
-	}
-	absolute = filepath.Clean(absolute)
-	key := strings.ToLower(absolute)
-	l.mutex.Lock()
-	defer l.mutex.Unlock()
-	if file, ok := l.files[key]; ok {
-		return file
-	}
-	var file *sitefix.File
-	if info, err := os.Stat(absolute); err == nil && info.Mode().IsRegular() {
-		if bytes, err := os.ReadFile(absolute); err == nil {
-			file = sitefix.NewFile(name, absolute, strings.ToValidUTF8(string(bytes), "\uFFFD"), nil)
-		}
-	}
-	l.files[key] = file
-	return file
-}
 
 // diskOptions are the builder options of a JavaScript run in cwd on this machine.
 func diskOptions(cwd string) Options {
@@ -114,7 +80,7 @@ func TestRecordedSourceFixes(t *testing.T) {
 				originals[index] = stringify(finding)
 			}
 			registry := BuildersWith(diskOptions(call.Cwd))
-			stderr := sitefix.AttachSource(findings, newDiskLoader(call.Cwd), registry, sitefix.Options{})
+			stderr := sitefix.AttachSource(findings, sourcetest.NewDiskLoader(call.Cwd), registry, sitefix.Options{})
 			if stderr != "" && stderr != call.Stderr {
 				t.Errorf("%s: stderr %q, recorded %q", name, stderr, call.Stderr)
 			}

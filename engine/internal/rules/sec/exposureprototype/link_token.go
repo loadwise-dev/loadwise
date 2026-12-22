@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -52,7 +53,7 @@ func forwardedUse(use *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if !ast.IsCallExpression(call) {
 		return nil
 	}
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	argumentIndex := -1
 	for index, candidate := range arguments {
 		if ast.IsSpreadElement(candidate) {
@@ -183,12 +184,12 @@ func expiringLookup(call *ast.Node, typeChecker *checker.Checker) bool {
 	if name, ok := secexposure.MethodName(get); !ok || name != "get" {
 		return false
 	}
-	key := argumentAt(get, 0)
+	key := astkit.Argument(get, 0)
 	readerParameters := tsx.Parameters(reader)
-	if key == nil || !ast.IsCallExpression(key) || argumentAt(key, 0) == nil || len(readerParameters) == 0 {
+	if key == nil || !ast.IsCallExpression(key) || astkit.Argument(key, 0) == nil || len(readerParameters) == 0 {
 		return false
 	}
-	keyed := typeChecker.GetSymbolAtLocation(argumentAt(key, 0))
+	keyed := typeChecker.GetSymbolAtLocation(astkit.Argument(key, 0))
 	if keyed == nil || keyed.ValueDeclaration != readerParameters[0] {
 		return false
 	}
@@ -206,7 +207,7 @@ func expiringLookup(call *ast.Node, typeChecker *checker.Checker) bool {
 		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
 			if name, ok := secexposure.MethodName(node); ok && name == "set" &&
 				typeChecker.GetSymbolAtLocation(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression())) == cache {
-				arguments := unreparsedArguments(node)
+				arguments := astkit.Arguments(node)
 				var written, ttl *ast.Node
 				if len(arguments) > 0 {
 					written = arguments[0]
@@ -292,7 +293,7 @@ func scopedRedirect(use *ast.Node, request *ast.Node, typeChecker *checker.Check
 	if !ast.IsCallExpression(call) {
 		return false
 	}
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 || arguments[0] != use || len(arguments) != 1 {
 		return false
 	}
@@ -310,7 +311,7 @@ func scopedRedirect(use *ast.Node, request *ast.Node, typeChecker *checker.Check
 }
 
 func jwtVerification(call *ast.Node, typeChecker *checker.Checker) bool {
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) < 2 {
 		return false
 	}
@@ -380,7 +381,7 @@ func returnsVerifiedClaims(call *ast.Node, typeChecker *checker.Checker) bool {
 		if verification == nil || !ast.IsCallExpression(verification) || !jwtVerification(verification, typeChecker) {
 			return false
 		}
-		verified := typeChecker.GetSymbolAtLocation(argumentAt(verification, 0))
+		verified := typeChecker.GetSymbolAtLocation(astkit.Argument(verification, 0))
 		if verified == nil || verified.ValueDeclaration != token {
 			return false
 		}
@@ -398,7 +399,7 @@ func scopedDownload(use *ast.Node, typeChecker *checker.Checker) bool {
 	if verifier != nil {
 		call = tsx.Parent(verifier)
 	}
-	if call == nil || !ast.IsCallExpression(call) || argumentAt(call, 0) != verifier || !returnsVerifiedClaims(call, typeChecker) {
+	if call == nil || !ast.IsCallExpression(call) || astkit.Argument(call, 0) != verifier || !returnsVerifiedClaims(call, typeChecker) {
 		return false
 	}
 	result := resultOf(call, "verifier")

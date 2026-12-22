@@ -2,6 +2,8 @@
 package asyncasync
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
@@ -13,7 +15,7 @@ import (
 
 const promiseReturnRuleID = "promise-return-escapes-catch"
 
-var standardPromiseInterfaces = stringSet("Promise", "PromiseLike")
+var standardPromiseInterfaces = jskit.SetOf("Promise", "PromiseLike")
 
 // hasAsteriskToken is `'asteriskToken' in node && node.asteriskToken`.
 func hasAsteriskToken(function *ast.Node) bool {
@@ -76,7 +78,7 @@ func CatchRepeatsEscapedCall(statement *ast.Node) bool {
 	}
 	sourceFile := ast.GetSourceFileOfNode(statement)
 	repeatedCallees := map[string]bool{tsx.Text(sourceFile, expressionOf(value)): true}
-	for _, argument := range argumentsOf(value) {
+	for _, argument := range astkit.Arguments(value) {
 		if argument.Kind == ast.KindIdentifier {
 			repeatedCallees[argument.Text()] = true
 		}

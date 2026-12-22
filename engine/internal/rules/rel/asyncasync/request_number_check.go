@@ -3,6 +3,8 @@
 package asyncasync
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -18,8 +20,8 @@ const numberRule = "request-number-unvalidated"
 
 const numberMessage = "This number is parsed from request input and used without a check, so `abc` becomes `NaN` and a huge or negative value passes straight through to the query or calculation. Check `Number.isFinite` (or `Number.isInteger`) and the allowed range before using it, or validate the input with a schema."
 
-var numberParsers = stringSet("Number", "parseInt", "parseFloat", "Number.parseInt", "Number.parseFloat")
-var numberChecks = stringSet(
+var numberParsers = jskit.SetOf("Number", "parseInt", "parseFloat", "Number.parseInt", "Number.parseFloat")
+var numberChecks = jskit.SetOf(
 	"isNaN",
 	"isFinite",
 	"Number.isNaN",
@@ -30,8 +32,8 @@ var numberChecks = stringSet(
 	"Math.max",
 )
 var clampCall = jsre.MustCompile(`clamp`, "i")
-var sinkMethods = stringSet("slice", "splice", "limit", "skip", "take", "offset", "at", "repeat", "fill")
-var sinkProperties = stringSet("limit", "skip", "take", "offset", "first", "last", "top", "perPage", "pageSize")
+var sinkMethods = jskit.SetOf("slice", "splice", "limit", "skip", "take", "offset", "at", "repeat", "fill")
+var sinkProperties = jskit.SetOf("limit", "skip", "take", "offset", "first", "last", "top", "perPage", "pageSize")
 var queryMethods = jsre.MustCompile(`^(?:find\w*|query|execute|raw|where\w*|update\w*|delete\w*|destroy|count|aggregate|paginate|get(?:By\w*)?|select\w*|insert\w*|upsert|create\w*)$`, "")
 
 func isComparisonOperator(kind ast.Kind) bool {
@@ -72,7 +74,7 @@ func parsedInput(node *ast.Node) *ast.Node {
 func isValidatedParameter(parameter *ast.Node) bool {
 	for _, modifier := range parameter.ModifierNodes() {
 		if modifier.Kind == ast.KindDecorator && expressionOf(modifier).Kind == ast.KindCallExpression &&
-			len(argumentsOf(expressionOf(modifier))) > 1 {
+			len(astkit.Arguments(expressionOf(modifier))) > 1 {
 			return true
 		}
 	}
@@ -130,7 +132,7 @@ func reachesSink(use *ast.Node) bool {
 			continue
 		case ast.KindCallExpression:
 			isArgument := false
-			for _, argument := range argumentsOf(parent) {
+			for _, argument := range astkit.Arguments(parent) {
 				if argument == child {
 					isArgument = true
 					break
@@ -164,7 +166,7 @@ func isGuardOf(node *ast.Node, name string) bool {
 		if !(numberChecks[text] || clampCall.Test(text)) {
 			return false
 		}
-		for _, argument := range argumentsOf(node) {
+		for _, argument := range astkit.Arguments(node) {
 			if mentions(argument) {
 				return true
 			}

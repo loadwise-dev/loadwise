@@ -2,6 +2,7 @@ package asyncasync
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -29,7 +30,7 @@ func isPackageType(context *rule.Context, node *ast.Node, packages []string, typ
 // fireAndForgetNames is context.fireAndForgetNames of the performance rule context.
 func fireAndForgetNames(context *rule.Context) map[string]bool {
 	return fireAndForgetNameSets.InScan(context.Scan, func() map[string]bool {
-		return stringSet(context.Scan.Policy.Strings("fireAndForget")...)
+		return jskit.SetOf(context.Scan.Policy.Strings("fireAndForget")...)
 	})
 }
 

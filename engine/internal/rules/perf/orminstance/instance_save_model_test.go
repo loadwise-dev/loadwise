@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -98,7 +99,7 @@ func TestModelAttributeKindsAndAliases(t *testing.T) {
 		}
 	}
 	for index, expected := range []string{"Types", "a1"} {
-		alias := instanceArgument(statements[3].Expression(), index)
+		alias := astkit.Argument(statements[3].Expression(), index)
 		if got := unwrapConstAlias(alias, typeChecker).Text(); got != expected {
 			t.Errorf("alias %s resolved as %s, want %s", alias.Text(), got, expected)
 		}
@@ -119,7 +120,7 @@ func TestModelValidationAndPrimaryKey(t *testing.T) {
 		{"{a:{required:false, required:true}}", false, false, true},
 		{"{...{a:{validate:{}}}}", false, true, true},
 	} {
-		object := instanceArgument(parseORMPattern("check(" + example.fields + ")").Statements.Nodes[0].Expression(), 0)
+		object := astkit.Argument(parseORMPattern("check(" + example.fields + ")").Statements.Nodes[0].Expression(), 0)
 		if hasSinglePrimaryKey(object, nil) != example.oneKey ||
 			hasOpaqueSequelizeValidation(object, nil, nil) != example.sequelizeValidation ||
 			hasDocumentValidation(object, nil) != example.documentValidation {

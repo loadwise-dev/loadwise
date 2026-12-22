@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -197,10 +198,10 @@ func checkCryptoJsCipher(call *ast.Node, context *model.SecurityRuleContext) {
 		reportWeakCipher(call, name+" is a broken or outdated cipher", remedy, context)
 		return
 	}
-	ecb := cryptoJsEcbMode(callArgument(call, 2), context)
+	ecb := cryptoJsEcbMode(astkit.Argument(call, 2), context)
 	// `options.mode = CryptoJS.mode.CTR` before the call replaces the literal's mode.
 	var options *ast.Node
-	if argument := callArgument(call, 2); argument != nil {
+	if argument := astkit.Argument(call, 2); argument != nil {
 		options = ast.SkipOuterExpressions(argument, ast.OEKAll)
 	}
 	if ecb != nil && options != nil && !requestforgeryupload.MayChangeBeforeUse(options, context, options, call, nil) {
@@ -227,7 +228,7 @@ func checkForgeCipher(call *ast.Node, context *model.SecurityRuleContext) {
 		member, _ := coresyntaxast.StaticMemberName(receiver)
 		viaCipherNamespace = member == "cipher"
 	}
-	argument := callArgument(call, 0)
+	argument := astkit.Argument(call, 0)
 	var algorithm *ast.Node
 	if argument != nil {
 		algorithm = secexposure.ResolveConstant(argument, context.Checker, 0)
@@ -292,7 +293,7 @@ func isFixedByteArray(value *ast.Node, typeChecker *checker.Checker) bool {
 		if !coresyntaxast.IsUnshadowedGlobal(constructor, "Uint8Array", typeChecker) || len(callArguments(value)) != 1 {
 			return false
 		}
-		source := secexposure.ResolveConstant(callArgument(value, 0), typeChecker, 0)
+		source := secexposure.ResolveConstant(astkit.Argument(value, 0), typeChecker, 0)
 		return ast.IsNumericLiteral(source) ||
 			(ast.IsArrayLiteralExpression(source) && everyNumericLiteral(source.Elements()))
 	}
@@ -302,7 +303,7 @@ func isFixedByteArray(value *ast.Node, typeChecker *checker.Checker) bool {
 	if calleeOf(value).Name().Text() != "encode" || len(callArguments(value)) != 1 {
 		return false
 	}
-	text := secexposure.ResolveConstant(callArgument(value, 0), typeChecker, 0)
+	text := secexposure.ResolveConstant(astkit.Argument(value, 0), typeChecker, 0)
 	encoder := secexposure.ResolveConstant(receiverOf(calleeOf(value)), typeChecker, 0)
 	return ast.IsStringLiteralLike(text) &&
 		ast.IsNewExpression(encoder) &&
@@ -340,7 +341,7 @@ func constantFillReceiver(value *ast.Node, typeChecker *checker.Checker) *ast.No
 	if calleeOf(value).Name().Text() != "fill" || len(callArguments(value)) != 1 {
 		return nil
 	}
-	fill := secexposure.ResolveConstant(callArgument(value, 0), typeChecker, 0)
+	fill := secexposure.ResolveConstant(astkit.Argument(value, 0), typeChecker, 0)
 	receiver := ast.SkipOuterExpressions(receiverOf(calleeOf(value)), ast.OEKAll)
 	if !ast.IsCallExpression(receiver) && !ast.IsNewExpression(receiver) {
 		return nil
@@ -356,13 +357,13 @@ func checkWebCryptoEncrypt(call *ast.Node, context *model.SecurityRuleContext) {
 	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
 		return
 	}
-	if member, _ := coresyntaxast.StaticMemberName(callee); member != "encrypt" || callArgument(call, 0) == nil {
+	if member, _ := coresyntaxast.StaticMemberName(callee); member != "encrypt" || astkit.Argument(call, 0) == nil {
 		return
 	}
 	if !secexposure.FileMentions(context.File, []string{"subtle"}) {
 		return
 	}
-	algorithm := secexposure.ResolveStable(callArgument(call, 0), context, 0)
+	algorithm := secexposure.ResolveStable(astkit.Argument(call, 0), context, 0)
 	if !ast.IsObjectLiteralExpression(algorithm) {
 		return
 	}
@@ -395,7 +396,7 @@ func checkWebCryptoEncrypt(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	// `algorithm.iv = randomIv` after the literal replaces the fixed value.
-	argument := ast.SkipOuterExpressions(callArgument(call, 0), ast.OEKAll)
+	argument := ast.SkipOuterExpressions(astkit.Argument(call, 0), ast.OEKAll)
 	if requestforgeryupload.MayChangeBeforeUse(argument, context, argument, call, nil) {
 		return
 	}

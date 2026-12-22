@@ -19,11 +19,11 @@ var kyselyScopes = rule.NewKey[*scopeTable]("scopedrizzle.kysely-scopes")
 
 var kyselyPackageNames = []string{"kysely"}
 var selectBuilderTypes = []string{"SelectQueryBuilder"}
-var executors = setOf("execute", "executeTakeFirst", "executeTakeFirstOrThrow")
+var executors = jskit.SetOf("execute", "executeTakeFirst", "executeTakeFirstOrThrow")
 
 // `'invoice'` or `'invoice as i'`: the table and its optional alias.
 var joinedTableName = jsre.MustCompile(`^([a-z_]\w*)(?:\s+as\s+([a-z_]\w*))?$`, "i")
-var joins = setOf(
+var joins = jskit.SetOf(
 	"crossJoin",
 	"crossJoinLateral",
 	"fullJoin",
@@ -33,7 +33,7 @@ var joins = setOf(
 	"leftJoinLateral",
 	"rightJoin",
 )
-var composedSources = setOf("$if", "except", "exceptAll", "intersect", "intersectAll", "union", "unionAll")
+var composedSources = jskit.SetOf("$if", "except", "exceptAll", "intersect", "intersectAll", "union", "unionAll")
 var projectedColumn = jsre.MustCompile(`^[\w]+(?:\.[\w]+)?$`, "")
 
 // possibleScopeSource is `(table: string | undefined) => boolean`; "" is undefined.

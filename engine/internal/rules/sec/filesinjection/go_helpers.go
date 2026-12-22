@@ -24,19 +24,6 @@ func unwrap(expression *ast.Node) *ast.Node {
 	return secexposure.UnwrapAwaited(tsx.Unreparse(expression))
 }
 
-// argumentsOf is `call.arguments` as TypeScript has it; nil where TypeScript has no list (`new X` without arguments).
-func argumentsOf(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	unwrapped := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		unwrapped[index] = tsx.Unreparse(argument)
-	}
-	return unwrapped
-}
-
 // elementsOf is `array.elements` as TypeScript has it.
 func elementsOf(array *ast.Node) []*ast.Node {
 	elements := array.Elements()

@@ -6,6 +6,7 @@ package ormprisma
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestsequelize"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
@@ -131,7 +132,7 @@ func effectiveLimit(options *ast.Node, names []string, typeChecker *checker.Chec
 // it on a builder that runs later (db.select().from(users).limit(5)), but never across a promise step.
 func chainLimit(call *ast.Node) *collectionanalysis.Traced {
 	stepLimit := func(step string, stepCall *ast.Node) *collectionanalysis.Traced {
-		size, ok := collectionanalysis.SmallLiteralValue(collectionArgument(stepCall, 0))
+		size, ok := collectionanalysis.SmallLiteralValue(astkit.Argument(stepCall, 0))
 		if !ok {
 			result := unknownTrace("." + step + "() page size")
 			return &result
@@ -182,7 +183,7 @@ func limitOf(call *ast.Node, list *ormListCallInfo, typeChecker *checker.Checker
 			}
 		}
 	} else if limitOptions := list.limitOptions; limitOptions != nil {
-		if options := collectionArgument(call, limitOptions.argument); options != nil {
+		if options := astkit.Argument(call, limitOptions.argument); options != nil {
 			if limit := effectiveLimit(options, limitOptions.names, typeChecker, 0); limit != nil {
 				return limit
 			}

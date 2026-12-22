@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/collectionsdatastores"
@@ -207,7 +208,7 @@ func classifyUse(reference *ast.Node) collectionUse {
 		call := tsx.Parent(parent)
 		isCall := ast.IsCallExpression(call) && tsx.Unreparse(call.Expression()) == parent
 		if isCall && writeMethods.Has(member) {
-			key := argumentAt(call, 0)
+			key := astkit.RawArgument(call, 0)
 			if isLiteralKey(key) {
 				return collectionUse{kind: useRead}
 			}
@@ -552,7 +553,7 @@ func isSiteLanguageParameter(key *ast.Node, typeChecker *checker.Checker) bool {
 		call := tsx.Parent(reference)
 		var argument *ast.Node
 		if ast.IsCallExpression(call) && tsx.Unreparse(call.Expression()) == reference {
-			argument = argumentAt(call, position)
+			argument = astkit.RawArgument(call, position)
 		}
 		if argument == nil || !isImportedLanguageSetting(argument, typeChecker) {
 			return false

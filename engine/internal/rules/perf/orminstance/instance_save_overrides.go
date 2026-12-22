@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -32,7 +33,7 @@ func writesModelConfiguration(call *ast.Node, context modelOverrideContext) bool
 	if (method == "addHook" || method == "addScope") && context.targetsModel(receiver) {
 		return true
 	}
-	target, value := instanceArgument(call, 0), instanceArgument(call, 1)
+	target, value := astkit.Argument(call, 0), astkit.Argument(call, 1)
 	if target == nil || value == nil {
 		return false
 	}

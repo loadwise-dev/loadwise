@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -22,15 +23,6 @@ import (
 // strip is `stripExpression as strip`, with the casts a JavaScript file's JSDoc adds looked through.
 func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(tsx.Unreparse(node))
-}
-
-// argumentAt is call.arguments[index]: nil when there is no such argument.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
 }
 
 // PathCall is pathCall.
@@ -137,7 +129,7 @@ func IsContainedPath(sink *ast.Node, expression *ast.Node, context *model.Securi
 	if (!PathCall(resolved, "resolve", context) && !PathCall(resolved, "join", context)) || len(tsx.Arguments(resolved)) < 2 {
 		return false
 	}
-	root := strip(argumentAt(resolved, 0))
+	root := strip(astkit.Argument(resolved, 0))
 	if !((ast.IsStringLiteralLike(root) && root.Text() != "") || secmisc.StableIdentifier(root, sink, typeChecker, false) != nil) ||
 		taint.Trace(root, model.SinkKindPath, nil) != nil || taint.Trace(root, model.SinkKindArchivePath, nil) != nil {
 		return false
@@ -157,8 +149,8 @@ func IsContainedPath(sink *ast.Node, expression *ast.Node, context *model.Securi
 			}
 		}
 		return PathCall(relative, "relative", context) &&
-			secmisc.SameValue(argumentAt(relative, 0), root, typeChecker) &&
-			secmisc.SameValue(argumentAt(relative, 1), target, typeChecker)
+			secmisc.SameValue(astkit.Argument(relative, 0), root, typeChecker) &&
+			secmisc.SameValue(astkit.Argument(relative, 1), target, typeChecker)
 	}
 
 	// `target === root` leaves the path at the root itself; `target !== root && !target.startsWith(root + sep)`
@@ -195,7 +187,7 @@ func IsContainedPath(sink *ast.Node, expression *ast.Node, context *model.Securi
 		endsWithSeparator := secmisc.RequestTargetHelpersMethodCall(strip(conditional.Condition), "endsWith")
 		separatorChecked := endsWithSeparator != nil &&
 			secmisc.SameValue(endsWithSeparator.Receiver, root, typeChecker) &&
-			IsPathSeparator(argumentAt(endsWithSeparator.Call, 0), typeChecker)
+			IsPathSeparator(astkit.Argument(endsWithSeparator.Call, 0), typeChecker)
 		if separatorChecked && secmisc.SameValue(conditional.WhenTrue, root, typeChecker) {
 			return strip(conditional.WhenFalse)
 		}
@@ -210,7 +202,7 @@ func IsContainedPath(sink *ast.Node, expression *ast.Node, context *model.Securi
 		if !truth || found == nil || !secmisc.SameValue(found.Receiver, target, typeChecker) {
 			return false
 		}
-		prefix := prefixValue(argumentAt(found.Call, 0))
+		prefix := prefixValue(astkit.Argument(found.Call, 0))
 		if prefix != nil && ast.IsStringLiteralLike(prefix) {
 			return isRootWithSeparator(prefix.Text(), root)
 		}
@@ -225,7 +217,7 @@ func IsContainedPath(sink *ast.Node, expression *ast.Node, context *model.Securi
 		return (secmisc.SameValue(left, root, typeChecker) ||
 			(PathCall(resolvedLeft, "resolve", context) &&
 				len(tsx.Arguments(resolvedLeft)) == 1 &&
-				secmisc.SameValue(argumentAt(resolvedLeft, 0), root, typeChecker))) &&
+				secmisc.SameValue(astkit.Argument(resolvedLeft, 0), root, typeChecker))) &&
 			IsPathSeparator(right, typeChecker)
 	}
 	return taintpath.IsGuardedByCondition(sink, boundedPrefix) || HasRelativeBoundary(sink, relativeToRoot, context)
@@ -239,18 +231,18 @@ func HasRelativeBoundary(sink *ast.Node, relativeToRoot func(value *ast.Node) bo
 		if truth || found == nil {
 			return false
 		}
-		prefix := strip(argumentAt(found.Call, 0))
+		prefix := strip(astkit.Argument(found.Call, 0))
 		return ast.IsStringLiteralLike(prefix) && prefix.Text() == ".." && relativeToRoot(found.Receiver)
 	}
 	rejectsAbsolute := func(condition *ast.Node, truth bool) bool {
-		return !truth && PathCall(condition, "isAbsolute", context) && relativeToRoot(argumentAt(condition, 0))
+		return !truth && PathCall(condition, "isAbsolute", context) && relativeToRoot(astkit.Argument(condition, 0))
 	}
 	rejectsParentDirectory := func(condition *ast.Node, truth bool) bool {
 		found := secmisc.RequestTargetHelpersMethodCall(condition, "startsWith")
 		if truth || found == nil {
 			return false
 		}
-		prefix := strip(argumentAt(found.Call, 0))
+		prefix := strip(astkit.Argument(found.Call, 0))
 		if !ast.IsBinaryExpression(prefix) || prefix.AsBinaryExpression().OperatorToken.Kind != ast.KindPlusToken {
 			return false
 		}
@@ -290,7 +282,7 @@ func CheckedAgainstLiteral(condition *ast.Node, truth bool, matches func(node *a
 		if list == nil {
 			list = secmisc.RequestTargetHelpersMethodCall(condition, "includes")
 		}
-		return list != nil && matches(argumentAt(condition, 0)) && seccore.IsLiteralList(list.Receiver, typeChecker)
+		return list != nil && matches(astkit.Argument(condition, 0)) && seccore.IsLiteralList(list.Receiver, typeChecker)
 	}
 	if !ast.IsBinaryExpression(condition) {
 		return false
@@ -410,7 +402,7 @@ func isNonEscapingUrlRead(node *ast.Node, typeChecker *checker.Checker) bool {
 			tsx.Unreparse(call.Expression()) == parent &&
 			len(tsx.Arguments(call)) == 0
 	}
-	if ast.IsCallExpression(parent) && len(tsx.Arguments(parent)) == 1 && argumentAt(parent, 0) == node &&
+	if ast.IsCallExpression(parent) && len(tsx.Arguments(parent)) == 1 && astkit.Argument(parent, 0) == node &&
 		coresyntaxast.IsUnshadowedGlobal(strip(parent.Expression()), "String", typeChecker) {
 		return true
 	}
@@ -585,7 +577,7 @@ func isHttpsOriginList(expression *ast.Node) bool {
 
 func localOriginPredicate(condition *ast.Node, target *ast.Node, typeChecker *checker.Checker) bool {
 	callee := strip(condition.Expression())
-	if !ast.IsIdentifier(callee) || !secmisc.SameValue(argumentAt(condition, 0), target, typeChecker) {
+	if !ast.IsIdentifier(callee) || !secmisc.SameValue(astkit.Argument(condition, 0), target, typeChecker) {
 		return false
 	}
 	symbol := typeChecker.GetSymbolAtLocation(callee)
@@ -611,7 +603,7 @@ func localOriginPredicate(condition *ast.Node, target *ast.Node, typeChecker *ch
 		return false
 	}
 	membership := secmisc.RequestTargetHelpersMethodCall(strip(statements[len(statements)-1].Expression()), "includes")
-	if membership == nil || !secmisc.SameValue(argumentAt(membership.Call, 0), parameter, typeChecker) {
+	if membership == nil || !secmisc.SameValue(astkit.Argument(membership.Call, 0), parameter, typeChecker) {
 		return false
 	}
 	if len(statements) == 1 {
@@ -683,7 +675,7 @@ func IsAllowedOriginPrefix(sink *ast.Node, expression *ast.Node, typeChecker *ch
 			return false
 		}
 		list := secmisc.RequestTargetHelpersMethodCall(condition, "includes")
-		return (list != nil && secmisc.SameValue(argumentAt(condition, 0), origin, typeChecker) && isHttpsOriginList(list.Receiver)) ||
+		return (list != nil && secmisc.SameValue(astkit.Argument(condition, 0), origin, typeChecker) && isHttpsOriginList(list.Receiver)) ||
 			localOriginPredicate(condition, origin, typeChecker)
 	})
 }
@@ -748,7 +740,7 @@ func IsRelativeRedirect(sink *ast.Node, expression *ast.Node, context *model.Sec
 		if found == nil {
 			return false
 		}
-		value := strip(argumentAt(found.Call, 0))
+		value := strip(astkit.Argument(found.Call, 0))
 		return ast.IsStringLiteralLike(value) && value.Text() == expected && matches(found.Receiver)
 	}
 	unsafeSeparator := func(condition *ast.Node) bool {
@@ -759,7 +751,7 @@ func IsRelativeRedirect(sink *ast.Node, expression *ast.Node, context *model.Sec
 		pattern := strip(found.Receiver)
 		return ast.IsRegularExpressionLiteral(pattern) &&
 			rejectsRedirectSeparators(pattern.Text()) &&
-			matches(argumentAt(found.Call, 0))
+			matches(astkit.Argument(found.Call, 0))
 	}
 	return taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool { return truth && prefix(condition, "/") }) &&
 		taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool { return !truth && prefix(condition, "//") }) &&

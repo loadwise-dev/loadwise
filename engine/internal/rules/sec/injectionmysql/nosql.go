@@ -8,6 +8,7 @@ package injectionmysql
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -127,7 +128,7 @@ func hasSanitizerRegistration(source *ast.SourceFile, context *model.SecurityRul
 	var usesSanitizer func(node *ast.Node) bool
 	usesSanitizer = func(node *ast.Node) bool {
 		if ast.IsCallExpression(node) && isExpressUse(node) {
-			for _, argument := range unreparsedArguments(node) {
+			for _, argument := range astkit.Arguments(node) {
 				if injection.CreatedBy(argument, func(factory *ast.Node) bool {
 					return callsFactory(factory, sanitizerModule, sanitizerFactoryExports)
 				}, context.Checker, 0) {
@@ -159,7 +160,7 @@ func isNamedCollection(created *ast.Node) bool {
 	} else if ast.IsIdentifier(callee) {
 		name = callee.Text()
 	}
-	collectionName := argumentAt(created, 0)
+	collectionName := astkit.Argument(created, 0)
 	named := collectionName != nil && ast.IsStringLiteralLike(skipOuterExpressions(collectionName))
 	if ast.IsNewExpression(created) {
 		return named && name == "Collection"
@@ -205,22 +206,22 @@ func resolveLocalLiteral(node *ast.Node, typeChecker *checker.Checker) *ast.Node
 // filterArguments returns the `(Expression | undefined)[]` of the TypeScript; undefined entries are nil.
 func filterArguments(call *ast.Node, method string, typeChecker *checker.Checker) []*ast.Node {
 	if filterFirstMethods[method] {
-		return []*ast.Node{argumentAt(call, 0)}
+		return []*ast.Node{astkit.Argument(call, 0)}
 	}
 	if method == "distinct" {
-		return []*ast.Node{argumentAt(call, 1)}
+		return []*ast.Node{astkit.Argument(call, 1)}
 	}
 	if method != "aggregate" {
 		return []*ast.Node{}
 	}
 	var pipeline *ast.Node
-	if first := argumentAt(call, 0); first != nil {
+	if first := astkit.Argument(call, 0); first != nil {
 		pipeline = resolveLocalLiteral(first, typeChecker)
 	}
 	if pipeline == nil || !ast.IsArrayLiteralExpression(pipeline) {
-		return []*ast.Node{argumentAt(call, 0)}
+		return []*ast.Node{astkit.Argument(call, 0)}
 	}
-	stages := append(append([]*ast.Node{}, pipeline.Elements()...), pushedStages(argumentAt(call, 0), call, typeChecker)...)
+	stages := append(append([]*ast.Node{}, pipeline.Elements()...), pushedStages(astkit.Argument(call, 0), call, typeChecker)...)
 	filters := []*ast.Node{}
 	for _, stage := range stages {
 		value := skipOuterExpressions(tsx.Unreparse(stage))
@@ -267,8 +268,8 @@ func pushedStages(node *ast.Node, aggregate *ast.Node, typeChecker *checker.Chec
 			callee := tsx.Unreparse(child.Expression())
 			if ast.IsPropertyAccessExpression(callee) && stageAddingMethods[callee.Name().Text()] {
 				receiver := skipOuterExpressions(tsx.Unreparse(callee.Expression()))
-				if ast.IsIdentifier(receiver) && valueDeclarationOf(receiver, typeChecker) == declaration && runsBefore(child, aggregate, declaration) {
-					stages = append(stages, unreparsedArguments(child)...)
+				if ast.IsIdentifier(receiver) && astkit.ValueDeclaration(receiver, typeChecker) == declaration && runsBefore(child, aggregate, declaration) {
+					stages = append(stages, astkit.Arguments(child)...)
 				}
 			}
 		}
@@ -276,15 +277,6 @@ func pushedStages(node *ast.Node, aggregate *ast.Node, typeChecker *checker.Chec
 	}
 	visit(scope)
 	return stages
-}
-
-// valueDeclarationOf is `checker.getSymbolAtLocation(node)?.valueDeclaration`.
-func valueDeclarationOf(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil {
-		return nil
-	}
-	return symbol.ValueDeclaration
 }
 
 // A push inside a nested function runs only if that function is called, so it counts only when the
@@ -693,7 +685,7 @@ func NosqlCheck(call *ast.Node, context *model.SecurityRuleContext) {
 		}
 		return
 	}
-	if method == "aggregate" && filters[0] == argumentAt(call, 0) {
+	if method == "aggregate" && filters[0] == astkit.Argument(call, 0) {
 		nosqlReportValue(filters[0], context, sanitizerReason(context))
 		return
 	}
@@ -701,7 +693,7 @@ func NosqlCheck(call *ast.Node, context *model.SecurityRuleContext) {
 		checkFilter(filter, context, nil)
 	}
 	// Mongoose `where(path, value)`: the second argument is the path's condition.
-	condition := argumentAt(call, 1)
+	condition := astkit.Argument(call, 1)
 	if method != "where" || len(tsx.Arguments(call)) != 2 || condition == nil {
 		return
 	}

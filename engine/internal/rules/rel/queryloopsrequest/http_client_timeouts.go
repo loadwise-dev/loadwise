@@ -6,6 +6,7 @@ package queryloopsrequest
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
@@ -39,19 +40,11 @@ const globalDispatcherSetter = "setGlobalDispatcher"
 var globalDispatcherByProgram = rule.NewKey[bool]("R-rel-query-loops-request.globalDispatcherByProgram")
 var dispatcherDependency = jsre.MustCompile(`[\\/]node_modules[\\/]`, "")
 
-func clientArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 func gotCall(call, receiver *ast.Node, isMethod bool) *model.HttpCallDescription {
 	// got(options) carries the URL inside its options; got(url, options) and the methods do not.
-	first := clientArgument(call, 0)
+	first := astkit.Argument(call, 0)
 	optionsIndex := 1
-	if !isMethod && clientArgument(call, 1) == nil && first != nil && ast.IsObjectLiteralExpression(sharedmisc.UnwrapExpression(first)) {
+	if !isMethod && astkit.Argument(call, 1) == nil && first != nil && ast.IsObjectLiteralExpression(sharedmisc.UnwrapExpression(first)) {
 		optionsIndex = 0
 	}
 	return &model.HttpCallDescription{
@@ -185,7 +178,7 @@ func requiredModule(initializer *ast.Node) string {
 	if !ast.IsIdentifier(callee) || callee.Text() != "require" || len(tsx.Arguments(value)) != 1 {
 		return ""
 	}
-	specifier := clientArgument(value, 0)
+	specifier := astkit.Argument(value, 0)
 	if !ast.IsStringLiteralLike(specifier) {
 		return ""
 	}
@@ -320,13 +313,13 @@ func setsGlobalDispatcher(program *rule.Program, sourceFile *ast.SourceFile) boo
 }
 
 func optionsLackLimit(call *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
-	if target.OptionsIndex > 0 && !isUrlArgument(clientArgument(call, 0), context.Checker) {
+	if target.OptionsIndex > 0 && !isUrlArgument(astkit.Argument(call, 0), context.Checker) {
 		return false
 	}
 	if target.Library == model.HttpLibraryUndici && setsGlobalDispatcher(context.Program, ast.GetSourceFileOfNode(call)) {
 		return false
 	}
-	options := clientArgument(call, target.OptionsIndex)
+	options := astkit.Argument(call, target.OptionsIndex)
 	return options == nil || lacksLimit(options, target.LimitKeys, context.Checker)
 }
 
@@ -404,7 +397,7 @@ func abortsRequest(callback *ast.Node) bool {
 
 func isTimeoutCall(call *ast.Node) bool {
 	name := ChainedName(call)
-	event, callback := clientArgument(call, 0), clientArgument(call, 1)
+	event, callback := astkit.Argument(call, 0), astkit.Argument(call, 1)
 	if name == "setTimeout" {
 		return abortsRequest(callback)
 	}
@@ -442,7 +435,7 @@ func requestSetsTimeout(call *ast.Node, typeChecker *checker.Checker) bool {
 
 // request(url[, options][, callback]) or request(options[, callback]).
 func nodeHttpLacksLimit(call *ast.Node, target *model.HttpCallDescription, typeChecker *checker.Checker) bool {
-	first, second := clientArgument(call, 0), clientArgument(call, 1)
+	first, second := astkit.Argument(call, 0), astkit.Argument(call, 1)
 	secondValue := sharedmisc.UnwrapExpression(second)
 	isCallback := secondValue != nil && (ast.IsArrowFunction(secondValue) || ast.IsFunctionExpression(secondValue))
 	options := first

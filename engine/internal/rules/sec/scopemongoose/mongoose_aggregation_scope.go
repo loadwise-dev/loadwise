@@ -2,6 +2,7 @@
 package scopemongoose
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -10,8 +11,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-var primitivePipelineReaders = setOf("includes", "indexOf", "lastIndexOf")
-var referencePipelineReaders = setOf("at", "slice")
+var primitivePipelineReaders = jskit.SetOf("includes", "indexOf", "lastIndexOf")
+var referencePipelineReaders = jskit.SetOf("at", "slice")
 
 // isComparisonOperator is `comparisonOperators.has(kind)`.
 func isComparisonOperator(kind ast.Kind) bool {

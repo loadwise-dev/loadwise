@@ -4,6 +4,7 @@ package exposurecors
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -45,7 +46,7 @@ func calleeText(call *ast.Node) string {
 }
 
 func isMercuriusRegistration(call *ast.Node, context *model.SecurityRuleContext) bool {
-	plugin := unwrap(argument(call, 0))
+	plugin := unwrap(astkit.Argument(call, 0))
 	if method, _ := secexposure.MethodName(call); method != "register" || plugin == nil || !ast.IsIdentifier(plugin) {
 		return false
 	}
@@ -61,7 +62,7 @@ func isMercuriusRegistration(call *ast.Node, context *model.SecurityRuleContext)
 func isServerOptions(literal *ast.Node, context *model.SecurityRuleContext) bool {
 	parent := tsx.Parent(literal)
 	if ast.IsNewExpression(parent) {
-		return argument(parent, 0) == literal && nodeText(tsx.Unreparse(parent.Expression())) == serverClassName
+		return astkit.Argument(parent, 0) == literal && nodeText(tsx.Unreparse(parent.Expression())) == serverClassName
 	}
 	if ast.IsCallExpression(parent) {
 		if !slices.ContainsFunc(tsx.Arguments(parent), func(value *ast.Node) bool { return tsx.Unreparse(value) == literal }) {
@@ -187,7 +188,7 @@ func checkServer(node *ast.Node, context *model.SecurityRuleContext) {
 	if nodeText(unwrap(node.Expression())) != serverClassName {
 		return
 	}
-	checkDepthLimit(node, argument(node, 0), context, false)
+	checkDepthLimit(node, astkit.Argument(node, 0), context, false)
 }
 
 // checkCall of graphql.ts: createYoga, graphqlHTTP, app.register(mercurius, { ... }) and
@@ -195,14 +196,14 @@ func checkServer(node *ast.Node, context *model.SecurityRuleContext) {
 func graphqlCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	if isGraphQlModuleCall(call) {
 		method, _ := secexposure.MethodName(call)
-		checkDepthLimit(call, argument(call, 0), context, method == "forRootAsync")
+		checkDepthLimit(call, astkit.Argument(call, 0), context, method == "forRootAsync")
 		return
 	}
 	if factoryName := calleeText(call); factoryName == "createYoga" || factoryName == "graphqlHTTP" {
-		checkDepthLimit(call, argument(call, 0), context, false)
+		checkDepthLimit(call, astkit.Argument(call, 0), context, false)
 		return
 	}
 	if isMercuriusRegistration(call, context) {
-		checkDepthLimit(call, argument(call, 1), context, false)
+		checkDepthLimit(call, astkit.Argument(call, 1), context, false)
 	}
 }

@@ -11,6 +11,7 @@ package injectionrequestforgery
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -643,11 +644,11 @@ func checkTarget(target SqlTextTarget, call *ast.Node, context *model.SecurityRu
 
 func prismaText(call *ast.Node, method string) *ast.Node {
 	if prismaUnsafeMethods[method] {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	receiver := skipOuterExpressions(injection.ReceiverOf(call))
 	if method == "raw" && receiver != nil && ast.IsIdentifier(receiver) && receiver.Text() == "Prisma" {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	return nil
 }
@@ -696,7 +697,7 @@ func isQueryBuilderChain(expression *ast.Node, context *model.SecurityRuleContex
 // typeormTexts: the entries are nil where the TypeScript reads undefined (a missing argument).
 func typeormTexts(call *ast.Node, method string, library *model.LibraryCall, context *model.SecurityRuleContext) []*ast.Node {
 	if method == "query" && libraryModule(library) == "typeorm" {
-		return []*ast.Node{argumentAt(call, 0)}
+		return []*ast.Node{astkit.RawArgument(call, 0)}
 	}
 	isBuilder := typeormBuilderMethods[method]
 	if !isBuilder && !typeormJoinMethods[method] {
@@ -709,9 +710,9 @@ func typeormTexts(call *ast.Node, method string, library *model.LibraryCall, con
 		return []*ast.Node{}
 	}
 	if !isBuilder {
-		return []*ast.Node{argumentAt(call, 0), argumentAt(call, 2)}
+		return []*ast.Node{astkit.RawArgument(call, 0), astkit.RawArgument(call, 2)}
 	}
-	first := argumentAt(call, 0)
+	first := astkit.RawArgument(call, 0)
 	firstNode := skipOuterExpressions(first)
 	if firstNode != nil && ast.IsArrayLiteralExpression(firstNode) {
 		return append([]*ast.Node{}, firstNode.Elements()...)
@@ -794,24 +795,24 @@ func isUntypedKnexMember(receiver *ast.Node, context *model.SecurityRuleContext)
 
 func knexText(call *ast.Node, method string, library *model.LibraryCall, context *model.SecurityRuleContext) *ast.Node {
 	if knexRawMethods[method] {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	if method != "raw" {
 		return nil
 	}
 	receiver := injection.ReceiverOf(call)
 	if libraryModule(library) == "knex" || injection.CreatedBy(receiver, func(created *ast.Node) bool { return isKnexFactory(created, context) }, context.Checker, 0) {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	if libraryModule(library) != "" {
 		return nil
 	}
 	declared := securitybindings.DeclaredPropertyTypeImport(receiver, context.Checker)
 	if bindingMatches(declared, "knex", "Knex") {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	if isUntypedKnexMember(receiver, context) {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	return nil
 }
@@ -825,17 +826,17 @@ func mysqlText(call *ast.Node, method string, library *model.LibraryCall, contex
 			return injection.IsMysqlFactory(created, context.LibraryCall)
 		}, context.Checker, 0)
 	if recognised {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	return nil
 }
 
 func sequelizeText(call *ast.Node, method string, library *model.LibraryCall, context *model.SecurityRuleContext) *ast.Node {
 	if method == "query" && injection.IsSequelizeInstance(injection.ReceiverOf(call), library, placeholderContextOf(context)) {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	if injection.CalledExport(library) == "literal" && injection.HasModule(injection.SequelizeModules, libraryModule(library)) {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	var receiver *ast.Node
 	if method == "literal" {
@@ -843,14 +844,14 @@ func sequelizeText(call *ast.Node, method string, library *model.LibraryCall, co
 	}
 	// /^[sS]equelize$/
 	if receiver != nil && ast.IsIdentifier(receiver) && (receiver.Text() == "sequelize" || receiver.Text() == "Sequelize") {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	return nil
 }
 
 func drizzleText(call *ast.Node, method string, library *model.LibraryCall) *ast.Node {
 	if method == "raw" && libraryExported(library) == "sql" && strings.HasPrefix(libraryModule(library), "drizzle-orm") {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	return nil
 }
@@ -873,7 +874,7 @@ func check(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	if method == "" && injection.CalledExport(library) == "literal" && injection.HasModule(injection.SequelizeModules, libraryModule(library)) {
-		checkText(argumentAt(call, 0), call, "sequelize-dynamic-query-text", context)
+		checkText(astkit.RawArgument(call, 0), call, "sequelize-dynamic-query-text", context)
 		return
 	}
 	targets := libraryTextTargets(call, method, library, context)

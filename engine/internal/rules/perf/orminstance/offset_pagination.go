@@ -11,6 +11,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -355,13 +356,6 @@ func writeTarget(node *ast.Node) *ast.Node {
 	return nil
 }
 
-func offsetValueDeclaration(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-		return symbol.ValueDeclaration
-	}
-	return nil
-}
-
 // Read-only tracing and authentication interceptors must not hide uncapped offsets.
 func writesQuery(interceptor *ast.Node, typeChecker *checker.Checker) bool {
 	implementation := perfanalysis.InitializerOf(interceptor, typeChecker)
@@ -378,7 +372,7 @@ func writesQuery(interceptor *ast.Node, typeChecker *checker.Checker) bool {
 		if !ast.IsIdentifier(target) {
 			return false
 		}
-		declaration := offsetValueDeclaration(target, typeChecker)
+		declaration := astkit.ValueDeclaration(target, typeChecker)
 		if declaration != nil && ast.IsBindingElement(declaration) {
 			key := declaration.PropertyNameOrName()
 			return key != nil && ast.IsIdentifier(key) && key.Text() == "query"
@@ -392,7 +386,7 @@ func writesQuery(interceptor *ast.Node, typeChecker *checker.Checker) bool {
 	requestObject := func(target *ast.Node) bool {
 		value := target
 		if ast.IsIdentifier(target) {
-			if declaration := offsetValueDeclaration(target, typeChecker); declaration != nil && ast.IsVariableDeclaration(declaration) {
+			if declaration := astkit.ValueDeclaration(target, typeChecker); declaration != nil && ast.IsVariableDeclaration(declaration) {
 				value = tsx.Unreparse(declaration.Initializer())
 			}
 		}
@@ -527,7 +521,7 @@ func directQueryOffset(argument, value, parameter, handler *ast.Node, typeChecke
 	if !coresyntaxast.HasFunctionBody(method) || !ast.IsIdentifier(argument) || !ast.IsIdentifier(parameter.Name()) || parameter.Initializer() != nil || parameter.AsParameterDeclaration().DotDotDotToken != nil {
 		return false
 	}
-	input := offsetValueDeclaration(argument, typeChecker)
+	input := astkit.ValueDeclaration(argument, typeChecker)
 	if input == nil || !ast.IsParameterDeclaration(input) || tsx.Parent(input) != handler || !ast.IsIdentifier(input.Name()) || len(coresyntaxast.ReferencesOf(input.Name(), handler.Body(), typeChecker)) != 1 {
 		return false
 	}
@@ -579,7 +573,7 @@ func directQueryOffset(argument, value, parameter, handler *ast.Node, typeChecke
 		return false
 	}
 	property := typeChecker.GetPropertyOfType(typeChecker.GetTypeAtLocation(argument), value.Name().Text())
-	if property == nil || property.ValueDeclaration == nil || property.ValueDeclaration != offsetValueDeclaration(value.Name(), typeChecker) || !lowerBoundOnly(property.ValueDeclaration, typeChecker) {
+	if property == nil || property.ValueDeclaration == nil || property.ValueDeclaration != astkit.ValueDeclaration(value.Name(), typeChecker) || !lowerBoundOnly(property.ValueDeclaration, typeChecker) {
 		return false
 	}
 	// Allow the other pagination field in the same options object, never a call

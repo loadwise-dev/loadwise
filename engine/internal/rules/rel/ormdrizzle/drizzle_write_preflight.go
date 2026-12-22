@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestsequelize"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -332,13 +333,13 @@ func sameFieldValues(readFields drizzleWritePreflightFieldValues, writeFields dr
 // mysql2DeleteDetails: only a delete by plain predicates on a mysql2 database can be fixed by its digest; nil where
 // TypeScript returns undefined.
 func mysql2DeleteDetails(read *model.DrizzleQuery, write *model.DrizzleQuery, site *preflightSite, context *rule.Context) *rule.Object {
-	readTable := argumentAt(read.Steps[2].Call, 0)
-	writeTable := argumentAt(tsx.Parent(tsx.Parent(write.Root)), 0)
-	argument := argumentAt(write.Steps[0].Call, 0)
+	readTable := astkit.RawArgument(read.Steps[2].Call, 0)
+	writeTable := astkit.RawArgument(tsx.Parent(tsx.Parent(write.Root)), 0)
+	argument := astkit.RawArgument(write.Steps[0].Call, 0)
 	if write.Root.Text() != "delete" ||
 		!ast.IsIdentifier(readTable) ||
 		!ast.IsIdentifier(writeTable) ||
-		!plainPredicate(argumentAt(read.Steps[1].Call, 0)) ||
+		!plainPredicate(astkit.RawArgument(read.Steps[1].Call, 0)) ||
 		!plainPredicate(argument) ||
 		!isMysql2Receiver(tsx.Parent(write.Root).Expression(), context) {
 		return nil
@@ -361,8 +362,8 @@ func CheckWritePreflight(call *ast.Node, context *rule.Context) {
 	if read == nil || !isSingleRowRead(read, write, context) {
 		return
 	}
-	readTable := argumentAt(read.Steps[2].Call, 0)
-	writeTable := argumentAt(tsx.Parent(tsx.Parent(write.Root)), 0)
+	readTable := astkit.RawArgument(read.Steps[2].Call, 0)
+	writeTable := astkit.RawArgument(tsx.Parent(tsx.Parent(write.Root)), 0)
 	if readTable == nil || writeTable == nil {
 		return
 	}
@@ -370,11 +371,11 @@ func CheckWritePreflight(call *ast.Node, context *rule.Context) {
 	if table == nil || table != schemadrizzle.DrizzleTable(writeTable, context.Checker) {
 		return
 	}
-	readFields := predicateFields(argumentAt(read.Steps[1].Call, 0), table, context)
+	readFields := predicateFields(astkit.RawArgument(read.Steps[1].Call, 0), table, context)
 	if readFields == nil || !hasExactUniqueIndex(table, readFields) {
 		return
 	}
-	argument := argumentAt(write.Steps[0].Call, 0)
+	argument := astkit.RawArgument(write.Steps[0].Call, 0)
 	var writeFields drizzleWritePreflightFieldValues
 	if operation == "insert" {
 		writeFields = insertedFields(argument, readFields)

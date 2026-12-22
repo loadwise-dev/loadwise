@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
@@ -226,25 +227,17 @@ func streamPair(call *ast.Node, typeChecker *checker.Checker) (*ast.Node, *ast.N
 	return nil, nil
 }
 
-func streamArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 func sameFileStreams(call *ast.Node, scan *model.Scan) bool {
 	source, destination := streamPair(call, scan.Checker)
 	if source == nil {
 		return false
 	}
 	writer := nodeFsCall(destination, "createWriteStream", scan.Checker)
-	if writer == nil || len(tsx.Arguments(writer)) > 2 || !truncatingStream(streamArgument(writer, 1)) {
+	if writer == nil || len(tsx.Arguments(writer)) > 2 || !truncatingStream(astkit.Argument(writer, 1)) {
 		return false
 	}
 	reader := nodeFsCall(firstPipeSource(source), "createReadStream", scan.Checker)
-	return reader != nil && len(tsx.Arguments(reader)) <= 2 && usesDefaultReadPath(streamArgument(reader, 1)) && samePath(streamArgument(reader, 0), streamArgument(writer, 0), scan)
+	return reader != nil && len(tsx.Arguments(reader)) <= 2 && usesDefaultReadPath(astkit.Argument(reader, 1)) && samePath(astkit.Argument(reader, 0), astkit.Argument(writer, 0), scan)
 }
 
 func CheckSameFileStreams(context *rule.Context, file string) []*rule.Finding {

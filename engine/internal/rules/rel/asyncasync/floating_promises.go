@@ -2,6 +2,8 @@
 package asyncasync
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -20,8 +22,8 @@ import (
 const floatingPromiseRule = "floating-promise"
 const nullishFlags = checker.TypeFlagsNull | checker.TypeFlagsUndefined
 
-var chainMethods = stringSet("then", "catch", "finally")
-var fsPromiseMethods = stringSet(
+var chainMethods = jskit.SetOf("then", "catch", "finally")
+var fsPromiseMethods = jskit.SetOf(
 	"access",
 	"appendFile",
 	"chmod",
@@ -55,9 +57,9 @@ var fsPromiseMethods = stringSet(
 )
 
 // `fs-extra/esm` is the documented ESM entry point for the fs-extra-only helpers.
-var fsExtraModules = stringSet("fs-extra", "fs-extra/esm")
+var fsExtraModules = jskit.SetOf("fs-extra", "fs-extra/esm")
 var fsExtraPromiseMethods = func() map[string]bool {
-	methods := stringSet(
+	methods := jskit.SetOf(
 		"copy",
 		"createFile",
 		"createLink",
@@ -89,7 +91,7 @@ var fsExtraPromiseMethods = func() map[string]bool {
 
 // `pubsub.publish(...)` / `eventBus.emit(...)` fan an event out to subscribers; callers
 // deliberately do not wait on it.
-var eventPublishMethods = stringSet("publish", "emit", "dispatch")
+var eventPublishMethods = jskit.SetOf("publish", "emit", "dispatch")
 var eventBusReceiverName = jsre.MustCompile(`pub-?sub|event-?bus|event-?emitter|message-?bus`, "i")
 var javaScriptFile = jsre.MustCompile(`\.[cm]?jsx?$`, "i")
 
@@ -387,10 +389,10 @@ func awaitsPlainValue(node *ast.Node, context *rule.Context) bool {
 	if relcore.PrimitiveValue(value, context.Checker) {
 		return true
 	}
-	if value.Kind != ast.KindCallExpression || len(argumentsOf(value)) > 1 {
+	if value.Kind != ast.KindCallExpression || len(astkit.Arguments(value)) > 1 {
 		return false
 	}
-	for _, argument := range argumentsOf(value) {
+	for _, argument := range astkit.Arguments(value) {
 		if !relcore.PrimitiveValue(argument, context.Checker) {
 			return false
 		}
@@ -535,7 +537,7 @@ func diagnosticSetup(statement *ast.Node, body *ast.Node, recovery *ast.Node, co
 	}
 	initializer := tsx.Unreparse(declarations[0].Initializer())
 	if initializer.Kind != ast.KindCallExpression || expressionOf(initializer).Kind != ast.KindIdentifier ||
-		len(argumentsOf(initializer)) > 0 {
+		len(astkit.Arguments(initializer)) > 0 {
 		return false
 	}
 	if mayAdoptThenable(context.Checker.GetTypeAtLocation(initializer), context) || throwsSynchronously(initializer, context) {
@@ -567,7 +569,7 @@ func isDiagnosticLogMethod(name string) bool {
 // disabledOption is the name of the option a call such as `helper({ option: false })` turns off; false where
 // TypeScript returns undefined.
 func disabledOption(call *ast.Node) (string, bool) {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) != 1 || expressionOf(call).Kind != ast.KindIdentifier {
 		return "", false
 	}
@@ -641,7 +643,7 @@ func containedByCatchHandler(callee *ast.Node, context *rule.Context) bool {
 		result = expressionOf(statements[0])
 	}
 	result = coresyntaxast.SkipParentheses(result)
-	if result.Kind != ast.KindCallExpression || len(argumentsOf(result)) != 1 {
+	if result.Kind != ast.KindCallExpression || len(astkit.Arguments(result)) != 1 {
 		return false
 	}
 	method := coresyntaxast.SkipParentheses(expressionOf(result))
@@ -727,7 +729,7 @@ func contextualReason(call *ast.Node, context *rule.Context) string {
 }
 
 func hasCallbackArgument(call *ast.Node, context *rule.Context) bool {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return false
 	}
@@ -749,7 +751,7 @@ func hasCallbackArgument(call *ast.Node, context *rule.Context) bool {
 func receiverModule(receiver *ast.Node, context *rule.Context) (string, bool) {
 	if receiver.Kind == ast.KindCallExpression && expressionOf(receiver).Kind == ast.KindIdentifier &&
 		expressionOf(receiver).Text() == "require" && requireIsAmbient(receiver, context) &&
-		len(argumentsOf(receiver)) == 1 && ast.IsStringLiteralLike(argumentAt(receiver, 0)) {
+		len(astkit.Arguments(receiver)) == 1 && ast.IsStringLiteralLike(argumentAt(receiver, 0)) {
 		return securitybindings.ModuleName(argumentAt(receiver, 0).Text()), true
 	}
 	if receiver.Kind == ast.KindPropertyAccessExpression && receiver.Name().Text() == "promises" {
@@ -832,7 +834,7 @@ func isUntypedJavaScriptChain(call *ast.Node, context *rule.Context) bool {
 	if callee.Kind != ast.KindPropertyAccessExpression || !chainMethods[callee.Name().Text()] {
 		return false
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return false
 	}

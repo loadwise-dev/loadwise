@@ -17,25 +17,6 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(node, ast.OEKAll)
 }
 
-// argumentAt is `call.arguments[index]`, nil where the TypeScript reads undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
-// unreparsedArguments is `call.arguments` with the casts typescript-go synthesizes from JSDoc looked through.
-func unreparsedArguments(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	result := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		result[index] = tsx.Unreparse(argument)
-	}
-	return result
-}
-
 // stringSet builds a read-only membership set.
 func stringSet(members ...string) map[string]bool {
 	set := make(map[string]bool, len(members))

@@ -3,6 +3,7 @@ package exposurecors
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -27,7 +28,7 @@ func TestGraphqlNamesLimit(t *testing.T) {
 		{`{ plugins: [useArmor()] }`, true},
 	} {
 		file := parseGraphqlTest("createYoga(" + test.options + ")")
-		options := argument(file.Statements.Nodes[0].Expression(), 0)
+		options := astkit.Argument(file.Statements.Nodes[0].Expression(), 0)
 		if got := namesLimit(options); got != test.want {
 			t.Errorf("namesLimit(%s) = %t, want %t", test.options, got, test.want)
 		}
@@ -89,7 +90,7 @@ func TestGraphqlEffectiveOption(t *testing.T) {
 		{"...{ maskedErrors: true }", false},
 	} {
 		file := parseGraphqlTest("createYoga({ maskedErrors: false, " + test.tail + " })")
-		options := argument(file.Statements.Nodes[0].Expression(), 0)
+		options := astkit.Argument(file.Statements.Nodes[0].Expression(), 0)
 		if got := isEffective(options, "maskedErrors", options.Properties()[0], nil); got != test.want {
 			t.Errorf("maskedErrors before %q: effective = %t, want %t", test.tail, got, test.want)
 		}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/quality"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -139,7 +140,7 @@ func hasCommentBetween(text string, from int, to int) bool {
 			return true
 		case token == ast.KindCloseBraceToken && len(substitutionBraces) > 0 && substitutionBraces[len(substitutionBraces)-1] == 0:
 			token = scan.ReScanTemplateToken(false)
-		case (token == ast.KindSlashToken || token == ast.KindSlashEqualsToken) && startsRegex(previous, hasPrevious):
+		case (token == ast.KindSlashToken || token == ast.KindSlashEqualsToken) && fixkit.StartsRegex(previous, hasPrevious):
 			token = scan.ReScanSlashToken()
 		}
 		depth := len(substitutionBraces) - 1
@@ -160,21 +161,4 @@ func hasCommentBetween(text string, from int, to int) bool {
 			previous, hasPrevious = token, true
 		}
 	}
-}
-
-var valueEndTokens = map[ast.Kind]bool{
-	ast.KindIdentifier: true, ast.KindPrivateIdentifier: true, ast.KindNumericLiteral: true, ast.KindBigIntLiteral: true,
-	ast.KindStringLiteral: true, ast.KindRegularExpressionLiteral: true, ast.KindNoSubstitutionTemplateLiteral: true,
-	ast.KindTemplateTail: true, ast.KindCloseParenToken: true, ast.KindCloseBracketToken: true,
-	ast.KindCloseBraceToken: true, ast.KindPlusPlusToken: true, ast.KindMinusMinusToken: true, ast.KindThisKeyword: true,
-	ast.KindSuperKeyword: true, ast.KindTrueKeyword: true, ast.KindFalseKeyword: true, ast.KindNullKeyword: true,
-}
-
-// startsRegex: after anything but a value a slash starts a regular expression.
-func startsRegex(previous ast.Kind, hasPrevious bool) bool {
-	if !hasPrevious {
-		return true
-	}
-	contextual := previous > ast.KindLastFutureReservedWord && previous <= ast.KindLastKeyword
-	return !contextual && !valueEndTokens[previous]
 }

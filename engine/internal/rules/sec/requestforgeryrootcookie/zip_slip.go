@@ -4,6 +4,7 @@ package requestforgeryrootcookie
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -50,7 +51,7 @@ func baseWriteName(name string) string {
 
 // CheckArchiveWrite is checkArchiveWrite of zip-slip.ts.
 func CheckArchiveWrite(call *ast.Node, context *model.SecurityRuleContext) {
-	if len(argumentsOf(call)) == 0 {
+	if len(astkit.Arguments(call)) == 0 {
 		return
 	}
 	callee := strip(expressionOf(call))

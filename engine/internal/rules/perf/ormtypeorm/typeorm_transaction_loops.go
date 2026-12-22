@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -132,7 +133,7 @@ func nestedManager(call *ast.Node, method methodWithBody, transaction model.Meth
 			break
 		}
 	}
-	argument := skipOuterExpressions(argumentAt(call, index))
+	argument := skipOuterExpressions(astkit.Argument(call, index))
 	if argument == nil || !ast.IsIdentifier(argument) {
 		return ""
 	}

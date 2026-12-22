@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -93,26 +94,12 @@ var fileRouteExports = map[string]bool{
 	"loader": true, "action": true, "GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true,
 }
 
-// isExported of url-secrets.ts.
-func urlSecretsIsExported(node *ast.Node) bool {
-	modifiers := node.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == ast.KindExportKeyword {
-			return true
-		}
-	}
-	return false
-}
-
 // The handler is a top-level route export, so its file is the route and the file name says what it
 // serves. Any other handler (an Express or Nest route in a controller file) has its own route.
 func isFileRouteExport(handler *ast.Node) bool {
 	handlerParent := tsx.Parent(handler)
 	if ast.IsFunctionDeclaration(handler) && ast.IsSourceFile(handlerParent) {
-		return urlSecretsIsExported(handler) && handler.Name() != nil && fileRouteExports[handler.Name().Text()]
+		return astkit.HasExportModifier(handler) && handler.Name() != nil && fileRouteExports[handler.Name().Text()]
 	}
 	declaration := handlerParent
 	if !ast.IsVariableDeclaration(declaration) || tsx.Unreparse(declaration.Initializer()) != handler {
@@ -123,7 +110,7 @@ func isFileRouteExport(handler *ast.Node) bool {
 		fileRouteExports[declaration.Name().Text()] &&
 		ast.IsVariableStatement(statement) &&
 		ast.IsSourceFile(tsx.Parent(statement)) &&
-		urlSecretsIsExported(statement)
+		astkit.HasExportModifier(statement)
 }
 
 // The handler's name, decorators, route path and, for a file-based route (Remix `invite-accept.tsx`),
@@ -145,7 +132,7 @@ func handlerPurposeText(handler *ast.Node) string {
 		}
 	}
 	if handlerParent := tsx.Parent(handler); ast.IsCallExpression(handlerParent) {
-		if route := argumentAt(handlerParent, 0); route != nil && ast.IsStringLiteralLike(route) {
+		if route := astkit.Argument(handlerParent, 0); route != nil && ast.IsStringLiteralLike(route) {
 			parts = append(parts, route.Text())
 		}
 	}
@@ -471,7 +458,7 @@ func readsExpiryQuery(handler *ast.Node, typeChecker *checker.Checker) bool {
 			isSearchParamsRead := ast.IsPropertyAccessExpression(callee) &&
 				searchParamsReaders[callee.Name().Text()] &&
 				strings.HasSuffix(nodeText(unwrap(callee.Expression())), "searchParams")
-			if (isQueryDecorator || isSearchParamsRead) && isExpiryLiteral(argumentAt(node, 0)) {
+			if (isQueryDecorator || isSearchParamsRead) && isExpiryLiteral(astkit.Argument(node, 0)) {
 				return true
 			}
 		}
@@ -517,7 +504,7 @@ func browserResponse(handler *ast.Node, typeChecker *checker.Checker) string {
 	if get == nil {
 		return ""
 	}
-	route := argumentAt(get, 0)
+	route := astkit.Argument(get, 0)
 	authorization := route != nil && ast.IsStringLiteralLike(route) && authorizeRoute.Test(route.Text())
 	found := ""
 	var visit func(node *ast.Node) bool
@@ -614,7 +601,7 @@ func urlSecretsCheckFieldAccess(node *ast.Node, context *model.SecurityRuleConte
 // `@Query('password') password: string` on a controller parameter.
 func checkQueryDecorator(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
-	name := argumentAt(call, 0)
+	name := astkit.Argument(call, 0)
 	if !ast.IsIdentifier(callee) || callee.Text() != "Query" || name == nil || !ast.IsStringLiteralLike(name) {
 		return
 	}
@@ -628,7 +615,7 @@ func checkQueryDecorator(call *ast.Node, context *model.SecurityRuleContext) {
 // `url.searchParams.get('token')` inside a request handler.
 func checkSearchParamsRead(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
-	name := argumentAt(call, 0)
+	name := astkit.Argument(call, 0)
 	if !ast.IsPropertyAccessExpression(callee) || !searchParamsReaders[callee.Name().Text()] {
 		return
 	}
@@ -775,7 +762,7 @@ func checkOutgoingRequest(call *ast.Node, context *model.SecurityRuleContext) {
 	if name == "" {
 		return
 	}
-	target := argumentAt(call, 0)
+	target := astkit.Argument(call, 0)
 	if target == nil {
 		return
 	}
@@ -784,7 +771,7 @@ func checkOutgoingRequest(call *ast.Node, context *model.SecurityRuleContext) {
 	if !searchParams && bodyMethods[name] {
 		optionsIndex = 2
 	}
-	options := argumentAt(call, optionsIndex)
+	options := astkit.Argument(call, optionsIndex)
 	if options == nil {
 		options = target
 	}

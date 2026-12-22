@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -56,7 +57,7 @@ func enumeratesFixedRow(source, declaration *ast.Node, typeChecker *checker.Chec
 	if !coresyntaxast.HasBitFlag(list.Flags, ast.NodeFlagsConst) || len(declarations) != 1 || argument == nil || !ast.IsIdentifier(argument) {
 		return false
 	}
-	if valueDeclarationAt(argument, typeChecker) != declarations[0] {
+	if astkit.ValueDeclaration(argument, typeChecker) != declarations[0] {
 		return false
 	}
 	row := tsx.Unreparse(declarations[0].Initializer())
@@ -411,7 +412,7 @@ func precomputesLists(table *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	expression := tsx.Unreparse(spread.Expression())
-	return ast.IsIdentifier(expression) && valueDeclarationAt(expression, typeChecker) == accumulator && ast.IsPropertyAssignment(field) && selectsFields(tsx.Unreparse(field.Initializer()), typeChecker)
+	return ast.IsIdentifier(expression) && astkit.ValueDeclaration(expression, typeChecker) == accumulator && ast.IsPropertyAssignment(field) && selectsFields(tsx.Unreparse(field.Initializer()), typeChecker)
 }
 
 func enumeratesConstantTable(input *ast.Node, typeChecker *checker.Checker) bool {

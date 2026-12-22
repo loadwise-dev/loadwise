@@ -2,9 +2,8 @@
 package collectionsdatastores
 
 import (
-	"math"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
@@ -29,15 +28,6 @@ type comparisonDirectionResult struct {
 	callback  *ast.Node
 }
 
-// numberOf is `Number(text)` of a numeric literal's text.
-func numberOf(text string) float64 {
-	number, ok := jskit.ToNumber(text)
-	if !ok {
-		return math.NaN()
-	}
-	return number
-}
-
 func observedValue(node *ast.Node) bool {
 	value := sharedmisc.OutermostExpression(node)
 	use := tsx.Parent(value)
@@ -51,7 +41,7 @@ func observedValue(node *ast.Node) bool {
 		return tsx.Unreparse(use.Initializer()) == value
 	}
 	if ast.IsCallExpression(use) {
-		for _, argument := range arguments(use) {
+		for _, argument := range astkit.Arguments(use) {
 			if argument == value {
 				return true
 			}
@@ -82,7 +72,7 @@ func usedEndpoint(call *ast.Node) *sortEndpoint {
 	}
 	if ast.IsElementAccessExpression(access) {
 		argument := tsx.Unreparse(access.AsElementAccessExpression().ArgumentExpression)
-		if ast.IsNumericLiteral(argument) && numberOf(argument.Text()) == 0 && observedValue(access) {
+		if ast.IsNumericLiteral(argument) && jskit.NumberOrNaN(argument.Text()) == 0 && observedValue(access) {
 			return &sortEndpoint{value: access, last: false}
 		}
 	}
@@ -93,18 +83,18 @@ func usedEndpoint(call *ast.Node) *sortEndpoint {
 	if !ast.IsCallExpression(lookup) ||
 		expressionOf(lookup) != access ||
 		ast.IsOptionalChain(lookup) ||
-		len(arguments(lookup)) != 1 ||
+		len(astkit.Arguments(lookup)) != 1 ||
 		!observedValue(lookup) {
 		return nil
 	}
-	index := skipOuterExpressions(arguments(lookup)[0])
-	if ast.IsNumericLiteral(index) && numberOf(index.Text()) == 0 {
+	index := skipOuterExpressions(astkit.Arguments(lookup)[0])
+	if ast.IsNumericLiteral(index) && jskit.NumberOrNaN(index.Text()) == 0 {
 		return &sortEndpoint{value: lookup, last: false}
 	}
 	if ast.IsPrefixUnaryExpression(index) {
 		prefix := index.AsPrefixUnaryExpression()
 		operand := tsx.Unreparse(prefix.Operand)
-		if prefix.Operator == ast.KindMinusToken && ast.IsNumericLiteral(operand) && numberOf(operand.Text()) == 1 {
+		if prefix.Operator == ast.KindMinusToken && ast.IsNumericLiteral(operand) && jskit.NumberOrNaN(operand.Text()) == 1 {
 			return &sortEndpoint{value: lookup, last: true}
 		}
 	}
@@ -168,7 +158,7 @@ func privateCopySource(receiver *ast.Node, context *rule.Context) *ast.Node {
 			return skipOuterExpressions(elements[0].Expression())
 		}
 	}
-	if ast.IsCallExpression(receiver) && len(arguments(receiver)) == 1 {
+	if ast.IsCallExpression(receiver) && len(astkit.Arguments(receiver)) == 1 {
 		callee := expressionOf(receiver)
 		if ast.IsPropertyAccessExpression(callee) &&
 			callee.Name().Text() == "from" &&
@@ -180,7 +170,7 @@ func privateCopySource(receiver *ast.Node, context *rule.Context) *ast.Node {
 					constructor = symbol.ValueDeclaration
 				}
 				if constructor != nil && reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(constructor)) {
-					return skipOuterExpressions(arguments(receiver)[0])
+					return skipOuterExpressions(astkit.Arguments(receiver)[0])
 				}
 			}
 		}
@@ -204,7 +194,7 @@ func isNumberType(typ *checker.Type, allowMissing bool) bool {
 func CheckDefaultNumericSort(call *ast.Node, context *rule.Context) {
 	typeChecker := context.Checker
 	method := expressionOf(call)
-	if len(arguments(call)) != 0 || !ast.IsPropertyAccessExpression(method) || !collections.IsStandardArrayCall(call, typeChecker) {
+	if len(astkit.Arguments(call)) != 0 || !ast.IsPropertyAccessExpression(method) || !collections.IsStandardArrayCall(call, typeChecker) {
 		return
 	}
 	receiverType := typeChecker.GetTypeAtLocation(expressionOf(method))
@@ -243,7 +233,7 @@ func CheckSortExtreme(call *ast.Node, context *rule.Context) {
 	method := expressionOf(call)
 	if !ast.IsPropertyAccessExpression(method) ||
 		ast.IsOptionalChain(call) ||
-		len(arguments(call)) != 1 ||
+		len(astkit.Arguments(call)) != 1 ||
 		(method.Name().Text() != "toSorted" && method.Name().Text() != "sort") {
 		return
 	}
@@ -251,7 +241,7 @@ func CheckSortExtreme(call *ast.Node, context *rule.Context) {
 	if endpoint == nil {
 		return
 	}
-	order := comparisonDirection(arguments(call)[0])
+	order := comparisonDirection(astkit.Arguments(call)[0])
 	if order == nil {
 		return
 	}

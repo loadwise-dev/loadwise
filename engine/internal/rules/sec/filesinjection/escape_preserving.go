@@ -6,10 +6,9 @@ package filesinjection
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposurefrontend"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -162,26 +161,11 @@ func replacementAddsBareBackslash(replacement string) bool {
 	return false
 }
 
-func isStringMethodName(nameNode *ast.Node, context *model.SecurityRuleContext) bool {
-	declarations := exposurefrontend.DeclarationsOf(nameNode, context)
-	if len(declarations) == 0 {
-		return false
-	}
-	for _, declaration := range declarations {
-		owner := declaration.Parent
-		if !reportcontextunit.IsDefaultLibrary(context.Context, ast.GetSourceFileOfNode(declaration)) ||
-			owner == nil || !ast.IsInterfaceDeclaration(owner) || owner.Name().Text() != "String" {
-			return false
-		}
-	}
-	return true
-}
-
 func isKeepingCall(call *ast.Node, name string) bool {
 	if KEEPING_METHODS[name] {
 		return true
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if !preservingReplaceMethods[name] || len(arguments) != 2 {
 		return false
 	}
@@ -193,7 +177,7 @@ func isKeepingCall(call *ast.Node, name string) bool {
 
 func sliceOfRoot(expression *ast.Node, root *ast.Symbol, argumentCount int, context *model.SecurityRuleContext) *ast.Node {
 	value := unwrap(expression)
-	if !ast.IsCallExpression(value) || len(argumentsOf(value)) != argumentCount {
+	if !ast.IsCallExpression(value) || len(astkit.Arguments(value)) != argumentCount {
 		return nil
 	}
 	callee := unwrap(expressionOf(value))
@@ -202,7 +186,7 @@ func sliceOfRoot(expression *ast.Node, root *ast.Symbol, argumentCount int, cont
 	}
 	receiver := unwrap(expressionOf(callee))
 	isRoot := ast.IsIdentifier(receiver) && context.Checker.GetSymbolAtLocation(receiver) == root
-	if isRoot && isStringMethodName(callee.Name(), context) {
+	if isRoot && isStringMethod(callee.Name(), context) {
 		return value
 	}
 	return nil
@@ -216,7 +200,7 @@ func peelKeepingReplaces(expression *ast.Node, context *model.SecurityRuleContex
 		if !ast.IsPropertyAccessExpression(callee) || !preservingReplaceMethods[callee.Name().Text()] {
 			return current
 		}
-		if !isKeepingCall(current, callee.Name().Text()) || !isStringMethodName(callee.Name(), context) {
+		if !isKeepingCall(current, callee.Name().Text()) || !isStringMethod(callee.Name(), context) {
 			return nil
 		}
 		current = unwrap(expressionOf(callee))
@@ -236,9 +220,9 @@ func isSlicePartition(binary *ast.Node, root *ast.Symbol, context *model.Securit
 	if prefix == nil || suffix == nil {
 		return false
 	}
-	prefixArguments := argumentsOf(prefix)
+	prefixArguments := astkit.Arguments(prefix)
 	start, split := unwrap(prefixArguments[0]), unwrap(prefixArguments[1])
-	suffixStart := unwrap(argumentsOf(suffix)[0])
+	suffixStart := unwrap(astkit.Arguments(suffix)[0])
 	if !ast.IsNumericLiteral(start) || start.Text() != "0" || !ast.IsIdentifier(split) || !ast.IsIdentifier(suffixStart) {
 		return false
 	}
@@ -273,7 +257,7 @@ func keepsBackslashes(expression *ast.Node, root *ast.Symbol, context *model.Sec
 		return false
 	}
 	return isKeepingCall(value, callee.Name().Text()) &&
-		isStringMethodName(callee.Name(), context) &&
+		isStringMethod(callee.Name(), context) &&
 		keepsBackslashes(expressionOf(callee), root, context)
 }
 

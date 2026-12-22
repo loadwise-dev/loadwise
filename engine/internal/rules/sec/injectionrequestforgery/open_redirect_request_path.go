@@ -4,6 +4,7 @@
 package injectionrequestforgery
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -34,7 +35,7 @@ func UsesRequestPathBinding(currentDirectory string, trace *model.Trace) bool {
 	if !ast.IsCallExpression(split) || tsx.Unreparse(split.Expression()) != member {
 		return false
 	}
-	separator := argumentAt(split, 0)
+	separator := astkit.RawArgument(split, 0)
 	if separator == nil || !ast.IsStringLiteralLike(separator) || separator.Text() != "?" {
 		return false
 	}
@@ -128,7 +129,7 @@ func isPathSplit(call *ast.Node) bool {
 	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression())) {
 		return false
 	}
-	separator := strip(argumentAt(call, 0))
+	separator := strip(astkit.RawArgument(call, 0))
 	return tsx.Unreparse(call.Expression()).Name().Text() == "split" &&
 		separator != nil &&
 		ast.IsStringLiteralLike(separator) &&
@@ -217,8 +218,8 @@ func IsPathOnRequestOrigin(target *ast.Node, context *model.SecurityRuleContext)
 	if !taintpath.IsUrlConstructor(strip(value.Expression()), context.Checker, "URL") {
 		return false
 	}
-	input := argumentAt(value, 0)
-	origin := strip(argumentAt(value, 1))
+	input := astkit.RawArgument(value, 0)
+	origin := strip(astkit.RawArgument(value, 1))
 	if !ast.IsPropertyAccessExpression(origin) || !requestUrlFields[origin.Name().Text()] {
 		return false
 	}

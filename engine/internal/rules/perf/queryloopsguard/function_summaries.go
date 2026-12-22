@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
@@ -408,7 +409,7 @@ func (reader *functionSummaries) createSubject(fn model.FunctionWithBody, parame
 		}
 		value := strip(node.Initializer())
 		if value != nil && ast.IsNewExpression(value) && taintpath.IsUrlConstructor(strip(value.Expression()), typeChecker, "URL") {
-			if first := argumentAt(value, 0); first != nil && reader.refersTo(first, symbol) {
+			if first := astkit.Argument(value, 0); first != nil && reader.refersTo(first, symbol) {
 				parameterSubject.urls = append(parameterSubject.urls, node.Name())
 			}
 		} else if reader.isPathResolve(value) {
@@ -686,13 +687,13 @@ func (reader *functionSummaries) validatorCall(node *ast.Node, parameterSubject 
 	}
 	return slices.ContainsFunc(reader.validationsOf(callee), func(validation model.Validation) bool {
 		return validation.Kind == kind && slices.Contains(modes, validation.Mode) &&
-			reader.isParameterValue(argumentAt(call, validation.ParameterIndex), parameterSubject)
+			reader.isParameterValue(astkit.Argument(call, validation.ParameterIndex), parameterSubject)
 	})
 }
 
 func (reader *functionSummaries) isIdCheck(condition *ast.Node, parameterSubject *subject) bool {
 	call := strip(condition)
-	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 1 || !reader.isParameterValue(argumentAt(call, 0), parameterSubject) {
+	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 1 || !reader.isParameterValue(astkit.Argument(call, 0), parameterSubject) {
 		return false
 	}
 	library := reader.libraryCall(call)

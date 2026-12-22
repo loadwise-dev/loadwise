@@ -6,6 +6,7 @@
 package filesinjection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -129,7 +130,7 @@ func globalFunctionName(callee *ast.Node, names map[string]bool, typeChecker *ch
 
 // The arguments evaluated as code by this call or `new` expression.
 func codeInputs(node *ast.Node, context *model.SecurityRuleContext) []*ast.Node {
-	arguments := argumentsOf(node)
+	arguments := astkit.Arguments(node)
 	if len(arguments) == 0 {
 		return nil
 	}
@@ -167,7 +168,7 @@ func codeInputs(node *ast.Node, context *model.SecurityRuleContext) []*ast.Node 
 }
 
 func templateInput(call *ast.Node, context *model.SecurityRuleContext) *ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return nil
 	}
@@ -188,7 +189,7 @@ func templateInput(call *ast.Node, context *model.SecurityRuleContext) *ast.Node
 }
 
 func revivedInput(call *ast.Node, context *model.SecurityRuleContext) *ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return nil
 	}

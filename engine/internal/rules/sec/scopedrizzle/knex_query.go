@@ -18,7 +18,7 @@ var knexJoins = jsre.MustCompile(`Join$|^join(?:Raw)?$`, "")
 
 // `'invoice'` or `'invoice as i'`: the table and its optional alias.
 var tableReference = jsre.MustCompile(`^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?$`, "i")
-var tableSteps = setOf("from", "table", "into", "fromRaw")
+var tableSteps = jskit.SetOf("from", "table", "into", "fromRaw")
 
 // step is Step of knex-query.ts.
 type step struct {

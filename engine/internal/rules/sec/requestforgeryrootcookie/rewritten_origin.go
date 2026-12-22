@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -29,11 +31,11 @@ func unwrappedUrlIdentifier(expression *ast.Node, context *model.SecurityRuleCon
 	if ast.IsCallExpression(current) &&
 		ast.IsPropertyAccessExpression(expressionOf(current)) &&
 		expressionOf(current).Name().Text() == "toString" &&
-		len(argumentsOf(current)) == 0 {
+		len(astkit.Arguments(current)) == 0 {
 		current = strip(expressionOf(expressionOf(current)))
 	} else if ast.IsPropertyAccessExpression(current) && current.Name().Text() == "href" {
 		current = strip(expressionOf(current))
-	} else if ast.IsCallExpression(current) && len(argumentsOf(current)) == 1 {
+	} else if ast.IsCallExpression(current) && len(astkit.Arguments(current)) == 1 {
 		callee := strip(expressionOf(current))
 		if ast.IsIdentifier(callee) && callee.Text() == "String" && coresyntaxast.IsGlobalIdentifier(callee, context.Checker) {
 			current = strip(argumentAt(current, 0))
@@ -64,7 +66,7 @@ func assignsToUrl(call *ast.Node, symbol *ast.Symbol, context *model.SecurityRul
 		return false
 	}
 	target := strip(argumentAt(call, 0))
-	return len(argumentsOf(call)) > 1 && ast.IsIdentifier(target) && context.Checker.GetSymbolAtLocation(target) == symbol
+	return len(astkit.Arguments(call)) > 1 && ast.IsIdentifier(target) && context.Checker.GetSymbolAtLocation(target) == symbol
 }
 
 // routeRequestParameter: the router supplies an HTTP Request to server loaders and actions. A Request annotation
@@ -102,7 +104,7 @@ func routeRequest(argument *ast.Node, context *model.SecurityRuleContext) bool {
 	if !ast.IsIdentifier(argument) {
 		return false
 	}
-	binding := valueDeclarationOf(typeChecker, argument)
+	binding := astkit.ValueDeclaration(argument, typeChecker)
 	if binding == nil || !ast.IsBindingElement(binding) ||
 		binding.Initializer() != nil || binding.AsBindingElement().DotDotDotToken != nil {
 		return false
@@ -134,7 +136,7 @@ func fromRouteRequest(input *ast.Node, context *model.SecurityRuleContext) bool 
 	if !ast.IsIdentifier(receiver) {
 		return false
 	}
-	parameter := valueDeclarationOf(typeChecker, receiver)
+	parameter := astkit.ValueDeclaration(receiver, typeChecker)
 	if parameter == nil || !ast.IsParameterDeclaration(parameter) || !ast.IsIdentifier(parameter.Name()) {
 		return false
 	}
@@ -169,7 +171,7 @@ func fromRouteRequest(input *ast.Node, context *model.SecurityRuleContext) bool 
 	}
 	for _, use := range uses {
 		call := tsx.Parent(use)
-		if !ast.IsCallExpression(call) || expressionOf(call) != use || len(argumentsOf(call)) == 0 ||
+		if !ast.IsCallExpression(call) || expressionOf(call) != use || len(astkit.Arguments(call)) == 0 ||
 			!routeRequest(argumentAt(call, 0), context) {
 			return false
 		}
@@ -391,69 +393,8 @@ func validDomainHost(host string) bool {
 			return false
 		}
 	}
-	if !endsInANumber(host) {
+	if !jskit.EndsInANumber(host) {
 		return true
 	}
-	return parsesAsIPv4(host)
-}
-
-// parseIPv4Number is the IPv4 number parser of the URL standard; ok is false for failure.
-func parseIPv4Number(input string) (value uint64, ok bool) {
-	if input == "" {
-		return 0, false
-	}
-	radix := 10
-	if len(input) >= 2 && (input[:2] == "0x" || input[:2] == "0X") {
-		input = input[2:]
-		radix = 16
-	} else if len(input) >= 2 && input[0] == '0' {
-		input = input[1:]
-		radix = 8
-	}
-	if input == "" {
-		return 0, true
-	}
-	parsed, err := strconv.ParseUint(input, radix, 64)
-	return parsed, err == nil
-}
-
-func endsInANumber(host string) bool {
-	parts := strings.Split(host, ".")
-	if parts[len(parts)-1] == "" {
-		if len(parts) == 1 {
-			return false
-		}
-		parts = parts[:len(parts)-1]
-	}
-	last := parts[len(parts)-1]
-	if last != "" && strings.Trim(last, "0123456789") == "" {
-		return true
-	}
-	_, ok := parseIPv4Number(last)
-	return ok
-}
-
-func parsesAsIPv4(host string) bool {
-	parts := strings.Split(host, ".")
-	if parts[len(parts)-1] == "" && len(parts) > 1 {
-		parts = parts[:len(parts)-1]
-	}
-	if len(parts) > 4 {
-		return false
-	}
-	numbers := make([]uint64, len(parts))
-	for index, part := range parts {
-		number, ok := parseIPv4Number(part)
-		if !ok {
-			return false
-		}
-		numbers[index] = number
-	}
-	for _, number := range numbers[:len(numbers)-1] {
-		if number > 255 {
-			return false
-		}
-	}
-	limit := uint64(1) << (8 * uint(5-len(numbers)))
-	return numbers[len(numbers)-1] < limit
+	return jskit.ParsesAsIPv4(host)
 }

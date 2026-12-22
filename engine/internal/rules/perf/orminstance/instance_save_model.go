@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -14,14 +15,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
-
-func instanceArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
 
 func hasEffectiveProperty(object *ast.Node, key string) bool {
 	property, unknown := coresyntaxast.EffectiveProperty(object, key, nil, 0)
@@ -185,7 +178,7 @@ func passesSequelizeOwner(call, creation *ast.Node, context *rule.Context) bool 
 }
 
 func reflectivelyWritesDefaults(call, creation *ast.Node, typeChecker *checker.Checker) bool {
-	target := instanceArgument(call, 0)
+	target := astkit.Argument(call, 0)
 	if target == nil || !isGlobalDefaultsPath(target, creation, typeChecker) {
 		return false
 	}
@@ -401,8 +394,8 @@ func sequelizeDefinition(model *ast.Node, context *rule.Context) *sequelizeModel
 			hasOpaqueOrGlobalDefaults(tsx.Unreparse(callee.Expression()), declaration, context) {
 			return nil
 		}
-		attributes := localDefinition(instanceArgument(declaration, 1), typeChecker)
-		options := sharedmisc.UnwrapExpression(instanceArgument(declaration, 2))
+		attributes := localDefinition(astkit.Argument(declaration, 1), typeChecker)
+		options := sharedmisc.UnwrapExpression(astkit.Argument(declaration, 2))
 		if attributes != nil && ast.IsObjectLiteralExpression(attributes) {
 			return &sequelizeModelDefinition{attributes: attributes, options: options}
 		}
@@ -427,8 +420,8 @@ func sequelizeDefinition(model *ast.Node, context *rule.Context) *sequelizeModel
 				perfanalysis.InitializerOf(tsx.Unreparse(callee.Expression()), typeChecker) != declaration {
 				continue
 			}
-			attributes := localDefinition(instanceArgument(call, 0), typeChecker)
-			options := sharedmisc.UnwrapExpression(instanceArgument(call, 1))
+			attributes := localDefinition(astkit.Argument(call, 0), typeChecker)
+			options := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
 			var owner *ast.Node
 			var unknown bool
 			if options != nil && ast.IsObjectLiteralExpression(options) {
@@ -617,7 +610,7 @@ func mongooseFields(schema *ast.Node, context *rule.Context) *mongooseModelDefin
 		if !importedSchema && !memberSchema {
 			return nil
 		}
-		options := sharedmisc.UnwrapExpression(instanceArgument(schema, 1))
+		options := sharedmisc.UnwrapExpression(astkit.Argument(schema, 1))
 		if changesOption(options, "optimisticConcurrency", ast.KindFalseKeyword) ||
 			changesOption(options, "validateBeforeSave", ast.KindTrueKeyword) ||
 			(options != nil && ast.IsObjectLiteralExpression(options) &&
@@ -625,7 +618,7 @@ func mongooseFields(schema *ast.Node, context *rule.Context) *mongooseModelDefin
 			return nil
 		}
 		timestampsEnabled = changesOption(options, "timestamps", ast.KindFalseKeyword)
-		fields = localDefinition(instanceArgument(schema, 0), context.Checker)
+		fields = localDefinition(astkit.Argument(schema, 0), context.Checker)
 		if fields == nil {
 			return nil
 		}
@@ -647,7 +640,7 @@ func changesModelSchema(call *ast.Node, isModel, isSchema func(*ast.Node) bool, 
 		return true
 	}
 	if name == "virtual" && isSchema(expression) {
-		field, known := perfanalysis.StringValue(instanceArgument(call, 0))
+		field, known := perfanalysis.StringValue(astkit.Argument(call, 0))
 		if !known {
 			return true
 		}
@@ -682,7 +675,7 @@ func mongooseDefinition(model *ast.Node, context *rule.Context) *mongooseModelDe
 		hasGlobalMongoosePlugins(context) {
 		return nil
 	}
-	argument := sharedmisc.UnwrapExpression(instanceArgument(declaration, 1))
+	argument := sharedmisc.UnwrapExpression(astkit.Argument(declaration, 1))
 	schema := argument
 	if argument != nil && ast.IsIdentifier(argument) {
 		schema = perfanalysis.InitializerOf(argument, typeChecker)

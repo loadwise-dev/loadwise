@@ -63,7 +63,7 @@ func toNumber(value any, present bool) float64 {
 	case float64:
 		return typed
 	case string:
-		return stringNumber(typed)
+		return jskit.NumberOrNaN(typed)
 	case jsDate:
 		return typed.ms
 	case []any:
@@ -200,7 +200,7 @@ func decodeInput(value any) any {
 			}
 			if text, ok := typed.Get("$number"); ok {
 				if number, isText := text.(string); isText {
-					return stringNumber(number)
+					return jskit.NumberOrNaN(number)
 				}
 			}
 		}
@@ -236,15 +236,6 @@ func decodeEntries(value any) entryList {
 		entries = append(entries, mapEntry{key: decodeInput(pair[0]), value: decodeInput(pair[1])})
 	}
 	return entries
-}
-
-// stringNumber is Number(text).
-func stringNumber(text string) float64 {
-	number, ok := jskit.ToNumber(text)
-	if !ok {
-		return math.NaN()
-	}
-	return number
 }
 
 // dateValue is new Date(value).getTime() for the values a recorded Date field can hold.

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -146,7 +147,7 @@ func isMutated(identifier *ast.Node, context *model.SecurityRuleContext) bool {
 	for _, reference := range coresyntaxast.ReferencesOf(identifier, context.File.AsNode(), context.Checker) {
 		parent := tsx.Parent(reference)
 		if ast.IsCallExpression(parent) {
-			if callArgument(parent, 0) == reference && strings.HasSuffix(context.NodeText(parent.Expression()), "Object.assign") {
+			if astkit.Argument(parent, 0) == reference && strings.HasSuffix(context.NodeText(parent.Expression()), "Object.assign") {
 				return true
 			}
 			continue
@@ -194,7 +195,7 @@ func isArgon2d(value *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 func checkArgon2(call *ast.Node, module string, context *model.SecurityRuleContext) {
-	options := optionsObject(callArgument(call, 1), context)
+	options := optionsObject(astkit.Argument(call, 1), context)
 	if options == nil {
 		return
 	}
@@ -256,9 +257,9 @@ func checkArgon2(call *ast.Node, module string, context *model.SecurityRuleConte
 }
 
 func checkPbkdf2(call *ast.Node, context *model.SecurityRuleContext) {
-	iterationsNode := callArgument(call, pbkdf2IterationsIndex)
+	iterationsNode := astkit.Argument(call, pbkdf2IterationsIndex)
 	var digestNode *ast.Node
-	if digestArgument := callArgument(call, pbkdf2DigestIndex); digestArgument != nil {
+	if digestArgument := astkit.Argument(call, pbkdf2DigestIndex); digestArgument != nil {
 		digestNode = secexposure.ResolveConstant(digestArgument, context.Checker, 0)
 	}
 	if iterationsNode == nil || digestNode == nil || !ast.IsStringLiteralLike(digestNode) {
@@ -300,7 +301,7 @@ func checkPbkdf2(call *ast.Node, context *model.SecurityRuleContext) {
 
 // Only a cost the code spells out is judged: Node's default cost (N=16384) is left alone.
 func checkScrypt(call *ast.Node, context *model.SecurityRuleContext) {
-	options := optionsObject(callArgument(call, scryptOptionsIndex), context)
+	options := optionsObject(astkit.Argument(call, scryptOptionsIndex), context)
 	var costNode *ast.Node
 	if options != nil {
 		costNode = optionValue(options, "N")
@@ -344,7 +345,7 @@ func CheckWeakHashParameters(call *ast.Node, context *model.SecurityRuleContext)
 	}
 	cryptoFunction, isCryptoFunction := secexposure.LibraryFunction(call, context, []string{"crypto"})
 	// PBKDF2 and scrypt also derive encryption keys, so only a password-named input is judged.
-	if !isCryptoFunction || cryptoFunction == "" || callArgument(call, 0) == nil || !containsPasswordName(callArgument(call, 0)) {
+	if !isCryptoFunction || cryptoFunction == "" || astkit.Argument(call, 0) == nil || !containsPasswordName(astkit.Argument(call, 0)) {
 		return
 	}
 	if cryptoFunction == "pbkdf2" || cryptoFunction == "pbkdf2Sync" {

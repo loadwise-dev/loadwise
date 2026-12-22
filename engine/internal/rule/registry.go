@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -80,25 +79,12 @@ func Register(added ...Entry) {
 			byName = map[string]*Entry{}
 			entries[entry.Hook] = byName
 		}
-		if existing := byName[entry.Name]; existing != nil {
-			// A template port gives way to the unit that owns the rule, whichever package initializes first.
-			if isTemplateUnit(existing.Unit) == isTemplateUnit(entry.Unit) {
-				panic(fmt.Sprintf("rule.Register: %q is registered twice on %q", entry.Name, entry.Hook))
-			}
-			if isTemplateUnit(entry.Unit) {
-				continue
-			}
+		if byName[entry.Name] != nil {
+			panic(fmt.Sprintf("rule.Register: %q is registered twice on %q", entry.Name, entry.Hook))
 		}
 		byName[entry.Name] = entry
 	}
 	ordered = nil
-}
-
-// templateUnitPrefix marks the units of the template ports, which were written before the inventory's unit split.
-const templateUnitPrefix = "T-"
-
-func isTemplateUnit(unit string) bool {
-	return strings.HasPrefix(unit, templateUnitPrefix)
 }
 
 // RegisterAnalyzer adds an analyzer. Call it from the analyzer package's init function.

@@ -7,6 +7,7 @@
 package scopedrizzle
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -25,7 +26,7 @@ const maxInlineBindingDepth = 8
 
 // Compiled once: `g` patterns carry no state here, the port reads every match with All and Replace.
 var placeholderPattern = jsre.MustCompile(`\?\??`, "g")
-var listMutators = setOf("copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift")
+var listMutators = jskit.SetOf("copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift")
 
 // `SET ?` takes an object of columns on purpose; whether its keys are allowed is `mass-assignment`.
 

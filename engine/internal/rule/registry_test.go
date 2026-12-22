@@ -16,43 +16,11 @@ func registersTwice(first Entry, second Entry) (panicked bool) {
 	return false
 }
 
-func TestTemplateEntryGivesWayToTheOwningUnit(t *testing.T) {
-	cases := []struct {
-		name   string
-		hook   Hook
-		first  string
-		second string
-	}{
-		{"the template registers first", "test.template-first", "T-template", "R-owner"},
-		{"the owning unit registers first", "test.owner-first", "R-owner", "T-template"},
-	}
-	for _, testCase := range cases {
-		const entryName = "module#check"
-		if registersTwice(fileEntry(testCase.hook, entryName, testCase.first), fileEntry(testCase.hook, entryName, testCase.second)) {
-			t.Errorf("%s: registering panicked", testCase.name)
-			continue
-		}
-		if unit := entries[testCase.hook][entryName].Unit; unit != "R-owner" {
-			t.Errorf("%s: the entry belongs to %q, want the owning unit", testCase.name, unit)
-		}
-	}
-}
-
-func TestTwoEntriesOfTheSameStandingAreAnError(t *testing.T) {
-	cases := []struct {
-		name   string
-		hook   Hook
-		first  string
-		second string
-	}{
-		{"two owning units", "test.two-owners", "R-one", "R-two"},
-		{"two templates", "test.two-templates", "T-one", "T-two"},
-	}
-	for _, testCase := range cases {
-		const entryName = "module#check"
-		if !registersTwice(fileEntry(testCase.hook, entryName, testCase.first), fileEntry(testCase.hook, entryName, testCase.second)) {
-			t.Errorf("%s: registering the same name twice did not panic", testCase.name)
-		}
+func TestRegisteringTheSameNameTwiceIsAnError(t *testing.T) {
+	const hook Hook = "test.two-owners"
+	const entryName = "module#check"
+	if !registersTwice(fileEntry(hook, entryName, "R-one"), fileEntry(hook, entryName, "R-two")) {
+		t.Error("registering the same name twice did not panic")
 	}
 }
 

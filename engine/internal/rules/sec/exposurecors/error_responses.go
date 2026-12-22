@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -338,7 +339,7 @@ func chainNames(expression *ast.Node) []string {
 func isCommandFactory(call *ast.Node, names []string) bool {
 	parent := tsx.Parent(call)
 	if len(names) != 2 || !strings.HasSuffix(names[0], "Command") || names[1] != "create" ||
-		!ast.IsCallExpression(parent) || argument(parent, 0) != call {
+		!ast.IsCallExpression(parent) || astkit.Argument(parent, 0) != call {
 		return false
 	}
 	method, _ := secexposure.MethodName(parent)
@@ -716,7 +717,7 @@ func isServerErrorChain(receiver *ast.Node) bool {
 	for node := receiver; node != nil && ast.IsCallExpression(node); {
 		callee := unwrap(node.Expression())
 		if ast.IsPropertyAccessExpression(callee) && (callee.Name().Text() == "status" || callee.Name().Text() == "code") {
-			status := unwrap(argument(node, 0))
+			status := unwrap(astkit.Argument(node, 0))
 			if status != nil && ast.IsNumericLiteral(status) {
 				number, ok := jskit.ToNumber(status.Text())
 				return ok && number >= serverErrorStatusMinimum
@@ -764,7 +765,7 @@ func nestServerExceptions(name string) bool {
 
 func checkNew(node *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(node.Expression())
-	body := argument(node, 0)
+	body := astkit.Argument(node, 0)
 	if !ast.IsIdentifier(callee) || body == nil {
 		return
 	}
@@ -774,7 +775,7 @@ func checkNew(node *ast.Node, context *model.SecurityRuleContext) {
 	}
 	CheckBody(body, context)
 	if isResponse || callee.Text() == "HttpException" {
-		if IsServerErrorOrUnset(argument(node, 1)) {
+		if IsServerErrorOrUnset(astkit.Argument(node, 1)) {
 			CheckDatabaseBody(body, context, false)
 		}
 	} else if nestServerExceptions(callee.Text()) {

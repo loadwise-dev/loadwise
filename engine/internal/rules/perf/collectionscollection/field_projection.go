@@ -2,6 +2,7 @@
 package collectionscollection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -21,7 +22,7 @@ func arrayChoice(value *ast.Node, typeChecker *checker.Checker, selector *ast.No
 	var choice *ast.Node
 	if selector != nil {
 		choice = sharedmisc.ConstInitializer(value, typeChecker)
-		declaration := valueDeclarationAt(value, typeChecker)
+		declaration := astkit.ValueDeclaration(value, typeChecker)
 		if declaration == nil || !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 			return nil
 		}
@@ -169,7 +170,7 @@ func declaredKeys(input *ast.Node, typeChecker *checker.Checker) (typ, source *a
 	if !ast.IsIdentifier(input) {
 		return nil, nil
 	}
-	declaration := valueDeclarationAt(input, typeChecker)
+	declaration := astkit.ValueDeclaration(input, typeChecker)
 	if declaration == nil {
 		return nil, nil
 	}
@@ -191,7 +192,7 @@ func parameterFieldType(input *ast.Node, typeChecker *checker.Checker) *ast.Node
 	if !ast.IsIdentifier(input) {
 		return nil
 	}
-	declaration := valueDeclarationAt(input, typeChecker)
+	declaration := astkit.ValueDeclaration(input, typeChecker)
 	if declaration == nil || !ast.IsBindingElement(declaration) || declaration.AsBindingElement().PropertyName != nil ||
 		!ast.IsObjectBindingPattern(tsx.Parent(declaration)) {
 		return nil
@@ -215,7 +216,7 @@ var metadataOwnerPattern = jsre.MustCompile(`^(?:Metadata[A-Z]\w*|\w*Metadata|\w
 
 func projectsMetadata(call, input, key, value *ast.Node, typeChecker *checker.Checker) bool {
 	callback := collections.SyncCallback(metadataFirstArgument(call))
-	if callback == nil || !ast.IsIdentifier(key) || valueDeclarationAt(key, typeChecker) != core.ElementOrNil(tsx.Parameters(callback), 1) {
+	if callback == nil || !ast.IsIdentifier(key) || astkit.ValueDeclaration(key, typeChecker) != core.ElementOrNil(tsx.Parameters(callback), 1) {
 		return false
 	}
 	keys, source := declaredKeys(input, typeChecker)
@@ -267,7 +268,7 @@ func fieldRead(value *ast.Node, typeChecker *checker.Checker, depth int) *ast.No
 	if !ast.IsIdentifier(current) {
 		return nil
 	}
-	binding := valueDeclarationAt(current, typeChecker)
+	binding := astkit.ValueDeclaration(current, typeChecker)
 	if binding == nil || !ast.IsVariableDeclaration(binding) || binding.Initializer() == nil {
 		return nil
 	}

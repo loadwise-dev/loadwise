@@ -167,16 +167,6 @@ func ServiceSignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *
 	return declaration
 }
 
-// Only `receiver.name()`: unlike library-transactions' `methodName`, a bare `name()` call has none. ok is false where
-// the TS returns undefined.
-func accessedMethodName(call *ast.Node) (name string, ok bool) {
-	callee := tsx.Unreparse(call.Expression())
-	if ast.IsPropertyAccessExpression(callee) {
-		return callee.Name().Text(), true
-	}
-	return "", false
-}
-
 var whitespaceRuns = jsre.MustCompile(`\s+`, "g")
 
 const maxCalleeLabelLength = 60
@@ -186,7 +176,7 @@ func CalleeLabel(call *ast.Node) string {
 	if jskit.Length(text) <= maxCalleeLabelLength {
 		return text
 	}
-	if name, ok := accessedMethodName(call); ok {
+	if name, ok := stepName(call); ok {
 		return name
 	}
 	return text

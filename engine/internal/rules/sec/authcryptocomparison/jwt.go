@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -293,7 +294,7 @@ const (
 
 func classifyDecode(call *ast.Node, scope *ast.Node, context *model.SecurityRuleContext, serverHandler bool) decodeUsage {
 	site := valueSiteOf(call)
-	tokenText := context.NodeText(callArgument(call, 0))
+	tokenText := context.NodeText(astkit.Argument(call, 0))
 	// jwt-decode or jose `decodeJwt` in client code holds no key to verify with, so an expiry check there
 	// is a convenience, not an access decision.
 	decodeModule := ""
@@ -390,10 +391,10 @@ func CheckJwtDecode(call *ast.Node, context *model.SecurityRuleContext) {
 	if scope == nil {
 		scope = context.File.AsNode()
 	}
-	if isVerifiedInside(scope, context.NodeText(callArgument(call, 0)), context.Start(call), context) {
+	if isVerifiedInside(scope, context.NodeText(astkit.Argument(call, 0)), context.Start(call), context) {
 		return
 	}
-	if isTokenSignedHere(callArgument(call, 0), context) {
+	if isTokenSignedHere(astkit.Argument(call, 0), context) {
 		return
 	}
 	usage := classifyDecode(call, scope, context, serverHandler)
@@ -536,7 +537,7 @@ func keyLooksAsymmetric(keyNode *ast.Node, context *model.SecurityRuleContext) b
 
 // `jwt.verify(token, key, cb)`: a function in the last position is the callback, not the options.
 func isCallbackArgument(call *ast.Node, index int, typeChecker *checker.Checker) bool {
-	argument := callArgument(call, index)
+	argument := astkit.Argument(call, index)
 	if argument == nil || index != len(callArguments(call))-1 {
 		return false
 	}
@@ -580,7 +581,7 @@ func checkNestJwtVerify(call *ast.Node, context *model.SecurityRuleContext) {
 	if info == nil || stringValue(info.Module) != nestJwt || stringValue(info.Exported) != "JwtService" || !nestVerifyNames[stringValue(info.Method)] {
 		return
 	}
-	argument := callArgument(call, 1)
+	argument := astkit.Argument(call, 1)
 	var options *ast.Node
 	if argument != nil {
 		options = unpinnedOptions(argument, context)
@@ -627,12 +628,12 @@ func checkJsonwebtokenVerify(call *ast.Node, context *model.SecurityRuleContext)
 	if name, _ := secexposure.LibraryFunction(call, context, []string{"jsonwebtoken"}); name != "verify" {
 		return
 	}
-	argument := callArgument(call, 2)
+	argument := astkit.Argument(call, 2)
 	if argument != nil && !isCallbackArgument(call, 2, context.Checker) && unpinnedOptions(argument, context) == nil {
 		return
 	}
 	reason := sharedSecretReason
-	if keyLooksAsymmetric(callArgument(call, 1), context) {
+	if keyLooksAsymmetric(astkit.Argument(call, 1), context) {
 		reason = ""
 	}
 	var details *rule.Object
@@ -780,7 +781,7 @@ func checkJoseSign(call *ast.Node, context *model.SecurityRuleContext) {
 	if chain == nil || slices.Contains(chain.Links, "setExpirationTime") {
 		return
 	}
-	payloadArgument := callArgument(chain.Construction, 0)
+	payloadArgument := astkit.Argument(chain.Construction, 0)
 	if payloadArgument == nil {
 		context.Report(call, "jwt-sign-without-expiry", messageJoseExpiry, "", nil)
 		return
@@ -802,7 +803,7 @@ func checkJoseSign(call *ast.Node, context *model.SecurityRuleContext) {
 
 // The payload is an object literal that sets no expiry claim before the call.
 func payloadLacksExpiry(call *ast.Node, context *model.SecurityRuleContext) bool {
-	payloadArgument := callArgument(call, 0)
+	payloadArgument := astkit.Argument(call, 0)
 	if payloadArgument == nil || assignsExpiryBeforeCall(call, payloadArgument, context.Checker, standardExpiryClaims) {
 		return false
 	}
@@ -894,10 +895,10 @@ func checkJsonwebtokenSign(call *ast.Node, context *model.SecurityRuleContext) {
 	if moduleExpiry != nil && *moduleExpiry {
 		return
 	}
-	if assignsExpiryBeforeCall(call, callArgument(call, 0), context.Checker, expiryClaims) {
+	if assignsExpiryBeforeCall(call, astkit.Argument(call, 0), context.Checker, expiryClaims) {
 		return
 	}
-	payload := secexposure.ResolveConstant(callArgument(call, 0), context.Checker, 0)
+	payload := secexposure.ResolveConstant(astkit.Argument(call, 0), context.Checker, 0)
 	if ast.IsStringLiteralLike(payload) || ast.IsTemplateExpression(payload) {
 		return
 	}

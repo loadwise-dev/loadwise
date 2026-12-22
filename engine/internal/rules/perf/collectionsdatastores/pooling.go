@@ -4,6 +4,7 @@ package collectionsdatastores
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -71,7 +72,7 @@ func requestHandlerOwner(node *ast.Node, context *rule.Context) *ast.Node {
 		if !ast.IsCallExpression(registration) {
 			return nil
 		}
-		registrationArguments := arguments(registration)
+		registrationArguments := astkit.Arguments(registration)
 		if len(registrationArguments) == 0 || registrationArguments[len(registrationArguments)-1] != handler {
 			return nil
 		}
@@ -187,7 +188,7 @@ func thisBindingOwner(target *ast.Node) *ast.Node {
 func aliasedDeclaration(identifier *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	current := identifier
 	for depth := 0; depth < 8; depth++ {
-		declaration := valueDeclarationOf(resolvedSymbol(current, typeChecker))
+		declaration := valueDeclarationOf(collections.ResolvedSymbol(current, typeChecker))
 		if declaration == nil ||
 			!ast.IsVariableDeclaration(declaration) ||
 			tsx.Parent(declaration).Flags&ast.NodeFlagsConst == 0 ||
@@ -200,7 +201,7 @@ func aliasedDeclaration(identifier *ast.Node, typeChecker *checker.Checker) *ast
 		}
 		current = initializer
 	}
-	return valueDeclarationOf(resolvedSymbol(current, typeChecker))
+	return valueDeclarationOf(collections.ResolvedSymbol(current, typeChecker))
 }
 
 // valueDeclarationOf is `symbol?.valueDeclaration`.
@@ -209,15 +210,6 @@ func valueDeclarationOf(symbol *ast.Symbol) *ast.Node {
 		return nil
 	}
 	return symbol.ValueDeclaration
-}
-
-// An imported binding has no value declaration of its own; follow it to the exporting module.
-func resolvedSymbol(identifier *ast.Node, typeChecker *checker.Checker) *ast.Symbol {
-	symbol := typeChecker.GetSymbolAtLocation(identifier)
-	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
-		return typeChecker.GetAliasedSymbol(symbol)
-	}
-	return symbol
 }
 
 func cachedInitialization(node *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
@@ -279,7 +271,7 @@ func verifiedDriver(target *ast.Node, driver *driverSpec, typeChecker *checker.C
 }
 
 func checkLostCheckout(query *ast.Node, callee *ast.Node, context *rule.Context) {
-	if len(arguments(query)) == 0 || ast.IsOptionalChain(query) {
+	if len(astkit.Arguments(query)) == 0 || ast.IsOptionalChain(query) {
 		return
 	}
 	client := sharedmisc.UnwrapExpression(expressionOf(callee))
@@ -288,7 +280,7 @@ func checkLostCheckout(query *ast.Node, callee *ast.Node, context *rule.Context)
 	}
 	connect := sharedmisc.UnwrapExpression(expressionOf(client))
 	if !ast.IsCallExpression(connect) ||
-		len(arguments(connect)) != 0 ||
+		len(astkit.Arguments(connect)) != 0 ||
 		!ast.IsPropertyAccessExpression(expressionOf(connect)) ||
 		expressionOf(connect).Name().Text() != "connect" ||
 		ast.IsOptionalChain(connect) {

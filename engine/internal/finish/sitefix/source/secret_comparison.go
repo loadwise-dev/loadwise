@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptocomparison"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -176,7 +177,7 @@ func secretComparisonFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	text := input.File.Text
-	comparison := ancestor(input.Node, func(candidate *ast.Node) bool {
+	comparison := fixkit.Ancestor(input.Node, func(candidate *ast.Node) bool {
 		return candidate.Kind == ast.KindBinaryExpression && textOf(input, candidate) == proof
 	})
 	if comparison == nil {

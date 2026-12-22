@@ -12,7 +12,7 @@ import (
 var sqlIdentifier = jsre.MustCompile(`^[a-z_]\w*$`, "i")
 
 // `WITH ORDINALITY`, `WITH TIES`, `WITH ROLLUP` and `WITH CHECK OPTION` are not CTE lists.
-var nonCteModifier = setOf("ORDINALITY", "TIES", "ROLLUP", "CHECK")
+var nonCteModifier = jskit.SetOf("ORDINALITY", "TIES", "ROLLUP", "CHECK")
 
 // tokenAt is `tokens[index]`: nil for undefined (an index outside the list).
 func tokenAt(tokens []model.MysqlToken, index int) *model.MysqlToken {
@@ -226,7 +226,7 @@ func identifierPosition(tokens []model.MysqlToken, index int) bool {
 	return isWordToken(previous) && previous.Upper == "AS"
 }
 
-var fromClauseEnders = setOf("WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET", "FETCH", "UNION", "INTERSECT", "EXCEPT", "FOR")
+var fromClauseEnders = jskit.SetOf("WHERE", "GROUP", "HAVING", "WINDOW", "ORDER", "LIMIT", "OFFSET", "FETCH", "UNION", "INTERSECT", "EXCEPT", "FOR")
 
 func entersRawRelation(tokens []model.MysqlToken, index int, depth int, groups map[int]relationGroup) bool {
 	token := tokens[index]

@@ -2,6 +2,7 @@
 package collectionscollection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -31,7 +32,7 @@ func tupleFields(call, input *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsPropertyAccessExpression(input) || !ast.IsIdentifier(metadataExpression(input)) {
 		return false
 	}
-	declaration := valueDeclarationAt(input.Name(), typeChecker)
+	declaration := astkit.ValueDeclaration(input.Name(), typeChecker)
 	if declaration == nil || !ast.IsPropertySignatureDeclaration(declaration) || tsx.DeclaredType(declaration) == nil ||
 		!ast.IsTupleTypeNode(tsx.DeclaredType(declaration)) {
 		return false
@@ -54,7 +55,7 @@ func tupleFields(call, input *ast.Node, typeChecker *checker.Checker) bool {
 	if !hasFields(typeChecker.GetTypeAtLocation(item), typeChecker, "name", "values") {
 		return false
 	}
-	owner := valueDeclarationAt(metadataExpression(input), typeChecker)
+	owner := astkit.ValueDeclaration(metadataExpression(input), typeChecker)
 	return core.Every(coresyntaxast.ReferencesOf(metadataExpression(input), ast.GetSourceFileOfNode(input).AsNode(), typeChecker), func(use *ast.Node) bool {
 		if tsx.Parent(use) == owner || use.Pos() >= input.Pos() {
 			return true
@@ -89,7 +90,7 @@ func moduleGlobs(call, input *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsIdentifier(input) {
 		return false
 	}
-	parameter := valueDeclarationAt(input, typeChecker)
+	parameter := astkit.ValueDeclaration(input, typeChecker)
 	if parameter == nil || !ast.IsParameterDeclaration(parameter) || !ast.IsFunctionLike(tsx.Parent(parameter)) {
 		return false
 	}
@@ -165,7 +166,7 @@ func schemaParameter(input *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if !ast.IsIdentifier(input) {
 		return nil
 	}
-	parameter := valueDeclarationAt(input, typeChecker)
+	parameter := astkit.ValueDeclaration(input, typeChecker)
 	if parameter == nil || !ast.IsParameterDeclaration(parameter) || tsx.DeclaredType(parameter) == nil || !ast.IsArrayTypeNode(tsx.DeclaredType(parameter)) {
 		return nil
 	}
@@ -274,7 +275,7 @@ func schemaConditions(call, input *ast.Node, typeChecker *checker.Checker) bool 
 	if !ast.IsIdentifier(root) {
 		return false
 	}
-	source := valueDeclarationAt(root, typeChecker)
+	source := astkit.ValueDeclaration(root, typeChecker)
 	return source != nil && source != parameter && ast.IsParameterDeclaration(source) && tsx.Parent(source) == tsx.Parent(parameter)
 }
 

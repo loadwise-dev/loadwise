@@ -4,6 +4,7 @@ package collectionsdatastores
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -167,7 +168,7 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 		if ast.IsBlock(node) && len(tsx.Statements(node)) >= 2 {
 			blocks = append(blocks, node)
 		}
-		if ast.IsCallExpression(node) && len(arguments(node)) == 1 {
+		if ast.IsCallExpression(node) && len(astkit.Arguments(node)) == 1 {
 			if name, ok := perfanalysis.CalleeName(node); ok && name == "load" {
 				callee := expressionOf(node)
 				var xlsx *ast.Node
@@ -178,7 +179,7 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 					ast.IsPropertyAccessExpression(xlsx) &&
 					xlsx.Name().Text() == "xlsx" &&
 					isPackageType(context, expressionOf(xlsx), []string{"exceljs"}, []string{"Workbook"}) {
-					input := inputOf(arguments(node)[0])
+					input := inputOf(astkit.Arguments(node)[0])
 					if input != nil {
 						direct[node] = input
 						parameter := decoderParameter(node, input, context.Checker)
@@ -195,7 +196,7 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 			return known
 		}
 		name, ok := perfanalysis.CalleeName(call)
-		if len(arguments(call)) != 1 || !ok || !helperNames[name] {
+		if len(astkit.Arguments(call)) != 1 || !ok || !helperNames[name] {
 			return nil
 		}
 		var declaration *ast.Node
@@ -209,7 +210,7 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 		if helper == nil {
 			return nil
 		}
-		input := inputOf(arguments(call)[0])
+		input := inputOf(astkit.Arguments(call)[0])
 		if input != nil && !(input.buffer && helper.buffer) {
 			return &workbookInput{binding: input.binding, buffer: input.buffer || helper.buffer}
 		}

@@ -6,6 +6,7 @@ package collectionsdatastores
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -70,7 +71,7 @@ var mikroOrmDriver = &driverSpec{
 // drizzle() opens a pool of its own only when given a connection string or `connection` options; given an existing
 // client (`drizzle(pool)`, `drizzle({ client })`) it only wraps that client.
 func drizzleOpensConnection(creation *ast.Node, typeChecker *checker.Checker) bool {
-	config := argumentAt(creation, 0)
+	config := astkit.Argument(creation, 0)
 	if config == nil {
 		return false
 	}

@@ -4,6 +4,7 @@ package exposurecors
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -38,7 +39,7 @@ func isHonoApp(receiver *ast.Node, context *model.SecurityRuleContext) bool {
 func isHonoRegistration(candidate *ast.Node, context *model.SecurityRuleContext) bool {
 	handler := sharedmisc.OutermostExpression(candidate)
 	registration := tsx.Parent(handler)
-	if !ast.IsCallExpression(registration) || argument(registration, 0) != handler {
+	if !ast.IsCallExpression(registration) || astkit.Argument(registration, 0) != handler {
 		return false
 	}
 	method, _ := secexposure.MethodName(registration)

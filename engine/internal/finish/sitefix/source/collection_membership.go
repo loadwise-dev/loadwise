@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -43,9 +44,9 @@ func membershipCall(node *ast.Node) *membershipCallSite {
 // calleeCall is the innermost call whose callee contains the reported position.
 func calleeCall(node *ast.Node) *ast.Node {
 	isCall := func(current *ast.Node) bool { return current.Kind == ast.KindCallExpression }
-	for call := ancestor(node, isCall); call != nil; call = ancestor(tsx.Parent(call), isCall) {
+	for call := fixkit.Ancestor(node, isCall); call != nil; call = fixkit.Ancestor(tsx.Parent(call), isCall) {
 		callee := call.Expression()
-		if ancestor(node, func(current *ast.Node) bool { return current == callee }) != nil {
+		if fixkit.Ancestor(node, func(current *ast.Node) bool { return current == callee }) != nil {
 			return call
 		}
 	}

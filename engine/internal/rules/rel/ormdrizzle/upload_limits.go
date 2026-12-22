@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -285,7 +286,7 @@ func UploadLimitsCheck(node *ast.Node, context *rule.Context) {
 			return
 		}
 	}
-	if limitStatus(argumentAt(node, helper.index), context.Checker) {
+	if limitStatus(astkit.RawArgument(node, helper.index), context.Checker) {
 		return
 	}
 	name := ""

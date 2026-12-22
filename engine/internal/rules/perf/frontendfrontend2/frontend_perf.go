@@ -20,6 +20,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/evidencefrontendseo"
@@ -41,15 +42,6 @@ const fetchStaticDepsReason = "With an empty dependency array the request runs o
 const indexKeyReason = "Index keys are fine for lists that never reorder, insert, or delete items."
 const inlineObjectReason = "Matters only when the memoised child re-renders often enough for the extra renders to show."
 const onPushReason = "OnPush skips checks for @Input objects that are mutated in place, so confirm the inputs are immutable or signal-driven first; zoneless apps do not need it."
-
-// argumentAt is `call.arguments[index]`; nil is the TS undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return arguments[index]
-}
 
 // nodeText is `node.getText()`, with the source file read from the node.
 func nodeText(node *ast.Node) string {
@@ -134,7 +126,7 @@ func cleanupInvalidatesFetch(cleanup *frontendlifecycle.EffectCleanup, call *ast
 // An options variable is read through its const initializer; one whose object cannot be seen, such as a
 // parameter, may carry a signal.
 func passesSignal(fetchCall *ast.Node, typeChecker *checker.Checker) bool {
-	argument := skipOuterExpressions(argumentAt(fetchCall, 1))
+	argument := skipOuterExpressions(astkit.RawArgument(fetchCall, 1))
 	if argument != nil && ast.IsIdentifier(argument) && !coresyntaxast.IsUnshadowedGlobal(argument, "undefined", typeChecker) {
 		options := perfanalysis.InitializerOf(argument, typeChecker)
 		return options == nil || !ast.IsObjectLiteralExpression(options) || hasSignalProperty(options)
@@ -147,7 +139,7 @@ func hasSignalProperty(options *ast.Node) bool {
 }
 
 func hasNonEmptyDependencies(effectCall *ast.Node) bool {
-	dependencies := skipOuterExpressions(argumentAt(effectCall, 1))
+	dependencies := skipOuterExpressions(astkit.RawArgument(effectCall, 1))
 	if dependencies == nil {
 		return true
 	}
@@ -161,7 +153,7 @@ var oneShotPageEvents = jskit.NewSet("load", "DOMContentLoaded")
 var mutatingMethod = jsre.MustCompile(`^(?:POST|PUT|PATCH|DELETE)$`, "i")
 
 func isMutatingRequest(fetchCall *ast.Node) bool {
-	options := skipOuterExpressions(argumentAt(fetchCall, 1))
+	options := skipOuterExpressions(astkit.RawArgument(fetchCall, 1))
 	return options != nil &&
 		ast.IsObjectLiteralExpression(options) &&
 		slices.ContainsFunc(options.Properties(), func(property *ast.Node) bool {
@@ -173,7 +165,7 @@ func isMutatingRequest(fetchCall *ast.Node) bool {
 }
 
 func isFireAndForgetMutation(fetchCall *ast.Node) bool {
-	options := skipOuterExpressions(argumentAt(fetchCall, 1))
+	options := skipOuterExpressions(astkit.RawArgument(fetchCall, 1))
 	if options == nil || !ast.IsObjectLiteralExpression(options) {
 		return false
 	}
@@ -202,14 +194,14 @@ func isFireAndForgetMutation(fetchCall *ast.Node) bool {
 // `window.addEventListener('load', ...)` in a mount-only effect: the page event fires once, so the listener
 // cannot pile up. "" is the TS undefined.
 func oneShotPageEventReason(node *ast.Node, effectCall *ast.Node) string {
-	dependencies := skipOuterExpressions(argumentAt(effectCall, 1))
+	dependencies := skipOuterExpressions(astkit.RawArgument(effectCall, 1))
 	if dependencies == nil || !ast.IsArrayLiteralExpression(dependencies) || len(dependencies.Elements()) > 0 {
 		return ""
 	}
 	if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
 		return ""
 	}
-	event := argumentAt(node, 0)
+	event := astkit.RawArgument(node, 0)
 	if tsx.Unreparse(node.Expression()).Name().Text() != "addEventListener" || event == nil || !ast.IsStringLiteralLike(event) {
 		return ""
 	}
@@ -280,7 +272,7 @@ func reportFetch(fetchCall *ast.Node, call *ast.Node, hook string, context *rule
 }
 
 func mapCallback(call *ast.Node) *ast.Node {
-	callback := skipOuterExpressions(argumentAt(call, 0))
+	callback := skipOuterExpressions(astkit.RawArgument(call, 0))
 	if callback != nil && (ast.IsArrowFunction(callback) || ast.IsFunctionExpression(callback)) {
 		return callback
 	}
@@ -431,7 +423,7 @@ func isMemoComponent(tagName *ast.Node, typeChecker *checker.Checker) bool {
 	if initializer == nil || !ast.IsCallExpression(initializer) {
 		return false
 	}
-	comparator := skipOuterExpressions(argumentAt(initializer, 1))
+	comparator := skipOuterExpressions(astkit.RawArgument(initializer, 1))
 	if !(comparator == nil || coresyntaxast.IsUnshadowedGlobal(comparator, "undefined", typeChecker)) {
 		return false
 	}
@@ -536,7 +528,7 @@ func componentMetadata(classNode *ast.Node, typeChecker *checker.Checker) *angul
 		if name, ok := collections.ImportedName(call.Expression(), typeChecker, collections.ANGULAR_MODULES); !ok || name != "Component" {
 			continue
 		}
-		metadata := skipOuterExpressions(argumentAt(call, 0))
+		metadata := skipOuterExpressions(astkit.RawArgument(call, 0))
 		if metadata != nil && ast.IsObjectLiteralExpression(metadata) {
 			return &angularComponent{decorator: decorator, metadata: metadata}
 		}
@@ -620,7 +612,7 @@ func hasKeyProperty(propsArgument *ast.Node) bool {
 // A props argument that is a variable could hold a key, so only a missing or literal props object
 // counts.
 func lacksKnownKey(hCall *ast.Node, typeChecker *checker.Checker) bool {
-	propsArgument := argumentAt(hCall, 1)
+	propsArgument := astkit.RawArgument(hCall, 1)
 	if propsArgument == nil {
 		return true
 	}

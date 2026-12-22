@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -266,7 +267,7 @@ func fromRegisteredExtensions(input *ast.Node, typeChecker *checker.Checker) boo
 	if !ast.IsPropertyAccessExpression(source) || tsx.Unreparse(source.Expression()).Kind != ast.KindThisKeyword || source.Name().Text() != "extensions" {
 		return false
 	}
-	property := valueDeclarationAt(source.Name(), typeChecker)
+	property := astkit.ValueDeclaration(source.Name(), typeChecker)
 	if property == nil || !ast.IsPropertyDeclaration(property) {
 		return false
 	}
@@ -341,7 +342,7 @@ func workflowOptions(call, input *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsIdentifier(name) {
 		return false
 	}
-	binding := valueDeclarationAt(name, typeChecker)
+	binding := astkit.ValueDeclaration(name, typeChecker)
 	if binding == nil || !ast.IsBindingElement(binding) || !ast.IsObjectBindingPattern(tsx.Parent(binding)) {
 		return false
 	}

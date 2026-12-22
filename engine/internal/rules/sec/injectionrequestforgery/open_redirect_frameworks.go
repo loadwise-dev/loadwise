@@ -4,6 +4,7 @@
 package injectionrequestforgery
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -94,7 +95,7 @@ func importedRedirectTarget(callee *ast.Node, call *ast.Node, typeChecker *check
 	if !found {
 		return nil
 	}
-	return argumentAt(call, position)
+	return astkit.RawArgument(call, position)
 }
 
 // `response.redirect().toPath(url)` and `response.redirect().withQs().toPath(url)`.
@@ -114,7 +115,7 @@ func adonisPathTarget(callee *ast.Node, call *ast.Node, typeChecker *checker.Che
 		tsx.Unreparse(builder.Expression()).Name().Text() == "redirect" &&
 		isAdonisResponse(tsx.Unreparse(builder.Expression()).Expression(), typeChecker)
 	if isRedirectBuilder {
-		return argumentAt(call, 0)
+		return astkit.RawArgument(call, 0)
 	}
 	return nil
 }

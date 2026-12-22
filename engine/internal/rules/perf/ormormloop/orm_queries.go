@@ -4,6 +4,7 @@ package ormormloop
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -120,7 +121,7 @@ func isLiteralKeyword(kind ast.Kind) bool {
 }
 
 func simpleMongoFilter(call *ast.Node) bool {
-	callArguments := arguments(call)
+	callArguments := astkit.Arguments(call)
 	if len(callArguments) == 0 {
 		return true
 	}
@@ -170,7 +171,7 @@ func countsModelFind(call *ast.Node, callee *ast.Node, owner string, typeChecker
 	currentCallee := callee
 	for owner == "Mongoose Query" &&
 		(currentCallee.Name().Text() == "lean" || currentCallee.Name().Text() == "exec") &&
-		len(arguments(current)) == 0 {
+		len(astkit.Arguments(current)) == 0 {
 		receiver := skipOuterExpressions(currentCallee.Expression())
 		if !ast.IsCallExpression(receiver) {
 			return false
@@ -187,7 +188,7 @@ func countsModelFind(call *ast.Node, callee *ast.Node, owner string, typeChecker
 }
 
 func literalTable(call *ast.Node) bool {
-	callArguments := arguments(call)
+	callArguments := astkit.Arguments(call)
 	return len(callArguments) == 1 && ast.IsStringLiteralLike(callArguments[0])
 }
 
@@ -210,12 +211,12 @@ func simpleBuilderSelect(call *ast.Node, owner string, context *rule.Context) bo
 		if owner == "Knex" && (method == "from" || method == "table") {
 			return literalTable(current) && isPackageType(context, access.Expression(), knexPackages, relcore.KnexDatabaseTypes)
 		}
-		if method == "select" && len(arguments(current)) > 0 && allSimpleColumns(arguments(current)) {
+		if method == "select" && len(astkit.Arguments(current)) > 0 && allSimpleColumns(astkit.Arguments(current)) {
 			selected = true
-		} else if owner == "Kysely" && method == "selectAll" && len(arguments(current)) == 0 {
+		} else if owner == "Kysely" && method == "selectAll" && len(astkit.Arguments(current)) == 0 {
 			selected = true
-		} else if method != "where" || len(arguments(current)) < 2 || len(arguments(current)) > 3 ||
-			!ast.IsStringLiteralLike(arguments(current)[0]) {
+		} else if method != "where" || len(astkit.Arguments(current)) < 2 || len(astkit.Arguments(current)) > 3 ||
+			!ast.IsStringLiteralLike(astkit.Arguments(current)[0]) {
 			return false
 		}
 		current = skipOuterExpressions(access.Expression())
@@ -235,7 +236,7 @@ func allSimpleColumns(callArguments []*ast.Node) bool {
 // `save(rows)` or `delete(ids)` already writes a whole list in one statement, typically one group
 // per iteration.
 func writesList(call *ast.Node, context *rule.Context) bool {
-	for _, argument := range arguments(call) {
+	for _, argument := range astkit.Arguments(call) {
 		if isArrayType(argument, context) {
 			return true
 		}
@@ -245,13 +246,13 @@ func writesList(call *ast.Node, context *rule.Context) bool {
 
 // Without the ORM's types a written value of unknown shape may already be a whole list.
 func isObjectLiteralArgument(call *ast.Node) bool {
-	first := argumentAt(call, 0)
+	first := astkit.Argument(call, 0)
 	return first != nil && ast.IsObjectLiteralExpression(skipOuterExpressions(first))
 }
 
 // `query('UPDATE ...')`: a raw statement that changes rows, read from its literal text.
 func changesRows(call *ast.Node) bool {
-	text := skipOuterExpressions(argumentAt(call, 0))
+	text := skipOuterExpressions(astkit.Argument(call, 0))
 	if text == nil {
 		return false
 	}
@@ -264,7 +265,7 @@ func changesRows(call *ast.Node) bool {
 // A filter that already names a list of keys, such as one chunk of ids, reads them all in one call.
 // MikroORM treats any array value as `$in`; Payload spells it `{ in: ids }`.
 func readsKeyList(call *ast.Node, owner string, context *rule.Context) bool {
-	for _, argument := range arguments(call) {
+	for _, argument := range astkit.Arguments(call) {
 		if hasKeyList(argument, owner == "MikroORM", context, 0) {
 			return true
 		}
@@ -535,7 +536,7 @@ func classifyTypeormRead(call *ast.Node, shape queryShape, context *rule.Context
 	if shape.length != nil && shape.name == "find" && ormtypeorm.IsWhereOnlyOptions(call) {
 		countMethod = "Repository.count()"
 	}
-	if shape.length != nil && shape.name == "findBy" && len(arguments(call)) == 1 {
+	if shape.length != nil && shape.name == "findBy" && len(astkit.Arguments(call)) == 1 {
 		countMethod = "Repository.countBy()"
 	}
 	return queryExecution{owner: owner, executes: true, countMethod: countMethod}

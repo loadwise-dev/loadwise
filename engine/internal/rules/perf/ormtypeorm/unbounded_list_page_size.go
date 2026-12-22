@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -136,13 +137,13 @@ func optionValue(options *ast.Node, name string) (value *ast.Node, unknown bool)
 }
 
 func pgLimitValue(call, access *ast.Node, context *rule.Context) *ast.Node {
-	sql := sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	sql := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
 	isPg := isPackageType(context, tsx.Unreparse(access.Expression()), PG_PACKAGES, PG_RECEIVERS)
 	if sql == nil || !ast.IsStringLiteralLike(sql) || !isPg {
 		return nil
 	}
 	parameter := sqlLimitParameter.Exec(sql.Text())
-	list := sharedmisc.UnwrapExpression(argumentAt(call, 1))
+	list := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
 	if parameter != nil && list != nil && ast.IsArrayLiteralExpression(list) {
 		position, ok := jskit.ToNumber(parameter.Groups[1])
 		elements := list.Elements()
@@ -193,16 +194,16 @@ func LimitValue(call *ast.Node, context *rule.Context) *ast.Node {
 		if hasChainedCursorLimit(call) {
 			return nil
 		}
-		filter := argumentAt(call, 0)
+		filter := astkit.Argument(call, 0)
 		if filter != nil && mongoIdList(filter) == nil && filtersById(filter) {
 			return nil
 		}
-		value, _ := optionValue(argumentAt(call, 1), "limit")
+		value, _ := optionValue(astkit.Argument(call, 1), "limit")
 		return value
 	}
 	for _, site := range limitChainSites {
 		if site.method == method && perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, site.packages) {
-			return argumentAt(call, 0)
+			return astkit.Argument(call, 0)
 		}
 	}
 	for _, site := range limitOptionSites {
@@ -259,7 +260,7 @@ func CheckSearchWindow(call *ast.Node, handler model.RequestHandlerFunction, con
 	if owner != "Elasticsearch" {
 		return false
 	}
-	options := argumentAt(call, 0)
+	options := astkit.Argument(call, 0)
 	body, bodyUnknown := optionValue(options, "body")
 	requestInput := requestsql.RequestInputOf(handler)
 	for _, parameter := range []string{"size", "from"} {
@@ -328,7 +329,7 @@ func CheckLimitOneHop(call *ast.Node, handler model.RequestHandlerFunction, cont
 			}
 		}
 		for _, source := range open {
-			argument := argumentAt(call, source.Extra)
+			argument := astkit.Argument(call, source.Extra)
 			if argument == nil {
 				continue
 			}

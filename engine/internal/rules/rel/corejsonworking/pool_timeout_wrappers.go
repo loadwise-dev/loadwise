@@ -8,6 +8,7 @@ package corejsonworking
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	ruleresource "github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
@@ -57,7 +58,7 @@ func pgOptionsLackTimeout(options *ast.Node, typeChecker *checker.Checker) bool 
 // `new DataSource({ type: 'postgres', ... })`: TypeORM maps `connectTimeoutMS` to the pool's timeout and merges
 // `extra` over it, so either can set it.
 func typeormLacksTimeout(creation *ast.Node, typeChecker *checker.Checker) bool {
-	options := literalOptions(firstArgument(creation))
+	options := literalOptions(astkit.RawArgument(creation, 0))
 	if options == nil || !ruleresource.DeclaredIn(creation, typeChecker, typeormPackages) {
 		return false
 	}
@@ -95,7 +96,7 @@ func typeormLacksTimeout(creation *ast.Node, typeChecker *checker.Checker) bool 
 // `drizzle(url)` and `drizzle({ connection })` from drizzle-orm/node-postgres create the pool themselves; given a
 // `client` they reuse it, and a pool the caller built is checked where it is constructed.
 func drizzleLacksTimeout(creation *ast.Node, typeChecker *checker.Checker) bool {
-	config := firstArgument(creation)
+	config := astkit.RawArgument(creation, 0)
 	if config == nil || !ruleresource.DeclaredIn(creation, typeChecker, drizzlePackages) {
 		return false
 	}

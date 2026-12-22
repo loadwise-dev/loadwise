@@ -2,6 +2,7 @@
 package scopemongoose
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
@@ -14,7 +15,7 @@ import (
 
 var mongoosePackages = []string{"mongoose"}
 
-var pathOperators = setOf(
+var pathOperators = jskit.SetOf(
 	"in", "nin", "ne", "gt", "gte", "lt", "lte", "exists", "regex", "all", "elemMatch", "mod", "size", "type",
 )
 
@@ -53,7 +54,7 @@ func asyncIterationQuery(node *ast.Node) *ast.Node {
 	return nil
 }
 
-var promiseHandlers = setOf("then", "catch", "finally")
+var promiseHandlers = jskit.SetOf("then", "catch", "finally")
 
 func isMongooseQueryReceiver(call *ast.Node, typeChecker *checker.Checker) bool {
 	receiver := secmisc.ReceiverOf(call)
@@ -141,8 +142,8 @@ type storedQueryTrace struct {
 	execution *ast.Node
 }
 
-var queryExecutors = setOf("exec", "then", "catch", "finally")
-var cursorConsumers = setOf("next", "eachAsync", "forEach", "resume", "pipe", "on", "once", "addListener")
+var queryExecutors = jskit.SetOf("exec", "then", "catch", "finally")
+var cursorConsumers = jskit.SetOf("next", "eachAsync", "forEach", "resume", "pipe", "on", "once", "addListener")
 
 func executesQuery(fileSystem vfs.FS, steps []QueryStep, typeChecker *checker.Checker) bool {
 	if someOf(steps, func(step QueryStep) bool {

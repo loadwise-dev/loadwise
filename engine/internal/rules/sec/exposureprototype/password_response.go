@@ -5,6 +5,7 @@
 package exposureprototype
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -91,7 +92,7 @@ func modelHidesField(read *ast.Node, field string, context *model.SecurityRuleCo
 	}
 	if library != nil && library.Module != nil && libraryModule == "sequelize" {
 		if method, ok := secexposure.MethodName(modelDeclaration); ok && method == "define" {
-			options := argumentAt(modelDeclaration, 2)
+			options := astkit.Argument(modelDeclaration, 2)
 			var scope, attributes, excluded *ast.Node
 			if options != nil {
 				scope = literalMember(options, "defaultScope", typeChecker)
@@ -123,7 +124,7 @@ func modelHidesField(read *ast.Node, field string, context *model.SecurityRuleCo
 	if libraryMember == nil || *libraryMember != "model" {
 		return false
 	}
-	argument := unwrap(argumentAt(modelDeclaration, 1))
+	argument := unwrap(astkit.Argument(modelDeclaration, 1))
 	schema := argument
 	if argument != nil && ast.IsIdentifier(argument) {
 		schema = sharedmisc.ConstInitializer(argument, typeChecker)
@@ -135,7 +136,7 @@ func modelHidesField(read *ast.Node, field string, context *model.SecurityRuleCo
 	if constructor == nil || constructor.Module != "mongoose" || constructor.Exported == nil || *constructor.Exported != "Schema" {
 		return false
 	}
-	fields := argumentAt(schema, 0)
+	fields := astkit.Argument(schema, 0)
 	var options *ast.Node
 	if fields != nil {
 		options = literalMember(fields, field, typeChecker)
@@ -164,7 +165,7 @@ func selectsFields(call *ast.Node, context *model.SecurityRuleContext) bool {
 	if ok && projectionMethods[method] && len(tsx.Arguments(call)) > 1 {
 		return true
 	}
-	options := secexposure.ObjectLiteralOf(argumentAt(call, 0), context.Checker)
+	options := secexposure.ObjectLiteralOf(astkit.Argument(call, 0), context.Checker)
 	if options == nil {
 		return false
 	}
@@ -197,7 +198,7 @@ func isHiddenByDecorator(decorator *ast.Node) bool {
 	expression := tsx.Unreparse(decorator.Expression())
 	var options *ast.Node
 	if ast.IsCallExpression(expression) {
-		options = unwrap(argumentAt(expression, 0))
+		options = unwrap(astkit.Argument(expression, 0))
 	}
 	if options == nil || !ast.IsObjectLiteralExpression(options) {
 		return false
@@ -438,7 +439,7 @@ func usePreservesValue(use *ast.Node, fn *ast.Node) bool {
 // undefined.
 func responseThroughCall(call *ast.Node, value *ast.Node, typeChecker *checker.Checker, depth int, handler *ast.Node) (result bool, decided bool) {
 	argumentIndex := -1
-	for index, argument := range unreparsedArguments(call) {
+	for index, argument := range astkit.Arguments(call) {
 		if argument == value {
 			argumentIndex = index
 			break

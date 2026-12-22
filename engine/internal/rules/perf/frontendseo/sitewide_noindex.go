@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
@@ -30,14 +31,6 @@ func hasNoindexDirective(content string) bool {
 	return false
 }
 
-func literalText(expression *ast.Node) (string, bool) {
-	value := sharedmisc.UnwrapExpression(expression)
-	if value != nil && ast.IsStringLiteralLike(value) {
-		return value.Text(), true
-	}
-	return "", false
-}
-
 func propertyValue(object *ast.Node, name string) *ast.Node {
 	if object == nil || !ast.IsObjectLiteralExpression(object) {
 		return nil
@@ -58,7 +51,7 @@ func robotsNoindex(robots *ast.Node) bool {
 	if robots == nil {
 		return false
 	}
-	if text, ok := literalText(robots); ok {
+	if text, ok := astkit.StringLiteralText(robots); ok {
 		return hasNoindexDirective(text)
 	}
 	index := propertyValue(robots, "index")
@@ -93,7 +86,7 @@ func attributeText(attributes *ast.Node, name string) (string, bool) {
 			return value.Text(), true
 		}
 		if value != nil && ast.IsJsxExpression(value) {
-			return literalText(value.Expression())
+			return astkit.StringLiteralText(value.Expression())
 		}
 	}
 	return "", false

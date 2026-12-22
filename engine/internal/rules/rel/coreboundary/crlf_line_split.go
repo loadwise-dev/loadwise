@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	boundary "github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
@@ -190,16 +191,8 @@ func isDefaultEncoding(encoding *ast.Node, typeChecker *checker.Checker) bool {
 	return value == nil || value.Kind == ast.KindNullKeyword || coresyntaxast.IsUnshadowedGlobal(value, "undefined", typeChecker)
 }
 
-func crlfArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 func readEncoding(call *ast.Node, typeChecker *checker.Checker) string {
-	options := sharedmisc.UnwrapExpression(crlfArgument(call, 1))
+	options := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
 	encoding := options
 	if options != nil && ast.IsObjectLiteralExpression(options) {
 		property, unknown := coresyntaxast.EffectiveProperty(options, "encoding", nil, 0)
@@ -263,7 +256,7 @@ func decodedRead(value *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if conversion == nil || len(tsx.Arguments(conversion)) > 1 {
 		return nil
 	}
-	codec := crlfArgument(conversion, 0)
+	codec := astkit.Argument(conversion, 0)
 	codecValue := sharedmisc.UnwrapExpression(codec)
 	if codecValue == nil || coresyntaxast.IsUnshadowedGlobal(codecValue, "undefined", typeChecker) {
 		return conversion
@@ -519,11 +512,11 @@ func newlineSplit(text *ast.Node, scan *boundary.Scan) *ast.Node {
 	for call := methodCall(text, nil); call != nil; call = methodCall(call, nil) {
 		switch crlfLineSplitMethodName(call) {
 		case "split":
-			count := sharedmisc.UnwrapExpression(crlfArgument(call, 1))
+			count := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
 			if count != nil && (!ast.IsNumericLiteral(count) || splitLimit(count.Text()) == 0) {
 				return nil
 			}
-			if separator, _ := staticString(crlfArgument(call, 0), scan.Checker, 0); separator == "\n" {
+			if separator, _ := staticString(astkit.Argument(call, 0), scan.Checker, 0); separator == "\n" {
 				return call
 			}
 			return nil
@@ -570,7 +563,7 @@ func exactComparison(line *ast.Node, scan *boundary.Scan, eachLine bool) *ast.No
 	}
 	if call := methodCall(outer, nil); call != nil {
 		name := crlfLineSplitMethodName(call)
-		argument := crlfArgument(call, 0)
+		argument := astkit.Argument(call, 0)
 		if name == "endsWith" && len(tsx.Arguments(call)) == 1 && literal(argument) {
 			return call
 		}
@@ -579,7 +572,7 @@ func exactComparison(line *ast.Node, scan *boundary.Scan, eachLine bool) *ast.No
 		}
 		return nil
 	}
-	if !ast.IsCallExpression(parent) || crlfArgument(parent, 0) != outer {
+	if !ast.IsCallExpression(parent) || astkit.Argument(parent, 0) != outer {
 		return nil
 	}
 	callee := tsx.Unreparse(parent.Expression())
@@ -735,7 +728,7 @@ func collectLines(array *ast.Node, scan *boundary.Scan, sources *lineSources) {
 	name := crlfLineSplitMethodName(call)
 	switch name {
 	case "at":
-		sources.indexed = append(sources.indexed, lineUse{call, fixedIndex(crlfArgument(call, 0), scan), call})
+		sources.indexed = append(sources.indexed, lineUse{call, fixedIndex(astkit.Argument(call, 0), scan), call})
 	case "fill":
 		arguments := tsx.Arguments(call)
 		if len(arguments) <= 1 && !slices.ContainsFunc(arguments, ast.IsSpreadElement) && ast.IsExpressionStatement(tsx.Parent(call)) {
@@ -744,7 +737,7 @@ func collectLines(array *ast.Node, scan *boundary.Scan, sources *lineSources) {
 	case "includes", "indexOf", "lastIndexOf":
 		sources.searches = append(sources.searches, call)
 	case "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "some":
-		if function := localFunction(crlfArgument(call, 0), scan); function != nil {
+		if function := localFunction(astkit.Argument(call, 0), scan); function != nil {
 			for _, line := range parameterReferences(function, 0, scan) {
 				sources.eachLine = append(sources.eachLine, lineUse{line: line, use: call})
 			}
@@ -869,7 +862,7 @@ func allLinesOverwritten(use *ast.Node, sources *lineSources) bool {
 
 func compareArrayLines(sources *lineSources, scan *boundary.Scan) *ast.Node {
 	for _, call := range sources.searches {
-		needle := lineLiteral(crlfArgument(call, 0), scan)
+		needle := lineLiteral(astkit.Argument(call, 0), scan)
 		if needle != "" && !allLinesOverwritten(call, sources) && !includesGuaranteedMatch(call, needle, sources, scan) {
 			return call
 		}
@@ -943,7 +936,7 @@ func firstExactMatch(split *ast.Node, scan *boundary.Scan) *ast.Node {
 	for index := 0; index < len(arrays) && index < maxDerivedArrays; index++ {
 		sources := &lineSources{writtenIndexes: jskit.NewMap[string, []*ast.Node]()}
 		if index == 0 {
-			if count := sharedmisc.UnwrapExpression(crlfArgument(split, 1)); count != nil && ast.IsNumericLiteral(count) {
+			if count := sharedmisc.UnwrapExpression(astkit.Argument(split, 1)); count != nil && ast.IsNumericLiteral(count) {
 				limit := splitLimit(count.Text())
 				sources.limit = &limit
 			}

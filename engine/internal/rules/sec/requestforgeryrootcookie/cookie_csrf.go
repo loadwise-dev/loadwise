@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -27,7 +28,7 @@ var routes = map[string]bool{"post": true, "put": true, "patch": true, "delete":
 // expressAppParameter returns the ParameterDeclaration of `app: Express` or `app: ReturnType<typeof express>`, or
 // nil.
 func expressAppParameter(identifier *ast.Node, context *model.SecurityRuleContext) *ast.Node {
-	declaration := valueDeclarationOf(context.Checker, identifier)
+	declaration := astkit.ValueDeclaration(identifier, context.Checker)
 	if declaration == nil || !ast.IsParameterDeclaration(declaration) {
 		return nil
 	}
@@ -179,7 +180,7 @@ func hasNonCookieKind(kinds []coreproject.MiddlewareKind) bool {
 }
 
 func recordRouteMount(call *ast.Node, method string, application *applicationMiddleware, isOrdered bool, context *model.SecurityRuleContext) {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	routeArguments := arguments[min(1, len(arguments)):]
 	// A route-level check can run before a mounted router's matching handler, so its order is unknown.
 	if !application.unorderedProtection {
@@ -201,7 +202,7 @@ func recordRouteMount(call *ast.Node, method string, application *applicationMid
 }
 
 func recordParentMount(call *ast.Node, application *applicationMiddleware, index *jskit.Map[*ast.Node, []parentMount], context *model.SecurityRuleContext) {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) != 2 || !ast.IsStringLiteralLike(arguments[0]) || !plainPath.Test(arguments[0].Text()) {
 		return
 	}
@@ -237,7 +238,7 @@ func recordUseMount(call *ast.Node, app *ast.Node, application *applicationMiddl
 		}
 		return
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	prefix := argumentAt(call, 0)
 	recordParentMount(call, application, index, context)
 	scoped := prefix != nil && ast.IsStringLiteralLike(prefix)
@@ -327,7 +328,7 @@ func usesInjectedMiddleware(argument *ast.Node, parameters map[*ast.Node]bool, c
 	}
 	var declaration *ast.Node
 	if ast.IsIdentifier(value) {
-		declaration = valueDeclarationOf(context.Checker, value)
+		declaration = astkit.ValueDeclaration(value, context.Checker)
 	}
 	return declaration != nil && parameters[declaration]
 }
@@ -350,7 +351,7 @@ func factoryRouterProtected(factory *ast.Node, child *ast.Node, context *model.S
 			return false
 		}
 		method := expressionOf(node).Name().Text()
-		arguments := argumentsOf(node)
+		arguments := astkit.Arguments(node)
 		if method == "use" {
 			middlewareStart := 0
 			if len(arguments) > 0 && ast.IsStringLiteralLike(arguments[0]) {
@@ -432,7 +433,7 @@ func factoryCookieScope(childRouter *ast.Node, context *model.SecurityRuleContex
 					return false
 				}
 				method := expressionOf(node).Name().Text()
-				arguments := argumentsOf(node)
+				arguments := astkit.Arguments(node)
 				// A route-level check on this router runs before a factory router mounted after it, at a path not compared here.
 				if method != "use" {
 					if routes[method] && slices.ContainsFunc(arguments[min(1, len(arguments)):], func(argument *ast.Node) bool {
@@ -549,7 +550,7 @@ func mountedMiddleware(call *ast.Node, method string, router *ast.Node, context 
 	if method == "register" {
 		return registeredFastifyMiddleware(first, argumentAt(call, 1), context)
 	}
-	return expressUseMounts(argumentsOf(call), first, context)
+	return expressUseMounts(astkit.Arguments(call), first, context)
 }
 
 func registeredFastifyMiddleware(plugin *ast.Node, options *ast.Node, context *model.SecurityRuleContext) []mount {
@@ -680,7 +681,7 @@ func routeProtection(call *ast.Node, method string, applicable []mount, context 
 			}
 		}
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	for _, argument := range arguments[min(1, len(arguments)):] {
 		argumentKinds := coreproject.MiddlewareKinds(argument, context, method)
 		if slices.Contains(argumentKinds, coreproject.MiddlewareKindCookie) {
@@ -742,7 +743,7 @@ func checkRegistration(call *ast.Node, apps map[*ast.Node][]mount, context *mode
 	if isCsrfProtected(kinds, call, app, context) {
 		return
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	handlerArgument := lastOf(arguments)
 	handlers := arguments[min(1, len(arguments)):]
 	// A handler that still reads the cookie jar uses a cookie credential whatever passport does.

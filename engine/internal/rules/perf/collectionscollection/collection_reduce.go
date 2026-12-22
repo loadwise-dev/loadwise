@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
@@ -41,7 +42,7 @@ func usesIterationParameter(expression *ast.Node, parameters []*ast.Node, typeCh
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
 		if ast.IsIdentifier(node) {
-			if binding := valueDeclarationAt(node, typeChecker); binding != nil {
+			if binding := astkit.ValueDeclaration(node, typeChecker); binding != nil {
 				parameter := binding
 				if ast.IsBindingElement(binding) {
 					parameter = tsx.FindAncestor(binding, ast.IsParameterDeclaration)
@@ -218,7 +219,7 @@ func isDecoratorArgument(input *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsIdentifier(input) {
 		return false
 	}
-	declaration := valueDeclarationAt(input, typeChecker)
+	declaration := astkit.ValueDeclaration(input, typeChecker)
 	if declaration == nil || !ast.IsParameterDeclaration(declaration) {
 		return false
 	}
@@ -341,7 +342,7 @@ func combinesTableEntries(call, spread *ast.Node, typeChecker *checker.Checker) 
 	}
 	item := tsx.Parameters(callback)[1]
 	key := ast.SkipOuterExpressions(access.AsElementAccessExpression().ArgumentExpression, ast.OEKAll)
-	return ast.IsIdentifier(key) && valueDeclarationAt(key, typeChecker) == item && finiteLiteralDomain(typeChecker.GetTypeAtLocation(key), collections.FiniteDomainLimit)
+	return ast.IsIdentifier(key) && astkit.ValueDeclaration(key, typeChecker) == item && finiteLiteralDomain(typeChecker.GetTypeAtLocation(key), collections.FiniteDomainLimit)
 }
 
 // `{ ...acc, [part.type]: value }` where every computed key has a finite literal type.
@@ -389,7 +390,7 @@ func hasClosedAccumulatorType(spread *ast.Node, callback model.CallbackFunction,
 
 func refersToParameter(value, parameter *ast.Node, typeChecker *checker.Checker) bool {
 	reference := ast.SkipOuterExpressions(value, ast.OEKAll)
-	return ast.IsIdentifier(reference) && valueDeclarationAt(reference, typeChecker) == parameter
+	return ast.IsIdentifier(reference) && astkit.ValueDeclaration(reference, typeChecker) == parameter
 }
 
 // Like Object.keys(source), a caller-selected (keyof T)[] can project fields from one object.
@@ -712,7 +713,7 @@ func returnedCopies(callback model.CallbackFunction, typeChecker *checker.Checke
 	accumulatorName := reducerParameters[0].Name()
 	isAccumulator := func(expression *ast.Node) bool {
 		copied := ast.SkipOuterExpressions(expression, ast.OEKAll)
-		return collections.SameIdentifier(copied, accumulatorName) && valueDeclarationAt(copied, typeChecker) == reducerParameters[0]
+		return collections.SameIdentifier(copied, accumulatorName) && astkit.ValueDeclaration(copied, typeChecker) == reducerParameters[0]
 	}
 	varies := func(expression *ast.Node) bool {
 		return usesIterationParameter(expression, reducerParameters[1:min(3, len(reducerParameters))], typeChecker)
@@ -849,7 +850,7 @@ func CheckReducer(call model.MethodCall, context *rule.Context) {
 		return
 	}
 	// A custom collection can borrow Array<T>['reduce'] as its signature without using Array's implementation.
-	method := valueDeclarationAt(callee.Name(), typeChecker)
+	method := astkit.ValueDeclaration(callee.Name(), typeChecker)
 	if method != nil && !reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(method)) {
 		return
 	}

@@ -19,25 +19,6 @@ func unwrap(node *ast.Node) *ast.Node { return sharedmisc.UnwrapExpression(tsx.U
 
 func nodeText(node *ast.Node) string { return tsx.Text(ast.GetSourceFileOfNode(node), node) }
 
-// unreparsedArguments is call.arguments with the casts typescript-go synthesizes from JSDoc looked through.
-func unreparsedArguments(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	result := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		result[index] = tsx.Unreparse(argument)
-	}
-	return result
-}
-
-// argumentAt is call.arguments[index]; nil where the TS has undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 // argumentsInclude is `call.arguments.includes(node)`.
 func argumentsInclude(call *ast.Node, node *ast.Node) bool {
 	for _, argument := range tsx.Arguments(call) {

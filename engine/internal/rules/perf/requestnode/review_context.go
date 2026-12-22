@@ -27,7 +27,7 @@ const unitID = "R-perf-request-node"
 var ReviewMarkers = []string{"loadwise-reviewed"}
 var directive = jsre.MustCompile(`^[\t ]*\/\/[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S[^\r\n]*)$`, "")
 
-var protectedRules = setOf(
+var protectedRules = jskit.SetOf(
 	"pg-transaction-on-pool",
 	"prisma-scope-unverified",
 	"drizzle-scope-unverified",
@@ -37,7 +37,7 @@ var protectedRules = setOf(
 	"prisma-read-modify-write",
 )
 
-var testWriteRules = setOf("prisma-dependent-writes", "drizzle-unfiltered-write", "orm-unfiltered-write")
+var testWriteRules = jskit.SetOf("prisma-dependent-writes", "drizzle-unfiltered-write", "orm-unfiltered-write")
 
 func ReviewedReason(source *ast.SourceFile, line int, ruleID string) string {
 	if line == 0 || protectedRules[ruleID] {
@@ -157,9 +157,9 @@ func isTimerPromise(promise *ast.Node) bool {
 		parameters[0].Name().Kind == ast.KindIdentifier && tsx.Unreparse(timerArguments[0]).Text() == parameters[0].Name().Text()
 }
 
-var lookupRules = setOf("array-repeated-membership", "array-repeated-find")
+var lookupRules = jskit.SetOf("array-repeated-membership", "array-repeated-find")
 
-var blockingRules = setOf(
+var blockingRules = jskit.SetOf(
 	"node-sync-fs-in-async",
 	"node-sync-crypto-in-async",
 	"node-sync-compression-in-async",
@@ -167,7 +167,7 @@ var blockingRules = setOf(
 	"password-hash-sync-in-async",
 )
 
-var perItemQueryRules = setOf(
+var perItemQueryRules = jskit.SetOf(
 	"prisma-query-in-loop",
 	"drizzle-query-in-loop",
 	"pg-query-in-loop",
@@ -179,7 +179,7 @@ var perItemQueryRules = setOf(
 
 // setupContextRules are the rules whose findings only matter on a request path, so tests, seeds and operator tooling
 // are contextual.
-var setupContextRules = setOf(
+var setupContextRules = jskit.SetOf(
 	"serial-awaits-in-literal",
 	"redis-keys-command",
 	"index-missing-order",
@@ -208,21 +208,13 @@ var setupContextRules = setOf(
 )
 
 // loopRules are the per-item loop rules whose loops can be one-at-a-time on purpose; see loopReviewReason.
-var loopRules = setOf(
+var loopRules = jskit.SetOf(
 	"orm-query-in-loop",
 	"service-query-in-loop",
 	"typeorm-transaction-in-loop",
 	"orm-transaction-in-loop",
 	"queue-add-in-loop",
 )
-
-func setOf(values ...string) map[string]bool {
-	set := make(map[string]bool, len(values))
-	for _, value := range values {
-		set[value] = true
-	}
-	return set
-}
 
 var ClientSourcePattern = jsre.MustCompile(`\.[jt]sx$`, "i")
 
@@ -445,7 +437,7 @@ func exportsFromModule(context *rule.Context, source *ast.SourceFile) bool {
 
 // Browser UI modules import a UI framework and export a hook or composable, or the code
 // runs inside such a hook or a hook callback. Their lists hold UI state, not server data.
-var uiFrameworkModules = setOf("react", "preact", "vue", "svelte", "solid-js")
+var uiFrameworkModules = jskit.SetOf("react", "preact", "vue", "svelte", "solid-js")
 
 func importsUiFramework(context *rule.Context, source *ast.SourceFile) bool {
 	return cachedFlag(context, source, uiFrameworkKey, func() bool {

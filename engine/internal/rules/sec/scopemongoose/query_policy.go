@@ -17,12 +17,12 @@ import (
 
 var prismaScopes = rule.NewKey[scopeTable]("scopemongoose.prisma-scopes")
 
-var reads = setOf(
+var reads = jskit.SetOf(
 	"findMany", "findUnique", "findUniqueOrThrow", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy", "delete", "deleteMany",
 )
-var updates = setOf("update", "updateMany", "updateManyAndReturn")
-var creates = setOf("create", "createMany", "createManyAndReturn")
-var known = unionOf(reads, updates, creates, setOf("upsert", "findRaw", "aggregateRaw"))
+var updates = jskit.SetOf("update", "updateMany", "updateManyAndReturn")
+var creates = jskit.SetOf("create", "createMany", "createManyAndReturn")
+var known = jskit.UnionOf(reads, updates, creates, jskit.SetOf("upsert", "findRaw", "aggregateRaw"))
 
 func scopedWhere(expression *ast.Node, scope *scopePolicy, typeChecker *checker.Checker) bool {
 	condition := fields(expression)

@@ -1,6 +1,7 @@
 package writes
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,11 +13,11 @@ import (
 
 func TestDeletePreflightWithAnArrayHole(t *testing.T) {
 	text := "async function remove(id: string) {\n  const [, row] = await db.select().from(items);\n  if (!row) throw new Error('missing');\n  await db.delete(items).where(eq(items.id, id));\n}\n"
-	files := newProject(t, map[string]string{"a.ts": text})
-	file := sitefix.NewFile("a.ts", filepath.Join(files.folder, "a.ts"), text, nil)
+	files := sourcetest.NewProject(t, Builders(), map[string]string{"a.ts": text})
+	file := sitefix.NewFile("a.ts", filepath.Join(files.Folder, "a.ts"), text, nil)
 	statements := file.Source.Statements.Nodes[0].Body().Statements()
 	digest := jsv.Member{Key: "mysql2DeletePreflight", Value: preflightDigest(file.Source, statements[0], statements[2])}
-	if fix := files.build(t, "drizzle-write-preflight", "a.ts", "db.select", digest); fix != nil {
+	if fix := files.Build(t, "drizzle-write-preflight", "a.ts", "db.select", digest); fix != nil {
 		t.Errorf("fix: %+v", fix)
 	}
 }
@@ -27,28 +28,28 @@ var pagedUsers = jsv.Member{Key: "message", Value: "Paged User.findMany() select
 
 func TestRelationCountInABatchBoundToAnArrayHole(t *testing.T) {
 	text := "async function page() {\n  const [, total] = await prisma.$transaction([\n    prisma.user.findMany({ take: 5, include: { _count: { select: { posts: true } } } }),\n    prisma.user.count(),\n  ]);\n  return total;\n}\n"
-	files := newProject(t, map[string]string{"package.json": "{}", "prisma/schema.prisma": countSchema, "a.ts": text})
-	if fix := files.build(t, "prisma-relation-count-in-list", "a.ts", "findMany", pagedUsers); fix != nil {
+	files := sourcetest.NewProject(t, Builders(), map[string]string{"package.json": "{}", "prisma/schema.prisma": countSchema, "a.ts": text})
+	if fix := files.Build(t, "prisma-relation-count-in-list", "a.ts", "findMany", pagedUsers); fix != nil {
 		t.Errorf("fix: %+v", fix)
 	}
 }
 
 func TestPrismaSchemaIsReadOncePerRun(t *testing.T) {
 	text := "async function page() {\n  return prisma.user.findMany({ take: 5, include: { _count: { select: { posts: true } } } });\n}\n"
-	files := newProject(t, map[string]string{"package.json": "{}", "prisma/schema.prisma": countSchema, "a.ts": text})
+	files := sourcetest.NewProject(t, Builders(), map[string]string{"package.json": "{}", "prisma/schema.prisma": countSchema, "a.ts": text})
 	build := func() *sitefix.Result {
-		return files.build(t, "prisma-relation-count-in-list", "a.ts", "findMany", pagedUsers)
+		return files.Build(t, "prisma-relation-count-in-list", "a.ts", "findMany", pagedUsers)
 	}
 	if build() == nil {
 		t.Fatal("no fix was built")
 	}
-	if err := os.Remove(filepath.Join(files.folder, "prisma", "schema.prisma")); err != nil {
+	if err := os.Remove(filepath.Join(files.Folder, "prisma", "schema.prisma")); err != nil {
 		t.Fatal(err)
 	}
 	if build() == nil {
 		t.Error("the schema was read again")
 	}
-	files.registry = Builders()
+	files.Registry = Builders()
 	if build() != nil {
 		t.Error("a new run must read the schema again")
 	}
@@ -56,9 +57,9 @@ func TestPrismaSchemaIsReadOncePerRun(t *testing.T) {
 
 const insertedID = "import { sql } from 'drizzle-orm';\nexport async function create(tx) {\n  await tx.insert(items).values({ a: 1 });\n  const rows = await tx.execute(sql`SELECT LAST_INSERT_ID() as id`);\n  const id = rows[0][0].id;\n  return id;\n}\n"
 
-func helperFix(t *testing.T, files *project, name string) []sitefix.Target {
+func helperFix(t *testing.T, files *sourcetest.Project, name string) []sitefix.Target {
 	t.Helper()
-	fix := files.build(t, "drizzle-last-insert-id", name, "tx.execute")
+	fix := files.Build(t, "drizzle-last-insert-id", name, "tx.execute")
 	if fix == nil || len(fix.Targets) != 2 {
 		t.Fatalf("fix: %+v", fix)
 	}
@@ -66,7 +67,7 @@ func helperFix(t *testing.T, files *project, name string) []sitefix.Target {
 }
 
 func TestInsertedIDImportFollowsATsconfigWithComments(t *testing.T) {
-	files := newProject(t, map[string]string{
+	files := sourcetest.NewProject(t, Builders(), map[string]string{
 		"package.json":    "{}",
 		"src/database/.k": "",
 		"src/a.ts":        insertedID,
@@ -96,7 +97,7 @@ func TestTsconfigModuleSettings(t *testing.T) {
 
 // The process may run in another folder than the project it was asked about.
 func TestCreatedHelperIsNamedRelativeToTheRunFolder(t *testing.T) {
-	files := newProject(t, map[string]string{"package.json": "{}", "src/database/.k": "", "src/users/a.ts": insertedID})
+	files := sourcetest.NewProject(t, Builders(), map[string]string{"package.json": "{}", "src/database/.k": "", "src/users/a.ts": insertedID})
 	created := helperFix(t, files, "src/users/a.ts")[1]
 	if want := filepath.Join("src", "database", helperFileName); created.File != want {
 		t.Errorf("created %s, want %s", created.File, want)
@@ -106,11 +107,11 @@ func TestCreatedHelperIsNamedRelativeToTheRunFolder(t *testing.T) {
 func TestInsertedIDIgnoresJSDocTypes(t *testing.T) {
 	text := strings.Replace(insertedID, "  const id = rows[0][0].id;\n  return id;", "  /** @type {{ id: number }} */\n  const row = rows[0]?.[0];\n  const value = Number(row?.id ?? 0);\n  return value;", 1)
 	text = strings.Replace(text, "rows[0]?.[0]", "rows[0]?.[0]", 1)
-	files := newProject(t, map[string]string{"package.json": "{}", "a.js": text})
+	files := sourcetest.NewProject(t, Builders(), map[string]string{"package.json": "{}", "a.js": text})
 	plain := strings.Replace(text, "  /** @type {{ id: number }} */\n", "", 1)
-	files.write(t, "plain.js", plain)
-	withDoc := files.build(t, "drizzle-last-insert-id", "a.js", "tx.execute")
-	without := files.build(t, "drizzle-last-insert-id", "plain.js", "tx.execute")
+	files.Write(t, "plain.js", plain)
+	withDoc := files.Build(t, "drizzle-last-insert-id", "a.js", "tx.execute")
+	without := files.Build(t, "drizzle-last-insert-id", "plain.js", "tx.execute")
 	if without == nil {
 		t.Fatal("the lookup without a comment must be fixable")
 	}

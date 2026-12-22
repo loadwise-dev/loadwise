@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -88,7 +89,7 @@ func requestHeaders(node *ast.Node, request *ast.Node, context *model.SecurityRu
 func signatureProviderRead(node *ast.Node, request *ast.Node, context *model.SecurityRuleContext) (string, bool) {
 	if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
 		callee := tsx.Unreparse(node.Expression())
-		name := argumentAt(node, 0)
+		name := astkit.Argument(node, 0)
 		methodName := callee.Name().Text()
 		if (methodName != "get" && methodName != "header") ||
 			!requestReference(callee.Expression(), request, context) || name == nil {
@@ -159,7 +160,7 @@ func parsingMiddleware(node *ast.Node, context *model.SecurityRuleContext) bool 
 			!parserMethods[injection.CalledExport(binding)] {
 			return false
 		}
-		options := securitybindings.StripExpression(argumentAt(factory, 0))
+		options := securitybindings.StripExpression(astkit.Argument(factory, 0))
 		if options == nil {
 			return true
 		}
@@ -191,7 +192,7 @@ func earlierRegistrationKnown(call *ast.Node, method string, path string, contex
 		return false
 	}
 	arguments := tsx.Arguments(call)
-	first := argumentAt(call, 0)
+	first := astkit.Argument(call, 0)
 	mount, hasMount := "", false
 	if first != nil && ast.IsStringLiteralLike(first) {
 		mount, hasMount = normalizedPath(first.Text()), true
@@ -342,7 +343,7 @@ func verifiesOrUsesRequest(call *ast.Node, request *ast.Node, context *model.Sec
 		return false
 	}
 	// A genuine SDK call on a separate static sample cannot verify this request.
-	payload := securitybindings.StripExpression(argumentAt(call, 0))
+	payload := securitybindings.StripExpression(astkit.Argument(call, 0))
 	if payload != nil && ast.IsStringLiteralLike(payload) && stripeVerificationCall(call, context) {
 		return false
 	}

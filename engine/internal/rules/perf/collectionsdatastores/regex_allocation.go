@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -48,7 +49,7 @@ func isRegExpPrototype(node *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 func definesRegExpProperty(node *ast.Node, typeChecker *checker.Checker) bool {
-	callArguments := arguments(node)
+	callArguments := astkit.Arguments(node)
 	if len(callArguments) != 3 {
 		return false
 	}
@@ -73,7 +74,7 @@ func assignsRegExpProperty(node *ast.Node, typeChecker *checker.Checker) bool {
 	if receiver == nil || !coresyntaxast.IsUnshadowedGlobal(receiver, "Object", typeChecker) {
 		return false
 	}
-	callArguments := arguments(node)
+	callArguments := astkit.Arguments(node)
 	if len(callArguments) == 0 {
 		return false
 	}
@@ -197,7 +198,7 @@ func CheckRebuiltRegExp(node *ast.Node, context *rule.Context) {
 	if !coresyntaxast.IsUnshadowedGlobal(skipOuterExpressions(node.Expression()), "RegExp", typeChecker) {
 		return
 	}
-	argumentsList := arguments(node)
+	argumentsList := astkit.Arguments(node)
 	if len(argumentsList) == 0 || len(argumentsList) > 2 {
 		return
 	}

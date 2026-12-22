@@ -1,6 +1,7 @@
 package syncio
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func TestImportPlanIsBuiltOncePerFile(t *testing.T) {
 
 func TestHashInAMapCallbackWithAJSDocReturnType(t *testing.T) {
 	text := "import bcrypt from 'bcrypt';\nexport async function run(list) {\n  return list.map(\n    /** @returns {string} */\n    (p) => bcrypt.hashSync(p, 10),\n  );\n}\n"
-	fix := newProject(t, map[string]string{"a.js": text}).build(t, "password-hash-sync-in-async", "a.js", "bcrypt.hashSync")
+	fix := sourcetest.NewProject(t, Builders(), map[string]string{"a.js": text}).Build(t, "password-hash-sync-in-async", "a.js", "bcrypt.hashSync")
 	wantText(t, text, fix, "import bcrypt from 'bcrypt';\nexport async function run(list) {\n  return await Promise.all(list.map(\n    /** @returns {string} */\n    async (p) => await bcrypt.hash(p, 10),\n  ));\n}\n")
 }
 

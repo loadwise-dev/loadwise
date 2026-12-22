@@ -2,6 +2,7 @@
 package collectionscollection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -42,7 +43,7 @@ func skipsAbsentArray(statement, value, accumulator *ast.Node, context *rule.Con
 	}
 	member := tsx.Unreparse(call.Expression())
 	receiver := tsx.Unreparse(member.Expression())
-	binding := valueDeclarationAt(receiver, context.Checker)
+	binding := astkit.ValueDeclaration(receiver, context.Checker)
 	return binding != nil && reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(binding)) &&
 		ast.IsIdentifier(receiver) && receiver.Text() == "Array" && member.Name().Text() == "isArray" &&
 		len(tsx.Arguments(call)) == 1 && sameName(metadataFirstArgument(call), value)
@@ -52,7 +53,7 @@ func parameterBinding(source *ast.Node, typeChecker *checker.Checker) *ast.Node 
 	if !ast.IsIdentifier(source) {
 		return nil
 	}
-	binding := valueDeclarationAt(source, typeChecker)
+	binding := astkit.ValueDeclaration(source, typeChecker)
 	if binding == nil {
 		return nil
 	}
@@ -122,7 +123,7 @@ func updatesExistingField(call, input, spread *ast.Node, context *rule.Context) 
 		!sameName(tsx.Unreparse(read.AsElementAccessExpression().ArgumentExpression), key) {
 		return false
 	}
-	parameter := valueDeclarationAt(key, typeChecker)
+	parameter := astkit.ValueDeclaration(key, typeChecker)
 	if parameter == nil || tsx.FindAncestor(parameter, ast.IsParameterDeclaration) != core.ElementOrNil(tsx.Parameters(callback), 1) {
 		return false
 	}

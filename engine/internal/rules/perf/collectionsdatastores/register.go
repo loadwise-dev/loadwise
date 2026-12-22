@@ -69,25 +69,6 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(tsx.Unreparse(node), ast.OEKAll)
 }
 
-// arguments is call.arguments with the casts typescript-go synthesizes from JSDoc looked through.
-func arguments(call *ast.Node) []*ast.Node {
-	raw := tsx.Arguments(call)
-	unwrapped := make([]*ast.Node, len(raw))
-	for index, argument := range raw {
-		unwrapped[index] = tsx.Unreparse(argument)
-	}
-	return unwrapped
-}
-
-// argumentAt is call.arguments[index]; nil where the TS reads undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	list := tsx.Arguments(call)
-	if index < 0 || index >= len(list) {
-		return nil
-	}
-	return tsx.Unreparse(list[index])
-}
-
 // nodeText is node.getText() without a source file argument: the node's own file.
 func nodeText(node *ast.Node) string {
 	return tsx.Text(ast.GetSourceFileOfNode(node), node)

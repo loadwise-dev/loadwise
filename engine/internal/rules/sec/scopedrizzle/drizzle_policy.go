@@ -25,9 +25,9 @@ var drizzleScopes = rule.NewKey[*scopeTable]("scopedrizzle.drizzle-scopes")
 
 var conditionDeclaration = jsre.MustCompile(`\/node_modules\/drizzle-orm\/sql\/expressions\/conditions\.d\.[cm]?ts$`, "")
 var drizzleOrmModule = jsre.MustCompile(`^drizzle-orm(?:\/|$)`, "")
-var operators = setOf("eq", "ne", "and", "or")
+var operators = jskit.SetOf("eq", "ne", "and", "or")
 
-var supportedSteps = setOf(
+var supportedSteps = jskit.SetOf(
 	"from",
 	"set",
 	"where",
@@ -43,7 +43,7 @@ var supportedSteps = setOf(
 )
 
 // An upsert's `onConflictDoUpdate` can rewrite the scope column, so it stays a shape to review.
-var insertSteps = setOf("values", "returning", "execute", "run", "all", "get")
+var insertSteps = jskit.SetOf("values", "returning", "execute", "run", "all", "get")
 
 // A plain identifier: the column is written as `table.field` instead of `table["field"]`.
 var identifierName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

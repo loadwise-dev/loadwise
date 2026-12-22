@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -87,7 +88,7 @@ func isLocalStrategyRegistry(context *rule.Context, registry *ast.Node) bool {
 	if !ast.IsIdentifier(registry) || registry.Text() != "strategies" {
 		return false
 	}
-	binding := valueDeclarationAt(registry, context.Checker)
+	binding := astkit.ValueDeclaration(registry, context.Checker)
 	if binding == nil || !ast.IsVariableDeclaration(binding) || tsx.Parent(binding).Flags&ast.NodeFlagsConst == 0 {
 		return false
 	}
@@ -157,7 +158,7 @@ func isKnownDataSource(context *rule.Context, expression *ast.Node, depth int) b
 	case ast.KindAwaitExpression:
 		return next(value.Expression())
 	case ast.KindIdentifier:
-		declaration := valueDeclarationAt(value, context.Checker)
+		declaration := astkit.ValueDeclaration(value, context.Checker)
 		if declaration != nil && declaration.Kind == ast.KindBindingElement {
 			return isAwaitedAllMember(declaration, next)
 		}
@@ -204,7 +205,7 @@ func readsRequestPayload(value *ast.Node) bool {
 }
 
 func copiedFromSet(context *rule.Context, receiver *ast.Node) bool {
-	initializer := collections.DeclaredInitializer(valueDeclarationAt(callsyntax.SkipOuterExpressions(receiver), context.Checker))
+	initializer := collections.DeclaredInitializer(astkit.ValueDeclaration(callsyntax.SkipOuterExpressions(receiver), context.Checker))
 	if initializer == nil {
 		return false
 	}
@@ -255,7 +256,7 @@ func isPublicMethodTakingBothCollections(context *rule.Context, call *ast.Node, 
 		return false
 	}
 	for _, collection := range []*ast.Node{input, tsx.Unreparse(call.Expression().Expression())} {
-		collectionDeclaration := valueDeclarationAt(collection, context.Checker)
+		collectionDeclaration := astkit.ValueDeclaration(collection, context.Checker)
 		if slices.Index(tsx.Parameters(enclosingMethod), collectionDeclaration) < 0 {
 			return false
 		}
@@ -363,7 +364,7 @@ func CheckRebuiltLookup(call model.MethodCall, context *rule.Context) {
 	if symbol == nil || !collections.NativeCollection(source, collections.RepeatableCollections, context.Checker) {
 		return
 	}
-	declaration := valueDeclarationAt(constructor, context.Checker)
+	declaration := astkit.ValueDeclaration(constructor, context.Checker)
 	if declaration == nil || !reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) || collections.MayChange(symbol, owner, context.Checker) {
 		return
 	}
@@ -378,7 +379,7 @@ func keyBinding(context *rule.Context, expression *ast.Node) *ast.Node {
 	if !ast.IsIdentifier(root) {
 		return nil
 	}
-	binding := valueDeclarationAt(root, context.Checker)
+	binding := astkit.ValueDeclaration(root, context.Checker)
 	// A destructured name belongs to the parameter or variable that holds the whole item.
 	if binding != nil && ast.IsBindingElement(binding) {
 		return tsx.FindAncestor(binding, func(node *ast.Node) bool { return ast.IsParameterDeclaration(node) || ast.IsVariableDeclaration(node) })

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposurefrontend"
@@ -110,7 +111,7 @@ func checkDomHtmlMethod(call *ast.Node, member exposurefrontend.StaticMemberRead
 	if !onAngularElement && !exposurefrontend.DeclaredInDomInterface(exposurefrontend.MemberDeclarations(member, context), context, map[string]bool{interfaceName: true}) {
 		return
 	}
-	html := argument(call, htmlArgument)
+	html := astkit.Argument(call, htmlArgument)
 	if html == nil {
 		return
 	}
@@ -139,7 +140,7 @@ func checkRendererProperty(call *ast.Node, member exposurefrontend.StaticMemberR
 // Lit renders `unsafeHTML(x)` and `unsafeSVG(x)` as markup instead of escaped text.
 func checkLitDirective(call *ast.Node, context *model.SecurityRuleContext) {
 	directive, ok := secexposure.LitUnsafeDirective(call, context.Checker)
-	html := argument(call, 0)
+	html := astkit.Argument(call, 0)
 	if !ok || directive == "" || html == nil {
 		return
 	}
@@ -193,7 +194,7 @@ func checkPostMessageSender(call *ast.Node, member exposurefrontend.StaticMember
 		return
 	}
 	reason := wildcardReason
-	if exposurefrontend.CarriesSensitiveKey(argument(call, 0)) {
+	if exposurefrontend.CarriesSensitiveKey(astkit.Argument(call, 0)) {
 		reason = ""
 	}
 	context.Report(call, "postmessage-missing-origin-check",
@@ -215,11 +216,11 @@ func checkMessageListener(call *ast.Node, member exposurefrontend.StaticMemberRe
 	if len(tsx.Arguments(call)) < 2 || !listensOnWindow(member, context, map[string]bool{"Window": true}) {
 		return
 	}
-	eventName := secexposure.UnwrapAwaited(argument(call, 0))
+	eventName := secexposure.UnwrapAwaited(astkit.Argument(call, 0))
 	if !ast.IsStringLiteralLike(eventName) || eventName.Text() != "message" {
 		return
 	}
-	reportMessageListener(call, context, exposurefrontend.AssessMessageListener(argument(call, 1), context.Checker))
+	reportMessageListener(call, context, exposurefrontend.AssessMessageListener(astkit.Argument(call, 1), context.Checker))
 }
 
 // `window.onmessage = (event) => ...`: the property every window inherits from `WindowEventHandlers`.

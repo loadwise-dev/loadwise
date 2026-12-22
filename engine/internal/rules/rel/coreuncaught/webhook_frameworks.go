@@ -7,6 +7,7 @@ package coreuncaught
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
@@ -188,14 +189,6 @@ func nestPaths(node *ast.Node, typeChecker *checker.Checker) []string {
 	return paths
 }
 
-func firstWebhookArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return tsx.Unreparse(arguments[0])
-}
-
 // @Post('stripe'), @Controller(['webhooks', 'hooks']) and @Controller({ path: 'webhooks' }).
 // Nil when the decorator is absent.
 func nestDecoratorPaths(node *ast.Node, decoratorName string, typeChecker *checker.Checker) []string {
@@ -214,7 +207,7 @@ func nestDecoratorPaths(node *ast.Node, decoratorName string, typeChecker *check
 		if binding == nil || binding.Module != nestModule || binding.Exported == nil || *binding.Exported != decoratorName {
 			continue
 		}
-		argument := firstWebhookArgument(decorator)
+		argument := astkit.Argument(decorator, 0)
 		if argument != nil {
 			argument = ast.SkipOuterExpressions(argument, ast.OEKAll)
 		}
@@ -334,7 +327,7 @@ func isMutatedHandlerObject(declaration *ast.Node, typeChecker *checker.Checker)
 						return
 					}
 				}
-			} else if ast.IsCallExpression(parent) && firstWebhookArgument(parent) == node {
+			} else if ast.IsCallExpression(parent) && astkit.Argument(parent, 0) == node {
 				callee := ast.SkipOuterExpressions(tsx.Unreparse(parent.Expression()), ast.OEKAll)
 				if ast.IsPropertyAccessExpression(callee) {
 					receiver := tsx.Unreparse(callee.Expression())
@@ -382,7 +375,7 @@ func handlerTarget(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if !ast.IsCallExpression(value) || !isEventHandlerFactory(tsx.Unreparse(value.Expression()), typeChecker) {
 		return nil
 	}
-	return firstWebhookArgument(value)
+	return astkit.Argument(value, 0)
 }
 
 // Follow route exports, supported factory options and their aliases until the handler or a cycle.
@@ -527,7 +520,7 @@ func defaultExportedClass(module *ast.Node) *ast.Node {
 func controllerClass(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	controller := ast.SkipOuterExpressions(node, ast.OEKAll)
 	if imported := lazyImport(controller, typeChecker); imported != nil {
-		specifier := firstWebhookArgument(imported)
+		specifier := astkit.Argument(imported, 0)
 		if specifier == nil {
 			return nil
 		}

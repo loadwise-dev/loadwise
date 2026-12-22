@@ -5,6 +5,7 @@ package requestforgeryrootcookie
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -122,7 +123,7 @@ func optionWrites(argument *ast.Node, context *model.SecurityRuleContext) []urlA
 	if !ast.IsIdentifier(value) {
 		return nil
 	}
-	declaration := valueDeclarationOf(context.Checker, value)
+	declaration := astkit.ValueDeclaration(value, context.Checker)
 	if declaration == nil ||
 		!ast.IsVariableDeclaration(declaration) ||
 		!ast.IsIdentifier(declaration.Name()) ||
@@ -192,7 +193,7 @@ func helperWrites(call *ast.Node, options *ast.Node, context *model.SecurityRule
 	}
 	parameters := tsx.Parameters(declaration)
 	var parameter *ast.Node
-	if index := indexOfNode(argumentsOf(call), options); index >= 0 && index < len(parameters) {
+	if index := indexOfNode(astkit.Arguments(call), options); index >= 0 && index < len(parameters) {
 		parameter = parameters[index].Name()
 	}
 	body := securitybindings.BodyOf(declaration)
@@ -210,7 +211,7 @@ func helperWrites(call *ast.Node, options *ast.Node, context *model.SecurityRule
 			writes = append(writes, write)
 			continue
 		}
-		sourceDeclaration := valueDeclarationOf(context.Checker, source)
+		sourceDeclaration := astkit.ValueDeclaration(source, context.Checker)
 		index := -1
 		for position, entry := range parameters {
 			if entry == sourceDeclaration {
@@ -358,7 +359,7 @@ func urlArguments(call *ast.Node, client *clientCallRecord, context *model.Secur
 func optionsObject(expression *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	current := sharedmisc.UnwrapExpression(expression)
 	for depth := 0; depth < 4 && ast.IsIdentifier(current); depth++ {
-		declaration := valueDeclarationOf(context.Checker, current)
+		declaration := astkit.ValueDeclaration(current, context.Checker)
 		if declaration != nil && ast.IsVariableDeclaration(declaration) && optionsMutatedOrEscaped(current, declaration, context) {
 			return nil
 		}
@@ -432,7 +433,7 @@ func possibleTransports(expression *ast.Node, context *model.SecurityRuleContext
 			return left
 		}
 	}
-	if ast.IsNewExpression(value) && (len(argumentsOf(value)) == 1 || len(argumentsOf(value)) == 2) {
+	if ast.IsNewExpression(value) && (len(astkit.Arguments(value)) == 1 || len(astkit.Arguments(value)) == 2) {
 		return possibleTransports(argumentAt(value, 0), context, depth+1)
 	}
 	return allTransports()
@@ -581,7 +582,7 @@ func addOptionTransports(target transportSet, expression *ast.Node, restrictTo t
 
 func coveredTransports(call *ast.Node, client *clientCallRecord, context *model.SecurityRuleContext) transportSet {
 	covered := transportSet{}
-	for _, argument := range argumentsOf(call) {
+	for _, argument := range astkit.Arguments(call) {
 		options := optionsObject(argument, context)
 		if options == nil {
 			continue
@@ -625,7 +626,7 @@ func hasFilteringAgent(call *ast.Node, candidates []urlArgument, client *clientC
 	}
 	// Redirect-following clients may switch transport after the initial URL.
 	if client.module == "axios" || client.module == "@nestjs/axios" || client.module == "got" {
-		last := lastOf(argumentsOf(call))
+		last := lastOf(astkit.Arguments(call))
 		var options *ast.Node
 		if last != nil {
 			options = optionsObject(last, context)

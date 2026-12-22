@@ -7,6 +7,7 @@ package authcryptocomparison
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -38,7 +39,7 @@ type optionsArgumentResult struct {
 }
 
 func optionsArgument(call *ast.Node, optionsIndex int, context *model.SecurityRuleContext) optionsArgumentResult {
-	argument := callArgument(call, optionsIndex)
+	argument := astkit.Argument(call, optionsIndex)
 	if argument == nil || secexposure.IsFunctionExpressionLike(argument) {
 		return optionsArgumentResult{}
 	}

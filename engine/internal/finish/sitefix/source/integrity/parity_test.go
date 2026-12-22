@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	"strings"
 	"testing"
 
@@ -10,7 +11,7 @@ import (
 func TestJSONParseIgnoresJSDocTypes(t *testing.T) {
 	text := "/**\n * @returns {void}\n */\nfunction handle(req, res) {\n  /** @type {{ id: string }} */\n  const body = JSON.parse(req.body);\n  save(body);\n}\n"
 	want := strings.Replace(text, "const body = JSON.parse(req.body);", "let body;\n  try {\n    body = JSON.parse(req.body);\n  } catch {\n    res.status(400).json({ error: 'Invalid JSON' });\n    return;\n  }", 1)
-	fix := newProject(t, map[string]string{"a.js": text}).build(t, "json-parse-unguarded", "a.js", "JSON.parse")
+	fix := sourcetest.NewProject(t, Builders(), map[string]string{"a.js": text}).Build(t, "json-parse-unguarded", "a.js", "JSON.parse")
 	wantText(t, text, fix, want)
 }
 
@@ -28,7 +29,7 @@ func TestWorkbookPairAfterNonASCIIText(t *testing.T) {
 		jsv.Member{Key: "line", Value: float64(3)},
 		jsv.Member{Key: "column", Value: float64(column)},
 	)}}
-	fix := newProject(t, map[string]string{"a.ts": text}).build(t, "repeated-workbook-decode", "a.ts", "this.orders", related)
+	fix := sourcetest.NewProject(t, Builders(), map[string]string{"a.ts": text}).Build(t, "repeated-workbook-decode", "a.ts", "this.orders", related)
 	if fix == nil || !strings.Contains(applied(text, fix.Edits), "await this.users(file, workbookCache);") {
 		t.Fatalf("fix: %+v", fix)
 	}

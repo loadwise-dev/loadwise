@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/evidencefrontendseo"
@@ -224,14 +225,6 @@ func configWritesTitle(context *rule.Context, configFile string) bool {
 
 var nuxtLayoutName = jsre.MustCompile(`^[\w-]+$`, "")
 
-func nuxtFirstArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return tsx.Unreparse(arguments[0])
-}
-
 func selectedLayout(sourceFile *ast.SourceFile, typeChecker *checker.Checker) string {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if !ast.IsExpressionStatement(statement) {
@@ -241,7 +234,7 @@ func selectedLayout(sourceFile *ast.SourceFile, typeChecker *checker.Checker) st
 		if !ast.IsCallExpression(call) {
 			continue
 		}
-		options := sharedmisc.UnwrapExpression(nuxtFirstArgument(call))
+		options := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
 		if options == nil || !isNuxtGlobal(call.Expression(), typeChecker, "definePageMeta") {
 			continue
 		}
@@ -600,7 +593,7 @@ func setsPageTitleSyntax(sourceFile *ast.SourceFile) bool {
 			return false
 		}
 		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-		return callee != nil && ast.IsIdentifier(callee) && headCalls.Has(callee.Text()) && canWriteTitle(nuxtFirstArgument(node), nil)
+		return callee != nil && ast.IsIdentifier(callee) && headCalls.Has(callee.Text()) && canWriteTitle(astkit.Argument(node, 0), nil)
 	})
 }
 
@@ -619,7 +612,7 @@ func setsPageTitle(sourceFile *ast.SourceFile, typeChecker *checker.Checker) boo
 		if !ok {
 			headCall = callee.Text()
 		}
-		return headCalls.Has(headCall) && isNuxtGlobal(expression, typeChecker, headCall) && canWriteTitle(nuxtFirstArgument(node), typeChecker)
+		return headCalls.Has(headCall) && isNuxtGlobal(expression, typeChecker, headCall) && canWriteTitle(astkit.Argument(node, 0), typeChecker)
 	})
 }
 
@@ -684,12 +677,12 @@ const (
 // ref(await $fetch(url)) already renders its content on the server.
 func emptyRefKind(expression *ast.Node, typeChecker *checker.Checker) nuxtRefKind {
 	call := sharedmisc.UnwrapExpression(expression)
-	if call == nil || !ast.IsCallExpression(call) || !startsEmpty(nuxtFirstArgument(call)) {
+	if call == nil || !ast.IsCallExpression(call) || !startsEmpty(astkit.Argument(call, 0)) {
 		return ""
 	}
 	callee := tsx.Unreparse(call.Expression())
 	isRef := collections.IsVueImport(callee, typeChecker, "ref") || isNuxtGlobal(callee, typeChecker, "ref")
-	first := sharedmisc.UnwrapExpression(nuxtFirstArgument(call))
+	first := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
 	if isRef && first != nil && ast.IsArrayLiteralExpression(first) {
 		return nuxtArrayRef
 	}

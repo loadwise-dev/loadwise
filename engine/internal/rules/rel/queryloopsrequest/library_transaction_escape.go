@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/evidencefrontendseo"
@@ -161,16 +162,8 @@ func isEmptyValue(node *ast.Node, typeChecker *checker.Checker) bool {
 	return symbol == nil || len(symbol.Declarations) == 0 || queryloopstransaction.IsAmbient(value, typeChecker)
 }
 
-func transactionArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 func hasOptionsBinding(call *ast.Node, optionsIndex int, typeChecker *checker.Checker) bool {
-	options := transactionArgument(call, optionsIndex)
+	options := astkit.Argument(call, optionsIndex)
 	if options == nil {
 		return false
 	}
@@ -255,7 +248,7 @@ func chainWrite(node *ast.Node, typeChecker *checker.Checker) *libraryWrite {
 		return nil
 	}
 	// The first binding step in this outermost-first list is the final one in execution order.
-	if index := slices.IndexFunc(calls, bindingStep); index >= 0 && !isEmptyValue(transactionArgument(calls[index], 0), typeChecker) {
+	if index := slices.IndexFunc(calls, bindingStep); index >= 0 && !isEmptyValue(astkit.Argument(calls[index], 0), typeChecker) {
 		return nil
 	}
 	for _, call := range calls {
@@ -268,7 +261,7 @@ func chainWrite(node *ast.Node, typeChecker *checker.Checker) *libraryWrite {
 			continue
 		}
 		if library.Name == "pg" || library.Name == "mysql2" {
-			sql, literal := sqlText(transactionArgument(call, 0))
+			sql, literal := sqlText(astkit.Argument(call, 0))
 			mysql := library.Name == "mysql2"
 			if (name != "query" && !(mysql && name == "execute")) || !literal || !queryloopstransaction.IsWriteSql(sql, mysql) {
 				return nil

@@ -6,6 +6,7 @@
 package filesinjection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -77,7 +78,7 @@ func runnerOf(tag *ast.Node, context *model.SecurityRuleContext, depth int) *run
 		return nil
 	}
 	if ast.IsCallExpression(node) {
-		arguments := argumentsOf(node)
+		arguments := astkit.Arguments(node)
 		var runner *runnerShape
 		if len(arguments) == 1 {
 			runner = runnerOf(expressionOf(node), context, depth+1)

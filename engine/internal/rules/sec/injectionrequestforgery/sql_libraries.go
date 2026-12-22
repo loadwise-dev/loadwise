@@ -9,12 +9,12 @@ package injectionrequestforgery
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // SqlTextTarget is one SQL-text argument and its rule. `TracedOnly` sinks report only request-derived text.
@@ -88,15 +88,6 @@ func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(node)
 }
 
-// argumentAt is `call.arguments[index]`, nil where the TypeScript reads undefined. Shared by the files of this package.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < len(arguments) {
-		return arguments[index]
-	}
-	return nil
-}
-
 // libraryModule is `library?.module` with "" for undefined. Shared by the files of this package.
 func libraryModule(library *model.LibraryCall) string {
 	if library == nil || library.Module == nil {
@@ -118,14 +109,6 @@ func bindingMatches(binding *model.ModuleBinding, module string, exported string
 	return binding != nil && binding.Module == module && binding.Exported != nil && *binding.Exported == exported
 }
 
-func receiverOf(call *ast.Node) *ast.Node {
-	callee := skipOuterExpressions(call.Expression())
-	if ast.IsPropertyAccessExpression(callee) {
-		return tsx.Unreparse(callee.Expression())
-	}
-	return nil
-}
-
 func isMikroModule(module string) bool {
 	return strings.HasPrefix(module, "@mikro-orm/")
 }
@@ -137,11 +120,11 @@ func postgresJsTargets(call *ast.Node, method string, library *model.LibraryCall
 		return []SqlTextTarget{}
 	}
 	recognised := libraryModule(library) == "postgres" ||
-		injection.CreatedBy(receiverOf(call), func(created *ast.Node) bool {
+		injection.CreatedBy(injection.ReceiverOf(call), func(created *ast.Node) bool {
 			return ast.IsCallExpression(created) && libraryModule(context.LibraryCall(created)) == "postgres"
 		}, context.Checker, 0)
 	if recognised {
-		return []SqlTextTarget{{RuleID: "pg-dynamic-query-text", Text: argumentAt(call, 0)}}
+		return []SqlTextTarget{{RuleID: "pg-dynamic-query-text", Text: astkit.RawArgument(call, 0)}}
 	}
 	return []SqlTextTarget{}
 }
@@ -171,7 +154,7 @@ func sqliteDatabaseModule(call *ast.Node, library *model.LibraryCall, context *m
 		}
 		return opensDatabase
 	}
-	if injection.CreatedBy(receiverOf(call), isDatabaseFactory, context.Checker, 0) {
+	if injection.CreatedBy(injection.ReceiverOf(call), isDatabaseFactory, context.Checker, 0) {
 		return module
 	}
 	return ""
@@ -188,7 +171,7 @@ func sqliteTargets(call *ast.Node, method string, library *model.LibraryCall, co
 	if sqliteDirectMethodSet[method] && module == "better-sqlite3" {
 		return []SqlTextTarget{}
 	}
-	return []SqlTextTarget{{RuleID: "sqlite-dynamic-query-text", Text: argumentAt(call, 0)}}
+	return []SqlTextTarget{{RuleID: "sqlite-dynamic-query-text", Text: astkit.RawArgument(call, 0)}}
 }
 
 // `sql.raw(text)` and `CompiledQuery.raw(text)` run text as written; `sql.lit`, `sql.ref`, `sql.id`
@@ -199,10 +182,10 @@ func kyselyTargets(method string, library *model.LibraryCall, call *ast.Node) []
 	}
 	exported := libraryExported(library)
 	if method == "raw" && (exported == "sql" || exported == "CompiledQuery") {
-		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: argumentAt(call, 0)}}
+		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: astkit.RawArgument(call, 0)}}
 	}
 	if exported == "sql" && kyselyUnboundHelperSet[method] {
-		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: argumentAt(call, 0), TracedOnly: true}}
+		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: astkit.RawArgument(call, 0), TracedOnly: true}}
 	}
 	return []SqlTextTarget{}
 }
@@ -245,7 +228,7 @@ func isMikroExecute(call *ast.Node, library *model.LibraryCall) bool {
 	if !isMikroModule(libraryModule(library)) {
 		return false
 	}
-	receiver := receiverOf(call)
+	receiver := injection.ReceiverOf(call)
 	node := skipOuterExpressions(receiver)
 	if node == nil {
 		return false
@@ -261,7 +244,7 @@ func mikroTargets(call *ast.Node, method string, library *model.LibraryCall, con
 	target := func(text *ast.Node) []SqlTextTarget {
 		return []SqlTextTarget{{RuleID: "mikro-orm-dynamic-query-text", Text: text}}
 	}
-	first := argumentAt(call, 0)
+	first := astkit.RawArgument(call, 0)
 	if isMikroModule(libraryModule(library)) && injection.CalledExport(library) == "raw" {
 		return target(first)
 	}
@@ -271,7 +254,7 @@ func mikroTargets(call *ast.Node, method string, library *model.LibraryCall, con
 	if method == "" || !mikroBuilderConditionSet[method] || !isTextArgument(first, context.Checker) {
 		return []SqlTextTarget{}
 	}
-	receiver := receiverOf(call)
+	receiver := injection.ReceiverOf(call)
 	fromBuilder := (isMikroModule(libraryModule(library)) && strings.HasSuffix(libraryExported(library), "QueryBuilder")) ||
 		(receiver != nil && isMikroBuilderChain(receiver, context, 0))
 	if fromBuilder {
@@ -285,7 +268,7 @@ func objectionTargets(library *model.LibraryCall, call *ast.Node) []SqlTextTarge
 	if libraryModule(library) != "objection" || injection.CalledExport(library) != "raw" {
 		return []SqlTextTarget{}
 	}
-	return []SqlTextTarget{{RuleID: "knex-raw-dynamic-text", Text: argumentAt(call, 0)}}
+	return []SqlTextTarget{{RuleID: "knex-raw-dynamic-text", Text: astkit.RawArgument(call, 0)}}
 }
 
 // libraryTextTargets: method is "" where the TypeScript passes undefined.

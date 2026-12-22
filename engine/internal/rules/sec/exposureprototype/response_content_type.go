@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -79,7 +80,7 @@ func responseChain(expression *ast.Node) responseChainResult {
 		if !responseChainMethods[method] || ast.IsOptionalChain(receiver) {
 			break
 		}
-		arguments := unreparsedArguments(receiver)
+		arguments := astkit.Arguments(receiver)
 		var first, second *ast.Node
 		if len(arguments) > 0 {
 			first = arguments[0]
@@ -275,7 +276,7 @@ func sinkArgumentsMayChangeResponse(call *ast.Node, receiver *ast.Node, typeChec
 	if response == nil {
 		return true
 	}
-	for _, argument := range unreparsedArguments(call) {
+	for _, argument := range astkit.Arguments(call) {
 		if mayUseResponse(argument, response, typeChecker, true) {
 			return true
 		}
@@ -288,7 +289,7 @@ func hasNoBody(call *ast.Node, status responseStatus, method string) bool {
 		return false
 	}
 	// Express 4's two-argument send overload may supply its own status code.
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	if method == "send" && (len(arguments) != 1 || ast.IsSpreadElement(arguments[0])) {
 		return false
 	}

@@ -3,6 +3,7 @@
 package exposureprototype
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -106,7 +107,7 @@ func checkEjs(call *ast.Node, name string, context *model.SecurityRuleContext) {
 	if !known {
 		return
 	}
-	options := secexposure.ObjectLiteralOf(argumentAt(call, index), context.Checker)
+	options := secexposure.ObjectLiteralOf(astkit.Argument(call, index), context.Checker)
 	for _, optionName := range ejsEscapeOptions {
 		if options == nil {
 			continue
@@ -123,7 +124,7 @@ func checkExpressHandlebars(call *ast.Node, name string, context *model.Security
 	if !expressHandlebarsFactories[name] {
 		return
 	}
-	options := secexposure.ObjectLiteralOf(argumentAt(call, 0), context.Checker)
+	options := secexposure.ObjectLiteralOf(astkit.Argument(call, 0), context.Checker)
 	if options == nil || !secexposure.IsFullyLiteral(options) {
 		return
 	}
@@ -147,7 +148,7 @@ func checkLiquid(call *ast.Node, name string, context *model.SecurityRuleContext
 	if name != "Liquid" || !ast.IsNewExpression(call) {
 		return
 	}
-	argument := argumentAt(call, 0)
+	argument := astkit.Argument(call, 0)
 	var options *ast.Node
 	if argument != nil {
 		options = secexposure.ObjectLiteralOf(argument, context.Checker)
@@ -183,7 +184,7 @@ func checkSetting(call *ast.Node, info *model.LibraryCall, name string, context 
 	if index < 0 {
 		index += len(tsx.Arguments(call))
 	}
-	options := secexposure.ObjectLiteralOf(argumentAt(call, index), context.Checker)
+	options := secexposure.ObjectLiteralOf(astkit.Argument(call, index), context.Checker)
 	if options == nil {
 		return
 	}

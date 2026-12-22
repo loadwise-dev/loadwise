@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -89,7 +90,7 @@ func literalKeyList(receiver *ast.Node, method string, typeChecker *checker.Chec
 			return nil, false
 		}
 		list = nil
-		if first := argumentAt(created, 0); first != nil {
+		if first := astkit.Argument(created, 0); first != nil {
 			list = unwrap(first)
 		}
 	}
@@ -487,7 +488,7 @@ func protectedPathArray(index *ast.Node, scope *ast.Node, typeChecker *checker.C
 				}
 				if memberName == "push" && isCalled {
 					allSafe := true
-					for _, argument := range unreparsedArguments(callParent) {
+					for _, argument := range astkit.Arguments(callParent) {
 						if !ast.IsStringLiteralLike(argument) || slices.Contains(prototypeKeys, argument.Text()) {
 							allSafe = false
 							break
@@ -567,7 +568,7 @@ func prototypePollutionFunctionName(info *model.LibraryCall) (name string, ok bo
 }
 
 func sourceArguments(call *ast.Node, name string) []*ast.Node {
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	if name == "mergeWith" {
 		if len(arguments) < 2 {
 			return []*ast.Node{}
@@ -589,7 +590,7 @@ func wholeRequest(expression *ast.Node, context *model.SecurityRuleContext) *mod
 }
 
 func checkLibraryCall(call *ast.Node, context *model.SecurityRuleContext) {
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) < 2 {
 		return
 	}
@@ -759,7 +760,7 @@ func isCachedUnguardedRecursiveMerge(local *localFunction, typeChecker *checker.
 }
 
 func checkLocalMerge(call *ast.Node, context *model.SecurityRuleContext) {
-	arguments := unreparsedArguments(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) < 2 {
 		return
 	}

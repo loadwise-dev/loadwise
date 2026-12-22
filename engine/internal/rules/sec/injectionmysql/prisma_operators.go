@@ -7,6 +7,7 @@ package injectionmysql
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -179,7 +180,7 @@ func authoredSpread(value *ast.Node, context *model.SecurityRuleContext) *ast.No
 	if !ast.IsIdentifier(node) {
 		return nil
 	}
-	declaration := valueDeclarationOf(node, context.Checker)
+	declaration := astkit.ValueDeclaration(node, context.Checker)
 	stored := injection.InitializerOf(node, context.Checker)
 	if stored == nil ||
 		!ast.IsArrayLiteralExpression(stored) ||
@@ -382,7 +383,7 @@ func PrismaOperatorsCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	if !isPrismaDelegateCall(call, context) {
 		return
 	}
-	first := argumentAt(call, 0)
+	first := astkit.Argument(call, 0)
 	options := injection.LocalLiteral(first, context)
 	if options == nil {
 		prismaOperatorsReportWhole(first, context)

@@ -6,6 +6,7 @@ package requestnode2
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
@@ -376,7 +377,7 @@ func requiredModule(expression *ast.Node) (string, bool) {
 	if !ast.IsIdentifier(callee) || callee.Text() != require {
 		return "", false
 	}
-	specifier := readArgument(value, 0)
+	specifier := astkit.Argument(value, 0)
 	if !ast.IsStringLiteral(specifier) {
 		return "", false
 	}
@@ -575,7 +576,7 @@ func hasDefaultId(attributes, options *ast.Node, typeChecker *checker.Checker) b
 }
 
 func isDeclaredAttribute(call *ast.Node, index int, field string, typeChecker *checker.Checker) bool {
-	argument := readArgument(call, index)
+	argument := astkit.Argument(call, index)
 	if argument == nil {
 		return false
 	}
@@ -590,7 +591,7 @@ func isDeclaredAttribute(call *ast.Node, index int, field string, typeChecker *c
 			}
 		}
 	}
-	return field == "id" && hasDefaultId(attributes, readArgument(call, index+1), typeChecker)
+	return field == "id" && hasDefaultId(attributes, astkit.Argument(call, index+1), typeChecker)
 }
 
 func isModelAttribute(definition []*ast.Node, field string, typeChecker *checker.Checker) bool {
@@ -675,7 +676,7 @@ func checkSequelizeMissingRaw(call *ast.Node, sourceFile *ast.SourceFile, contex
 	if !perfanalysis.DeclaredInPackage(context.FS(), callee, typeChecker, sequelizePackages()) {
 		return
 	}
-	if !lacksShapeOptions(readArgument(call, optionsIndex), typeChecker, 0) {
+	if !lacksShapeOptions(astkit.Argument(call, optionsIndex), typeChecker, 0) {
 		return
 	}
 	outer := call

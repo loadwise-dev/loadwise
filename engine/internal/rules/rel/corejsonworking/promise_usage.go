@@ -3,6 +3,7 @@
 package corejsonworking
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
@@ -649,7 +650,7 @@ func racesTimeout(node *ast.Node, typeChecker *checker.Checker, writes *sourceWr
 }
 
 func ignoredAsyncExecutor(node *ast.Node, typeChecker *checker.Checker, getWrites getSourceWrites) *ignoredExecutor {
-	executor := unwrapped(firstArgument(node))
+	executor := unwrapped(astkit.RawArgument(node, 0))
 	constructor := unwrapped(node.Expression())
 	if executor == nil || !coresyntaxast.IsUnshadowedGlobal(constructor, "Promise", typeChecker) {
 		return nil

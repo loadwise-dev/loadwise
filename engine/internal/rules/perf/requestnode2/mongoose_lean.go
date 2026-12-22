@@ -4,6 +4,7 @@ package requestnode2
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
@@ -68,16 +69,8 @@ func isModelRead(call, callee *ast.Node, sourceFile *ast.SourceFile, context *ru
 	if len(declarations) != 0 || !hasMongooseImport(sourceFile, context.Checker) {
 		return false
 	}
-	firstArg := readArgument(call, 0)
+	firstArg := astkit.Argument(call, 0)
 	return firstArg == nil || (!ast.IsArrowFunction(firstArg) && !ast.IsFunctionExpression(firstArg))
-}
-
-func readArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
 }
 
 func leanEnabled(expression *ast.Node, typeChecker *checker.Checker, depth int) bool {
@@ -133,7 +126,7 @@ func unwrapQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bo
 	current := call
 	// The second model argument is projection, even for an object with a field named "lean".
 	if modelRead {
-		hasLean, _ = readLeanOption(readArgument(call, 2), typeChecker, 0)
+		hasLean, _ = readLeanOption(astkit.Argument(call, 2), typeChecker, 0)
 	}
 	for parent := tsx.Parent(current); parent != nil; parent = tsx.Parent(current) {
 		if !ast.IsPropertyAccessExpression(parent) || tsx.Unreparse(parent.Expression()) != current {
@@ -145,11 +138,11 @@ func unwrapQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bo
 		}
 		method := parent.Name().Text()
 		if method == leanOption {
-			argument := readArgument(nextCall, 0)
+			argument := astkit.Argument(nextCall, 0)
 			hasLean = argument == nil || leanEnabled(argument, typeChecker, 0)
 		}
 		if method == "setOptions" {
-			if override, ok := readLeanOption(readArgument(nextCall, 0), typeChecker, 0); ok {
+			if override, ok := readLeanOption(astkit.Argument(nextCall, 0), typeChecker, 0); ok {
 				hasLean = override
 			}
 		}

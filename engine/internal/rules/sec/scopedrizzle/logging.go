@@ -20,14 +20,14 @@ import (
 
 const loggingRuleId = "secret-in-log"
 
-var logMethods = setOf("log", "info", "debug", "warn", "error", "verbose", "trace", "fatal")
+var logMethods = jskit.SetOf("log", "info", "debug", "warn", "error", "verbose", "trace", "fatal")
 
 // The full last name segment; `tokenId`, `hasPassword` and `tokens` describe the secret without
 // being it.
 var secretNamePattern = jsre.MustCompile(`^(?:password|passwd|pwd|secret|clientSecret|token|accessToken|refreshToken|idToken|apiKey|authorization|cookie|privateKey|cardNumber|cvv|ssn)$`, "i")
 var loggerNamePattern = jsre.MustCompile(`^(?:console|log|logger|_logger)$|Logger$`, "")
 var requestPattern = jsre.MustCompile(`^(?:req|request)$`, "")
-var requestObjectNames = setOf("body", "headers")
+var requestObjectNames = jskit.SetOf("body", "headers")
 
 // joiningOperators of logging.ts builds its Set on every call; the Go set is a read-only constant.
 func isJoiningOperator(kind ast.Kind) bool {
@@ -37,7 +37,7 @@ func isJoiningOperator(kind ast.Kind) bool {
 const wholeRequestReason = "The whole request is logged; confirm it carries no credentials."
 
 var commandSource = jsre.MustCompile(`\.command\.[cm]?[jt]s$`, "i")
-var commandPackages = setOf("commander", "nest-commander")
+var commandPackages = jskit.SetOf("commander", "nest-commander")
 var credentialFactory = jsre.MustCompile(`^(?:generate|create|issue|mint)(?:[A-Z]\w*)?(?:Token|Key|Secret|Password)$`, "")
 
 // A library logger's `child(bindings)` writes the bindings into every later line. ok is false for undefined.

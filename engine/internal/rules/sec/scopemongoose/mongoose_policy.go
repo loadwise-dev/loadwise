@@ -4,6 +4,7 @@
 package scopemongoose
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -17,12 +18,12 @@ import (
 
 const ruleId = "mongoose-scope-unverified"
 
-var aggregateExecutors = setOf("catch", "cursor", "exec", "explain", "finally", "then")
-var primaryKeyCalls = setOf("findById", "findByIdAndUpdate", "findByIdAndDelete")
+var aggregateExecutors = jskit.SetOf("catch", "cursor", "exec", "explain", "finally", "then")
+var primaryKeyCalls = jskit.SetOf("findById", "findByIdAndUpdate", "findByIdAndDelete")
 
 // Query methods that add filter conditions after the model call.
-var chainedConditions = setOf("where", "and", "or", "nor", "merge", "setQuery", "find", "findOne", "equals")
-var scopePreservingReads = setOf("exec", "lean", "limit", "maxTimeMS", "populate", "select", "session", "skip", "sort", "then")
+var chainedConditions = jskit.SetOf("where", "and", "or", "nor", "merge", "setQuery", "find", "findOne", "equals")
+var scopePreservingReads = jskit.SetOf("exec", "lean", "limit", "maxTimeMS", "populate", "select", "session", "skip", "sort", "then")
 
 var mongooseScopes = rule.NewKey[scopeTable]("scopemongoose.mongoose-scopes")
 

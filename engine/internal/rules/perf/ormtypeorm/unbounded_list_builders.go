@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -360,10 +361,10 @@ func isIdColumn(argument *ast.Node) bool {
 }
 
 func builderIdList(step chainStep) *ast.Node {
-	if !isIdColumn(argumentAt(step.call, 0)) {
+	if !isIdColumn(astkit.Argument(step.call, 0)) {
 		return nil
 	}
-	operator := argumentAt(step.call, 1)
+	operator := astkit.Argument(step.call, 1)
 	if step.name == "whereIn" {
 		return operator
 	}
@@ -372,7 +373,7 @@ func builderIdList(step chainStep) *ast.Node {
 	}
 	comparison := sharedmisc.UnwrapExpression(operator)
 	if comparison != nil && ast.IsStringLiteralLike(comparison) && jskit.ToLowerCase(comparison.Text()) == "in" {
-		return argumentAt(step.call, 2)
+		return astkit.Argument(step.call, 2)
 	}
 	return nil
 }
@@ -384,7 +385,7 @@ func pinsIdRow(step chainStep) bool {
 	if step.name != "where" && step.name != "andWhere" {
 		return false
 	}
-	first := argumentAt(step.call, 0)
+	first := astkit.Argument(step.call, 0)
 	filter := sharedmisc.UnwrapExpression(first)
 	argumentCount := len(tsx.Arguments(step.call))
 	if argumentCount == 1 && filter != nil && ast.IsObjectLiteralExpression(filter) {
@@ -399,7 +400,7 @@ func pinsIdRow(step chainStep) bool {
 	if argumentCount == 2 {
 		return true
 	}
-	comparison := sharedmisc.UnwrapExpression(argumentAt(step.call, 1))
+	comparison := sharedmisc.UnwrapExpression(astkit.Argument(step.call, 1))
 	return argumentCount == 3 && comparison != nil && ast.IsStringLiteralLike(comparison) &&
 		(comparison.Text() == "=" || comparison.Text() == "==")
 }
@@ -708,10 +709,10 @@ func mongodbList(call, access *ast.Node, context *rule.Context) *BuilderListQuer
 	if !perfanalysis.DeclaredInPackage(context.FS(), find.access, context.Checker, packages) {
 		return nil
 	}
-	filter, options := argumentAt(find.call, 0), argumentAt(find.call, 1)
+	filter, options := astkit.Argument(find.call, 0), astkit.Argument(find.call, 1)
 	idList := mongoIdList(filter)
 	if limit != nil {
-		if !hasUnboundedMongoLimit(argumentAt(limit, 0), context.Checker, false) {
+		if !hasUnboundedMongoLimit(astkit.Argument(limit, 0), context.Checker, false) {
 			return nil
 		}
 	} else if !lacksMongoLimit(options, context.Checker) {
@@ -766,7 +767,7 @@ func mysql2List(call, access *ast.Node, context *rule.Context) *BuilderListQuery
 	if (method != "query" && method != "execute") || !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, []string{"mysql2"}) {
 		return nil
 	}
-	text := sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	text := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
 	if text == nil || !ast.IsStringLiteralLike(text) || !IsUnboundedSelect(text.Text(), SqlDialectMysql) {
 		return nil
 	}
@@ -796,7 +797,7 @@ func preparedText(statement *ast.Node, context *rule.Context) (string, bool) {
 	if !ast.IsPropertyAccessExpression(expression) || expression.Name().Text() != "prepare" {
 		return "", false
 	}
-	text := sharedmisc.UnwrapExpression(argumentAt(prepare, 0))
+	text := sharedmisc.UnwrapExpression(astkit.Argument(prepare, 0))
 	if text == nil || !ast.IsStringLiteralLike(text) {
 		return "", false
 	}

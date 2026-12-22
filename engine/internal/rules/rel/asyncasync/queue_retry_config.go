@@ -2,6 +2,7 @@
 package asyncasync
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -148,7 +149,7 @@ func queueDefaultsVerdict(receiver *ast.Node, context *rule.Context) (verdict, b
 	if construction == nil {
 		return verdict{contextualReason: queueDefaultsReason}, true
 	}
-	arguments := argumentsOf(construction)
+	arguments := astkit.Arguments(construction)
 	for _, argument := range arguments {
 		if argument.Kind == ast.KindSpreadElement {
 			return verdict{}, false

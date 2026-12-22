@@ -4,6 +4,7 @@ package authcryptocomparison
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
@@ -71,8 +72,8 @@ func isVerifiedInside(scope *ast.Node, tokenText string, until int, context *mod
 		if ast.IsCallExpression(node) &&
 			node.End() <= until &&
 			isVerifyCall(node, context) &&
-			callArgument(node, 0) != nil &&
-			context.NodeText(callArgument(node, 0)) == tokenText {
+			astkit.Argument(node, 0) != nil &&
+			context.NodeText(astkit.Argument(node, 0)) == tokenText {
 			verified = true
 		}
 		tsx.ForEachChild(node, visit)

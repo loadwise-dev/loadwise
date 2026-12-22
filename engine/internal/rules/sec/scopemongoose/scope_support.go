@@ -197,26 +197,6 @@ func everyOf[Item any](items []Item, test func(item Item) bool) bool {
 	return true
 }
 
-// setOf builds a `new Set([...])` that is only tested for membership.
-func setOf(names ...string) map[string]bool {
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
-}
-
-// unionOf is `new Set([...first, ...rest])` for membership tests.
-func unionOf(sets ...map[string]bool) map[string]bool {
-	union := map[string]bool{}
-	for _, set := range sets {
-		for name := range set {
-			union[name] = true
-		}
-	}
-	return union
-}
-
 // hasEffectiveProperty is the truthiness of `effectiveProperty(object, key)`: a property or the string 'unknown'.
 func hasEffectiveProperty(object *ast.Node, key string) bool {
 	property, unknown := effectiveProperty(object, key)

@@ -4,6 +4,7 @@ package collectionscollection
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -18,13 +19,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
-
-func valueDeclarationAt(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-		return symbol.ValueDeclaration
-	}
-	return nil
-}
 
 func emptySpreadSource(expression *ast.Node) bool {
 	value := callsyntax.SkipOuterExpressions(expression)
@@ -179,7 +173,7 @@ func usesBindingWithin(expression, owner *ast.Node, typeChecker *checker.Checker
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
 		if ast.IsIdentifier(node) {
-			binding := valueDeclarationAt(node, typeChecker)
+			binding := astkit.ValueDeclaration(node, typeChecker)
 			if binding != nil && ast.GetSourceFileOfNode(binding) == ast.GetSourceFileOfNode(owner) &&
 				binding.Pos() >= owner.Pos() && binding.End() <= owner.End() {
 				return true
@@ -263,7 +257,7 @@ func isDotSplitLoop(owner model.RepeatOwner, typeChecker *checker.Checker) bool 
 		return true
 	}
 	if ast.IsIdentifier(expression) {
-		declaration := valueDeclarationAt(expression, typeChecker)
+		declaration := astkit.ValueDeclaration(expression, typeChecker)
 		if declaration != nil && ast.IsVariableDeclaration(declaration) && declaration.Initializer() != nil &&
 			tsx.Parent(declaration).Flags&ast.NodeFlagsConst != 0 {
 			return collections.IsDotSplitCall(callsyntax.SkipOuterExpressions(declaration.Initializer()))
@@ -383,7 +377,7 @@ func prependsAncestor(owner model.RepeatOwner, result *ast.Node, typeChecker *ch
 	if !ast.IsIdentifier(item) {
 		return false
 	}
-	declaration := valueDeclarationAt(item, typeChecker)
+	declaration := astkit.ValueDeclaration(item, typeChecker)
 	if declaration == nil || !ast.IsVariableDeclaration(declaration) ||
 		tsx.Parent(tsx.Parent(tsx.Parent(declaration))) != owner.Statement() {
 		return false
@@ -421,7 +415,7 @@ func prependsAncestor(owner model.RepeatOwner, result *ast.Node, typeChecker *ch
 	test := tsx.Unreparse(predicate.Body()).AsBinaryExpression()
 	probe := tsx.Unreparse(test.Right)
 	return test.OperatorToken.Kind == ast.KindEqualsEqualsEqualsToken && ast.IsIdentifier(probe) &&
-		valueDeclarationAt(probe, typeChecker) == valueDeclarationAt(left, typeChecker)
+		astkit.ValueDeclaration(probe, typeChecker) == astkit.ValueDeclaration(left, typeChecker)
 }
 
 // A loop that awaits one fetch per iteration is paced by the network round trip, which costs far more
@@ -440,7 +434,7 @@ func awaitsFetchEachIteration(owner model.RepeatOwner, context *rule.Context) bo
 			if ast.IsCallExpression(call) {
 				callee := tsx.Unreparse(call.Expression())
 				if ast.IsIdentifier(callee) && callee.Text() == "fetch" {
-					declaration := valueDeclarationAt(callee, context.Checker)
+					declaration := astkit.ValueDeclaration(callee, context.Checker)
 					if declaration == nil || reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) {
 						return true
 					}

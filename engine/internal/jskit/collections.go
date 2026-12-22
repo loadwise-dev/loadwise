@@ -144,3 +144,23 @@ func (s *Set[K]) Len() int {
 func (s *Set[K]) Values() []K {
 	return s.members.Keys()
 }
+
+// SetOf is the plain set of the names, for tables that are only asked about membership.
+func SetOf(names ...string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
+// UnionOf is a new set holding every name of the sets.
+func UnionOf(sets ...map[string]bool) map[string]bool {
+	union := map[string]bool{}
+	for _, set := range sets {
+		for name := range set {
+			union[name] = true
+		}
+	}
+	return union
+}

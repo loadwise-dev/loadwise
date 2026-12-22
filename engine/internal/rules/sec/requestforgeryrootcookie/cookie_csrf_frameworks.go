@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
@@ -195,7 +196,7 @@ func chainedMountDefends(call *ast.Node, router *ast.Node, typeChecker *checker.
 }
 
 func routeDefended(call *ast.Node, router *ast.Node, typeChecker *checker.Checker, protects func(argument *ast.Node) bool) bool {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) > 0 && slices.ContainsFunc(arguments[:len(arguments)-1], protects) {
 		return true
 	}
@@ -245,7 +246,7 @@ func isWritten(access *ast.Node) bool {
 
 func refersTo(expression *ast.Node, parameter *ast.Node, typeChecker *checker.Checker) bool {
 	value := sharedmisc.UnwrapExpression(expression)
-	return ast.IsIdentifier(value) && valueDeclarationOf(typeChecker, value) == parameter
+	return ast.IsIdentifier(value) && astkit.ValueDeclaration(value, typeChecker) == parameter
 }
 
 // bindingKey is the static key of a binding element; ok is false where the TypeScript returns undefined.
@@ -267,7 +268,7 @@ func aliasedStore(identifier *ast.Node, isOwner func(expression *ast.Node) bool,
 	if !ast.IsIdentifier(identifier) {
 		return ""
 	}
-	declaration := valueDeclarationOf(typeChecker, identifier)
+	declaration := astkit.ValueDeclaration(identifier, typeChecker)
 	if declaration != nil && ast.IsBindingElement(declaration) {
 		variable := declaration.Parent.Parent
 		if !ast.IsObjectBindingPattern(declaration.Parent) || !ast.IsVariableDeclaration(variable) {
@@ -498,7 +499,7 @@ const (
 // routeHandler is the inline handler of a state-changing route: `post(path, ..., handler)`, Hono
 // `on(methods, path, ..., handler)` or Koa Router `register(path, methods, middleware)`.
 func routeHandler(call *ast.Node, method string, framework routeFramework, typeChecker *checker.Checker) *ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	first, second, third := argumentAt(call, 0), argumentAt(call, 1), argumentAt(call, 2)
 	if stateChangingMethods[method] {
 		if len(arguments) >= 2 && first != nil && ast.IsStringLiteralLike(first) {
@@ -657,7 +658,7 @@ func isCsrfValidator(expression *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsIdentifier(expression) {
 		return false
 	}
-	key := valueDeclarationOf(typeChecker, expression)
+	key := astkit.ValueDeclaration(expression, typeChecker)
 	if key == nil || !ast.IsBindingElement(key) {
 		return false
 	}
@@ -742,7 +743,7 @@ func hasCsrfGuard(target *ast.Node, typeChecker *checker.Checker) bool {
 		if nestDecoratorName(decorator, typeChecker) != "UseGuards" || !ast.IsCallExpression(expressionOf(decorator)) {
 			return false
 		}
-		return slices.ContainsFunc(argumentsOf(expressionOf(decorator)), func(guard *ast.Node) bool {
+		return slices.ContainsFunc(astkit.Arguments(expressionOf(decorator)), func(guard *ast.Node) bool {
 			return isCsrfGuard(guard, typeChecker)
 		})
 	})

@@ -9,6 +9,7 @@ package corejsonworking
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
@@ -88,7 +89,7 @@ func supportsTimeout(declaration *ast.Node, typeChecker *checker.Checker, budget
 // one, a dynamic key) may set it. A connection string never sets it: pg reads the timer from the
 // `connectionTimeoutMillis` property of the argument, so a query parameter in the URL does not enable it.
 func lacksTimeout(node *ast.Node, typeChecker *checker.Checker) bool {
-	config := firstArgument(node)
+	config := astkit.RawArgument(node, 0)
 	if config == nil {
 		return true
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
@@ -48,8 +49,8 @@ func independentLookupInputs(context *rule.Context, receiver *ast.Node, input *a
 	if lookup.Kind != ast.KindIdentifier || iteration.Kind != ast.KindIdentifier {
 		return false
 	}
-	lookupBinding := valueDeclarationAt(lookup, context.Checker)
-	iterationBinding := valueDeclarationAt(iteration, context.Checker)
+	lookupBinding := astkit.ValueDeclaration(lookup, context.Checker)
+	iterationBinding := astkit.ValueDeclaration(iteration, context.Checker)
 	return lookupBinding != nil &&
 		iterationBinding != nil &&
 		lookupBinding != iterationBinding &&
@@ -244,7 +245,7 @@ func comparesUiFilters(context *rule.Context, receiver, iteration *ast.Node) boo
 		return false
 	}
 	filterType := func(identifier *ast.Node) string {
-		binding := valueDeclarationAt(identifier, context.Checker)
+		binding := astkit.ValueDeclaration(identifier, context.Checker)
 		if binding == nil || !ast.IsParameterDeclaration(binding) {
 			return ""
 		}

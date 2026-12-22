@@ -341,3 +341,12 @@ func parseRadixDigits(digits string, radix int) (float64, bool) {
 	result, _ := new(big.Float).SetInt(integer).Float64()
 	return result, true
 }
+
+// NumberOrNaN is `Number(text)` as one value, NaN for text that is not a number.
+func NumberOrNaN(text string) float64 {
+	number, ok := ToNumber(text)
+	if !ok {
+		return math.NaN()
+	}
+	return number
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -236,7 +237,7 @@ func pathArguments(call *ast.Node, context *model.SecurityRuleContext) []*ast.No
 			return []*ast.Node{}
 		}
 		if root.rootValue != nil {
-			return []*ast.Node{argumentAt(call, 0), root.rootValue}
+			return []*ast.Node{astkit.RawArgument(call, 0), root.rootValue}
 		}
 		return argumentsPrefix(call, 1)
 	}

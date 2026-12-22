@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
@@ -128,7 +129,7 @@ func poolAccessOf(node *ast.Node) *ast.Node {
 
 func poolUsageOf(input sitefix.Input, access *ast.Node) *poolUsage {
 	poolText := textOf(input, tsx.Unreparse(access.Expression()))
-	owner := ancestor(access, ast.IsFunctionLike)
+	owner := fixkit.Ancestor(access, ast.IsFunctionLike)
 	if owner == nil {
 		return nil
 	}
@@ -142,7 +143,7 @@ func poolUsageOf(input sitefix.Input, access *ast.Node) *poolUsage {
 }
 
 func topLevelIndex(body *ast.Node, inner *ast.Node) int {
-	top := ancestor(inner, func(current *ast.Node) bool { return tsx.Parent(current) == body })
+	top := fixkit.Ancestor(inner, func(current *ast.Node) bool { return tsx.Parent(current) == body })
 	if top == nil {
 		return -1
 	}
@@ -178,7 +179,7 @@ func transactionRangeOf(usage *poolUsage) (transactionRange, bool) {
 			commit = query
 		case "rollback":
 			var guarded *ast.Node
-			if catch := ancestor(query, ast.IsCatchClause); catch != nil {
+			if catch := fixkit.Ancestor(query, ast.IsCatchClause); catch != nil {
 				guarded = tsx.Parent(catch).AsTryStatement().TryBlock
 			}
 			if commit == nil || rollsBack || guarded == nil || commit.Pos() < guarded.Pos() || commit.End() > guarded.End() {
@@ -240,7 +241,7 @@ func transactionRegionOf(input sitefix.Input, usage *poolUsage) *transactionRegi
 	// `finally` releases the client as soon as the block exits, so every query must have settled by then.
 	for _, call := range queries {
 		parent := tsx.Parent(call)
-		if parent == nil || !ast.IsAwaitExpression(parent) || ancestor(call, ast.IsFunctionLike) != usage.owner {
+		if parent == nil || !ast.IsAwaitExpression(parent) || fixkit.Ancestor(call, ast.IsFunctionLike) != usage.owner {
 			return nil
 		}
 	}

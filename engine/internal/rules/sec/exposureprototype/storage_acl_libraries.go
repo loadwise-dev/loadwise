@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -32,49 +33,31 @@ const maxStorageDepth = 4
 const accessRead = "read"
 const accessWrite = "write"
 
-func librarySet(names ...string) map[string]bool {
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
-}
-
-func librarySetUnion(sets ...map[string]bool) map[string]bool {
-	union := map[string]bool{}
-	for _, set := range sets {
-		for name := range set {
-			union[name] = true
-		}
-	}
-	return union
-}
-
-var s3Modules = librarySet("@aws-sdk/client-s3", "aws-sdk", "aws-sdk/clients/s3")
-var gcsModules = librarySet("@google-cloud/storage")
-var azureModules = librarySet("@azure/storage-blob")
-var minioModules = librarySet("minio")
+var s3Modules = jskit.SetOf("@aws-sdk/client-s3", "aws-sdk", "aws-sdk/clients/s3")
+var gcsModules = jskit.SetOf("@google-cloud/storage")
+var azureModules = jskit.SetOf("@azure/storage-blob")
+var minioModules = jskit.SetOf("minio")
 
 // Commands (v3) and client methods (v2) whose options carry a canned `ACL`.
-var s3AclCalls = librarySet("PutObjectAclCommand", "PutBucketAclCommand", "CreateBucketCommand", "putObjectAcl", "putBucketAcl", "createBucket")
-var s3PolicyCalls = librarySet("PutBucketPolicyCommand", "putBucketPolicy")
-var s3AccessBlockCalls = librarySet("PutPublicAccessBlockCommand", "putPublicAccessBlock")
-var s3AccessBlockDeletes = librarySet("DeletePublicAccessBlockCommand", "deletePublicAccessBlock")
+var s3AclCalls = jskit.SetOf("PutObjectAclCommand", "PutBucketAclCommand", "CreateBucketCommand", "putObjectAcl", "putBucketAcl", "createBucket")
+var s3PolicyCalls = jskit.SetOf("PutBucketPolicyCommand", "putBucketPolicy")
+var s3AccessBlockCalls = jskit.SetOf("PutPublicAccessBlockCommand", "putPublicAccessBlock")
+var s3AccessBlockDeletes = jskit.SetOf("DeletePublicAccessBlockCommand", "deletePublicAccessBlock")
 var policyAccessBlockFlags = []string{"BlockPublicPolicy", "RestrictPublicBuckets"}
-var gcsEveryone = librarySet("allUsers", "allAuthenticatedUsers")
-var gcsEveryoneAdders = librarySet("addAllUsers", "addAllAuthenticatedUsers")
-var gcsReadOnlyRoles = librarySet("roles/storage.objectViewer", "roles/storage.legacyObjectReader", "roles/storage.legacyBucketReader")
-var azurePublicAccess = librarySet("blob", "container")
-var minioUploads = librarySet("putObject", "fPutObject")
+var gcsEveryone = jskit.SetOf("allUsers", "allAuthenticatedUsers")
+var gcsEveryoneAdders = jskit.SetOf("addAllUsers", "addAllAuthenticatedUsers")
+var gcsReadOnlyRoles = jskit.SetOf("roles/storage.objectViewer", "roles/storage.legacyObjectReader", "roles/storage.legacyBucketReader")
+var azurePublicAccess = jskit.SetOf("blob", "container")
+var minioUploads = jskit.SetOf("putObject", "fPutObject")
 
 // Methods each library check reads, so other calls skip the library lookup.
-var gcsMethods = librarySetUnion(librarySet("makePublic", "add", "setPolicy"), gcsEveryoneAdders)
-var azureMethods = librarySet("create", "createIfNotExists", "createContainer", "setAccessPolicy")
-var minioMethods = librarySetUnion(librarySet("setBucketPolicy"), minioUploads)
+var gcsMethods = jskit.UnionOf(jskit.SetOf("makePublic", "add", "setPolicy"), gcsEveryoneAdders)
+var azureMethods = jskit.SetOf("create", "createIfNotExists", "createContainer", "setAccessPolicy")
+var minioMethods = jskit.UnionOf(jskit.SetOf("setBucketPolicy"), minioUploads)
 
 // Calls that only read the options or policy object passed to them.
-var valueReaders = librarySetUnion(librarySet("stringify"), s3AclCalls, s3PolicyCalls, s3AccessBlockCalls, gcsMethods, azureMethods, minioMethods)
-var librariesLocationProperties = librarySet("Bucket", "Key", "bucket", "key", "destination")
+var valueReaders = jskit.UnionOf(jskit.SetOf("stringify"), s3AclCalls, s3PolicyCalls, s3AccessBlockCalls, gcsMethods, azureMethods, minioMethods)
+var librariesLocationProperties = jskit.SetOf("Bucket", "Key", "bucket", "key", "destination")
 
 var publicWriteActions = []string{
 	"s3:putobject",
@@ -88,19 +71,6 @@ var writeActionPattern = jsre.MustCompile(`^s3:(?:put|delete|abort|restore|creat
 var readActionPattern = jsre.MustCompile(`^s3:(?:get|list)`, "")
 var wildcardActionPattern = jsre.MustCompile(`[?*]`, "")
 var gcsWriteRolePattern = jsre.MustCompile(`WRITER|OWNER`, "i")
-
-// The called name: `PutObjectAclCommand` in `new PutObjectAclCommand(...)`, `makePublic` in `file.makePublic()`. ok is
-// false where the TS returns undefined.
-func storageAclLibrariesCalledName(call *ast.Node) (name string, ok bool) {
-	callee := unwrap(call.Expression())
-	if ast.IsIdentifier(callee) {
-		return callee.Text(), true
-	}
-	if ast.IsPropertyAccessExpression(callee) {
-		return callee.Name().Text(), true
-	}
-	return "", false
-}
 
 func receiverOf(call *ast.Node) *ast.Node {
 	callee := unwrap(call.Expression())
@@ -281,7 +251,7 @@ func readsWhole(reference *ast.Node, context *model.SecurityRuleContext, depth i
 	}
 	parent := tsx.Parent(node)
 	if ast.IsCallExpression(parent) || ast.IsNewExpression(parent) {
-		name, ok := storageAclLibrariesCalledName(parent)
+		name, ok := calledName(parent)
 		return argumentsInclude(parent, node) && ok && valueReaders[name]
 	}
 	return ast.IsVariableDeclaration(parent) &&
@@ -335,7 +305,7 @@ func optionsLiteral(expression *ast.Node, context *model.SecurityRuleContext) *a
 }
 
 func firstOptions(call *ast.Node, context *model.SecurityRuleContext) *ast.Node {
-	return optionsLiteral(argumentAt(call, 0), context)
+	return optionsLiteral(astkit.Argument(call, 0), context)
 }
 
 // A literal value as plain data; nil marks anything not stated literally, including objects with spreads or computed
@@ -490,7 +460,7 @@ func policyDocument(expression *ast.Node, context *model.SecurityRuleContext) an
 	}
 	callee := unwrap(value.Expression())
 	if callee != nil && nodeText(callee) == "JSON.stringify" {
-		return staticValueOf(argumentAt(value, 0), context, 0)
+		return staticValueOf(astkit.Argument(value, 0), context, 0)
 	}
 	return nil
 }
@@ -771,9 +741,9 @@ func checkGcs(call *ast.Node, name string, context *model.SecurityRuleContext) {
 // `blob` lets anyone read blobs by URL; `container` also lets anyone list them.
 func checkAzure(call *ast.Node, name string, context *model.SecurityRuleContext) {
 	if name == "setAccessPolicy" {
-		access, hasAccess := literalText(argumentAt(call, 0))
+		access, hasAccess := literalText(astkit.Argument(call, 0))
 		if hasAccess && azurePublicAccess[access] {
-			librariesReport(argumentAt(call, 0), call, accessRead, context, storageAclPublicMessage)
+			librariesReport(astkit.Argument(call, 0), call, accessRead, context, storageAclPublicMessage)
 		}
 		return
 	}
@@ -781,7 +751,7 @@ func checkAzure(call *ast.Node, name string, context *model.SecurityRuleContext)
 	if name == "createContainer" {
 		optionsIndex = 1
 	}
-	options := optionsLiteral(argumentAt(call, optionsIndex), context)
+	options := optionsLiteral(astkit.Argument(call, optionsIndex), context)
 	if options == nil {
 		return
 	}
@@ -794,8 +764,8 @@ func checkAzure(call *ast.Node, name string, context *model.SecurityRuleContext)
 
 func checkMinio(call *ast.Node, name string, context *model.SecurityRuleContext) {
 	if name == "setBucketPolicy" {
-		if access := publicPolicyAccess(policyDocument(argumentAt(call, 1), context)); access != "" {
-			librariesReport(argumentAt(call, 1), call, access, context, storageAclPublicMessage)
+		if access := publicPolicyAccess(policyDocument(astkit.Argument(call, 1), context)); access != "" {
+			librariesReport(astkit.Argument(call, 1), call, access, context, storageAclPublicMessage)
 		}
 		return
 	}
@@ -835,7 +805,7 @@ func isS3Call(name string) bool {
 }
 
 func storageAclLibrariesCheck(call *ast.Node, context *model.SecurityRuleContext) {
-	name, ok := storageAclLibrariesCalledName(call)
+	name, ok := calledName(call)
 	if !ok {
 		return
 	}

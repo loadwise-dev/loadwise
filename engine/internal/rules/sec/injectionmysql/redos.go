@@ -9,6 +9,7 @@ import (
 	"math"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -674,8 +675,8 @@ func fixedRegex(expression *ast.Node, typeChecker *checker.Checker, depth int) *
 	if !injection.IsGlobalName(skipOuterExpressions(tsx.Unreparse(node.Expression())), redosRegexConstructors, typeChecker) {
 		return nil
 	}
-	pattern := argumentAt(node, 0)
-	flagsArgument := argumentAt(node, 1)
+	pattern := astkit.Argument(node, 0)
+	flagsArgument := astkit.Argument(node, 1)
 	source, sourceOk := literalText(pattern)
 	flags := ""
 	flagsOk := true
@@ -743,7 +744,7 @@ func parameterSubjectName(subject *ast.Node, typeChecker *checker.Checker) (name
 		if ast.IsPropertyAccessExpression(callee) {
 			unwrapped = tsx.Unreparse(callee.Expression())
 		} else {
-			unwrapped = argumentAt(node, 0)
+			unwrapped = astkit.Argument(node, 0)
 		}
 		if unwrapped == nil {
 			return "", false
@@ -774,10 +775,10 @@ func regexAndSubject(call *ast.Node) *regexUse {
 	}
 	receiver := tsx.Unreparse(callee.Expression())
 	if regexMethods[name] {
-		return &regexUse{regex: receiver, subject: argumentAt(call, 0)}
+		return &regexUse{regex: receiver, subject: astkit.Argument(call, 0)}
 	}
 	if stringMethods[name] {
-		return &regexUse{regex: argumentAt(call, 0), subject: receiver}
+		return &regexUse{regex: astkit.Argument(call, 0), subject: receiver}
 	}
 	return nil
 }

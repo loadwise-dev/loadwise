@@ -20,11 +20,11 @@ import (
 const retryBackoffRuleID = "retry-without-backoff"
 const backoffAdvice = "Add exponential backoff with jitter (for example `delay = base * 2 ** attempt + random jitter`)"
 
-var httpPackages = stringSet("got", "ky", "undici", "axios", "node-fetch", "superagent")
+var httpPackages = jskit.SetOf("got", "ky", "undici", "axios", "node-fetch", "superagent")
 
 // Whole words of a camelCase or snake_case name, so `maxRetries` and `ATTEMPTS_LEFT` count while
 // `entries`, `countries` and `registry` do not.
-var retryWords = stringSet("retry", "retries", "retried", "retrying", "attempt", "attempts", "try", "tries", "trying")
+var retryWords = jskit.SetOf("retry", "retries", "retried", "retrying", "attempt", "attempts", "try", "tries", "trying")
 
 // A word written without boundaries, such as `MAXRETRIES` or `retrycount`, counts when it starts or ends with one of
 // these. The short `try` and `tries` are left out because plurals such as `entries` and `countries` end in them.
@@ -34,7 +34,7 @@ var wordSeparator = jsre.MustCompile(`[_$\d]+`, "")
 
 const axiosRetryPackage = "axios-retry"
 
-var axiosRetryExports = stringSet("default", "axiosRetry")
+var axiosRetryExports = jskit.SetOf("default", "axiosRetry")
 var delayName = jsre.MustCompile(`sleep|delay|backoff|^wait|settimeout|^pause|throttle`, "i")
 
 func isRetryLoopKind(node *ast.Node) bool {

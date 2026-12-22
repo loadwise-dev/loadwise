@@ -3,6 +3,7 @@ package ormormloop
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -88,11 +89,11 @@ func isTypeormInList(expression *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	callee := tsx.Unreparse(value.Expression())
-	if !ast.IsIdentifier(callee) || len(arguments(value)) != 1 {
+	if !ast.IsIdentifier(callee) || len(astkit.Arguments(value)) != 1 {
 		return false
 	}
 	imported := relcore.TypeormImportOf(callee, typeChecker)
-	return imported != nil && *imported == "In" && isArrayValue(argumentAt(value, 0), typeChecker)
+	return imported != nil && *imported == "In" && isArrayValue(astkit.Argument(value, 0), typeChecker)
 }
 
 // A list the callee appends to, such as `warnings` or a lookup cache, is an output rather than a
@@ -111,7 +112,7 @@ func appendsTo(declaration model.FunctionWithBody, name string, typeChecker *che
 					return true
 				}
 			}
-			callArguments := arguments(node)
+			callArguments := astkit.Arguments(node)
 			index := -1
 			for position, argument := range callArguments {
 				if ast.IsIdentifier(argument) && argument.Text() == name {
@@ -146,7 +147,7 @@ func isDrizzleBatchFilter(argument *ast.Node, owner model.RepeatOwner, typeCheck
 	if symbol == nil || !declaredInDrizzle(symbol.Declarations) {
 		return false
 	}
-	callArguments := arguments(argument)
+	callArguments := astkit.Arguments(argument)
 	if symbol.Name == "inArray" {
 		return len(callArguments) == 2 && queryloopsquery.IsBatchCollection(callArguments[1], owner, typeChecker, 0)
 	}
@@ -190,8 +191,8 @@ func usesSqlFilter(fileSystem vfs.FS, declaration model.FunctionWithBody, typeCh
 			return false
 		}
 		if ast.IsCallExpression(node) {
-			if method, ok := accessedMethodName(node); ok && method == "execute" && len(arguments(node)) == 1 {
-				query := argumentAt(node, 0)
+			if method, ok := stepName(node); ok && method == "execute" && len(astkit.Arguments(node)) == 1 {
+				query := astkit.Argument(node, 0)
 				if !ast.IsTaggedTemplateExpression(query) || !ast.IsTemplateExpression(query.AsTaggedTemplateExpression().Template) {
 					return false
 				}
@@ -226,7 +227,7 @@ func usesSqlFilter(fileSystem vfs.FS, declaration model.FunctionWithBody, typeCh
 
 // A callee that takes the item keys as a list is already a batch API called per group.
 func PassesCollection(fileSystem vfs.FS, call *ast.Node, declaration model.FunctionWithBody, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
-	callArguments := arguments(call)
+	callArguments := astkit.Arguments(call)
 	for index, argument := range callArguments {
 		if carriesInList(argument, typeChecker, 0) {
 			return true
@@ -375,7 +376,7 @@ func IsConstantCollection(expression *ast.Node, typeChecker *checker.Checker, de
 	}
 	method := callee.Name().Text()
 	receiver := skipOuterExpressions(callee.Expression())
-	callArguments := arguments(value)
+	callArguments := astkit.Arguments(value)
 	if ast.IsIdentifier(receiver) && receiver.Text() == "Object" && objectReaders[method] {
 		return len(callArguments) == 1 && IsConstantObject(callArguments[0], typeChecker)
 	}
@@ -392,8 +393,8 @@ func IsConstantCollection(expression *ast.Node, typeChecker *checker.Checker, de
 }
 
 func slicesFewItems(call *ast.Node, typeChecker *checker.Checker) bool {
-	start := skipOuterExpressions(argumentAt(call, 0))
-	end := skipOuterExpressions(argumentAt(call, 1))
+	start := skipOuterExpressions(astkit.Argument(call, 0))
+	end := skipOuterExpressions(astkit.Argument(call, 1))
 	if start == nil || end == nil || !ast.IsNumericLiteral(start) {
 		return false
 	}

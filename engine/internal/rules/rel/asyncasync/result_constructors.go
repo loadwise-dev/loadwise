@@ -2,14 +2,15 @@
 package asyncasync
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
-var eitherConstructors = stringSet("left", "right")
-var optionConstructors = stringSet("some")
+var eitherConstructors = jskit.SetOf("left", "right")
+var optionConstructors = jskit.SetOf("some")
 
 // fp-ts builds these values synchronously as plain tagged objects, never thenables. Without the
 // package installed their calls read as `any`, which is otherwise treated as a possible thenable.

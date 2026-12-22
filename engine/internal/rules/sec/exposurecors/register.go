@@ -16,14 +16,6 @@ func unwrap(node *ast.Node) *ast.Node { return sharedmisc.UnwrapExpression(tsx.U
 
 func nodeText(node *ast.Node) string { return tsx.Text(ast.GetSourceFileOfNode(node), node) }
 
-func argument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}
-
 const unitID = "R-sec-exposure-cors"
 
 var securityContext = rule.NewKey[*model.SecurityRuleContext](unitID + ".context")

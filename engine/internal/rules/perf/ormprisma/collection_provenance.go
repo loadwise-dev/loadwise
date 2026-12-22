@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
@@ -35,14 +36,6 @@ func traceCount(result collectionanalysis.Traced) float64 {
 		return *result.Count
 	}
 	return collectionanalysis.SMALL_COLLECTION_LIMIT
-}
-
-func collectionArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
 }
 
 func memberName(callee *ast.Node) string {
@@ -101,7 +94,7 @@ func isObjectStatic(callee *ast.Node, trace *collectionanalysis.Trace) string {
 }
 
 func classifySlice(call, receiver *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
-	start, end := collectionArgument(call, 0), collectionArgument(call, 1)
+	start, end := astkit.Argument(call, 0), astkit.Argument(call, 1)
 	if size, ok := collectionanalysis.SmallLiteralValue(start); ok && start != nil && ast.IsPrefixUnaryExpression(ast.SkipOuterExpressions(start, ast.OEKAll)) && end == nil {
 		return collectionanalysis.Bounded(".slice(-N) with small N", size, 0)
 	}
@@ -115,7 +108,7 @@ func classifySlice(call, receiver *ast.Node, trace *collectionanalysis.Trace) co
 }
 
 func classifyStaticCall(call *ast.Node, staticName string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
-	first := collectionArgument(call, 0)
+	first := astkit.Argument(call, 0)
 	if first == nil {
 		return collectionanalysis.UNKNOWN
 	}
@@ -148,7 +141,7 @@ func classifyStaticCall(call *ast.Node, staticName string, trace *collectionanal
 }
 
 func classifyJsonCall(call *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
-	if first := collectionArgument(call, 0); first != nil {
+	if first := astkit.Argument(call, 0); first != nil {
 		parsed := classify(first, trace)
 		if parsed.Size == "large" {
 			return collectionanalysis.Large("parsed "+parsed.Reason, parsed.Source)
@@ -400,7 +393,7 @@ func promiseAllElement(initializer *ast.Node, index int) *ast.Node {
 	if tsx.Text(ast.GetSourceFileOfNode(receiver), receiver) != "Promise" || access.Name().Text() != "all" {
 		return nil
 	}
-	first := collectionArgument(call, 0)
+	first := astkit.Argument(call, 0)
 	if first == nil {
 		return nil
 	}
@@ -566,7 +559,7 @@ func classifyParameter(parameter *ast.Node, trace *collectionanalysis.Trace, pro
 	trace.ParameterHops++
 	passed := make([]collectionanalysis.Traced, len(callers))
 	for i, call := range callers {
-		argument := collectionArgument(call, index)
+		argument := astkit.Argument(call, index)
 		switch {
 		case argument == nil:
 			passed[i] = collectionanalysis.UNKNOWN

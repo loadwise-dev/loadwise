@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
@@ -293,11 +294,11 @@ func prismaWrite(call *ast.Node, access *ast.Node, context *rule.Context) *unfil
 		return nil
 	}
 	strictUndefined := ormprisma.HasStrictUndefinedChecks(context.FS(), access, context.Checker)
-	if !lacksPrismaWhere(argumentAt(call, 0), context.Checker, strictUndefined) {
+	if !lacksPrismaWhere(astkit.Argument(call, 0), context.Checker, strictUndefined) {
 		return nil
 	}
 	// `updateMany()` without data does not compile, so only `deleteMany()` may omit its options.
-	if operation == "update" && (argumentAt(call, 0) == nil || isUndefinedLiteral(argumentAt(call, 0), context.Checker)) {
+	if operation == "update" && (astkit.Argument(call, 0) == nil || isUndefinedLiteral(astkit.Argument(call, 0), context.Checker)) {
 		return nil
 	}
 	return &unfilteredWrite{library: "Prisma", operation: operation, unit: "row"}
@@ -309,7 +310,7 @@ func mongoWrite(call *ast.Node, access *ast.Node, context *rule.Context) *unfilt
 		return nil
 	}
 	// `deleteMany(undefined)` deletes everything; `updateMany(undefined, ...)` is rejected by the driver.
-	filter := argumentAt(call, 0)
+	filter := astkit.Argument(call, 0)
 	noFilter := filter == nil || isUndefinedLiteral(filter, context.Checker)
 	if noFilter {
 		if operation == "update" {
@@ -356,7 +357,7 @@ func mikroOrmWrite(call *ast.Node, access *ast.Node, context *rule.Context) *unf
 	if strings.Contains(ownerName, "Repository") {
 		filterIndex = 0
 	}
-	if !isEmptyObject(argumentAt(call, filterIndex)) {
+	if !isEmptyObject(astkit.Argument(call, filterIndex)) {
 		return nil
 	}
 	return &unfilteredWrite{library: "MikroORM", operation: operation, unit: "row"}
@@ -567,9 +568,9 @@ func driverWrite(call *ast.Node, access *ast.Node, context *rule.Context) *unfil
 	var text string
 	var hasText bool
 	if driverRunners[method] {
-		text, hasText = literalText(argumentAt(call, 0))
+		text, hasText = literalText(astkit.Argument(call, 0))
 		if !hasText && method == "query" {
-			text, hasText = queryConfigText(argumentAt(call, 0), context.Checker)
+			text, hasText = queryConfigText(astkit.Argument(call, 0), context.Checker)
 		}
 		if !hasText || !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, driverPackages) {
 			return nil
@@ -584,7 +585,7 @@ func driverWrite(call *ast.Node, access *ast.Node, context *rule.Context) *unfil
 		if preparedCallee.Name().Text() != "prepare" {
 			return nil
 		}
-		text, hasText = literalText(argumentAt(prepared, 0))
+		text, hasText = literalText(astkit.Argument(prepared, 0))
 		if !hasText || !perfanalysis.DeclaredInPackage(context.FS(), preparedCallee, context.Checker, sqlitePackages) {
 			return nil
 		}
@@ -600,7 +601,7 @@ func driverWrite(call *ast.Node, access *ast.Node, context *rule.Context) *unfil
 
 func copiesColumnDuringSchemaChange(call *ast.Node) bool {
 	update := tsx.Unreparse(call.Expression())
-	reference := argumentAt(call, 1)
+	reference := astkit.Argument(call, 1)
 	if !ast.IsPropertyAccessExpression(update) ||
 		!ast.IsCallExpression(tsx.Unreparse(update.Expression())) ||
 		reference == nil ||
@@ -610,7 +611,7 @@ func copiesColumnDuringSchemaChange(call *ast.Node) bool {
 		return false
 	}
 	updateTarget := tsx.Unreparse(update.Expression())
-	table := argumentAt(updateTarget, 0)
+	table := astkit.Argument(updateTarget, 0)
 	database := nodeText(tsx.Unreparse(updateTarget.Expression()))
 	if table == nil || nodeText(tsx.Unreparse(tsx.Unreparse(reference.Expression()).Expression())) != database {
 		return false
@@ -632,8 +633,8 @@ func copiesColumnDuringSchemaChange(call *ast.Node) bool {
 		change := tsx.Unreparse(tsx.Unreparse(step.Expression()).Expression())
 		if !ast.IsCallExpression(change) ||
 			nodeText(tsx.Unreparse(change.Expression())) != database+".schema.alterTable" ||
-			argumentAt(change, 0) == nil ||
-			nodeText(argumentAt(change, 0)) != nodeText(table) {
+			astkit.Argument(change, 0) == nil ||
+			nodeText(astkit.Argument(change, 0)) != nodeText(table) {
 			return false
 		}
 	}
@@ -662,7 +663,7 @@ func dropsOwnCollections(node *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	callbackCall := tsx.Parent(callback)
 	mapAccess := tsx.Unreparse(callbackCall.Expression())
-	name := argumentAt(collection, 0)
+	name := astkit.Argument(collection, 0)
 	var parameter *ast.Node
 	if parameters := tsx.Parameters(callback); len(parameters) > 0 {
 		parameter = parameters[0]

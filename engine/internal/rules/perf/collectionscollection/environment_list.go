@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
@@ -33,7 +34,7 @@ func settingRead(context *rule.Context, value *ast.Node) bool {
 		!settingKeyPattern.Test(key.Text()) {
 		return false
 	}
-	parameter := valueDeclarationAt(tsx.Unreparse(getter.Expression()), context.Checker)
+	parameter := astkit.ValueDeclaration(tsx.Unreparse(getter.Expression()), context.Checker)
 	if parameter == nil || parameter.Kind != ast.KindParameter || tsx.DeclaredType(parameter) == nil || tsx.DeclaredType(parameter).Kind != ast.KindTypeReference {
 		return false
 	}
@@ -155,7 +156,7 @@ func localSetting(context *rule.Context, input *ast.Node) bool {
 	if input.Kind != ast.KindIdentifier {
 		return false
 	}
-	binding := valueDeclarationAt(input, context.Checker)
+	binding := astkit.ValueDeclaration(input, context.Checker)
 	if binding == nil || binding.Kind != ast.KindBindingElement {
 		return false
 	}

@@ -2,6 +2,7 @@
 package collectionscollection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -75,7 +76,7 @@ func localFieldSelection(paths *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsPropertyAccessExpression(guard) || metadataExpression(guard).Kind != ast.KindThisKeyword {
 		return false
 	}
-	declaration := valueDeclarationAt(paths, typeChecker)
+	declaration := astkit.ValueDeclaration(paths, typeChecker)
 	if declaration == nil || !ast.IsVariableDeclaration(declaration) ||
 		tsx.FindAncestor(declaration, ast.IsBlock) != condition.AsIfStatement().ThenStatement {
 		return false
@@ -181,7 +182,7 @@ func relationTargets(input *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsIdentifier(input) {
 		return false
 	}
-	binding := valueDeclarationAt(input, typeChecker)
+	binding := astkit.ValueDeclaration(input, typeChecker)
 	if binding == nil || !ast.IsBindingElement(binding) || !ast.IsObjectBindingPattern(tsx.Parent(binding)) {
 		return false
 	}
@@ -304,7 +305,7 @@ func allLocalInputs(fields *ast.Node, typeChecker *checker.Checker, accepts func
 	if !ast.IsIdentifier(fields) {
 		return false
 	}
-	parameter := valueDeclarationAt(fields, typeChecker)
+	parameter := astkit.ValueDeclaration(fields, typeChecker)
 	if parameter == nil || !ast.IsParameterDeclaration(parameter) || !ast.IsIdentifier(parameter.Name()) {
 		return false
 	}
@@ -352,7 +353,7 @@ func modelIdentifiers(list *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	model := metadataExpression(body)
 	parameters := tsx.Parameters(callback)
-	if len(parameters) == 0 || !ast.IsIdentifier(model) || valueDeclarationAt(model, typeChecker) != parameters[0] {
+	if len(parameters) == 0 || !ast.IsIdentifier(model) || astkit.ValueDeclaration(model, typeChecker) != parameters[0] {
 		return false
 	}
 	if !hasFields(typeChecker.GetTypeAtLocation(model), typeChecker, "attributes", "indexes", "foreignKeys") {
@@ -630,7 +631,7 @@ func paginatedOptions(input *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsIdentifier(page) || !hasFields(typeChecker.GetTypeAtLocation(page), typeChecker, "limit", "totalPages", "hasNextPage") {
 		return false
 	}
-	field := valueDeclarationAt(page, typeChecker)
+	field := astkit.ValueDeclaration(page, typeChecker)
 	if field == nil || !ast.IsBindingElement(field) || !ast.IsObjectBindingPattern(tsx.Parent(field)) {
 		return false
 	}
@@ -651,7 +652,7 @@ func paginatedOptions(input *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	parameters := tsx.Parameters(reducer)
 	state, action := parameters[0], parameters[1]
-	if !typeChecker.GetTypeAtLocation(action).IsUnion() || valueDeclarationAt(initial, typeChecker) != action {
+	if !typeChecker.GetTypeAtLocation(action).IsUnion() || astkit.ValueDeclaration(initial, typeChecker) != action {
 		return false
 	}
 	option := arrayElement(typeChecker.GetTypeAtLocation(state), typeChecker)
@@ -722,7 +723,7 @@ func breadcrumbLabel(input *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	formatter := tsx.Parent(tsx.Parent(join))
-	if !ast.IsArrowFunction(formatter) || len(tsx.Parameters(formatter)) != 1 || valueDeclarationAt(input, typeChecker) != tsx.Parameters(formatter)[0] {
+	if !ast.IsArrowFunction(formatter) || len(tsx.Parameters(formatter)) != 1 || astkit.ValueDeclaration(input, typeChecker) != tsx.Parameters(formatter)[0] {
 		return false
 	}
 	element := arrayElement(typeChecker.GetTypeAtLocation(input), typeChecker)

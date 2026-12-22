@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -21,7 +22,7 @@ var signingAlgorithmName = jsre.MustCompile(`^(?:HS|RS|PS|ES)(?:256|384|512)$`, 
 // algorithmInSignOptions is the algorithm the options of a `sign` call pick; ok is false where the TypeScript returns
 // undefined.
 func algorithmInSignOptions(call *ast.Node) (string, bool) {
-	argument := callArgument(call, 2)
+	argument := astkit.Argument(call, 2)
 	if argument == nil {
 		return defaultSigningAlgorithm, true
 	}
@@ -99,7 +100,7 @@ var algorithmsByFile = rule.NewKey[map[*ast.Node][]signingAlgorithmEntry]("authc
 // signingAlgorithm is the one algorithm every `sign` call with this key uses; ok is false where the TypeScript returns
 // undefined.
 func signingAlgorithm(verify *ast.Node, context *model.SecurityRuleContext) (string, bool) {
-	key := keyBinding(callArgument(verify, 1), context)
+	key := keyBinding(astkit.Argument(verify, 1), context)
 	if key == nil {
 		return "", false
 	}
@@ -109,7 +110,7 @@ func signingAlgorithm(verify *ast.Node, context *model.SecurityRuleContext) (str
 		visit = func(node *ast.Node) {
 			if ast.IsCallExpression(node) && len(callArguments(node)) >= 2 {
 				if name, _ := secexposure.LibraryFunction(node, context, []string{"jsonwebtoken"}); name == "sign" {
-					if binding := keyBinding(callArgument(node, 1), context); binding != nil {
+					if binding := keyBinding(astkit.Argument(node, 1), context); binding != nil {
 						algorithm, defined := algorithmInSignOptions(node)
 						entry := signingAlgorithmEntry{algorithm: algorithm, defined: defined}
 						known := false

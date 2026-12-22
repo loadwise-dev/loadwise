@@ -8,6 +8,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 )
 
 // TestDifferentialSourceFixes compares the ported builders with the JavaScript ones on synthetic findings at every token
@@ -48,7 +49,7 @@ func TestDifferentialSourceFixes(t *testing.T) {
 			findings[index] = finding
 		}
 		registry := BuildersWith(diskOptions(folder))
-		if stderr := sitefix.AttachSource(findings, newDiskLoader(folder), registry, sitefix.Options{}); stderr != "" {
+		if stderr := sitefix.AttachSource(findings, sourcetest.NewDiskLoader(folder), registry, sitefix.Options{}); stderr != "" {
 			t.Errorf("%s %s: stderr %q", ruleID, file, stderr)
 		}
 		current := tallies[ruleID]

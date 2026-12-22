@@ -5,6 +5,7 @@
 package ormpool
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -56,15 +57,6 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 // the casts typescript-go synthesises from JSDoc, which TypeScript's tree does not have.
 func isSlot(slot *ast.Node, node *ast.Node) bool {
 	return tsx.Unreparse(slot) == tsx.Unreparse(node)
-}
-
-// argumentAt is call.arguments[index]; nil where TypeScript reads undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
 }
 
 // optionalKey is a `string | undefined` key as the declaresGetter and declaresSetter helpers take it.
@@ -151,7 +143,7 @@ func preservesArrayLikeLength(object *ast.Node, typeChecker *checker.Checker) bo
 // dynamic key, so a later read or write of that key can run code that rewrites the tracked object.
 func installsAccessor(call *ast.Node) bool {
 	var descriptor *ast.Node
-	if argument := argumentAt(call, 2); argument != nil {
+	if argument := astkit.Argument(call, 2); argument != nil {
 		descriptor = skipOuterExpressions(argument)
 	}
 	if descriptor == nil || !ast.IsObjectLiteralExpression(descriptor) {
@@ -234,7 +226,7 @@ func preservesFrom(
 	typeChecker *checker.Checker,
 ) bool {
 	return method == "from" &&
-		argumentAt(call, 2) != tsx.Unreparse(argument) &&
+		astkit.Argument(call, 2) != tsx.Unreparse(argument) &&
 		!coresyntaxast.DeclaresGetter(literal, nil) &&
 		!coresyntaxast.DeclaresIterator(literal, typeChecker) &&
 		preservesArrayLikeLength(literal, typeChecker)
@@ -283,7 +275,7 @@ func setWritesSelection(
 		return value == tsx.Unreparse(argument) &&
 			(keyName == nil || *keyName == selectedKey || *keyName == "__proto__" || coresyntaxast.DeclaresSetter(literal, keyName))
 	}
-	return writes(argumentAt(call, 0)) || writes(argumentAt(call, 3))
+	return writes(astkit.Argument(call, 0)) || writes(astkit.Argument(call, 3))
 }
 
 func preservesReflectCall(member memberCall, literal trackedLiteral) bool {
@@ -318,9 +310,9 @@ func preservesProperty(
 	if !hasMethod || method == "" {
 		return false
 	}
-	isFirstArg := argumentAt(call, 0) == tsx.Unreparse(argument)
+	isFirstArg := astkit.Argument(call, 0) == tsx.Unreparse(argument)
 	var keyName *string
-	if key := argumentAt(call, 1); key != nil {
+	if key := astkit.Argument(call, 1); key != nil {
 		if key = skipOuterExpressions(key); ast.IsStringLiteralLike(key) {
 			text := key.Text()
 			keyName = &text

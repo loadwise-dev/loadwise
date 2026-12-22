@@ -8,6 +8,7 @@ package injectionrequestforgery
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -113,8 +114,8 @@ func nestFirstSegmentFixed(method *ast.Node, typeChecker *checker.Checker) bool 
 	if route == nil || controller == nil {
 		return false
 	}
-	controllerArgument := argumentAt(controller.call, 0)
-	routeArgument := argumentAt(route.call, 0)
+	controllerArgument := astkit.RawArgument(controller.call, 0)
+	routeArgument := astkit.RawArgument(route.call, 0)
 	controllerPath, controllerKnown := "", true
 	if controllerArgument != nil {
 		value := strip(controllerArgument)
@@ -161,7 +162,7 @@ func expressFirstSegmentFixed(handler *ast.Node) bool {
 	if call == nil {
 		return false
 	}
-	path := argumentAt(call, 0)
+	path := astkit.RawArgument(call, 0)
 	if path == nil || path == handler {
 		return false
 	}

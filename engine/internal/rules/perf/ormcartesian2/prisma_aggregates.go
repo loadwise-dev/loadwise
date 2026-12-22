@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -27,20 +28,9 @@ func init() {
 	})
 }
 
-func propertyKey(property *ast.Node) (string, bool) {
-	if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
-		return "", false
-	}
-	name := property.Name()
-	if ast.IsIdentifier(name) || ast.IsStringLiteral(name) {
-		return name.Text(), true
-	}
-	return "", false
-}
-
 func optionProperty(options *ast.Node, key string) *ast.Node {
 	for _, property := range options.Properties() {
-		if name, ok := propertyKey(property); ok && name == key {
+		if name, ok := astkit.PropertyKey(property); ok && name == key {
 			return property
 		}
 	}
@@ -165,7 +155,7 @@ func countedRelations(countProperty *ast.Node) []string {
 		return relations
 	}
 	for _, property := range selected.Properties() {
-		if name, ok := propertyKey(property); ok && name != "" {
+		if name, ok := astkit.PropertyKey(property); ok && name != "" {
 			relations = append(relations, name)
 		}
 	}

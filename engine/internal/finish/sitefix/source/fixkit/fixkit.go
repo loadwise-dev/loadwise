@@ -42,12 +42,7 @@ func ReplaceNode(source *ast.SourceFile, node *ast.Node, text string) sitefix.Ed
 
 // Ancestor is ast-helpers ancestor: the node itself or the nearest ancestor that matches.
 func Ancestor(node *ast.Node, predicate func(*ast.Node) bool) *ast.Node {
-	for current := node; current != nil; current = tsx.Parent(current) {
-		if predicate(current) {
-			return current
-		}
-	}
-	return nil
+	return tsx.FindAncestor(node, predicate)
 }
 
 // UnwrapExpression is ast-semantics unwrapExpression: without parentheses, `as`, `satisfies`, `!` and `<T>x`.
@@ -318,7 +313,7 @@ func HasCommentBetween(text string, from int, to int) bool {
 			return true
 		case token == ast.KindCloseBraceToken && len(substitutionBraces) > 0 && substitutionBraces[len(substitutionBraces)-1] == 0:
 			token = scan.ReScanTemplateToken(false)
-		case (token == ast.KindSlashToken || token == ast.KindSlashEqualsToken) && startsRegex(previous, hasPrevious):
+		case (token == ast.KindSlashToken || token == ast.KindSlashEqualsToken) && StartsRegex(previous, hasPrevious):
 			token = scan.ReScanSlashToken()
 		}
 		depth := len(substitutionBraces) - 1
@@ -368,9 +363,9 @@ var valueEndTokens = map[ast.Kind]bool{
 	ast.KindSuperKeyword: true, ast.KindTrueKeyword: true, ast.KindFalseKeyword: true, ast.KindNullKeyword: true,
 }
 
-// startsRegex: after anything but a value a slash starts a regular expression; contextual keywords such as `of`
+// StartsRegex: after anything but a value a slash starts a regular expression; contextual keywords such as `of`
 // are ordinary names in expressions.
-func startsRegex(previous ast.Kind, hasPrevious bool) bool {
+func StartsRegex(previous ast.Kind, hasPrevious bool) bool {
 	if !hasPrevious {
 		return true
 	}
@@ -419,4 +414,12 @@ func NewImportInsertion(text string, source *ast.SourceFile, existingImports []*
 		start = m.End()
 	}
 	return sitefix.Edit{Start: start, End: start, NewText: joined + lineBreak}
+}
+
+// WithoutPrismaComment is a schema line up to its `//` comment.
+func WithoutPrismaComment(line string) string {
+	if index := strings.Index(line, "//"); index >= 0 {
+		return line[:index]
+	}
+	return line
 }

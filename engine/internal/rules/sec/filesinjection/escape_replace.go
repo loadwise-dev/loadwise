@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -301,7 +302,7 @@ func isExported(name *ast.Node, context *model.SecurityRuleContext) bool {
 
 func isJsonReplacerArgument(argument *ast.Node, context *model.SecurityRuleContext) bool {
 	consumer := parentOf(argument)
-	return consumer != nil && ast.IsCallExpression(consumer) && at(argumentsOf(consumer), 1) == argument && isJsonStringify(consumer, context)
+	return consumer != nil && ast.IsCallExpression(consumer) && at(astkit.Arguments(consumer), 1) == argument && isJsonStringify(consumer, context)
 }
 
 func onlyUsedAsJsonReplacer(name *ast.Node, context *model.SecurityRuleContext) bool {
@@ -390,10 +391,10 @@ func consumedByComparisonOrJson(call *ast.Node, context *model.SecurityRuleConte
 	if owner != nil {
 		return isLocalJsonReplacer(owner, context)
 	}
-	if !ast.IsCallExpression(consumer) || at(argumentsOf(consumer), 0) != expression {
+	if !ast.IsCallExpression(consumer) || at(astkit.Arguments(consumer), 0) != expression {
 		return false
 	}
-	if len(argumentsOf(consumer)) == 1 && isJsonStringify(consumer, context) {
+	if len(astkit.Arguments(consumer)) == 1 && isJsonStringify(consumer, context) {
 		return true
 	}
 	method := methodName(consumer)
@@ -420,7 +421,7 @@ func escapesBackslash(node *ast.Node, context *model.SecurityRuleContext) bool {
 	method := methodName(node)
 	return method != nil &&
 		(REPLACE_METHODS[method.name] || method.name == "split") &&
-		matchesBackslash(at(argumentsOf(node), 0), context)
+		matchesBackslash(at(astkit.Arguments(node), 0), context)
 }
 
 // escapeEvidence is `boolean | undefined`.
@@ -531,7 +532,7 @@ func startsFromElement(expression *ast.Node, element *ast.Node, context *model.S
 			input = method.receiver
 		}
 		if input == nil && ast.IsIdentifier(unwrap(expressionOf(current))) {
-			input = at(argumentsOf(current), 0)
+			input = at(astkit.Arguments(current), 0)
 		}
 		if input == nil {
 			return false
@@ -583,7 +584,7 @@ func escapedByCall(call *ast.Node, walk *chainWalk, next func(part *ast.Node) es
 	if nameNode == nil || !exposurefrontend.DeclaredInDefaultLibrary(nameNode, walk.context) {
 		return evidenceTrue
 	}
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if method != nil && method.name == "map" && collections.IsStandardArrayCall(call, walk.context.Checker) {
 		if returnsBackslashFreeLiteral(at(arguments, 0), walk.context) {
 			return evidenceTrue
@@ -844,7 +845,7 @@ func backslashEscapedCharacter(pattern *escapePattern, replacement string) (stri
 // CheckEscapeReplace is checkEscapeReplace of escape-replace.ts (node is a CallExpression).
 func CheckEscapeReplace(call *ast.Node, context *model.SecurityRuleContext) {
 	method := methodName(call)
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if method == nil || !REPLACE_METHODS[method.name] || len(arguments) != 2 {
 		return
 	}

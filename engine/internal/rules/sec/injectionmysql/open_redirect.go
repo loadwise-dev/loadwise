@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -76,8 +77,8 @@ func isNumeric(node *ast.Node, typeChecker *checker.Checker) bool {
 
 // `res.redirect(url)`, `res.redirect(301, url)` and Fastify 5's `reply.redirect(url, 301)`. Nil for undefined.
 func redirectTarget(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	first := argumentAt(call, 0)
-	second := argumentAt(call, 1)
+	first := astkit.Argument(call, 0)
+	second := astkit.Argument(call, 1)
 	if first == nil {
 		return nil
 	}
@@ -117,7 +118,7 @@ func targetOf(call *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	if ast.IsIdentifier(callee) {
 		binding := securitybindings.ImportedFrom(callee, context.Checker)
 		if binding != nil && redirectModules[binding.Module] && binding.Exported != nil && *binding.Exported == "redirect" {
-			return argumentAt(call, 0)
+			return astkit.Argument(call, 0)
 		}
 		return nil
 	}
@@ -128,11 +129,11 @@ func targetOf(call *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	receiver := strip(tsx.Unreparse(callee.Expression()))
 	if method == "redirect" && ast.IsIdentifier(receiver) {
 		if receiver.Text() == "Response" && coresyntaxast.IsGlobalIdentifier(receiver, context.Checker) {
-			return argumentAt(call, 0)
+			return astkit.Argument(call, 0)
 		}
 		binding := securitybindings.ImportedFrom(receiver, context.Checker)
 		if binding != nil && binding.Module == "next/server" && binding.Exported != nil && *binding.Exported == "NextResponse" {
-			return argumentAt(call, 0)
+			return astkit.Argument(call, 0)
 		}
 	}
 	if !secmisc.IsResponseReceiver(receiver) {
@@ -142,10 +143,10 @@ func targetOf(call *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 		return redirectTarget(call, context.Checker)
 	}
 	if method == "location" {
-		return argumentAt(call, 0)
+		return astkit.Argument(call, 0)
 	}
-	if headerSetters[method] && isLocationName(argumentAt(call, 0)) {
-		return argumentAt(call, 1)
+	if headerSetters[method] && isLocationName(astkit.Argument(call, 0)) {
+		return astkit.Argument(call, 1)
 	}
 	if method == "writeHead" {
 		arguments := tsx.Arguments(call)
@@ -231,10 +232,10 @@ func stripsLeadingSlashes(node *ast.Node) bool {
 		return false
 	}
 	var pattern, replacement *ast.Node
-	if first := argumentAt(call, 0); first != nil {
+	if first := astkit.Argument(call, 0); first != nil {
 		pattern = strip(first)
 	}
-	if second := argumentAt(call, 1); second != nil {
+	if second := astkit.Argument(call, 1); second != nil {
 		replacement = strip(second)
 	}
 	if replacement == nil || !ast.IsStringLiteralLike(replacement) || replacement.Text() != "" {
@@ -409,7 +410,7 @@ func isParameterOf(node *ast.Node, declaration *ast.Node, typeChecker *checker.C
 	if !ast.IsIdentifier(node) {
 		return false
 	}
-	symbolDeclaration := valueDeclarationOf(node, typeChecker)
+	symbolDeclaration := astkit.ValueDeclaration(node, typeChecker)
 	if symbolDeclaration == nil {
 		return false
 	}
@@ -484,7 +485,7 @@ func isPassedToNamedValidator(sink *ast.Node, target *ast.Node, typeChecker *che
 				assigned := assignedSymbol(node, typeChecker)
 				producesTarget := assigned != nil && targetSymbols[assigned]
 				receivesTarget := false
-				for _, argument := range unreparsedArguments(node) {
+				for _, argument := range astkit.Arguments(node) {
 					for symbol := range identifierSymbols(argument, typeChecker) {
 						if targetSymbols[symbol] {
 							receivesTarget = true
@@ -546,11 +547,11 @@ func parsesTarget(node *ast.Node, target *ast.Node, typeChecker *checker.Checker
 	if !taintpath.IsUrlConstructor(strip(tsx.Unreparse(parsed.Expression())), typeChecker, "URL") {
 		return false
 	}
-	if !secmisc.SameValue(argumentAt(parsed, 0), target, typeChecker) {
+	if !secmisc.SameValue(astkit.Argument(parsed, 0), target, typeChecker) {
 		return false
 	}
 	parse := targetParseBased
-	if hasNoBase(argumentAt(parsed, 1), typeChecker) {
+	if hasNoBase(astkit.Argument(parsed, 1), typeChecker) {
 		parse = targetParseRaw
 	}
 	return acceptsParse(accepted, parse)
@@ -558,7 +559,7 @@ func parsesTarget(node *ast.Node, target *ast.Node, typeChecker *checker.Checker
 
 func originPropertyMatchesTarget(side *ast.Node, target *ast.Node, sink *ast.Node, typeChecker *checker.Checker, accepted []targetParse) bool {
 	if ast.IsIdentifier(side) {
-		declaration := valueDeclarationOf(side, typeChecker)
+		declaration := astkit.ValueDeclaration(side, typeChecker)
 		if declaration == nil || !ast.IsBindingElement(declaration) || !ast.IsObjectBindingPattern(tsx.Parent(declaration)) {
 			return false
 		}
@@ -690,7 +691,7 @@ func configuredPredicate(sink *ast.Node, target *ast.Node, context *model.Securi
 		guarded := taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool {
 			if !truth || !ast.IsCallExpression(condition) || ast.IsOptionalChain(condition) ||
 				len(tsx.Arguments(condition)) != 1 ||
-				!secmisc.SameValue(argumentAt(condition, 0), value, context.Checker) {
+				!secmisc.SameValue(astkit.Argument(condition, 0), value, context.Checker) {
 				return false
 			}
 			found := securitybindings.TrustedBindingAt(tsx.Unreparse(condition.Expression()), model.TrustedBindingUseRedirectTargetPredicate, context)

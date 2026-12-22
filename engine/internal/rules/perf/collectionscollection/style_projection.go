@@ -4,6 +4,7 @@ package collectionscollection
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -55,7 +56,7 @@ func styleOptions(keys *ast.Node, arrays bool, typeChecker *checker.Checker) *as
 	read := metadataFirstArgument(check)
 	if read != nil && ast.IsElementAccessExpression(read) &&
 		typeChecker.GetSymbolAtLocation(tsx.Unreparse(read.Expression())) == typeChecker.GetSymbolAtLocation(options) &&
-		valueDeclarationAt(tsx.Unreparse(read.AsElementAccessExpression().ArgumentExpression), typeChecker) == tsx.Parameters(predicate)[0] {
+		astkit.ValueDeclaration(tsx.Unreparse(read.AsElementAccessExpression().ArgumentExpression), typeChecker) == tsx.Parameters(predicate)[0] {
 		return options
 	}
 	return nil
@@ -69,11 +70,11 @@ func readsStyleAxis(keys, axes *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	body := tsx.Unreparse(projection.Body())
 	return ast.IsElementAccessExpression(body) && typeChecker.GetSymbolAtLocation(tsx.Unreparse(body.Expression())) == typeChecker.GetSymbolAtLocation(options) &&
-		valueDeclarationAt(tsx.Unreparse(body.AsElementAccessExpression().ArgumentExpression), typeChecker) == tsx.Parameters(projection)[0]
+		astkit.ValueDeclaration(tsx.Unreparse(body.AsElementAccessExpression().ArgumentExpression), typeChecker) == tsx.Parameters(projection)[0]
 }
 
 func axisProjection(keys, input *ast.Node, typeChecker *checker.Checker) bool {
-	row := valueDeclarationAt(input, typeChecker)
+	row := astkit.ValueDeclaration(input, typeChecker)
 	if row == nil || !ast.IsParameterDeclaration(row) || !ast.IsArrowFunction(tsx.Parent(row)) {
 		return false
 	}
@@ -109,11 +110,11 @@ func styleProjection(call, input, key, value *ast.Node, typeChecker *checker.Che
 	parameters := tsx.Parameters(callback)
 	item := parameters[1]
 	if ast.IsElementAccessExpression(key) && ast.IsIdentifier(tsx.Unreparse(key.Expression())) && len(parameters) > 2 {
-		return valueDeclarationAt(tsx.Unreparse(key.AsElementAccessExpression().ArgumentExpression), typeChecker) == parameters[2] &&
-			valueDeclarationAt(value, typeChecker) == item && axisProjection(tsx.Unreparse(key.Expression()), input, typeChecker)
+		return astkit.ValueDeclaration(tsx.Unreparse(key.AsElementAccessExpression().ArgumentExpression), typeChecker) == parameters[2] &&
+			astkit.ValueDeclaration(value, typeChecker) == item && axisProjection(tsx.Unreparse(key.Expression()), input, typeChecker)
 	}
-	if !ast.IsElementAccessExpression(value) || valueDeclarationAt(key, typeChecker) != item ||
-		valueDeclarationAt(tsx.Unreparse(value.AsElementAccessExpression().ArgumentExpression), typeChecker) != item {
+	if !ast.IsElementAccessExpression(value) || astkit.ValueDeclaration(key, typeChecker) != item ||
+		astkit.ValueDeclaration(tsx.Unreparse(value.AsElementAccessExpression().ArgumentExpression), typeChecker) != item {
 		return false
 	}
 	options := styleOptions(input, false, typeChecker)

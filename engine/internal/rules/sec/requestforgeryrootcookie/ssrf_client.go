@@ -2,6 +2,7 @@
 package requestforgeryrootcookie
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -61,7 +62,7 @@ func createdClient(receiver *ast.Node, method string, context *model.SecurityRul
 	node := strip(receiver)
 	var declaration *ast.Node
 	if ast.IsIdentifier(node) {
-		declaration = valueDeclarationOf(context.Checker, node)
+		declaration = astkit.ValueDeclaration(node, context.Checker)
 	}
 	initializer := node
 	if declaration != nil && ast.IsVariableDeclaration(declaration) {
@@ -87,7 +88,7 @@ func createdClient(receiver *ast.Node, method string, context *model.SecurityRul
 
 // clientCall is { module, method } for a call to a known HTTP client, or nil.
 func clientCall(call *ast.Node, context *model.SecurityRuleContext) *clientCallRecord {
-	if len(argumentsOf(call)) == 0 {
+	if len(astkit.Arguments(call)) == 0 {
 		return nil
 	}
 	callee := strip(expressionOf(call))

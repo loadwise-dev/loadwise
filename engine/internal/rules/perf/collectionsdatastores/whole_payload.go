@@ -3,6 +3,7 @@
 package collectionsdatastores
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/collectionsjson"
@@ -47,7 +48,7 @@ func importedModule(identifier *ast.Node, typeChecker *checker.Checker) (string,
 		variable = sharedmisc.UnwrapExpression(tsx.Unreparse(declaration.Initializer()))
 	}
 	if variable != nil && ast.IsCallExpression(variable) && nodeText(expressionOf(variable)) == "require" {
-		specifier := argumentAt(variable, 0)
+		specifier := astkit.Argument(variable, 0)
 		if specifier != nil && ast.IsStringLiteralLike(specifier) {
 			return specifier.Text(), true
 		}
@@ -411,7 +412,7 @@ func isParsedOrTransformedRead(call *ast.Node) bool {
 }
 
 func checkRequestFileRead(call *ast.Node, context *rule.Context) {
-	path := argumentAt(call, 0)
+	path := astkit.Argument(call, 0)
 	// The callee test comes first: the handler lookup walks every ancestor of every call.
 	if path == nil || !isFsRead(call, context.Checker) || ast.IsStringLiteralLike(sharedmisc.UnwrapExpression(path)) {
 		return
@@ -449,10 +450,10 @@ func skipByteWrappers(node *ast.Node) *ast.Node {
 			continue
 		}
 		isWrapperCall := ast.IsCallExpression(parent) &&
-			argumentAt(parent, 0) == current &&
+			astkit.Argument(parent, 0) == current &&
 			ast.IsPropertyAccessExpression(expressionOf(parent)) &&
 			byteWrappers[expressionOf(parent).Name().Text()]
-		isViewConstruction := ast.IsNewExpression(parent) && argumentAt(parent, 0) == current
+		isViewConstruction := ast.IsNewExpression(parent) && astkit.Argument(parent, 0) == current
 		if !isWrapperCall && !isViewConstruction {
 			break
 		}
@@ -477,7 +478,7 @@ func isWriteSink(call *ast.Node, argument *ast.Node, fileOrStreamOnly bool) bool
 	if !sinks[name] {
 		return false
 	}
-	for _, candidate := range arguments(call) {
+	for _, candidate := range astkit.Arguments(call) {
 		if candidate == argument {
 			return true
 		}
@@ -541,7 +542,7 @@ func fetchDownload(call *ast.Node, typeChecker *checker.Checker) *collectionslis
 	access := expressionOf(call)
 	if !ast.IsPropertyAccessExpression(access) ||
 		!wholeBodyReads[access.Name().Text()] ||
-		len(arguments(call)) != 0 ||
+		len(astkit.Arguments(call)) != 0 ||
 		!isFetchResponse(expressionOf(access), typeChecker) {
 		return nil
 	}
@@ -562,7 +563,7 @@ func pushesFromStream(pushCall *ast.Node) bool {
 		if ast.IsFunctionLike(node) {
 			parent := tsx.Parent(node)
 			if ast.IsCallExpression(parent) && ast.IsPropertyAccessExpression(expressionOf(parent)) && expressionOf(parent).Name().Text() == "on" {
-				first := argumentAt(parent, 0)
+				first := astkit.Argument(parent, 0)
 				isDataListener = ast.IsStringLiteralLike(first) && first.Text() == "data"
 			}
 		}
@@ -592,7 +593,7 @@ func isBufferConcat(access *ast.Node) bool {
 }
 
 func checkBufferedStream(call *ast.Node, access *ast.Node, context *rule.Context) {
-	chunks := argumentAt(call, 0)
+	chunks := astkit.Argument(call, 0)
 	var chunkList *ast.Node
 	if chunks != nil {
 		chunkList = sharedmisc.UnwrapExpression(chunks)

@@ -24,7 +24,7 @@ import (
 var locationBases = []string{"location", "window.location", "self.location", "document.location"}
 
 var schemeSafePaths = func() map[string]bool {
-	paths := setOf("document.URL", "document.documentURI", "document.referrer")
+	paths := jskit.SetOf("document.URL", "document.documentURI", "document.referrer")
 	for _, base := range locationBases {
 		for _, member := range []string{"href", "pathname", "origin", "host", "hostname"} {
 			paths[base+"."+member] = true
@@ -35,14 +35,14 @@ var schemeSafePaths = func() map[string]bool {
 
 // A host name cannot hold a scheme, so even a slice of it stays safe; a slice of the full address or
 // path can (`/javascript:alert(1)`.slice(1)).
-var hostMembers = setOf("origin", "host", "hostname")
+var hostMembers = jskit.SetOf("origin", "host", "hostname")
 
 // `?q=1` and `#x` are relative URLs; only a slice or parse of them can start with a scheme.
-var relativePartMembers = setOf("search", "hash")
+var relativePartMembers = jskit.SetOf("search", "hash")
 
 // These keep what their input starts with: a decoded, case-converted or `String`-converted `#x`
 // still starts with `#`, and `new URL(x)` keeps the scheme of `x`.
-var prefixPreservingCalls = setOf(
+var prefixPreservingCalls = jskit.SetOf(
 	"decodeURI",
 	"decodeURIComponent",
 	"unescape",
@@ -57,23 +57,23 @@ var prefixPreservingCalls = setOf(
 
 // These escape `:`, so their output can never be read as a scheme unless a decoder around them
 // restores it.
-var schemeEscapingCalls = setOf("encodeURIComponent", "escape")
-var colonDecodingCalls = setOf("decodeURIComponent", "unescape")
+var schemeEscapingCalls = jskit.SetOf("encodeURIComponent", "escape")
+var colonDecodingCalls = jskit.SetOf("decodeURIComponent", "unescape")
 
 // These can drop a constant start: `('/' + value).slice(1)` starts with `value`.
-var prefixCuttingMethods = setOf("slice", "substring", "substr", "split")
-var substringMethods = setOf("slice", "substring", "substr")
+var prefixCuttingMethods = jskit.SetOf("slice", "substring", "substr", "split")
+var substringMethods = jskit.SetOf("slice", "substring", "substr")
 
 // The elements on which each attribute loads or navigates to its URL.
 var urlAttributeTags = map[string]map[string]bool{
-	"href":       setOf("a", "area"),
-	"xlinkHref":  setOf("a"),
-	"action":     setOf("form"),
-	"formAction": setOf("button", "input"),
-	"src":        setOf("iframe", "frame", "embed"),
+	"href":       jskit.SetOf("a", "area"),
+	"xlinkHref":  jskit.SetOf("a"),
+	"action":     jskit.SetOf("form"),
+	"formAction": jskit.SetOf("button", "input"),
+	"src":        jskit.SetOf("iframe", "frame", "embed"),
 }
-var searchParamReaders = setOf("get", "getAll")
-var searchParamsModules = setOf("next/navigation", "react-router", "react-router-dom")
+var searchParamReaders = jskit.SetOf("get", "getAll")
+var searchParamsModules = jskit.SetOf("next/navigation", "react-router", "react-router-dom")
 
 const nextRouterModule = "next/router"
 const nextLinkModule = "next/link"

@@ -89,15 +89,8 @@ type parsedPrismaField struct {
 	attributes string
 }
 
-func withoutPrismaComment(line string) string {
-	if idx := strings.Index(line, "//"); idx >= 0 {
-		return line[:idx]
-	}
-	return line
-}
-
 func parsePrismaField(line string) (parsedPrismaField, bool) {
-	code := withoutPrismaComment(line)
+	code := fixkit.WithoutPrismaComment(line)
 	match := prismaFieldRe.Exec(code)
 	if match == nil {
 		return parsedPrismaField{}, false

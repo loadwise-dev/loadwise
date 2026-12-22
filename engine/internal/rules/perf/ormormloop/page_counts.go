@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -96,7 +97,7 @@ func CreatePairMatcher() func(statement *ast.Node) *model.PageCountPair {
 
 	// Option name -> source text of its value, or nil when the argument is not a plain object literal.
 	optionsOf := func(call *ast.Node) *jskit.Map[string, string] {
-		callArguments := arguments(call)
+		callArguments := astkit.Arguments(call)
 		if len(callArguments) != 1 || !ast.IsObjectLiteralExpression(callArguments[0]) {
 			return nil
 		}
@@ -118,7 +119,7 @@ func CreatePairMatcher() func(statement *ast.Node) *model.PageCountPair {
 
 	// The filter options a count call carries; an absent argument is an empty filter. nil is undefined.
 	countOptions := func(call *ast.Node, allowed []string) *jskit.Map[string, string] {
-		if len(arguments(call)) == 0 {
+		if len(astkit.Arguments(call)) == 0 {
 			return jskit.NewMap[string, string]()
 		}
 		entries := optionsOf(call)
@@ -181,7 +182,7 @@ func CreatePairMatcher() func(statement *ast.Node) *model.PageCountPair {
 		if !found {
 			return nil
 		}
-		if len(arguments(count.Call)) > 0 || len(arguments(rows.Call)) > 0 {
+		if len(astkit.Arguments(count.Call)) > 0 || len(astkit.Arguments(rows.Call)) > 0 {
 			return nil
 		}
 		root := chainRoot(rows.Receiver)
@@ -200,7 +201,7 @@ func CreatePairMatcher() func(statement *ast.Node) *model.PageCountPair {
 			return nil
 		}
 		// A call or update in the filter (`where: nextFilter()`) can give the two queries different rows.
-		for _, argument := range arguments(count.Call) {
+		for _, argument := range astkit.Arguments(count.Call) {
 			if hasEffects(argument) {
 				return nil
 			}

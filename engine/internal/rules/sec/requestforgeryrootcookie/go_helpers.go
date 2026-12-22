@@ -1,10 +1,10 @@
 package requestforgeryrootcookie
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -16,23 +16,9 @@ func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(node)
 }
 
-// argumentsOf is `call.arguments` as TypeScript has it: without the casts typescript-go synthesizes in JavaScript
-// files. Empty for `new X` without an argument list.
-func argumentsOf(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	unwrapped := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		unwrapped[index] = tsx.Unreparse(argument)
-	}
-	return unwrapped
-}
-
 // argumentAt is `call.arguments[index]`; nil where JavaScript yields undefined.
 func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if index < 0 || index >= len(arguments) {
 		return nil
 	}
@@ -50,15 +36,6 @@ func lastOf(list []*ast.Node) *ast.Node {
 // expressionOf is `node.expression` as TypeScript has it.
 func expressionOf(node *ast.Node) *ast.Node {
 	return tsx.Unreparse(node.Expression())
-}
-
-// valueDeclarationOf is `checker.getSymbolAtLocation(node)?.valueDeclaration`.
-func valueDeclarationOf(typeChecker *checker.Checker, node *ast.Node) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(node)
-	if symbol == nil {
-		return nil
-	}
-	return symbol.ValueDeclaration
 }
 
 // exportedOf is `binding.exported ?? ”`.

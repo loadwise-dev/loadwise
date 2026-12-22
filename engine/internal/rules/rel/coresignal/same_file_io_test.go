@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -36,7 +37,7 @@ createReadStream(path).pipe(through).pipe(createWriteStream(copy));`
 
 func streamExpression(text string) *ast.Node {
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/stream.ts", Path: "/stream.ts"}, "inspect("+text+")", core.ScriptKindTS)
-	return streamArgument(file.Statements.Nodes[0].Expression(), 0)
+	return astkit.Argument(file.Statements.Nodes[0].Expression(), 0)
 }
 
 func TestTruncatingStream(test *testing.T) {

@@ -7,6 +7,7 @@ package injectionmysql
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -157,7 +158,7 @@ func mikroOrmFilters(call *ast.Node, method string, context *model.SecurityRuleC
 	if !found {
 		return nil, false
 	}
-	filter := argumentAt(call, index)
+	filter := astkit.Argument(call, index)
 	if filter != nil {
 		return []ormFilterArgument{{filter: filter}}, true
 	}
@@ -403,7 +404,7 @@ func typeormMongoFilters(call *ast.Node, method string, context *model.SecurityR
 	if !found {
 		return nil, false
 	}
-	filter := argumentAt(call, index)
+	filter := astkit.Argument(call, index)
 	if filter == nil {
 		return []ormFilterArgument{}, true
 	}

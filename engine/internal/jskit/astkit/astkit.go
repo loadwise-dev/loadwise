@@ -1,0 +1,104 @@
+// Package astkit reads syntax nodes the way several ported rules and fix builders do. It depends only on the parser,
+// the checker and the syntax helpers below them, so any of those packages can import it.
+package astkit
+
+import (
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
+)
+
+// Argument is call.arguments[index] with the casts typescript-go synthesizes from JSDoc looked through; nil where
+// TypeScript yields undefined.
+func Argument(call *ast.Node, index int) *ast.Node {
+	return tsx.Unreparse(RawArgument(call, index))
+}
+
+// RawArgument is call.arguments[index] as typescript-go holds it, JSDoc casts included; nil out of range.
+func RawArgument(call *ast.Node, index int) *ast.Node {
+	arguments := tsx.Arguments(call)
+	if index < 0 || index >= len(arguments) {
+		return nil
+	}
+	return arguments[index]
+}
+
+// Arguments is call.arguments with the casts typescript-go synthesizes from JSDoc looked through; nil when empty.
+func Arguments(call *ast.Node) []*ast.Node {
+	arguments := tsx.Arguments(call)
+	if len(arguments) == 0 {
+		return nil
+	}
+	unwrapped := make([]*ast.Node, len(arguments))
+	for index, argument := range arguments {
+		unwrapped[index] = tsx.Unreparse(argument)
+	}
+	return unwrapped
+}
+
+// ValueDeclaration is checker.getSymbolAtLocation(node)?.valueDeclaration; an alias is not followed.
+func ValueDeclaration(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	symbol := typeChecker.GetSymbolAtLocation(node)
+	if symbol == nil {
+		return nil
+	}
+	return symbol.ValueDeclaration
+}
+
+// PropertyKey is the written name of a `name: value` or shorthand property; false for other members and for
+// computed or numeric names.
+func PropertyKey(property *ast.Node) (string, bool) {
+	if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
+		return "", false
+	}
+	name := property.Name()
+	if ast.IsIdentifier(name) || ast.IsStringLiteral(name) {
+		return name.Text(), true
+	}
+	return "", false
+}
+
+// HasExportModifier reports whether the statement carries the `export` keyword itself.
+func HasExportModifier(statement *ast.Node) bool {
+	modifiers := statement.Modifiers()
+	if modifiers == nil {
+		return false
+	}
+	for _, modifier := range modifiers.Nodes {
+		if modifier.Kind == ast.KindExportKeyword {
+			return true
+		}
+	}
+	return false
+}
+
+// StaticName is the name an expression spells out: a string, an identifier, the last name of a property access or
+// the literal head of a template; "" otherwise and for nil.
+func StaticName(expression *ast.Node) string {
+	if expression == nil {
+		return ""
+	}
+	node := callsyntax.SkipOuterExpressions(expression)
+	switch {
+	case ast.IsStringLiteralLike(node), ast.IsIdentifier(node):
+		return node.Text()
+	case ast.IsTemplateExpression(node):
+		return node.AsTemplateExpression().Head.Text()
+	case ast.IsPropertyAccessExpression(node):
+		return node.Name().Text()
+	}
+	return ""
+}
+
+// StringLiteralText is the value of a string literal or plain template, looking through parentheses and assertions.
+func StringLiteralText(expression *ast.Node) (string, bool) {
+	if expression == nil {
+		return "", false
+	}
+	value := callsyntax.SkipOuterExpressions(expression)
+	if !ast.IsStringLiteralLike(value) {
+		return "", false
+	}
+	return value.Text(), true
+}

@@ -20,15 +20,6 @@ func firstDeclaration(symbol *ast.Symbol) *ast.Node {
 	return symbol.Declarations[0]
 }
 
-// firstArgument is `call.arguments?.[0]`; nil where it is undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return arguments[0]
-}
-
 // argumentAt is `call.arguments.at(index)` for a non-negative index.
 func argumentAt(call *ast.Node, index int) *ast.Node {
 	arguments := tsx.Arguments(call)

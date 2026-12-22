@@ -14,6 +14,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -76,14 +77,6 @@ type includeDescriptionValue struct {
 	association string
 	separate    bool
 	nested      *ast.Node
-}
-
-func includesArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
 }
 
 func includesOuter(node *ast.Node) *ast.Node {
@@ -203,7 +196,7 @@ func decoratorTarget(decorator *ast.Node, typeChecker *checker.Checker) *ast.Sym
 	if decorator == nil {
 		return nil
 	}
-	factory := includesOuter(includesArgument(tsx.Unreparse(decorator.Expression()), 0))
+	factory := includesOuter(astkit.Argument(tsx.Unreparse(decorator.Expression()), 0))
 	if factory == nil || !ast.IsArrowFunction(factory) {
 		return nil
 	}
@@ -307,7 +300,7 @@ func repositoryEntity(expression *ast.Node, typeChecker *checker.Checker) *ast.S
 		}
 		initializer := includesOuter(declaration.Initializer())
 		if initializer != nil && ast.IsCallExpression(initializer) && isMethodCall(initializer) && tsx.Unreparse(initializer.Expression()).Name().Text() == "getRepository" {
-			if entity := includesArgument(initializer, 0); entity != nil {
+			if entity := astkit.Argument(initializer, 0); entity != nil {
 				return classSymbolOf(entity, typeChecker)
 			}
 		}
@@ -317,7 +310,7 @@ func repositoryEntity(expression *ast.Node, typeChecker *checker.Checker) *ast.S
 
 func rootAlias(call *ast.Node, context *rule.Context) (string, *ast.Symbol) {
 	arguments := tsx.Arguments(call)
-	alias, _ := stringLiteralValue(includesArgument(call, len(arguments)-1))
+	alias, _ := stringLiteralValue(astkit.Argument(call, len(arguments)-1))
 	if alias == "" {
 		return "", nil
 	}
@@ -348,9 +341,9 @@ func selectedCollectionJoins(chain []*ast.Node, context *rule.Context) []*ast.No
 		if !isCounted && method != "leftJoin" && method != "innerJoin" {
 			continue
 		}
-		path, _ := stringLiteralValue(includesArgument(call, 0))
+		path, _ := stringLiteralValue(astkit.Argument(call, 0))
 		segments := strings.Split(path, ".")
-		joinAlias, _ := stringLiteralValue(includesArgument(call, 1))
+		joinAlias, _ := stringLiteralValue(astkit.Argument(call, 1))
 		if len(segments) < 2 || segments[1] == "" {
 			continue
 		}
@@ -473,9 +466,9 @@ func hasUniqueColumnEquality(target *ast.Symbol, where *ast.Node, context *rule.
 			if symbol := perfanalysis.ResolvedSymbol(callee, context.Checker); symbol == nil || symbol.Name != "Column" {
 				continue
 			}
-			options := includesArgument(expression, 0)
+			options := astkit.Argument(expression, 0)
 			if options != nil && ast.IsStringLiteralLike(options) {
-				options = includesArgument(expression, 1)
+				options = astkit.Argument(expression, 1)
 			}
 			if unique := plainWhereField(options, "unique"); unique != nil && unique.Kind == ast.KindTrueKeyword {
 				return true
@@ -509,12 +502,12 @@ func collectionStats(entityClass *ast.Symbol, tree *relationTreeNode, context *r
 func findEntityAndOptions(call *ast.Node, typeChecker *checker.Checker) (*ast.Symbol, *ast.Node) {
 	entityClass := repositoryEntity(tsx.Unreparse(call.Expression()).Expression(), typeChecker)
 	if entityClass != nil {
-		return entityClass, includesArgument(call, 0)
+		return entityClass, astkit.Argument(call, 0)
 	}
-	if entity := includesArgument(call, 0); entity != nil {
+	if entity := astkit.Argument(call, 0); entity != nil {
 		entityClass = classSymbolOf(entity, typeChecker)
 	}
-	return entityClass, includesArgument(call, 1)
+	return entityClass, astkit.Argument(call, 1)
 }
 
 func checkFindRelations(call *ast.Node, context *rule.Context) {
@@ -574,7 +567,7 @@ func hasAssociationCall(sourceFile *ast.SourceFile, parentClass, modelClass *ast
 			method := access.Name().Text()
 			isCollection := method == "hasMany" || method == "belongsToMany"
 			isSameParent := perfanalysis.ResolvedSymbol(tsx.Unreparse(access.Expression()), typeChecker) == parentClass
-			model := includesArgument(node, 0)
+			model := astkit.Argument(node, 0)
 			isSameModel := model != nil && perfanalysis.ResolvedSymbol(model, typeChecker) == modelClass
 			found = isCollection && isSameParent && isSameModel
 		}
@@ -744,7 +737,7 @@ func checkSequelizeInclude(call *ast.Node, context *rule.Context) {
 	if !ok {
 		return
 	}
-	options := includesOuter(includesArgument(call, optionsIndex))
+	options := includesOuter(astkit.Argument(call, optionsIndex))
 	if options == nil || !ast.IsObjectLiteralExpression(options) {
 		return
 	}

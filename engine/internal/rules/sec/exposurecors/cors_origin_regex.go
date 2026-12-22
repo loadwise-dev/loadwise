@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -247,7 +248,7 @@ func isUnescapedDynamicPattern(node *ast.Node) bool {
 	if !ast.IsIdentifier(callee) || callee.Text() != "RegExp" {
 		return false
 	}
-	pattern := argument(node, 0)
+	pattern := astkit.Argument(node, 0)
 	if pattern == nil {
 		return false
 	}
@@ -265,7 +266,7 @@ func checkTestCall(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	callee := unwrap(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || !isRequestOrigin(argument(call, 0), context) {
+	if !ast.IsPropertyAccessExpression(callee) || !isRequestOrigin(astkit.Argument(call, 0), context) {
 		return
 	}
 	receiver := unwrap(callee.Expression())

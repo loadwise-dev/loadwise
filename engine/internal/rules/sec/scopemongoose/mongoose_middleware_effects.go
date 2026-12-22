@@ -2,6 +2,7 @@
 package scopemongoose
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
@@ -277,8 +278,8 @@ type middlewareReceivers struct {
 	queryPosition func(call *ast.Node) *middlewareQueryPositionState
 }
 
-var consoleOutputs = setOf("debug", "dir", "error", "info", "log", "table", "warn")
-var objectReaders = setOf("hasOwn", "is", "isExtensible", "isFrozen", "isSealed", "keys")
+var consoleOutputs = jskit.SetOf("debug", "dir", "error", "info", "log", "table", "warn")
+var objectReaders = jskit.SetOf("hasOwn", "is", "isExtensible", "isFrozen", "isSealed", "keys")
 
 func knownNonOpaqueCall(node *ast.Node, typeChecker *checker.Checker) bool {
 	owner := secmisc.ReceiverOf(node)

@@ -4,6 +4,7 @@ package secexposure
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	secliterals "github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -22,25 +23,8 @@ var (
 	publicAclPattern          = jsre.MustCompile(`^public-read(?:-write)?$`, "i")
 )
 
-func cookieNameOf(expression *ast.Node) string {
-	node := sharedmisc.UnwrapExpression(expression)
-	if node == nil {
-		return ""
-	}
-	if ast.IsStringLiteralLike(node) || ast.IsIdentifier(node) {
-		return node.Text()
-	}
-	if ast.IsTemplateExpression(node) {
-		return node.AsTemplateExpression().Head.Text()
-	}
-	if ast.IsPropertyAccessExpression(node) {
-		return node.Name().Text()
-	}
-	return ""
-}
-
 func isScriptReadableCookieName(expression *ast.Node) bool {
-	return scriptReadableNamePattern.Test(cookieNameOf(expression))
+	return scriptReadableNamePattern.Test(astkit.StaticName(expression))
 }
 
 func cookieFix(input sitefix.Input) *sitefix.Result {

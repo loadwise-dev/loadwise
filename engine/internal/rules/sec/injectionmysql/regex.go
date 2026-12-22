@@ -4,6 +4,7 @@
 package injectionmysql
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -98,7 +99,7 @@ func isStringReceiver(receiver *ast.Node, context *model.SecurityRuleContext) bo
 func RegexCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	callee := skipOuterExpressions(tsx.Unreparse(node.Expression()))
 	if injection.IsGlobalName(callee, regexConstructors, context.Checker) || isGlobalThisRegExp(callee, context) {
-		reportPattern(argumentAt(node, 0), context)
+		reportPattern(astkit.Argument(node, 0), context)
 		return
 	}
 	if !ast.IsCallExpression(node) {
@@ -108,7 +109,7 @@ func RegexCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	if stringCall == nil || !patternMethods[stringCall.method] {
 		return
 	}
-	pattern := argumentAt(node, 0)
+	pattern := astkit.Argument(node, 0)
 	if pattern == nil {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -51,20 +52,9 @@ var (
 	pagedModelRe      = jsre.MustCompile(`Paged (\w+)\.findMany`, "")
 )
 
-func propertyKey(property *ast.Node) (string, bool) {
-	if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
-		return "", false
-	}
-	name := property.Name()
-	if ast.IsIdentifier(name) || ast.IsStringLiteral(name) {
-		return name.Text(), true
-	}
-	return "", false
-}
-
 func optionProperty(options *ast.Node, key string) *ast.Node {
 	for _, prop := range options.AsObjectLiteralExpression().Properties.Nodes {
-		if k, ok := propertyKey(prop); ok && k == key {
+		if k, ok := astkit.PropertyKey(prop); ok && k == key {
 			return prop
 		}
 	}
@@ -112,7 +102,7 @@ func selectsExactly(selectProperty *ast.Node, fields []string) bool {
 		missing[f] = true
 	}
 	for _, prop := range value.AsObjectLiteralExpression().Properties.Nodes {
-		name, ok := propertyKey(prop)
+		name, ok := astkit.PropertyKey(prop)
 		if !ast.IsPropertyAssignment(prop) || prop.Initializer().Kind != ast.KindTrueKeyword || !ok || !missing[name] {
 			return false
 		}
@@ -140,7 +130,7 @@ func ordersOnly(orderByProperty *ast.Node, fields []string) bool {
 			if !ast.IsPropertyAssignment(prop) {
 				return false
 			}
-			k, ok := propertyKey(prop)
+			k, ok := astkit.PropertyKey(prop)
 			if !ok || !slices.Contains(fields, k) {
 				return false
 			}
@@ -203,7 +193,7 @@ func distinctFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	for _, prop := range options.AsObjectLiteralExpression().Properties.Nodes {
-		key, ok := propertyKey(prop)
+		key, ok := astkit.PropertyKey(prop)
 		if !ok || !fixableDistinctOptions[key] {
 			return nil
 		}
@@ -313,15 +303,8 @@ type batchRows struct {
 	keyword   string
 }
 
-func withoutPrismaComment(line string) string {
-	if idx := strings.Index(line, "//"); idx >= 0 {
-		return line[:idx]
-	}
-	return line
-}
-
 func parsePrismaField(line string) (name, typ string, list bool, attributes string, ok bool) {
-	code := withoutPrismaComment(line)
+	code := fixkit.WithoutPrismaComment(line)
 	match := prismaFieldRe.Exec(code)
 	if match == nil {
 		return "", "", false, "", false
@@ -722,7 +705,7 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 	}
 	relations := make([]relationCount, 0, len(countedProps))
 	for _, prop := range countedProps {
-		name, ok := propertyKey(prop)
+		name, ok := astkit.PropertyKey(prop)
 		if !ok {
 			return nil
 		}

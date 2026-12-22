@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -254,10 +255,10 @@ func TestUsedEndpoint(t *testing.T) {
 }
 
 func TestNumberOf(t *testing.T) {
-	if numberOf("0") != 0 || numberOf("1") != 1 || numberOf("1e0") != 1 || numberOf("0.5") == 0 {
+	if jskit.NumberOrNaN("0") != 0 || jskit.NumberOrNaN("1") != 1 || jskit.NumberOrNaN("1e0") != 1 || jskit.NumberOrNaN("0.5") == 0 {
 		t.Error("numberOf parses numeric literal text")
 	}
-	if numberOf("nope") == numberOf("nope") {
+	if jskit.NumberOrNaN("nope") == jskit.NumberOrNaN("nope") {
 		t.Error("numberOf is NaN for text that is not a number")
 	}
 }

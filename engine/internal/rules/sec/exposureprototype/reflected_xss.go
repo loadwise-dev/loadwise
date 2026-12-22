@@ -6,6 +6,7 @@ package exposureprototype
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposuremass"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -169,7 +170,7 @@ func CheckBody(body *ast.Node, context *model.SecurityRuleContext, html *HtmlRes
 
 func reflectedXssCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	method, _ := secexposure.MethodName(call)
-	body := argumentAt(call, 0)
+	body := astkit.Argument(call, 0)
 	if body == nil || (method != "send" && method != "end") {
 		return
 	}

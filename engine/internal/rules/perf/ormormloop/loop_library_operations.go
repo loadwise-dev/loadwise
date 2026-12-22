@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -292,7 +293,7 @@ func iteratesCollection(node *ast.Node, context *rule.Context) bool {
 
 // A Sequelize `where` that already holds a list of keys (an array value or `[Op.in]`) covers a chunk.
 func sequelizeWhereHasKeys(call *ast.Node, context *rule.Context) bool {
-	for _, argument := range arguments(call) {
+	for _, argument := range astkit.Arguments(call) {
 		where := propertyValue(argument, "where")
 		if where != nil && hasKeyList(where, true, context, 0) {
 			return true
@@ -316,9 +317,9 @@ func mongooseReadHasKeys(call *ast.Node, context *rule.Context) bool {
 	}
 	var filter *ast.Node
 	if stepNameOrEmpty(read) == "distinct" {
-		filter = argumentAt(read, 1)
+		filter = astkit.Argument(read, 1)
 	} else {
-		filter = argumentAt(read, 0)
+		filter = astkit.Argument(read, 0)
 	}
 	return filter != nil && hasKeyList(filter, false, context, 0)
 }
@@ -333,7 +334,7 @@ func sequelizeWrite(call *ast.Node, name string, context *rule.Context) *library
 
 func batchedMongooseWrite(call *ast.Node, name string, context *rule.Context) bool {
 	// `updateOne` and `deleteOne` change one document even with a `$in` filter; only `*Many` batches.
-	first := argumentAt(call, 0)
+	first := astkit.Argument(call, 0)
 	return strings.HasSuffix(name, "Many") && first != nil && hasKeyList(first, false, context, 0)
 }
 
@@ -380,8 +381,8 @@ func mikroOrmWrite(call *ast.Node, name string, context *rule.Context) *libraryO
 	}
 	// `em.nativeUpdate(Entity, where, data)` and `repository.nativeUpdate(where, data)` (and
 	// `nativeDelete`) read an array value as `$in`; a repository call starts with the filter object.
-	first := argumentAt(call, 0)
-	second := argumentAt(call, 1)
+	first := astkit.Argument(call, 0)
+	second := astkit.Argument(call, 1)
 	filterFirst := first != nil && ast.IsObjectLiteralExpression(skipOuterExpressions(first))
 	var where *ast.Node
 	if name == "nativeUpdate" || name == "nativeDelete" {
@@ -406,15 +407,15 @@ func kyselyWrite(call *ast.Node, name string, context *rule.Context) *libraryOpe
 	for _, step := range chainCalls(call) {
 		stepMethod := stepNameOrEmpty(step)
 		if stepMethod == "values" {
-			first := argumentAt(step, 0)
+			first := astkit.Argument(step, 0)
 			if first != nil && isArrayType(first, context) {
 				batched = true
 				break
 			}
 			continue
 		}
-		operator := skipOuterExpressions(argumentAt(step, 1))
-		third := argumentAt(step, 2)
+		operator := skipOuterExpressions(astkit.Argument(step, 1))
+		third := astkit.Argument(step, 2)
 		if stepMethod == "where" && operator != nil && ast.IsStringLiteralLike(operator) &&
 			jskit.ToLowerCase(operator.Text()) == "in" && third != nil && isArrayType(third, context) {
 			batched = true
@@ -437,9 +438,9 @@ func objectionOperation(call *ast.Node, name string, context *rule.Context) *lib
 		}
 		var keys *ast.Node
 		if stepMethod == "whereIn" {
-			keys = argumentAt(step, 1)
+			keys = astkit.Argument(step, 1)
 		} else {
-			keys = argumentAt(step, 0)
+			keys = astkit.Argument(step, 0)
 		}
 		if keys != nil && isArrayType(keys, context) {
 			batched = true
@@ -460,7 +461,7 @@ func mysqlOperation(call *ast.Node, name string, context *rule.Context) *library
 	if !mysqlMethods[name] {
 		return nil
 	}
-	statement := argumentAt(call, 0)
+	statement := astkit.Argument(call, 0)
 	text, hasText := leadingSqlText(statement)
 	if (hasText && (nonBatchableSql.Test(text) || (name == "query" && mysqlListPlaceholder.Test(text)))) ||
 		runsLoopItemAsSql(statement, context) ||
@@ -481,13 +482,13 @@ func cursorFilter(call *ast.Node) *ast.Node {
 	}
 	for _, step := range steps {
 		if stepNameOrEmpty(step) == "find" {
-			return argumentAt(step, 0)
+			return astkit.Argument(step, 0)
 		}
 	}
 	var pipeline *ast.Node
 	for _, step := range steps {
 		if stepNameOrEmpty(step) == "aggregate" {
-			pipeline = argumentAt(step, 0)
+			pipeline = astkit.Argument(step, 0)
 			break
 		}
 	}
@@ -511,9 +512,9 @@ func mongoDriverOperation(call *ast.Node, name string, context *rule.Context) *l
 	case "toArray":
 		filter = cursorFilter(call)
 	case "distinct":
-		filter = argumentAt(call, 1)
+		filter = astkit.Argument(call, 1)
 	default:
-		filter = argumentAt(call, 0)
+		filter = astkit.Argument(call, 0)
 	}
 	batched := (name == "toArray" || name == "distinct" || name == "countDocuments" || strings.HasSuffix(name, "Many")) && filter != nil
 	return &libraryOperation{executes: !(batched && hasKeyList(filter, false, context, 0)), write: write}
@@ -607,7 +608,7 @@ func taggedLoopQuery(node *ast.Node, context *rule.Context) *taggedLoopQueryResu
 		var helperArgument *ast.Node
 		if owner == "postgres.js" && ast.IsCallExpression(value) &&
 			context.NodeText(skipOuterExpressions(value.Expression())) == context.NodeText(tag) {
-			helperArgument = argumentAt(value, 0)
+			helperArgument = astkit.Argument(value, 0)
 		}
 		if helperArgument != nil {
 			if isArrayType(helperArgument, context) {

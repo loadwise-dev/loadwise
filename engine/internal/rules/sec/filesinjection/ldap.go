@@ -4,6 +4,7 @@
 package filesinjection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -126,7 +127,7 @@ func LdapCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	if !isLdapSearchCall(call, context) {
 		return
 	}
-	filterExpr := filterExpressionOf(at(argumentsOf(call), 1), context)
+	filterExpr := filterExpressionOf(at(astkit.Arguments(call), 1), context)
 	if filterExpr == nil {
 		return
 	}

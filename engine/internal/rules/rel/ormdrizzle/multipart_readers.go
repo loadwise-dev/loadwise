@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -65,7 +66,7 @@ func readsContentLength(expression *ast.Node, typeChecker *checker.Checker, hops
 		return false
 	}
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression()))
-	argument, radix := argumentAt(value, 0), argumentAt(value, 1)
+	argument, radix := astkit.RawArgument(value, 0), astkit.RawArgument(value, 1)
 	if argument != nil &&
 		(coresyntaxast.IsUnshadowedGlobal(callee, "Number", typeChecker) ||
 			(coresyntaxast.IsUnshadowedGlobal(callee, "parseInt", typeChecker) &&
@@ -73,12 +74,12 @@ func readsContentLength(expression *ast.Node, typeChecker *checker.Checker, hops
 		return readsContentLength(argument, typeChecker, hops-1)
 	}
 	if exported, ok := h3Export(callee, typeChecker); ok && (exported == "getHeader" || exported == "getRequestHeader") {
-		return isContentLengthKey(argumentAt(value, 1), typeChecker)
+		return isContentLengthKey(astkit.RawArgument(value, 1), typeChecker)
 	}
 	return ast.IsPropertyAccessExpression(callee) &&
 		callee.Name().Text() == "get" &&
 		isHeaders(callee.Expression()) &&
-		isContentLengthKey(argumentAt(value, 0), typeChecker)
+		isContentLengthKey(astkit.RawArgument(value, 0), typeChecker)
 }
 
 func isHeaders(expression *ast.Node) bool {

@@ -2,6 +2,7 @@
 package filesinjection
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -18,13 +19,13 @@ var fixedOutputPrefix = jsre.MustCompile(`^(?:echo|printf) +$`, "")
 var finiteTokenPattern = jsre.MustCompile(`^\/\^(?:[A-Za-z]+|\((?:\?:)?[A-Za-z]+(?:\|[A-Za-z]+)*\))\$\/$`, "")
 
 func stringConversion(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if !ast.IsCallExpression(expression) || expression.AsCallExpression().QuestionDotToken != nil || len(argumentsOf(expression)) != 1 {
+	if !ast.IsCallExpression(expression) || expression.AsCallExpression().QuestionDotToken != nil || len(astkit.Arguments(expression)) != 1 {
 		return nil
 	}
 	if !coresyntaxast.IsUnshadowedGlobal(skipOuterExpressions(expressionOf(expression)), "String", typeChecker) {
 		return nil
 	}
-	argument := argumentsOf(expression)[0]
+	argument := astkit.Arguments(expression)[0]
 	if !ast.IsSpreadElement(argument) {
 		return argument
 	}
@@ -38,14 +39,14 @@ type methodCallShape struct {
 }
 
 func methodCall(expression *ast.Node, name string) *methodCallShape {
-	if !ast.IsCallExpression(expression) || expression.AsCallExpression().QuestionDotToken != nil || len(argumentsOf(expression)) != 1 {
+	if !ast.IsCallExpression(expression) || expression.AsCallExpression().QuestionDotToken != nil || len(astkit.Arguments(expression)) != 1 {
 		return nil
 	}
 	method := skipOuterExpressions(expressionOf(expression))
 	if ast.IsPropertyAccessExpression(method) && method.AsPropertyAccessExpression().QuestionDotToken == nil && method.Name().Text() == name {
 		return &methodCallShape{
 			receiver: skipOuterExpressions(expressionOf(method)),
-			argument: skipOuterExpressions(argumentsOf(expression)[0]),
+			argument: skipOuterExpressions(astkit.Arguments(expression)[0]),
 		}
 	}
 	return nil

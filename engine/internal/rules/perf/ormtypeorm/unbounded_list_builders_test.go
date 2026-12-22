@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -60,11 +61,11 @@ func TestBuilderMongoLimits(t *testing.T) {
 	t.Cleanup(release)
 	call := program.GetSourceFile(path).Statements.Nodes[3].Expression()
 	for index, want := range []bool{true, false, false, true, false, true} {
-		if got := hasUnboundedMongoLimit(argumentAt(call, index), typeChecker, false); got != want {
+		if got := hasUnboundedMongoLimit(astkit.Argument(call, index), typeChecker, false); got != want {
 			t.Errorf("argument %d unbounded = %v, want %v", index, got, want)
 		}
 	}
-	if lacksMongoLimit(argumentAt(call, 6), typeChecker) || !lacksMongoLimit(argumentAt(call, 7), typeChecker) {
+	if lacksMongoLimit(astkit.Argument(call, 6), typeChecker) || !lacksMongoLimit(astkit.Argument(call, 7), typeChecker) {
 		t.Error("find options should use the last limit and treat undefined as omitted")
 	}
 }

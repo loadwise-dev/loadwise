@@ -4,6 +4,7 @@ package ormdrizzle
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -180,14 +181,5 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 
 // firstArgument is `call.arguments[0]`; nil where TypeScript has undefined.
 func firstArgument(call *ast.Node) *ast.Node {
-	return argumentAt(call, 0)
-}
-
-// argumentAt is `call.arguments[index]`; nil where TypeScript has undefined.
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return arguments[index]
+	return astkit.RawArgument(call, 0)
 }

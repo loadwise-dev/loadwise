@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -76,7 +77,7 @@ func runsImmediately(node *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsCallExpression(call) {
 		return false
 	}
-	return isSlot(call.Expression(), callee) || (argumentAt(call, 0) == tsx.Unreparse(callee) && collections.IsStandardCallback(call, typeChecker))
+	return isSlot(call.Expression(), callee) || (astkit.Argument(call, 0) == tsx.Unreparse(callee) && collections.IsStandardCallback(call, typeChecker))
 }
 
 // hasPrismaModelName is the truthiness of `prismaModelName(name, checker)`.
@@ -87,7 +88,7 @@ func hasPrismaModelName(context *rule.Context, name *ast.Node) bool {
 
 func checkTransaction(call *ast.Node, method *ast.Node, context *rule.Context) {
 	var callback *ast.Node
-	if argument := argumentAt(call, 0); argument != nil {
+	if argument := astkit.Argument(call, 0); argument != nil {
 		callback = skipOuterExpressions(argument)
 	}
 	if callback == nil ||
@@ -249,13 +250,13 @@ func guardedBySerializable(update *ast.Node, delegate *ast.Node, typeChecker *ch
 	}
 	transaction := callbackExpression.Parent
 	if !ast.IsCallExpression(transaction) ||
-		argumentAt(transaction, 0) != tsx.Unreparse(callbackExpression) ||
+		astkit.Argument(transaction, 0) != tsx.Unreparse(callbackExpression) ||
 		!ast.IsPropertyAccessExpression(tsx.Unreparse(transaction.Expression())) ||
 		len(tsx.Parameters(callback)) == 0 ||
 		!sameReference(delegate.Expression(), tsx.Parameters(callback)[0].Name(), typeChecker) {
 		return false
 	}
-	isolation := fieldInitializer(ObjectField(argumentAt(transaction, 1), "isolationLevel"))
+	isolation := fieldInitializer(ObjectField(astkit.Argument(transaction, 1), "isolationLevel"))
 	if isolation == nil {
 		return false
 	}
@@ -345,7 +346,7 @@ func readThatSupplied(
 		if !sameReference(readMethod.Expression(), delegate, typeChecker) {
 			continue
 		}
-		original := rowKeyOf(argumentAt(read, 0), typeChecker)
+		original := rowKeyOf(astkit.Argument(read, 0), typeChecker)
 		if original != nil &&
 			original.name == key.name &&
 			original.value == key.value &&
@@ -369,7 +370,7 @@ func CheckPrismaIntegrity(call *ast.Node, context *rule.Context) {
 	if method.Name().Text() != "update" || !ast.IsPropertyAccessExpression(tsx.Unreparse(method.Expression())) {
 		return
 	}
-	options := argumentAt(call, 0)
+	options := astkit.Argument(call, 0)
 	data := fieldInitializer(ObjectField(options, "data"))
 	if data == nil || !ast.IsObjectLiteralExpression(data) {
 		return

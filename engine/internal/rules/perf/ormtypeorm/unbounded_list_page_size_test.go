@@ -3,6 +3,7 @@ package ormtypeorm
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -50,7 +51,7 @@ func TestPageSizeOptionValue(t *testing.T) {
 		{"{take: fallback, [key]: 1}", "", true},
 	} {
 		file := pageSizeTestFile("query(" + example.options + ");")
-		value, unknown := optionValue(argumentAt(file.Statements.Nodes[0].Expression(), 0), "take")
+		value, unknown := optionValue(astkit.Argument(file.Statements.Nodes[0].Expression(), 0), "take")
 		got := ""
 		if value != nil {
 			got = tsx.Text(file, value)

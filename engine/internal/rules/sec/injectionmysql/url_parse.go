@@ -3,9 +3,10 @@ package injectionmysql
 import (
 	"net/netip"
 	neturl "net/url"
-	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // Go-only: `URL.canParse(text)` and `new URL(text).host` of the WHATWG URL parser (no base URL), for the text
@@ -103,11 +104,11 @@ func parseAuthority(authority string, special bool) (host string, ok bool) {
 			return "", false
 		}
 	}
-	hostText, port, hasPort := splitAuthority(authority)
+	hostText, port, hasPort := jskit.SplitAuthority(authority)
 	if hasPort && hostText == "" {
 		return "", false
 	}
-	if hasPort && !validUrlPort(port) {
+	if hasPort && !jskit.ValidURLPort(port) {
 		return "", false
 	}
 	if special {
@@ -117,41 +118,6 @@ func parseAuthority(authority string, special bool) (host string, ok bool) {
 		return parseSpecialHost(hostText)
 	}
 	return parseOpaqueHost(hostText)
-}
-
-// splitAuthority ends the host at the first colon outside square brackets.
-func splitAuthority(authority string) (host string, port string, hasPort bool) {
-	insideBrackets := false
-	for index := 0; index < len(authority); index++ {
-		switch authority[index] {
-		case '[':
-			insideBrackets = true
-		case ']':
-			insideBrackets = false
-		case ':':
-			if !insideBrackets {
-				return authority[:index], authority[index+1:], true
-			}
-		}
-	}
-	return authority, "", false
-}
-
-func validUrlPort(port string) bool {
-	for index := 0; index < len(port); index++ {
-		if port[index] < '0' || port[index] > '9' {
-			return false
-		}
-	}
-	digits := strings.TrimLeft(port, "0")
-	if len(digits) > 5 {
-		return false
-	}
-	if digits == "" {
-		return true
-	}
-	number, err := strconv.Atoi(digits)
-	return err == nil && number <= 65535
 }
 
 func parseIpv6Host(host string) (parsed string, ok bool) {
@@ -189,10 +155,10 @@ func parseDomainHost(host string) (parsed string, ok bool) {
 			return "", false
 		}
 	}
-	if !endsInANumber(domain) {
+	if !jskit.EndsInANumber(domain) {
 		return domain, true
 	}
-	if !parsesAsIpv4(domain) {
+	if !jskit.ParsesAsIPv4(domain) {
 		return "", false
 	}
 	return domain, true
@@ -215,65 +181,4 @@ func isForbiddenHostCodePoint(character rune) bool {
 
 func isForbiddenDomainCodePoint(character rune) bool {
 	return character <= 0x20 || character == 0x7f || strings.ContainsRune("#%/:<>?@[\\]^|", character)
-}
-
-// parseIpv4Number is the WHATWG IPv4 number parser; ok is false on a failure or a value beyond 64 bits.
-func parseIpv4Number(part string) (value uint64, ok bool) {
-	if part == "" {
-		return 0, false
-	}
-	radix := 10
-	if len(part) >= 2 && (strings.HasPrefix(part, "0x") || strings.HasPrefix(part, "0X")) {
-		part = part[2:]
-		radix = 16
-	} else if len(part) >= 2 && part[0] == '0' {
-		part = part[1:]
-		radix = 8
-	}
-	if part == "" {
-		return 0, true
-	}
-	parsed, err := strconv.ParseUint(part, radix, 64)
-	return parsed, err == nil
-}
-
-func endsInANumber(host string) bool {
-	parts := strings.Split(host, ".")
-	if parts[len(parts)-1] == "" {
-		if len(parts) == 1 {
-			return false
-		}
-		parts = parts[:len(parts)-1]
-	}
-	last := parts[len(parts)-1]
-	if last != "" && strings.Trim(last, "0123456789") == "" {
-		return true
-	}
-	_, ok := parseIpv4Number(last)
-	return ok && (strings.HasPrefix(last, "0x") || strings.HasPrefix(last, "0X"))
-}
-
-func parsesAsIpv4(host string) bool {
-	parts := strings.Split(host, ".")
-	if parts[len(parts)-1] == "" && len(parts) > 1 {
-		parts = parts[:len(parts)-1]
-	}
-	if len(parts) > 4 {
-		return false
-	}
-	numbers := make([]uint64, 0, len(parts))
-	for _, part := range parts {
-		number, ok := parseIpv4Number(part)
-		if !ok {
-			return false
-		}
-		numbers = append(numbers, number)
-	}
-	for _, number := range numbers[:len(numbers)-1] {
-		if number > 255 {
-			return false
-		}
-	}
-	limit := uint64(1) << (8 * uint(5-len(numbers)))
-	return numbers[len(numbers)-1] < limit
 }

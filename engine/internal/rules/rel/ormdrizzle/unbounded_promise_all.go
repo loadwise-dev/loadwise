@@ -3,6 +3,7 @@
 package ormdrizzle
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormcartesian2"
@@ -315,7 +316,7 @@ func mappedCollection(input *ast.Node) (collection *ast.Node, mapper *ast.Node) 
 	if !elementMappers[callee.Name().Text()] {
 		return nil, nil
 	}
-	mapper = sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	mapper = sharedmisc.UnwrapExpression(astkit.RawArgument(call, 0))
 	if mapper == nil || (!ast.IsArrowFunction(mapper) && !ast.IsFunctionExpression(mapper)) {
 		return nil, nil
 	}

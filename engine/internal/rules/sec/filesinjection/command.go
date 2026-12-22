@@ -9,6 +9,8 @@ package filesinjection
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
@@ -36,8 +38,8 @@ var execaSpawns = map[string]bool{"execa": true, "execaSync": true, "default": t
 // cross-spawn 7 exports `spawn` itself (`default`, or `*` when required) with `.spawn` and `.sync`; 8
 // exports `spawn` and `spawnSync`.
 var crossSpawns = map[string]bool{"default": true, "*": true, "spawn": true, "sync": true, "spawnSync": true}
-var spawnMethods = unionOf(spawnCommands, execaSpawns, crossSpawns)
-var allCommandMethods = unionOf(shellCommands, execaCommands, spawnMethods)
+var spawnMethods = jskit.UnionOf(spawnCommands, execaSpawns, crossSpawns)
+var allCommandMethods = jskit.UnionOf(shellCommands, execaCommands, spawnMethods)
 
 var posixShells = jsre.MustCompile(`^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|dash|ksh)$`, "i")
 var cmdShells = jsre.MustCompile(`^cmd(?:\.exe)?$`, "i")
@@ -48,17 +50,6 @@ var cmdFlag = jsre.MustCompile(`^\/[ck]$`, "i")
 // PowerShell matches its switches case-insensitively and by prefix: `-c`, `-Com`, `-COMMAND`.
 var powerShellFlag = jsre.MustCompile(`^(?:--?|\/)c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?$`, "i")
 var powerShellEncodedFlag = jsre.MustCompile(`^-(?:e|ec|enc|encodedcommand)$`, "i")
-
-// unionOf is `new Set([...first, ...second])`, for the membership tests these sets serve.
-func unionOf(sets ...map[string]bool) map[string]bool {
-	union := map[string]bool{}
-	for _, set := range sets {
-		for name := range set {
-			union[name] = true
-		}
-	}
-	return union
-}
 
 // How `program` takes a script: the flag before it, and whether the script is only the next
 // argument (POSIX shells pass the rest as `$0`, `$1`, ...) or the rest of the command line (cmd and
@@ -110,7 +101,7 @@ func childProcessExport(call *ast.Node, context *model.SecurityRuleContext) stri
 	if !libraryModuleIs(wrapper, "util") || injection.CalledExport(wrapper) != "promisify" {
 		return ""
 	}
-	wrapped := skipOuterExpressions(at(argumentsOf(initializer), 0))
+	wrapped := skipOuterExpressions(at(astkit.Arguments(initializer), 0))
 	if wrapped == nil {
 		return ""
 	}
@@ -339,7 +330,7 @@ func isSpawn(module string, name string) bool {
 
 // The expressions a shell parses for this call.
 func shellInputs(call *ast.Node, context *model.SecurityRuleContext) []*ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if len(arguments) == 0 {
 		return []*ast.Node{}
 	}
@@ -460,7 +451,7 @@ func CommandCheck(call *ast.Node, context *model.SecurityRuleContext) {
 			continue
 		}
 		reportShellInput(input, context, func() bool {
-			arguments := argumentsOf(call)
+			arguments := astkit.Arguments(call)
 			if at(arguments, 0) != input || !isGuardedOutputToken(input, call, context.Checker) || childProcessExport(call, context) == "" {
 				return false
 			}
@@ -496,7 +487,7 @@ func CommandCheckExecutable(call *ast.Node, context *model.SecurityRuleContext) 
 	if name == "" || !isSpawn(module, name) {
 		return
 	}
-	args := injection.PositionalArguments(argumentsOf(call))
+	args := injection.PositionalArguments(astkit.Arguments(call))
 	first := at(args, 0)
 	if first == nil || ast.IsSpreadElement(first) || usesShell(args, context) {
 		return

@@ -3,6 +3,8 @@
 package asyncasync
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -35,9 +37,9 @@ const callbackMessage = "This async callback is given to an emitter, timer or sc
 const GUARDED_CALLBACK_MESSAGE = "The awaited helper handles rejections from the operation. Check the arguments, recovery code, and remaining callback work for a separate failure before adding a handler."
 const unknownExpressReason = "The Express version could not be read from package.json; Express 5 forwards async rejections to the error middleware, so this only matters on Express 4."
 
-var routeMethods = stringSet("get", "post", "put", "patch", "delete", "all", "use")
-var emitterMethods = stringSet("on", "once", "addListener")
-var timerFunctions = stringSet("setTimeout", "setInterval", "setImmediate")
+var routeMethods = jskit.SetOf("get", "post", "put", "patch", "delete", "all", "use")
+var emitterMethods = jskit.SetOf("on", "once", "addListener")
+var timerFunctions = jskit.SetOf("setTimeout", "setInterval", "setImmediate")
 var cronReceiver = jsre.MustCompile(`^(?:cron|nodeCron)$`, "")
 var requestParameter = jsre.MustCompile(`^_?req(?:uest)?$`, "")
 var responseParameter = jsre.MustCompile(`^_?res(?:ponse)?$`, "")
@@ -54,15 +56,6 @@ var helperContainmentCache = rule.NewKey[map[*ast.Node]helperContainment]("async
 var assignmentsCache = rule.NewKey[map[*ast.SourceFile]map[*ast.Symbol]bool]("asyncasync.assignmentsByChecker")
 var expressImportsCache = rule.NewKey[map[*ast.SourceFile]bool]("asyncasync.expressImports")
 
-// stringSet is `new Set([...])` for membership tests.
-func stringSet(values ...string) map[string]bool {
-	set := make(map[string]bool, len(values))
-	for _, value := range values {
-		set[value] = true
-	}
-	return set
-}
-
 // skipOuterExpressions is ts.skipOuterExpressions(node) with the default kinds.
 func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(node, ast.OEKAll)
@@ -73,22 +66,9 @@ func expressionOf(node *ast.Node) *ast.Node {
 	return tsx.Unreparse(node.Expression())
 }
 
-// argumentsOf is call.arguments as TypeScript has it.
-func argumentsOf(call *ast.Node) []*ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	unwrapped := make([]*ast.Node, len(arguments))
-	for index, argument := range arguments {
-		unwrapped[index] = tsx.Unreparse(argument)
-	}
-	return unwrapped
-}
-
 // argumentAt is call.arguments[index], nil when undefined.
 func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := argumentsOf(call)
+	arguments := astkit.Arguments(call)
 	if index < len(arguments) {
 		return arguments[index]
 	}
@@ -200,7 +180,7 @@ func rejectionPossible(expression *ast.Node, context *rule.Context, seen map[*as
 	if value.Kind == ast.KindCallExpression && expressionOf(value).Kind == ast.KindPropertyAccessExpression &&
 		expressionOf(value).Name().Text() == "resolve" &&
 		coresyntaxast.IsUnshadowedGlobal(expressionOf(expressionOf(value)), "Promise", typeChecker) &&
-		(len(argumentsOf(value)) == 0 || isLiteralPrimitive(argumentAt(value, 0), context)) {
+		(len(astkit.Arguments(value)) == 0 || isLiteralPrimitive(argumentAt(value, 0), context)) {
 		return false
 	}
 	typ := typeChecker.GetTypeAtLocation(value)
@@ -304,7 +284,7 @@ func assignedBindings(sourceFile *ast.SourceFile, context *rule.Context) map[*as
 		}
 	}
 	markAssignedProperties := func(call *ast.Node) {
-		arguments := argumentsOf(call)
+		arguments := astkit.Arguments(call)
 		receiver := arguments[0]
 		for _, source := range arguments[1:] {
 			if source.Kind != ast.KindObjectLiteralExpression {
@@ -344,7 +324,7 @@ func assignedBindings(sourceFile *ast.SourceFile, context *rule.Context) map[*as
 			// A dynamic key could replace any field on this receiver.
 			markMember(expressionOf(node), name)
 		} else if node.Kind == ast.KindCallExpression && expressionOf(node).Kind == ast.KindPropertyAccessExpression &&
-			len(argumentsOf(node)) > 1 {
+			len(astkit.Arguments(node)) > 1 {
 			method := expressionOf(node).Name().Text()
 			receiver := expressionOf(expressionOf(node))
 			if method == "assign" && coresyntaxast.IsUnshadowedGlobal(receiver, "Object", typeChecker) {
@@ -453,7 +433,7 @@ func isDiagnostic(expression *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	method := expressionOf(expression)
-	for _, argument := range argumentsOf(expression) {
+	for _, argument := range astkit.Arguments(expression) {
 		if startsAsyncWork(argument, context) {
 			return false
 		}
@@ -549,7 +529,7 @@ func inertReturnExpression(value *ast.Node, context *rule.Context) bool {
 
 func isJsonParse(value *ast.Node, context *rule.Context) bool {
 	return value.Kind == ast.KindCallExpression &&
-		len(argumentsOf(value)) == 1 &&
+		len(astkit.Arguments(value)) == 1 &&
 		expressionOf(value).Kind == ast.KindPropertyAccessExpression &&
 		expressionOf(value).Name().Text() == "parse" &&
 		coresyntaxast.IsUnshadowedGlobal(expressionOf(expressionOf(value)), "JSON", context.Checker)
@@ -717,7 +697,7 @@ func localHelperContainment(expression *ast.Node, context *rule.Context) helperC
 		return containmentUnproven
 	}
 	propertyArgument := false
-	for _, argument := range argumentsOf(call) {
+	for _, argument := range astkit.Arguments(call) {
 		root := skipOuterExpressions(argument)
 		for root.Kind == ast.KindPropertyAccessExpression {
 			root = expressionOf(root)
@@ -876,7 +856,7 @@ func checkRoute(node *ast.Node, context *rule.Context) {
 		return
 	}
 	var handlers []*ast.Node
-	for _, argument := range argumentsOf(node) {
+	for _, argument := range astkit.Arguments(node) {
 		if isAsyncFunctionArgument(argument) && looksLikeExpressHandler(argument) &&
 			callbackAwaitContainment(argument, context, true) == containmentUnproven {
 			handlers = append(handlers, argument)
@@ -944,7 +924,7 @@ func isWorkerPortHandler(callee *ast.Node, context *rule.Context) bool {
 // `traverse.on(predicate, handler)` registers a visitor whose caller awaits it, not an event listener:
 // an emitter names its event with a string or symbol, never a function.
 func registersPredicate(node *ast.Node, callee *ast.Node, context *rule.Context) bool {
-	if callee.Kind != ast.KindPropertyAccessExpression || !emitterMethods[callee.Name().Text()] || len(argumentsOf(node)) == 0 {
+	if callee.Kind != ast.KindPropertyAccessExpression || !emitterMethods[callee.Name().Text()] || len(astkit.Arguments(node)) == 0 {
 		return false
 	}
 	eventName := skipOuterExpressions(argumentAt(node, 0))
@@ -963,7 +943,7 @@ func checkCallback(node *ast.Node, context *rule.Context) {
 		return
 	}
 	hasAsyncArgument := false
-	for _, argument := range argumentsOf(node) {
+	for _, argument := range astkit.Arguments(node) {
 		if isAsyncFunctionArgument(argument) {
 			hasAsyncArgument = true
 			break
@@ -983,7 +963,7 @@ func checkCallback(node *ast.Node, context *rule.Context) {
 	if executionContext.Runtime == sharedmisc.RuntimeTestFixture {
 		testReason = "Runs in a test fixture rather than a production process."
 	}
-	for _, argument := range argumentsOf(node) {
+	for _, argument := range astkit.Arguments(node) {
 		if !isAsyncFunctionArgument(argument) {
 			continue
 		}

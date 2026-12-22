@@ -12,6 +12,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -229,7 +230,7 @@ func mikroOrmRelation(classSymbol *ast.Symbol, name string, context *rule.Contex
 			}
 		}
 		if targetSymbol == nil {
-			targetSymbol = arrowTarget(includesArgument(expression, 0), context.Checker)
+			targetSymbol = arrowTarget(astkit.Argument(expression, 0), context.Checker)
 		}
 		return &cartesianJoinedGraphsRelation{isCollection: isCollection, targetSymbol: targetSymbol}
 	}
@@ -357,14 +358,14 @@ func checkMikroOrmPopulate(call model.MethodCall, context *rule.Context) {
 		return
 	}
 	var entityClass *ast.Symbol
-	if firstArgument := includesArgument(call, 0); firstArgument != nil {
+	if firstArgument := astkit.Argument(call, 0); firstArgument != nil {
 		entityClass = classSymbolOf(firstArgument, context.Checker)
 	}
 	if entityClass == nil {
 		entityClass = repositoryEntity(receiver, context.Checker)
 		index--
 	}
-	options := includesOuter(includesArgument(call, index))
+	options := includesOuter(astkit.Argument(call, index))
 	if options != nil && ast.IsIdentifier(options) {
 		options = unchangedAliasInitializer(options, context.Checker)
 	}
@@ -630,7 +631,7 @@ func clearsGraphAfter(call *ast.Node, context *rule.Context) bool {
 }
 
 func checkObjectionGraph(call model.MethodCall, context *rule.Context) {
-	expression := includesOuter(includesArgument(call, 0))
+	expression := includesOuter(astkit.Argument(call, 0))
 	access := tsx.Unreparse(call.Expression())
 	if expression == nil || !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, []string{objection}) {
 		return

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/collectionsjson"
@@ -85,7 +86,7 @@ func prismaReadOptions(call *ast.Node) *readOptions {
 	if len(tsx.Arguments(call)) > 1 {
 		return nil
 	}
-	options := sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	options := sharedmisc.UnwrapExpression(astkit.RawArgument(call, 0))
 	if options == nil {
 		return &readOptions{omitted: jskit.NewSet[string]()}
 	}
@@ -152,7 +153,7 @@ func followListUse(use *ast.Node, fields *jskit.Set[string], typeChecker *checke
 	if parent.Name().Text() != "map" || !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != parent {
 		return false
 	}
-	callback := sharedmisc.UnwrapExpression(argumentAt(call, 0))
+	callback := sharedmisc.UnwrapExpression(astkit.RawArgument(call, 0))
 	if !isFollowedMapCallback(call, callback) {
 		return false
 	}
@@ -248,7 +249,7 @@ func variableMayCarryOmit(construction *ast.Node, argument *ast.Node, spreadCoun
 // import, a re-export or a subclass would hide the PrismaClient name.
 func constructsClientWithOmit(node *ast.Node, spreadCounts bool, typeChecker *checker.Checker) bool {
 	if ast.IsNewExpression(node) || (ast.IsCallExpression(node) && tsx.Unreparse(node.Expression()).Kind == ast.KindSuperKeyword) {
-		argument := sharedmisc.UnwrapExpression(argumentAt(node, 0))
+		argument := sharedmisc.UnwrapExpression(astkit.RawArgument(node, 0))
 		if mayCarryOmit(argument, spreadCounts) {
 			return true
 		}

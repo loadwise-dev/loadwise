@@ -25,17 +25,17 @@ const typeormPolicyRuleId = "typeorm-scope-unverified"
 var typeormScopes = rule.NewKey[scopeTable]("scopemongoose.typeorm-scopes")
 
 // Where each operation keeps its filter: `options` holds `{ where }`, `where` is the filter itself.
-var optionReads = setOf("find", "findOne", "findOneOrFail", "findAndCount", "count", "exists")
-var whereReads = setOf("findBy", "findOneBy", "findOneByOrFail", "findAndCountBy", "countBy", "existsBy")
-var aggregates = setOf("sum", "average", "minimum", "maximum")
-var criteriaWrites = setOf("delete", "softDelete", "restore", "increment", "decrement")
-var unfilteredWrites = setOf("updateAll", "deleteAll", "clear")
-var executors = setOf(
+var optionReads = jskit.SetOf("find", "findOne", "findOneOrFail", "findAndCount", "count", "exists")
+var whereReads = jskit.SetOf("findBy", "findOneBy", "findOneByOrFail", "findAndCountBy", "countBy", "existsBy")
+var aggregates = jskit.SetOf("sum", "average", "minimum", "maximum")
+var criteriaWrites = jskit.SetOf("delete", "softDelete", "restore", "increment", "decrement")
+var unfilteredWrites = jskit.SetOf("updateAll", "deleteAll", "clear")
+var executors = jskit.SetOf(
 	"getMany", "getOne", "getOneOrFail", "getManyAndCount", "getCount", "getExists", "getRawMany", "getRawOne", "getRawAndEntities", "stream",
 )
 
 // QueryBuilder steps that neither widen the WHERE nor read another table.
-var neutralSteps = setOf(
+var neutralSteps = jskit.SetOf(
 	"select", "addSelect", "andWhere", "setParameter", "setParameters", "orderBy", "addOrderBy", "skip", "take", "limit", "offset",
 	"groupBy", "addGroupBy", "cache", "withDeleted",
 )
@@ -175,8 +175,8 @@ func typeormPolicyMissingEvidence(operation string, args []*ast.Node, scope *sco
 	return ""
 }
 
-var knownOperations = unionOf(
-	optionReads, whereReads, aggregates, criteriaWrites, unfilteredWrites, setOf("update", "insert"),
+var knownOperations = jskit.UnionOf(
+	optionReads, whereReads, aggregates, criteriaWrites, unfilteredWrites, jskit.SetOf("update", "insert"),
 )
 
 // finalParameters: QueryBuilder shares parameter names across clauses. Each later binding wins, including

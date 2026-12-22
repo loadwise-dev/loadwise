@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
@@ -66,15 +67,6 @@ func callArguments(call *ast.Node) []*ast.Node {
 		unreparsed[index] = tsx.Unreparse(argument)
 	}
 	return unreparsed
-}
-
-// callArgument is `call.arguments[index]`; nil where TypeScript has undefined.
-func callArgument(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
 }
 
 // optionNumber is `typeof options?.[name] === 'number'`.
@@ -188,8 +180,8 @@ func hashChain(hashCall *ast.Node) (top *ast.Node, updates []*ast.Node) {
 		if tsx.Unreparse(call.Expression()) != access {
 			break
 		}
-		if access.Name().Text() == "update" && callArgument(call, 0) != nil {
-			updates = append(updates, callArgument(call, 0))
+		if access.Name().Text() == "update" && astkit.Argument(call, 0) != nil {
+			updates = append(updates, astkit.Argument(call, 0))
 		}
 		top = call
 	}
@@ -224,7 +216,7 @@ func isRangePrefixCall(call *ast.Node) bool {
 	if method != "slice" && method != "substring" {
 		return false
 	}
-	start, end := callArgument(call, 0), callArgument(call, 1)
+	start, end := astkit.Argument(call, 0), astkit.Argument(call, 1)
 	return start != nil &&
 		end != nil &&
 		ast.IsNumericLiteral(ast.SkipOuterExpressions(start, ast.OEKAll)) &&
@@ -284,7 +276,7 @@ func isBreachRangePrefix(top *ast.Node, context *model.SecurityRuleContext) bool
 		method := access.Name().Text()
 		if (method != "slice" && method != "substring") ||
 			len(callArguments(call)) != 1 ||
-			coreText(callArgument(call, 0)) != jskit.NumberToString(rangePrefixLength) {
+			coreText(astkit.Argument(call, 0)) != jskit.NumberToString(rangePrefixLength) {
 			return false
 		}
 	}
@@ -467,7 +459,7 @@ func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestR
 		ast.IsPropertyAccessExpression(tsx.Unreparse(callee.Expression())) &&
 		tsx.Unreparse(callee.Expression()).Name().Text() == "subtle" &&
 		coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(tsx.Unreparse(callee.Expression()).Expression()), "crypto", context.Checker) {
-		algorithm, input := callArgument(call, 0), callArgument(call, 1)
+		algorithm, input := astkit.Argument(call, 0), astkit.Argument(call, 1)
 		if input != nil && ast.IsStringLiteralLike(algorithm) && weakAlgorithms[secexposure.DigestName(algorithm.Text())] {
 			return &weakDigestResult{top: call, inputs: []*ast.Node{input}}
 		}
@@ -478,7 +470,7 @@ func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestR
 	}
 	if *info.Module != "crypto" {
 		if packageHashAlgorithm(info) != "" && len(callArguments(call)) > 0 {
-			return &weakDigestResult{top: call, inputs: []*ast.Node{callArgument(call, 0)}}
+			return &weakDigestResult{top: call, inputs: []*ast.Node{astkit.Argument(call, 0)}}
 		}
 		return nil
 	}
@@ -490,7 +482,7 @@ func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestR
 		return nil
 	}
 	var algorithm *ast.Node
-	if first := callArgument(call, 0); first != nil {
+	if first := astkit.Argument(call, 0); first != nil {
 		algorithm = secexposure.ResolveConstant(first, context.Checker, 0)
 	}
 	if algorithm == nil || !ast.IsStringLiteralLike(algorithm) || !weakAlgorithms[secexposure.DigestName(algorithm.Text())] {
@@ -559,7 +551,7 @@ func checkLocalWeakHash(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 	inputs := []*ast.Node{}
 	for _, index := range weakDigestParameters(fn, context) {
-		if input := callArgument(call, index); input != nil {
+		if input := astkit.Argument(call, index); input != nil {
 			inputs = append(inputs, input)
 		}
 	}
@@ -743,7 +735,7 @@ func CheckBcryptCost(call *ast.Node, context *model.SecurityRuleContext) {
 	if name == "hash" || name == "hashSync" {
 		costIndex = 1
 	}
-	argument := costArgument(callArgument(call, costIndex), context.Checker)
+	argument := costArgument(astkit.Argument(call, costIndex), context.Checker)
 	if argument == nil {
 		return
 	}

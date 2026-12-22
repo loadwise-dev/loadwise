@@ -4,10 +4,11 @@ package injectionrequestforgery
 import (
 	"net/netip"
 	neturl "net/url"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -168,7 +169,7 @@ func callArgumentFor(call *ast.Node, parameters []*ast.Node, parameter *ast.Node
 	if index < 0 {
 		return nil
 	}
-	return strip(argumentAt(call, index))
+	return strip(astkit.RawArgument(call, index))
 }
 
 func mappedInput(call *ast.Node, input *ast.Node, parameters []*ast.Node, typeChecker *checker.Checker) *ast.Node {
@@ -377,8 +378,8 @@ func requiredDefaultSource(declaration *ast.Node, typeChecker *checker.Checker) 
 	if !ast.IsIdentifier(callee) || callee.Text() != "require" || !coresyntaxast.IsGlobalIdentifier(callee, typeChecker) {
 		return nil
 	}
-	if ast.IsStringLiteralLike(argumentAt(loaded, 0)) {
-		return argumentAt(loaded, 0)
+	if ast.IsStringLiteralLike(astkit.RawArgument(loaded, 0)) {
+		return astkit.RawArgument(loaded, 0)
 	}
 	return nil
 }
@@ -420,7 +421,7 @@ func configuredProvider(receiver *ast.Node, getter string, typeChecker *checker.
 	if created == nil || !ast.IsNewExpression(created) || securitybindings.ImportedFrom(strip(created.Expression()), typeChecker) == nil {
 		return false
 	}
-	options := strip(argumentAt(created, 0))
+	options := strip(astkit.RawArgument(created, 0))
 	if options == nil || !ast.IsObjectLiteralExpression(options) {
 		return false
 	}
@@ -595,7 +596,7 @@ func QueryOnlyRedirect(sink *ast.Node, target *ast.Node, context *model.Security
 					return false
 				}
 			}
-			argument := strip(argumentAt(condition, 0))
+			argument := strip(astkit.RawArgument(condition, 0))
 			if argument == nil || declarationOf(argument, typeChecker) != binding {
 				return false
 			}
@@ -648,49 +649,14 @@ func urlCanParse(text string) bool {
 			return false
 		}
 	}
-	host, port, hasPort := splitAuthority(authority)
+	host, port, hasPort := jskit.SplitAuthority(authority)
 	if host == "" {
 		return false
 	}
-	if hasPort && !validUrlPort(port) {
+	if hasPort && !jskit.ValidURLPort(port) {
 		return false
 	}
 	return validUrlHost(host)
-}
-
-// splitAuthority ends the host at the first colon outside square brackets.
-func splitAuthority(authority string) (host string, port string, hasPort bool) {
-	insideBrackets := false
-	for index := 0; index < len(authority); index++ {
-		switch authority[index] {
-		case '[':
-			insideBrackets = true
-		case ']':
-			insideBrackets = false
-		case ':':
-			if !insideBrackets {
-				return authority[:index], authority[index+1:], true
-			}
-		}
-	}
-	return authority, "", false
-}
-
-func validUrlPort(port string) bool {
-	for index := 0; index < len(port); index++ {
-		if port[index] < '0' || port[index] > '9' {
-			return false
-		}
-	}
-	digits := strings.TrimLeft(port, "0")
-	if len(digits) > 5 {
-		return false
-	}
-	if digits == "" {
-		return true
-	}
-	number, err := strconv.Atoi(digits)
-	return err == nil && number <= 65535
 }
 
 func validUrlHost(host string) bool {
@@ -717,73 +683,12 @@ func validUrlHost(host string) bool {
 			return false
 		}
 	}
-	if !endsInANumber(domain) {
+	if !jskit.EndsInANumber(domain) {
 		return true
 	}
-	return parsesAsIpv4(domain)
+	return jskit.ParsesAsIPv4(domain)
 }
 
 func isForbiddenDomainCodePoint(character rune) bool {
 	return character <= 0x20 || character == 0x7f || strings.ContainsRune("#%/:<>?@[\\]^|", character)
-}
-
-// parseIpv4Number is the WHATWG IPv4 number parser; ok is false on a failure or a value beyond 64 bits.
-func parseIpv4Number(part string) (value uint64, ok bool) {
-	if part == "" {
-		return 0, false
-	}
-	radix := 10
-	if len(part) >= 2 && (strings.HasPrefix(part, "0x") || strings.HasPrefix(part, "0X")) {
-		part = part[2:]
-		radix = 16
-	} else if len(part) >= 2 && part[0] == '0' {
-		part = part[1:]
-		radix = 8
-	}
-	if part == "" {
-		return 0, true
-	}
-	parsed, err := strconv.ParseUint(part, radix, 64)
-	return parsed, err == nil
-}
-
-func endsInANumber(host string) bool {
-	parts := strings.Split(host, ".")
-	if parts[len(parts)-1] == "" {
-		if len(parts) == 1 {
-			return false
-		}
-		parts = parts[:len(parts)-1]
-	}
-	last := parts[len(parts)-1]
-	if last != "" && strings.Trim(last, "0123456789") == "" {
-		return true
-	}
-	_, ok := parseIpv4Number(last)
-	return ok && (strings.HasPrefix(last, "0x") || strings.HasPrefix(last, "0X"))
-}
-
-func parsesAsIpv4(host string) bool {
-	parts := strings.Split(host, ".")
-	if parts[len(parts)-1] == "" && len(parts) > 1 {
-		parts = parts[:len(parts)-1]
-	}
-	if len(parts) > 4 {
-		return false
-	}
-	numbers := make([]uint64, 0, len(parts))
-	for _, part := range parts {
-		number, ok := parseIpv4Number(part)
-		if !ok {
-			return false
-		}
-		numbers = append(numbers, number)
-	}
-	for _, number := range numbers[:len(numbers)-1] {
-		if number > 255 {
-			return false
-		}
-	}
-	limit := uint64(1) << (8 * uint(5-len(numbers)))
-	return numbers[len(numbers)-1] < limit
 }

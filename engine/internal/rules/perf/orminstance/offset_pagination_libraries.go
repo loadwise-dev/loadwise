@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
@@ -67,21 +68,13 @@ func offsetPlaceholderIndex(sql string, mysql bool) (int, bool) {
 	return len(before), true
 }
 
-func stringText(expression *ast.Node) (string, bool) {
-	value := sharedmisc.UnwrapExpression(expression)
-	if value != nil && ast.IsStringLiteralLike(value) {
-		return value.Text(), true
-	}
-	return "", false
-}
-
 // connection.query('... LIMIT ? OFFSET ?', [limit, offset]).
 func mysql2Offset(call, access *ast.Node, context *rule.Context) *ast.Node {
 	if !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, []string{"mysql2"}) {
 		return nil
 	}
 	arguments := tsx.Arguments(call)
-	sql, ok := stringText(offsetArgumentAt(arguments, 0))
+	sql, ok := astkit.StringLiteralText(offsetArgumentAt(arguments, 0))
 	if !ok {
 		return nil
 	}
@@ -113,7 +106,7 @@ func sqliteOffset(call, access *ast.Node, context *rule.Context) *ast.Node {
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "prepare" {
 		return nil
 	}
-	sql, ok := stringText(offsetArgumentAt(tsx.Arguments(prepare), 0))
+	sql, ok := astkit.StringLiteralText(offsetArgumentAt(tsx.Arguments(prepare), 0))
 	if !ok {
 		return nil
 	}

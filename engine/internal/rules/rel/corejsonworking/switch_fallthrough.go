@@ -58,7 +58,7 @@ func LiteralValue(expression *ast.Node) CaseValue {
 		return CaseValue{Kind: CaseValueString, String: node.Text()}
 	}
 	if ast.IsNumericLiteral(node) {
-		return CaseValue{Kind: CaseValueNumber, Number: numberOfText(node.Text())}
+		return CaseValue{Kind: CaseValueNumber, Number: jskit.NumberOrNaN(node.Text())}
 	}
 	if ast.IsPrefixUnaryExpression(node) && node.AsPrefixUnaryExpression().Operator == ast.KindMinusToken {
 		operand := LiteralValue(tsx.Unreparse(node.AsPrefixUnaryExpression().Operand))
@@ -67,15 +67,6 @@ func LiteralValue(expression *ast.Node) CaseValue {
 		}
 	}
 	return CaseValue{}
-}
-
-// numberOfText is Number(text); NaN where the text is not a number.
-func numberOfText(text string) float64 {
-	number, ok := jskit.ToNumber(text)
-	if !ok {
-		return math.NaN()
-	}
-	return number
 }
 
 // An imported `const` is a live view of a binding that nothing can write.

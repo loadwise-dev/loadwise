@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -72,17 +73,17 @@ func robotsTagContent(element *ast.Node) (string, bool) {
 	tag := sharedmisc.UnwrapExpression(element)
 	nameValue, _ := configValue(tag, "name")
 	contentValue, _ := configValue(tag, "content")
-	name, _ := literalText(nameValue)
+	name, _ := astkit.StringLiteralText(nameValue)
 	switch jskit.ToLowerCase(name) {
 	case "robots", "googlebot":
-		return literalText(contentValue)
+		return astkit.StringLiteralText(contentValue)
 	}
 	return "", false
 }
 
 // robots: false or robots: 'noindex' on the rule for every route.
 func robotsExclude(robots *ast.Node) bool {
-	text, ok := literalText(robots)
+	text, ok := astkit.StringLiteralText(robots)
 	return robots.Kind == ast.KindFalseKeyword || (ok && hasNoindexDirective(text))
 }
 
@@ -116,7 +117,7 @@ func hasIndexableRobotsMeta(meta *ast.Node) bool {
 
 func productionEnvironment(config *ast.Node) string {
 	envName, _ := configValue(config, "envName")
-	if environment, ok := literalText(envName); ok {
+	if environment, ok := astkit.StringLiteralText(envName); ok {
 		return environment
 	}
 	return "production"

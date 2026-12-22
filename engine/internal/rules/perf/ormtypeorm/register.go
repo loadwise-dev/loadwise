@@ -52,11 +52,3 @@ func isPackageType(context *rule.Context, node *ast.Node, packages, typeNames []
 func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return sharedmisc.UnwrapExpression(node)
 }
-
-func argumentAt(call *ast.Node, index int) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if index < 0 || index >= len(arguments) {
-		return nil
-	}
-	return tsx.Unreparse(arguments[index])
-}

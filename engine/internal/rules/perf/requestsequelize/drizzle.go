@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
@@ -122,15 +123,6 @@ func findStep(query *model.DrizzleQuery, name string) *model.DrizzleStep {
 	return nil
 }
 
-// firstArgument is `call.arguments[0]`; nil where TypeScript has undefined.
-func firstArgument(call *ast.Node) *ast.Node {
-	arguments := tsx.Arguments(call)
-	if len(arguments) == 0 {
-		return nil
-	}
-	return arguments[0]
-}
-
 func declarationFile(name *ast.Node, typeChecker *checker.Checker) *drizzleOrigin {
 	symbol := typeChecker.GetSymbolAtLocation(name)
 	if symbol == nil || len(symbol.Declarations) == 0 {
@@ -190,7 +182,7 @@ var rawReadLeading = jsre.MustCompile(`^\s*(?:select|with)\b`, "i")
 // rawRead returns a TaggedTemplateExpression, or nil where TypeScript has undefined.
 func rawRead(call *ast.Node, context *rule.Context) *ast.Node {
 	var argument *ast.Node
-	if first := firstArgument(call); first != nil {
+	if first := astkit.RawArgument(call, 0); first != nil {
 		argument = skipOuterExpressions(first)
 	}
 	if argument == nil || !ast.IsTaggedTemplateExpression(argument) || !isDrizzleSql(argument, context.Checker) {
@@ -432,7 +424,7 @@ func unfilteredWriteMessage(query *model.DrizzleQuery, typeChecker *checker.Chec
 	}
 	var fields *ast.Node
 	if set := findStep(query, "set"); set != nil {
-		if assignments := firstArgument(set.Call); assignments != nil {
+		if assignments := astkit.RawArgument(set.Call, 0); assignments != nil {
 			fields = skipOuterExpressions(assignments)
 		}
 	}
@@ -447,7 +439,7 @@ func unfilteredWriteMessage(query *model.DrizzleQuery, typeChecker *checker.Chec
 	if value.Kind != ast.KindTrueKeyword && value.Kind != ast.KindFalseKeyword {
 		return unfilteredMutationMessage
 	}
-	table := firstArgument(tsx.Parent(tsx.Parent(query.Root)))
+	table := astkit.RawArgument(tsx.Parent(tsx.Parent(query.Root)), 0)
 	if table != nil && ast.IsIdentifier(field.Name()) && isNotNullColumn(table, field.Name().Text(), typeChecker) {
 		return "This unfiltered UPDATE rewrites every row with the same boolean, including rows already holding it. The column is declared NOT NULL, so add `.where(ne(column, value))` unless unchanged rows need locks, triggers or returned values."
 	}
@@ -650,7 +642,7 @@ var ownerTypeSuffix = jsre.MustCompile(`(?:PreparedQuery|SelectBase|InsertBase|D
 func batchWhere(query *model.DrizzleQuery, owner model.RepeatOwner, typeChecker *checker.Checker) bool {
 	var condition *ast.Node
 	if where := findStep(query, "where"); where != nil {
-		if predicate := firstArgument(where.Call); predicate != nil {
+		if predicate := astkit.RawArgument(where.Call, 0); predicate != nil {
 			condition = skipOuterExpressions(predicate)
 		}
 	}
@@ -695,7 +687,7 @@ func CheckDrizzleCall(call *ast.Node, context *rule.Context) {
 	var insertRows *ast.Node
 	if repeated && query.Root.Text() == "insert" {
 		if values := findStep(query, "values"); values != nil {
-			insertRows = firstArgument(values.Call)
+			insertRows = astkit.RawArgument(values.Call, 0)
 		}
 	}
 	var owner model.RepeatOwner

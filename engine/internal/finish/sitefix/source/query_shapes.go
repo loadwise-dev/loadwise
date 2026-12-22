@@ -9,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
@@ -35,13 +36,6 @@ func balanced(line string) bool {
 		}
 	}
 	return depth == 0
-}
-
-func withoutPrismaComment(line string) string {
-	if index := strings.Index(line, "//"); index >= 0 {
-		return line[:index]
-	}
-	return line
 }
 
 // wholeLinesRemoval removes the lines from start (a line start) to end (just past a line break, or the end of the
@@ -121,7 +115,7 @@ func prismaIndexFix(input sitefix.Input) *sitefix.Result {
 		end = from + newline + 1
 	}
 	content := text[from:end]
-	if !strings.HasPrefix(content[leadingWhitespace(content):], "@@index(") || !balanced(withoutPrismaComment(content)) {
+	if !strings.HasPrefix(content[leadingWhitespace(content):], "@@index(") || !balanced(fixkit.WithoutPrismaComment(content)) {
 		return nil
 	}
 	return indexLinesFix(input, from, end, prismaIndexNote)
@@ -147,7 +141,7 @@ func isExtraConfigList(list *ast.Node) bool {
 	}
 	owner := returned.Parent
 	if owner != nil && ast.IsReturnStatement(owner) {
-		owner = ancestor(owner, ast.IsFunctionLike)
+		owner = fixkit.Ancestor(owner, ast.IsFunctionLike)
 	}
 	if owner == nil || !(ast.IsArrowFunction(owner) || ast.IsFunctionExpression(owner)) {
 		return false
@@ -215,7 +209,7 @@ func drizzleIndexFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	text := input.File.Text
-	entry := ancestor(node, func(current *ast.Node) bool {
+	entry := fixkit.Ancestor(node, func(current *ast.Node) bool {
 		parent := current.Parent
 		if parent == nil {
 			// ts.isArrayLiteralExpression(sourceFile.parent) throws, which the builder reports as a failure.

@@ -4,6 +4,7 @@
 package injectionrequestforgery
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -38,7 +39,7 @@ func isParsedExpression(receiver *ast.Node, context *model.SecurityRuleContext) 
 
 // xpathCheck is `check` of xpath.ts.
 func xpathCheck(call *ast.Node, context *model.SecurityRuleContext) {
-	expression := argumentAt(call, 0)
+	expression := astkit.RawArgument(call, 0)
 	if expression == nil || ast.IsStringLiteralLike(expression) || ast.IsSpreadElement(expression) {
 		return
 	}

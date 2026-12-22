@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -114,7 +115,7 @@ func unreachableFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	text := input.File.Text
-	statement := ancestor(input.Node, func(candidate *ast.Node) bool {
+	statement := fixkit.Ancestor(input.Node, func(candidate *ast.Node) bool {
 		parent := tsx.Parent(candidate)
 		return parent != nil && isContainer(parent) && slices.Contains(containerStatements(parent), candidate)
 	})
