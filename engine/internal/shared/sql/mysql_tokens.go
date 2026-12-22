@@ -208,9 +208,19 @@ func readDelimiterCommand(text string, index int) *delimiterMatch {
 
 func findStatementEnd(text string, start int, delimiter string) int {
 	index := start
+	// The next occurrence is searched once: comparing at every position takes quadratic time with a long delimiter.
+	next := -1
 	for index < len(text) {
 		character := text[index]
-		if strings.HasPrefix(text[index:], delimiter) {
+		if next < index {
+			found := strings.Index(text[index:], delimiter)
+			if found < 0 {
+				next = len(text)
+			} else {
+				next = index + found
+			}
+		}
+		if next == index {
 			return index
 		}
 		if isLineCommentStart(text, index) {

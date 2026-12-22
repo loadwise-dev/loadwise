@@ -28,7 +28,6 @@ var placeholderPattern = jsre.MustCompile(`\?\??`, "g")
 var listMutators = setOf("copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift")
 
 // `SET ?` takes an object of columns on purpose; whether its keys are allowed is `mass-assignment`.
-var objectPlaceholderContext = jsre.MustCompile(`\bSET\s*$`, "i")
 
 // The driver fills placeholders inside quotes and comments too, so comments are only skipped when
 // reading whether a placeholder follows `SET`.
@@ -419,9 +418,9 @@ func mysqlObjectPlaceholderCheck(call *ast.Node, context *model.SecurityRuleCont
 	sql, values := *extracted.Sql, extracted.Values
 	placeholders := placeholderPattern.All(sql)
 	comparisons := []int{}
+	prefixes := newCommentFreePrefixes(sql)
 	for index, placeholder := range placeholders {
-		if placeholder.Groups[0] == valuePlaceholder &&
-			!objectPlaceholderContext.Test(sqlComment.Replace(sql[:placeholder.Index], func(match *jsre.Match) string { return "" })) {
+		if placeholder.Groups[0] == valuePlaceholder && !prefixes.endWithSet(placeholder.Index) {
 			comparisons = append(comparisons, index)
 		}
 	}

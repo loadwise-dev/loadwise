@@ -40,7 +40,7 @@ func executableBody(part string) (string, bool) {
 }
 
 func rawTokens(sqlText string) []model.MysqlToken {
-	code := sqlQuotedParts.Replace(sqlText, func(match *jsre.Match) string {
+	code := sqlQuotedParts.ReplaceClosable(sqlText, func(match *jsre.Match) string {
 		part := match.Groups[0]
 		if delimiter, _ := match.Group(1); delimiter != "" {
 			return " "
@@ -49,7 +49,7 @@ func rawTokens(sqlText string) []model.MysqlToken {
 			return body
 		}
 		return part
-	})
+	}, jsre.BlockComment('&'), jsre.EscapedQuote('\'', '@', false), jsre.EscapedQuote('"', '@', false))
 	return sql.TokenizeRange(code, 0, len(code))
 }
 
@@ -69,7 +69,7 @@ func lastRawCharacter(sqlText string, start int, end int) (index int, ok bool) {
 func standardRawSql(sqlText string) string {
 	previousEnd := 0
 	previousOperand := -1
-	return standardQuotedParts.Replace(sqlText, func(match *jsre.Match) string {
+	return standardQuotedParts.ReplaceClosable(sqlText, func(match *jsre.Match) string {
 		part := match.Groups[0]
 		delimiter, _ := match.Group(1)
 		offset := match.Index
@@ -105,7 +105,7 @@ func standardRawSql(sqlText string) string {
 			return strings.ReplaceAll(part, `\`, "!")
 		}
 		return part
-	})
+	}, jsre.BlockComment('&'), jsre.EscapedStringPrefix('x'))
 }
 
 func incompleteStandardQuote(token model.MysqlToken) bool {

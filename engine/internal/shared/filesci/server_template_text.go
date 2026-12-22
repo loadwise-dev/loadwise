@@ -143,9 +143,9 @@ var quotedStringLiteral = jsre.MustCompile(`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"`
 
 // String literals are blanked so a `|` inside quotes is not read as a filter.
 func withoutStrings(expression string) string {
-	return quotedStringLiteral.Replace(expression, func(literal *jsre.Match) string {
+	return quotedStringLiteral.ReplaceClosable(expression, func(literal *jsre.Match) string {
 		return strings.Repeat(" ", len(literal.Groups[0]))
-	})
+	}, jsre.EscapedQuote('\'', '@', true), jsre.EscapedQuote('"', '@', true))
 }
 
 // firstRune decodes the first character of the text.

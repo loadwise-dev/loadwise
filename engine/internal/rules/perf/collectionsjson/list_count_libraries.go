@@ -206,6 +206,7 @@ func isSqlWordBoundaryByte(character byte) bool {
 // is undefined: a match always holds at least one character.
 func sqlFromTable(text string) string {
 	depth := 0
+	input := jsre.NewInput(text)
 	for i := 0; i < len(text); {
 		if skipped, isSkipped := skipSqlStringOrComment(text, i); isSkipped {
 			i = skipped
@@ -224,8 +225,9 @@ func sqlFromTable(text string) string {
 			i++
 			continue
 		}
-		if depth == 0 && (i == 0 || !isSqlWordBoundaryByte(text[i-1])) {
-			if match := sqlFromTablePattern.Exec(text[i:]); match != nil {
+		// The pattern starts with FROM; trying it on every other tail too is quadratic.
+		if depth == 0 && (character == 'f' || character == 'F') && (i == 0 || !isSqlWordBoundaryByte(text[i-1])) {
+			if match := sqlFromTablePattern.ExecTail(input, i); match != nil {
 				return match.Groups[1]
 			}
 		}

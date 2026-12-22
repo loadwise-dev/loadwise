@@ -3,6 +3,7 @@
 package schema
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -158,6 +159,77 @@ func splitTopLevel(text string) []string {
 	return nonEmpty
 }
 
+// commaIndex answers splitTopLevel for any slice of one text without reading the slice.
+type commaIndex struct {
+	text string
+	// depth[offset] is the bracket depth before the byte at offset.
+	depth []int
+	// commas holds the offsets of the commas at each depth, in order.
+	commas map[int][]int
+	// keywords holds where UNIQUE and PRIMARY start, in order, and keywordEnds where each ends.
+	keywords, keywordEnds []int
+}
+
+func indexCommas(text string) *commaIndex {
+	index := &commaIndex{text: text, depth: make([]int, len(text)+1), commas: map[int][]int{}}
+	depth := 0
+	for offset := 0; offset < len(text); offset++ {
+		index.depth[offset] = depth
+		index.noteKeyword(offset)
+		switch text[offset] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ',':
+			index.commas[depth] = append(index.commas[depth], offset)
+		}
+	}
+	index.depth[len(text)] = depth
+	return index
+}
+
+// noteKeyword records UNIQUE or PRIMARY starting at the offset. columnConstraintKey spells them in ASCII letters.
+func (index *commaIndex) noteKeyword(offset int) {
+	for _, keyword := range []string{"unique", "primary"} {
+		if end := offset + len(keyword); end <= len(index.text) && strings.EqualFold(index.text[offset:end], keyword) {
+			index.keywords = append(index.keywords, offset)
+			index.keywordEnds = append(index.keywordEnds, end)
+		}
+	}
+}
+
+func (index *commaIndex) holdsKeyword(start int, end int) bool {
+	first, _ := slices.BinarySearch(index.keywords, start)
+	return first < len(index.keywords) && index.keywordEnds[first] <= end
+}
+
+// split is splitTopLevel(text[start:end]), and those of its parts that name UNIQUE or PRIMARY.
+func (index *commaIndex) split(start int, end int) (parts []string, named []string) {
+	parts = []string{}
+	add := func(from int, to int) {
+		part := jskit.Trim(index.text[from:to])
+		if part == "" {
+			return
+		}
+		parts = append(parts, part)
+		if index.holdsKeyword(from, to) {
+			named = append(named, part)
+		}
+	}
+	commas := index.commas[index.depth[start]]
+	first, _ := slices.BinarySearch(commas, start)
+	for _, comma := range commas[first:] {
+		if comma >= end {
+			break
+		}
+		add(start, comma)
+		start = comma + 1
+	}
+	add(start, end)
+	return parts, named
+}
+
 // Every pattern of this file goes through jsre: the TypeScript patterns use \s, \w, \b and `.`.
 var (
 	expressionColumnName   = jsre.MustCompile(backtickPattern(`[¤"]?([A-Za-z_]\w*)[¤"]?`), "g")
@@ -172,8 +244,9 @@ var (
 func readKey(item string) model.ParsedKey {
 	if strings.Contains(item, "(") {
 		columns := []string{}
+		input := jsre.NewInput(item)
 		for _, match := range expressionColumnName.All(item) {
-			if leadingParenthesisTest.Test(item[match.End():]) {
+			if leadingParenthesisTest.ExecTail(input, match.End()) != nil {
 				continue
 			}
 			columns = append(columns, jskit.ToLowerCase(group(match, 1)))
@@ -476,6 +549,8 @@ type alterTableStatement struct {
 	at      int
 	table   string
 	clauses []string
+	// constraintClauses are the clauses that name UNIQUE or PRIMARY, the only ones that can give a column a constraint.
+	constraintClauses []string
 }
 
 // `ALTER TABLE t <clauses>`: the clauses run to the next semicolon, and in a code migration also stop
@@ -488,7 +563,12 @@ func alterTableStatements(text string, filename string) []alterTableStatement {
 	}
 	literalIndex := 0
 	statements := []alterTableStatement{}
+	// Built at the first statement: bodies without semicolons hold each other, so splitting each is quadratic.
+	var commas *commaIndex
 	for _, match := range alterTablePattern.All(text) {
+		if commas == nil {
+			commas = indexCommas(text)
+		}
 		bodyStart := match.Index + len(match.Groups[0])
 		bodyLimit := len(text)
 		for literalIndex < len(literals) && literals[literalIndex].end <= match.Index {
@@ -509,8 +589,8 @@ func alterTableStatements(text string, filename string) []alterTableStatement {
 		if semicolon := strings.Index(text[bodyStart:], ";"); semicolon >= 0 && bodyStart+semicolon < bodyLimit {
 			bodyEnd = bodyStart + semicolon
 		}
-		body := text[bodyStart:bodyEnd]
-		statements = append(statements, alterTableStatement{at: match.Index, table: group(match, 1), clauses: splitTopLevel(body)})
+		clauses, constraintClauses := commas.split(bodyStart, bodyEnd)
+		statements = append(statements, alterTableStatement{at: match.Index, table: group(match, 1), clauses: clauses, constraintClauses: constraintClauses})
 	}
 	return statements
 }
@@ -704,7 +784,8 @@ func createTableEvents(text string) []migrationEvent {
 func alterColumnEvents(statements []alterTableStatement) []migrationEvent {
 	events := []migrationEvent{}
 	for _, statement := range statements {
-		for _, clause := range statement.clauses {
+		// Reading every other clause takes quadratic time where statements without semicolons hold each other.
+		for _, clause := range statement.constraintClauses {
 			added := addColumnPattern.Exec(clause)
 			if added == nil {
 				continue
@@ -827,7 +908,8 @@ func dropColumnEvents(text string, statements []alterTableStatement) []migration
 		if closeAt < 0 {
 			continue
 		}
-		for _, call := range dropColumnCallPattern.All(sliceBytes(text, open, closeAt)) {
+		columnCalls := jsre.Unclosable(sliceBytes(text, open, closeAt), jsre.Opener('(', ')', '_'))
+		for _, call := range dropColumnCallPattern.All(columnCalls) {
 			events = append(events, migrationEvent{at: match.Index, dropColumns: &migrationDropColumns{table: TableKey(group(match, 1)), columns: quotedColumns(group(call, 1))}})
 		}
 	}

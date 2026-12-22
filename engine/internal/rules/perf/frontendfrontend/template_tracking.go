@@ -334,6 +334,9 @@ var vueLoopTarget = jsre.MustCompile(`^\s*(\([^)]*\)|\{[^}]*\}|\[[^\]]*\]|[$A-Z_
 // A binding name, not a destructured property key (`{ id: key }` binds `key`).
 var bindingName = jsre.MustCompile(`(?<![$\w])[$A-Z_a-z][$\w]*(?![$\w])(?!\s*:)`, "g")
 var quotedText = jsre.MustCompile("'(?:\\\\[\\s\\S]|[^'\\\\])*'|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|`(?:\\\\[\\s\\S]|[^`\\\\])*`", "g")
+var quotedTextRules = []jsre.Closable{
+	jsre.EscapedQuote('\'', '@', false), jsre.EscapedQuote('"', '@', false), jsre.EscapedQuote('`', '@', false),
+}
 
 // A destructuring default such as `= fallback` in `{ id: rowId = fallback }`: it reads a name and binds none.
 var destructuringDefault = jsre.MustCompile(`=[^,)\]}]*`, "g")
@@ -430,7 +433,7 @@ func readsLoopVariable(loop frontendjsx.Attribute, condition frontendjsx.Attribu
 	}
 	withoutDefaults := destructuringDefault.Replace(target.Groups[1], func(match *jsre.Match) string { return "" })
 	aliases := bindingNames(withoutDefaults)
-	expression := quotedText.Replace(*condition.Value, func(match *jsre.Match) string { return "''" })
+	expression := quotedText.ReplaceClosable(*condition.Value, func(*jsre.Match) string { return "''" }, quotedTextRules...)
 	for _, alias := range aliases {
 		escaped := strings.ReplaceAll(alias, "$", `\$`)
 		visible := withoutShadowingCallbacks(expression, alias)

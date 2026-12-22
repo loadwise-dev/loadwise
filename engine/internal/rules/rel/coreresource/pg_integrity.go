@@ -48,7 +48,7 @@ var normalizedWhitespace = jsre.MustCompile(`\s+`, "g")
 var normalizedCommas = jsre.MustCompile(` ?, ?`, "g")
 
 func normalizeStatement(text string) string {
-	withoutComments := normalizedComments.Replace(text, func(match *jsre.Match) string { return " " })
+	withoutComments := normalizedComments.ReplaceClosable(text, func(*jsre.Match) string { return " " }, jsre.BlockComment('_'))
 	// `.replace(/;$/, '')` drops one trailing semicolon.
 	statement := jskit.TrimEnd(strings.TrimSuffix(jskit.Trim(withoutComments), ";"))
 	statement = normalizedWhitespace.Replace(statement, func(match *jsre.Match) string { return " " })

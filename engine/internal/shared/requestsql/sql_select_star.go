@@ -271,8 +271,9 @@ func endOfWithClause(sql string) (int, bool) {
 		}
 		cursor = searchIndex + len("recursive")
 	}
+	input := jsre.NewInput(sql)
 	for {
-		asMatch := withAsRe.Exec(sql[cursor:])
+		asMatch := withAsRe.ExecTail(input, cursor)
 		if asMatch == nil {
 			return 0, false
 		}

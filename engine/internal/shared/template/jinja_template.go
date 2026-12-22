@@ -90,6 +90,8 @@ type maskState struct {
 	blockStart int
 	// extendsStart is where the first `{% extends %}` starts, -1 when there is none.
 	extendsStart int
+	// input is text prepared for the raw blocks, which would each decode it again otherwise.
+	input *jsre.Input
 }
 
 // maskNonLineBreaks is `text.replaceAll(/[^\r\n]/g, ' ')`: one space for every UTF-16 unit that is not a line break, so
@@ -131,7 +133,10 @@ func handleJinjaStatement(state *maskState, start int, end int) (int, bool) {
 		name = match.Groups[0]
 	}
 	if name == "raw" {
-		rawEnd := rawBlockEnd.ExecFrom(state.text, end)
+		if state.input == nil {
+			state.input = jsre.NewInput(state.text)
+		}
+		rawEnd := rawBlockEnd.ExecInput(state.input, end)
 		if rawEnd == nil {
 			return 0, false
 		}

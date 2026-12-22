@@ -157,8 +157,9 @@ func closingParenthesis(text string, open int) int {
 // @id @map("x") @relation(fields: [a]) -> [{ name: 'id' }, { name: 'map', args: '"x"' }, ...]
 func readAttributes(text string) []prismaAttribute {
 	var attributes []prismaAttribute
+	input := jsre.NewInput(text)
 	for lastIndex := 0; lastIndex < len(text); {
-		match := attributePattern.ExecFrom(text, lastIndex)
+		match := attributePattern.ExecInput(input, lastIndex)
 		if match == nil {
 			break
 		}

@@ -31,13 +31,31 @@ func HashParts(parts ...string) string {
 type lineReader struct {
 	env   *Env
 	files map[string][]string
+	// hashes keeps each line's id: a one-line file can hold thousands of findings, and hashing the line for each of
+	// them is quadratic.
+	hashes map[lineKey]string
+}
+
+type lineKey struct {
+	ruleID, relative, absolute string
+	index                      int
+}
+
+func (r *lineReader) hash(ruleID, relative, absolute string, index int) string {
+	key := lineKey{ruleID: ruleID, relative: relative, absolute: absolute, index: index}
+	if known, ok := r.hashes[key]; ok {
+		return known
+	}
+	hashed := HashParts(ruleID, relative, r.text(absolute, index))
+	r.hashes[key] = hashed
+	return hashed
 }
 
 func newLineReader(env *Env, files map[string][]string) *lineReader {
 	if files == nil {
 		files = map[string][]string{}
 	}
-	return &lineReader{env: env, files: files}
+	return &lineReader{env: env, files: files, hashes: map[lineKey]string{}}
 }
 
 func (r *lineReader) text(absolute string, index int) string {
@@ -133,11 +151,11 @@ func (e *Env) sourceBaseID(finding *jsv.Object, root string, lines *lineReader) 
 	}
 	absolute := e.Resolve(file)
 	relative := e.RelativePosix(root, absolute)
-	text := ""
-	if index, ok := lineIndex(numberOr(finding.Get("line"), 0)); ok {
-		text = lines.text(absolute, index)
+	index, ok := lineIndex(numberOr(finding.Get("line"), 0))
+	if !ok {
+		return HashParts(ruleID, relative, "")
 	}
-	return HashParts(ruleID, relative, text)
+	return lines.hash(ruleID, relative, absolute, index)
 }
 
 // AssignSourceIDs is performance/cli/finding-ids assignFindingIds: every finding gets its stable id. Finding files are
@@ -173,11 +191,12 @@ func (e *Env) AssignMaintIDs(findings []*jsv.Object, root string, sourceLines ma
 		}
 		absolute := e.Resolve(root, file)
 		relative := e.RelativePosix(root, absolute)
-		text := ""
+		ruleID := JSString(finding.Get("ruleId"))
 		if line, ok := lineIndex(numberOr(finding.Get("line"), 0)); ok {
-			text = lines.text(absolute, line)
+			bases[index] = lines.hash(ruleID, relative, absolute, line)
+		} else {
+			bases[index] = HashParts(ruleID, relative, "")
 		}
-		bases[index] = HashParts(JSString(finding.Get("ruleId")), relative, text)
 	}
 	e.disambiguateFindingIDs(findings, bases, func(finding *jsv.Object) (string, bool) {
 		value := finding.Get("file")

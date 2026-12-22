@@ -165,9 +165,32 @@ func OpeningTagEnd(text string, tagStart int) int {
 	return -1
 }
 
-func skipBlock(text string, name string, from int) int {
+// openingTagEnds holds OpeningTagEnd for every offset of the text, worked out from the end in one pass.
+func openingTagEnds(text string) []int {
+	ends := make([]int, len(text)+1)
+	ends[len(text)] = -1
+	// nextQuote is the offset of the next double and single quote after the one being read.
+	nextQuote := map[byte]int{}
+	for index := len(text) - 1; index >= 0; index-- {
+		switch character := text[index]; character {
+		case '>':
+			ends[index] = index + 1
+		case '"', '\'':
+			ends[index] = -1
+			if closing, found := nextQuote[character]; found {
+				ends[index] = ends[closing+1]
+			}
+			nextQuote[character] = index
+		default:
+			ends[index] = ends[index+1]
+		}
+	}
+	return ends
+}
+
+func skipBlock(input *jsre.Input, name string, from int) int {
 	closing := jsre.MustCompile("</"+name+`\s*>`, "ig")
-	match := closing.ExecFrom(text, from)
+	match := closing.ExecInput(input, from)
 	if match == nil {
 		return -1
 	}
@@ -223,6 +246,8 @@ func langAttribute(openingTag string) string {
 // reportMalformed is set.
 func vueTemplateStart(text string, reportMalformed bool) (start int, ok bool) {
 	index := 0
+	input := jsre.NewInput(text)
+	var tagEnds []int
 	for index < len(text) {
 		relativeTagStart := strings.IndexByte(text[index:], '<')
 		if relativeTagStart == -1 {
@@ -245,8 +270,15 @@ func vueTemplateStart(text string, reportMalformed bool) (start int, ok bool) {
 			name = match.Groups[1]
 		}
 		tagEnd := -1
-		if name != "" {
-			tagEnd = OpeningTagEnd(text, tagStart)
+		switch {
+		case name == "":
+		case tagEnds != nil:
+			tagEnd = tagEnds[tagStart]
+		default:
+			if tagEnd = OpeningTagEnd(text, tagStart); tagEnd == -1 {
+				// Every later tag may fail the same way after reading to the end, so the rest are answered at once.
+				tagEnds = openingTagEnds(text)
+			}
 		}
 		if name == "" || tagEnd == -1 {
 			if name != "" && reportMalformed {
@@ -266,7 +298,7 @@ func vueTemplateStart(text string, reportMalformed bool) (start int, ok bool) {
 			index = tagEnd
 			continue
 		}
-		blockEnd := skipBlock(text, name, tagEnd)
+		blockEnd := skipBlock(input, name, tagEnd)
 		if blockEnd == -1 {
 			if reportMalformed {
 				panic(newUnterminatedVueComponentError("top-level block"))

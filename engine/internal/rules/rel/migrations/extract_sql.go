@@ -580,12 +580,12 @@ var unlocatedCommandKinds = map[string]bool{
 
 // findName is the UTF-16 offset of identifier `name` (quoted exactly, or unquoted case-insensitively) at or after
 // `from`, else -1.
-func findName(statement *sourceText, name string, from int) int {
+func findName(statement *sourceText, input *jsre.Input, name string, from int) int {
 	pattern, err := jsre.Compile(`"`+system.EscapeRegExp(strings.ReplaceAll(name, `"`, `""`))+`"|(?<![\w$"])`+system.EscapeRegExp(name)+`(?![\w$"])`, "gi")
 	if err != nil || from > statement.length() {
 		return -1
 	}
-	match := pattern.ExecFrom(statement.text, statement.byteOffset(from))
+	match := pattern.ExecInput(input, statement.byteOffset(from))
 	if match == nil {
 		return -1
 	}
@@ -609,6 +609,7 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 	operations := []*migrationOperation{}
 	for _, statement := range statements {
 		statementText := newSourceText(statement.text)
+		statementInput := jsre.NewInput(statement.text)
 		cursor := 0
 		if relation := field(statement.node, "AlterTableStmt", "relation"); relation != nil {
 			location, _ := field(relation, "location").(float64)
@@ -630,7 +631,7 @@ func extractPostgres(sqlText string, file string, mapOffset offsetMapper) (sqlEx
 			}
 			found := -1
 			if name.truthy() {
-				found = findName(statementText, name.value, cursor)
+				found = findName(statementText, statementInput, name.value, cursor)
 			}
 			if found == -1 {
 				return statement.start

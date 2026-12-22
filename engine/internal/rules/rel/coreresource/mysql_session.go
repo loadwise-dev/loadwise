@@ -7,6 +7,7 @@ package coreresource
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -112,10 +113,14 @@ func indexOfRunes(text []rune, search string, from int) int {
 	return -1
 }
 
+// longestExecutableMarker is `/*M!` and six digits, what executableComment can match.
+const longestExecutableMarker = 10
+
 // ordinaryCommentEnd: the second result is false where the TS returns undefined.
 func ordinaryCommentEnd(text []rune, start int) (int, bool) {
 	if startsWithRunes(text, "/*", start) {
-		if executableComment.Test(string(text[start:])) {
+		// The marker is at most longestExecutableMarker long; testing the whole rest would be quadratic.
+		if executableComment.Test(string(text[start:min(start+longestExecutableMarker, len(text))])) {
 			return 0, false
 		}
 		end := indexOfRunes(text, "*/", start+2)
@@ -244,7 +249,7 @@ func isWordCharacter(character rune) bool {
 // withoutQuotePrefix is `code.replace(/(?<![\w$])(?:n|_[a-z0-9_]+)$/i, ”)`: the pattern can only start where the run
 // of word characters at the end of `code` starts, and only when that run is `n` or begins with `_`. Written out because
 // `$` of a .NET-style engine also matches before a final newline.
-func withoutQuotePrefix(code string) string {
+func withoutQuotePrefix[T string | []byte](code T) T {
 	runStart := len(code)
 	for runStart > 0 && isWordCharacter(rune(code[runStart-1])) {
 		runStart--
@@ -255,7 +260,7 @@ func withoutQuotePrefix(code string) string {
 	if runStart > 0 && code[runStart-1] == '$' {
 		return code
 	}
-	run := code[runStart:]
+	run := string(code[runStart:])
 	if run == "n" || run == "N" || run[0] == '_' && len(run) > 1 {
 		return code[:runStart]
 	}
@@ -271,7 +276,7 @@ func singleStatement(sourceText string, backslashEscapes bool) singleStatementRe
 	if standalone, ok := standaloneExecutableStatement(text); ok {
 		text = []rune(standalone)
 	}
-	var code strings.Builder
+	var code []byte
 	for index := 0; index < len(text); {
 		character := text[index]
 		if character == '\'' || character == '"' || character == '`' {
@@ -280,27 +285,25 @@ func singleStatement(sourceText string, backslashEscapes bool) singleStatementRe
 				return singleStatementResult{kind: unterminatedQuote}
 			}
 			if quote.keyword != "?" && character == '\'' {
-				trimmed := withoutQuotePrefix(code.String())
-				code.Reset()
-				code.WriteString(trimmed)
+				code = withoutQuotePrefix(code)
 			}
-			code.WriteString(" " + quote.keyword + " ")
+			code = append(code, " "+quote.keyword+" "...)
 			index = quote.end
 			continue
 		}
 		if commentEnd, ok := ordinaryCommentEnd(text, index); ok {
-			code.WriteString(" ")
+			code = append(code, ' ')
 			index = commentEnd
 			continue
 		}
 		if startsWithRunes(text, "/*", index) {
 			return singleStatementResult{kind: statementUndefined}
 		}
-		code.WriteRune(character)
+		code = utf8.AppendRune(code, character)
 		index++
 	}
 	// `.replace(/;$/, '')` drops one trailing semicolon.
-	statement := jskit.Trim(strings.TrimSuffix(jskit.Trim(code.String()), ";"))
+	statement := jskit.Trim(strings.TrimSuffix(jskit.Trim(string(code)), ";"))
 	statement = whitespaceRun.Replace(statement, func(match *jsre.Match) string { return " " })
 	if strings.Contains(statement, ";") {
 		return singleStatementResult{kind: statementBatch}

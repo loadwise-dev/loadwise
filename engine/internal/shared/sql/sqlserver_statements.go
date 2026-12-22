@@ -34,7 +34,6 @@ var (
 	sqlServerBlockHeader = jsre.MustCompile(`^(?:BEGIN|END)$`, "i")
 	sqlServerGo          = jsre.MustCompile(`^go$`, "i")
 	sqlServerGoRest      = jsre.MustCompile(`^[\t ]*(?:[1-9]\d*[\t ]*)?(?:--[^\r\n]*)?(?:\r?\n|$)`, "")
-	lineIndent           = jsre.MustCompile(`^[\t ]*$`, "")
 )
 
 // SQLServerControl is SqlServerControl: a statement that changes what later statements refer to. An empty name is
@@ -176,11 +175,25 @@ func statementTokenEnd(text string, start int) int {
 	return end
 }
 
+// longestControlStatement is more tokens than any pattern of SQLServerStatementControl can match, so a header that
+// grew past it stays none, and building it again at every later word would be quadratic.
+const longestControlStatement = 16
+
+// indentLength counts the spaces and tabs a line starts with.
+func indentLength(line string) int {
+	return len(line) - len(strings.TrimLeft(line, "\t "))
+}
+
 // SQLServerStatements is localStatements(text, true): statements end at `;`, at a `GO` batch separator, and after a
 // block or transaction header that has no `;`.
 func SQLServerStatements(text string) []SQLServerStatement {
 	results := []SQLServerStatement{}
 	start, codeStart, batch := -1, -1, 0
+	// indentEnd is just past the indent of the cursor's line, found once per line: a line can hold many GOs.
+	indentEnd, scannedLines := indentLength(text), 0
+	// input is text prepared for the rest of a GO line, built at the first one.
+	var input *jsre.Input
+	headerTokens := 0
 	var codeParts strings.Builder
 	pendingHeader := false
 	codeUpTo := func(end int) string { return jskit.TrimEnd(codeParts.String() + text[codeStart:end]) }
@@ -213,7 +226,8 @@ func SQLServerStatements(text string) []SQLServerStatement {
 			cursor = end
 			continue
 		}
-		if pendingHeader && sqlServerStatementStart.Test(token) {
+		headerTokens++
+		if pendingHeader && headerTokens <= longestControlStatement && sqlServerStatementStart.Test(token) {
 			header := codeUpTo(cursor)
 			_, isControl := SQLServerStatementControl(header)
 			if isControl || sqlServerBlockHeader.Test(header) {
@@ -221,14 +235,25 @@ func SQLServerStatements(text string) []SQLServerStatement {
 			}
 		}
 		var separator *jsre.Match
-		if sqlServerGo.Test(token) && lineIndent.Test(text[strings.LastIndexByte(text[:cursor], '\n')+1:cursor]) {
-			separator = sqlServerGoRest.Exec(text[next:])
+		if sqlServerGo.Test(token) {
+			if newline := strings.LastIndexByte(text[scannedLines:cursor], '\n'); newline >= 0 {
+				lineStart := scannedLines + newline + 1
+				indentEnd = lineStart + indentLength(text[lineStart:])
+			}
+			scannedLines = cursor
+			if cursor == indentEnd {
+				if input == nil {
+					input = jsre.NewInput(text)
+				}
+				separator = sqlServerGoRest.ExecTail(input, next)
+			}
 		}
 		if token == ";" || separator != nil {
 			finish(cursor)
 		} else if start == -1 {
 			start, codeStart = cursor, cursor
 			pendingHeader = sqlServerHeader.Test(token)
+			headerTokens = 1
 		}
 		cursor = next
 		if separator != nil {

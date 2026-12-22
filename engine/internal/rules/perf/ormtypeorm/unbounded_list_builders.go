@@ -80,7 +80,6 @@ var sqlLimit = jsre.MustCompile(`\blimit\b|\bfetch\s+(?:first|next)\b`, "i")
 // `SELECT 1` or `SELECT now()` reads no table and returns one row.
 var sqlFrom = jsre.MustCompile(`\bfrom\b`, "i")
 var subqueryStart = jsre.MustCompile(`^\s*(?:select|with)\b`, "i")
-var derivedFrom = jsre.MustCompile(`\bfrom\s*$`, "i")
 var cteStart = jsre.MustCompile(`^\s*with\s+(?:recursive\s+)?`, "i")
 var cteNameAs = jsre.MustCompile(`^\s*([\w$]+|"[\w$]+"|"")\s*(?:\([^()]*\)\s*)?as\s+(?:not\s+)?(?:materialized\s+)?\(`, "i")
 var soleCteSource = jsre.MustCompile(`\bfrom\s+([\w$]+|"[\w$]+")(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)`, "i")
@@ -115,16 +114,29 @@ func normalizeSqlIdentifier(identifier string, dialect SqlDialect) string {
 	return jskit.ToLowerCase(unquoted)
 }
 
+// endsWithFrom is `/\bfrom\s*$/i`, read from the end: the pattern would read all the text before every parenthesis.
+func endsWithFrom(text string) bool {
+	trimmed := jskit.TrimEnd(text)
+	start := len(trimmed) - len("from")
+	return start >= 0 && strings.EqualFold(trimmed[start:], "from") && (start == 0 || !isASCIIWordByte(trimmed[start-1]))
+}
+
+func isASCIIWordByte(character byte) bool {
+	return character == '_' || character >= '0' && character <= '9' || character >= 'a' && character <= 'z' ||
+		character >= 'A' && character <= 'Z'
+}
+
 // A subquery's row bound is relevant only when it is the outer SELECT's sole source.
 func withoutInnerQueries(sql string, preserveDerivedSource bool) string {
 	depth, hiddenAt := 0, 0
 	var output strings.Builder
+	input := jsre.NewInput(sql)
 	for index, character := range sql {
 		switch character {
 		case '(':
 			depth++
-			preserved := preserveDerivedSource && depth == 1 && derivedFrom.Test(output.String())
-			if hiddenAt == 0 && !preserved && subqueryStart.Test(sql[index+1:]) {
+			preserved := preserveDerivedSource && depth == 1 && endsWithFrom(output.String())
+			if hiddenAt == 0 && !preserved && subqueryStart.ExecTail(input, index+1) != nil {
 				hiddenAt = depth
 				output.WriteString("()")
 			}
@@ -174,8 +186,9 @@ func extractCtes(code string, dialect SqlDialect) (*cteMap, string, bool) {
 	cursor := startMatch.End()
 	ctes := jskit.NewMap[string, *cteDefinition]()
 	duplicate := false
+	input := jsre.NewInput(code)
 	for {
-		nameMatch := cteNameAs.Exec(code[cursor:])
+		nameMatch := cteNameAs.ExecTail(input, cursor)
 		if nameMatch == nil {
 			return nil, "", false
 		}

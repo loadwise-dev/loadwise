@@ -30,7 +30,7 @@ var (
 
 func isOnlineIndex(suffix string) bool {
 	// A filtered predicate or quoted identifier can contain text resembling an option.
-	clauses := replaceWith(sqlServerQuoted, suffix, " ")
+	clauses := sqlServerQuoted.ReplaceClosable(suffix, func(*jsre.Match) string { return " " }, jsre.Opener('[', ']', 'x'))
 	options := sqlServerWithOptions.Exec(clauses)
 	if options == nil {
 		return false

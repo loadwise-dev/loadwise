@@ -2,6 +2,7 @@
 package sql
 
 import (
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -22,27 +23,39 @@ type positionIndex struct {
 	lineStartChars []int
 	lineStartBytes []int
 	totalBytes     int
+	// checkpoints are character boundaries at least checkpointSpacing bytes apart, so that a lookup does not walk a
+	// long line from its start.
+	checkpoints []checkpoint
 }
+
+type checkpoint struct{ byteOffset, charOffset int }
+
+const checkpointSpacing = 256
 
 type lineStarts struct {
 	lineStartChars []int
 	lineStartBytes []int
 	totalBytes     int
 	textLength     int
+	checkpoints    []checkpoint
 }
 
 func collectLineStarts(text string) lineStarts {
 	lineStartChars := []int{0}
 	lineStartBytes := []int{0}
 	charOffset := 0
+	checkpoints := []checkpoint{{}}
 	for byteOffset, character := range text {
+		if byteOffset-checkpoints[len(checkpoints)-1].byteOffset >= checkpointSpacing {
+			checkpoints = append(checkpoints, checkpoint{byteOffset: byteOffset, charOffset: charOffset})
+		}
 		charOffset += utf16Width(character)
 		if character == '\n' {
 			lineStartChars = append(lineStartChars, charOffset)
 			lineStartBytes = append(lineStartBytes, byteOffset+1)
 		}
 	}
-	return lineStarts{lineStartChars: lineStartChars, lineStartBytes: lineStartBytes, totalBytes: len(text), textLength: charOffset}
+	return lineStarts{lineStartChars: lineStartChars, lineStartBytes: lineStartBytes, totalBytes: len(text), textLength: charOffset, checkpoints: checkpoints}
 }
 
 // FindLineIndex is findLineIndex: the index of the last line start at or before the offset.
@@ -82,6 +95,7 @@ func createPositionIndex(text string) *positionIndex {
 		lineStartChars: starts.lineStartChars,
 		lineStartBytes: starts.lineStartBytes,
 		totalBytes:     starts.totalBytes,
+		checkpoints:    starts.checkpoints,
 	}
 }
 
@@ -98,6 +112,10 @@ func (index *positionIndex) byteToCharOffset(byteOffset int) int {
 	lineIndex := FindLineIndex(index.lineStartBytes, max(0, byteOffset))
 	bytes := index.lineStartBytes[lineIndex]
 	charOffset := index.lineStartChars[lineIndex]
+	after := sort.Search(len(index.checkpoints), func(at int) bool { return index.checkpoints[at].byteOffset > byteOffset })
+	if after > 0 && index.checkpoints[after-1].byteOffset > bytes {
+		bytes, charOffset = index.checkpoints[after-1].byteOffset, index.checkpoints[after-1].charOffset
+	}
 	for charOffset < index.textLength && bytes < byteOffset {
 		codePoint, width := utf8.DecodeRuneInString(index.text[bytes:])
 		bytes += width

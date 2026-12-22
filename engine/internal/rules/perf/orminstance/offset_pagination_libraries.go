@@ -43,7 +43,8 @@ func offsetPlaceholderIndex(sql string, mysql bool) (int, bool) {
 	if mysql {
 		text = requestsql.StripSqlCommentsAndLiterals(sql, true, false, true)
 	} else {
-		text = sqlNotCode.Replace(sql, func(skipped *jsre.Match) string { return strings.Repeat(" ", jskit.Length(skipped.Groups[0])) })
+		text = sqlNotCode.ReplaceClosable(sql, func(skipped *jsre.Match) string { return strings.Repeat(" ", jskit.Length(skipped.Groups[0])) },
+			jsre.BlockComment('_'), jsre.EscapedQuote('\'', '@', true), jsre.EscapedQuote('"', '@', true))
 	}
 	match := offsetPlaceholder.Exec(text)
 	if match == nil {

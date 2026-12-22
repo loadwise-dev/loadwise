@@ -1004,8 +1004,9 @@ func vueClassDisplay(suffix string) *ScopedDisplay {
 	seen := jskit.NewSet[string]()
 	hidden := jskit.NewSet[string]()
 	overrides := jskit.NewSet[string]()
+	input := jsre.NewInput(css)
 	for position := 0; position < len(css); {
-		match := classRule.Exec(css[position:])
+		match := classRule.ExecTail(input, position)
 		if match == nil {
 			return nil
 		}
