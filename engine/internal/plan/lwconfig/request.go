@@ -27,7 +27,8 @@ func SkipsHiddenRules(options *CheckOptions, getenv func(string) string) bool {
 		getenv = os.Getenv
 	}
 	values := options.Values
-	return getenv(engineVariable) == "go" &&
+	// A scan for fixes runs every rule, as scanForFixes does.
+	return getenv(engineVariable) == "go" && options.FixSelection == nil && !options.Runs &&
 		(options.Format == "text" || options.Format == "json") &&
 		!values.IncludeContextual && !values.Confidence && !values.Review && !values.ReportUnusedDismissals &&
 		(values.FailOn == nil || *values.FailOn != "contract") &&

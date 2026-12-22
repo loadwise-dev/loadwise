@@ -270,6 +270,27 @@ func IsExplicitExportRemoval(finding *rule.Finding) bool {
 // combineApprovedBindings is exported by the TS file but is async and runs after the scan, on the Node side with the
 // interactive approvals (it imports ../site-fixes/unused-bindings.js), so it has no Go counterpart.
 
+// listEntryRemovedBy finds the local export list entry whose removal makes change.
+func listEntryRemovedBy(sourceFile *ast.SourceFile, change model.FixChange) (model.NamedExportListEntry, bool) {
+	for _, statement := range sourceFile.Statements.Nodes {
+		if !ast.IsExportDeclaration(statement) || statement.ModuleSpecifier() != nil {
+			continue
+		}
+		clause := statement.AsExportDeclaration().ExportClause
+		if clause == nil || !ast.IsNamedExports(clause) {
+			continue
+		}
+		elements := clause.Elements()
+		for index := range elements {
+			edit, removable := removeEntry(sourceFile, elements, index)
+			if removable && edit.line == change.Line && edit.before == change.Before && edit.after == change.After {
+				return listEntry(sourceFile, elements, index, edit.line)
+			}
+		}
+	}
+	return model.NamedExportListEntry{}, false
+}
+
 // listEntry gives the offsets of every entry within the line, when the whole list sits on the line of the edit. The
 // offsets are UTF-16 units, as the TS slices them.
 func listEntry(sourceFile *ast.SourceFile, elements []*ast.Node, index int, line int) (model.NamedExportListEntry, bool) {

@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // wantedKind says which of the three things a WantedName is: a name, the namedExports symbol or the everything symbol.
@@ -111,6 +112,17 @@ func (fix *MakePrivateFix) MarshalJSON() ([]byte, error) {
 	object.SetIf(fix.RequiresExplicitSelection, "requiresExplicitSelection", true)
 	object.Set("note", fix.Note)
 	return object.MarshalJSON()
+}
+
+// RestoreListEntry gives a fix read back from a report the list entry ShareListRemovals groups it by: the entry of
+// an `export { a, b }` list in sourceFile whose removal is the fix's edit. False when the fix removes none.
+func RestoreListEntry(fix *MakePrivateFix, sourceFile *ast.SourceFile) bool {
+	change := fix.Changes[0]
+	namedList, listed := listEntryRemovedBy(sourceFile, change)
+	if listed {
+		fix.listEntry = &model.ExportedName{MakePrivate: &change, NamedList: &namedList}
+	}
+	return listed
 }
 
 // ShareListRemovals is shareListRemovals (exported by the TS module); selectedIds may be nil.

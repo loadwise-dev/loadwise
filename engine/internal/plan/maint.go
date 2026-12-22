@@ -228,6 +228,8 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 
 	started = time.Now()
 	defer func() { run.marshal = time.Since(started) }()
+	// A requested fix indexes every identifier instead, as previewIdentifiers of the maint CLI says.
+	previewIdentifiers := len(ignore) == 0 && check.FixSelection == nil
 	policy, scanOptions, err := lwconfig.MaintPayload(lwconfig.MaintPayloadInput{
 		Settings:         settings,
 		Root:             root,
@@ -238,7 +240,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		WorkspaceFolders: workspaceFolders,
 		InventorySkips:   len(coverage.SkippedFiles) > 0,
 		ChangedFiles:     changedFiles,
-		Preview:          len(ignore) == 0,
+		Preview:          previewIdentifiers,
 	})
 	if err != nil {
 		return nil, asError(err)
@@ -301,7 +303,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		inventory:          inventory,
 		workspaceFolders:   workspaceFolders,
 		reusable:           changedFiles == nil && len(workspaceFolders) == 0 && len(parsed.Exclude) == 0 && !settings.HasIgnore() && len(coverage.SkippedFiles) == 0,
-		previewIdentifiers: len(ignore) == 0,
+		previewIdentifiers: previewIdentifiers,
 	}, nil
 }
 

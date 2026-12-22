@@ -87,13 +87,14 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 		return nil, unsupported("--report-unused-dismissals over a project without a source config")
 	}
 	ownNotes := 0
-	second, err := scanCheck(c.Options, func(options *lwconfig.CheckOptions) {
+	second, err := scanCheck(c.Options, func(options *lwconfig.CheckOptions) error {
 		ownNotes = len(options.Notes)
 		options.Format = "json"
 		options.Baseline = lwconfig.BaselineOptions{}
 		options.Values.IncludeContextual = true
 		options.Values.Confidence = false
 		options.Values.ReportUnusedDismissals = false
+		return nil
 	})
 	if err != nil {
 		return nil, err

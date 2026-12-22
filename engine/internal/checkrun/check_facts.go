@@ -3,7 +3,6 @@ package checkrun
 import (
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
@@ -49,16 +48,13 @@ func (c *Context) fixFacts(options *text.CheckOptions, runs []*text.ChildRun, ex
 	}
 	check := c.Plan.Check
 	directory := check.Directory
-	sourceSelected := slices.ContainsFunc(check.Selected, func(name string) bool { return name != "maint" })
+	sourceSelected := c.selectsSourceChecker()
 	rootConfig := projectConfig(directory) != ""
-	if sourceSelected && check.Values.Config == nil && len(check.Values.Workspace) == 0 &&
-		!rootConfig && lwconfig.ProjectConfigFile(directory) == "" {
-		conventional, err := c.hasConventionalProjects(directory)
-		if err != nil {
-			return err
-		}
-		options.UsesReadOnlyProjects = conventional
+	readOnly, err := c.usesReadOnlyProjects()
+	if err != nil {
+		return err
 	}
+	options.UsesReadOnlyProjects = readOnly
 	if !complete || options.UsesReadOnlyProjects {
 		return nil
 	}
@@ -74,6 +70,17 @@ func (c *Context) fixFacts(options *text.CheckOptions, runs []*text.ChildRun, ex
 		options.CompleteFixCoverage = !gap
 	}
 	return nil
+}
+
+// usesReadOnlyProjects is usesReadOnlyProjects of check.ts: the source checkers read projects they inferred.
+func (c *Context) usesReadOnlyProjects() (bool, error) {
+	check := c.Plan.Check
+	directory := check.Directory
+	if !c.selectsSourceChecker() || check.Values.Config != nil || len(check.Values.Workspace) > 0 ||
+		projectConfig(directory) != "" || lwconfig.ProjectConfigFile(directory) != "" {
+		return false, nil
+	}
+	return c.hasConventionalProjects(directory)
 }
 
 // hasConventionalProjects is conventionalProjects(directory).length > 0 of lib/shared/conventional-projects.ts for a

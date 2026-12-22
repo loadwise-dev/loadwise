@@ -34,13 +34,6 @@ var (
 
 var loosenedChecks = []string{"strictNullChecks", "noImplicitAny"}
 
-// generatedHeader is GENERATED_HEADER of tsconfig-strict.ts; type-escape-hatches.ts has another one of that name.
-// It is only read by strictnessPreview, which stays in Node.
-var generatedHeader = jsre.MustCompile(`(?:\/\/|\/\*|^[^\S\r\n\u2028\u2029]*\*)\s*(?:@generated\b|(?:(?:this file (?:is|was)|automatically|auto[- ]?)\s*)?generated\b|do not edit\b)`, "im")
-
-// The TS keeps its preview limits here (CONFIG_HEADER_LENGTH, MAX_PREVIEW_FILES, MAX_PREVIEW_BYTES); they only serve
-// strictnessPreview, which stays in Node.
-
 // StrictnessProblem is `{ node, message }`.
 type strictnessProblem struct {
 	node    *ast.Node
@@ -466,6 +459,11 @@ func isScannedProductionTsconfig(context *scanContext, configFile string) bool {
 // the files below root whose base name starts with `tsconfig` and ends with `.json`. A wildcard directory
 // does not match a name that starts with a dot, so those folders are not entered.
 func readTsconfigDirectory(fileSystem vfs.FS, root string) []string {
+	return readConfigDirectory(fileSystem, root, func(name string) bool { return isTsconfigName(fileSystem, name) })
+}
+
+// readConfigDirectory lists the files of root whose name matches, as ts.sys.readDirectory with `**` patterns does.
+func readConfigDirectory(fileSystem vfs.FS, root string, matches func(name string) bool) []string {
 	var found []string
 	visited := map[string]bool{}
 	var visit func(directory string)
@@ -481,7 +479,7 @@ func readTsconfigDirectory(fileSystem vfs.FS, root string) []string {
 		sort.Strings(files)
 		sort.Strings(directories)
 		for _, name := range files {
-			if isTsconfigName(fileSystem, name) {
+			if matches(name) {
 				found = append(found, directory+"/"+name)
 			}
 		}

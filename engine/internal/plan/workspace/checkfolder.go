@@ -8,6 +8,9 @@ type CheckFolder struct {
 	// CoverageGap is requireFixCoverage throwing for a folder without a project config: uncheckedWorkspaces(directory)
 	// is not empty, or configlessCoverage(directory) skipped sources.
 	CoverageGap bool
+	// FixCoverage is what requireFixCoverage names: the uncheckedWorkspaces and whether configlessCoverage skipped
+	// sources. Only a scan for fixes asks, so it lists no more than asked.
+	FixCoverage func() (unchecked []string, skippedSources bool, err error)
 }
 
 // CheckFolderFacts computes CheckFolder for directory, listing files with lister.
@@ -15,23 +18,35 @@ func CheckFolderFacts(cwd, directory string, lister Lister) (facts CheckFolder, 
 	p := newPlanner(cwd, Options{Lister: lister})
 	err = run(func() {
 		facts.ConventionalProjects = len(p.conventionalProjects(directory)) > 0
-		discovered := p.discoverWorkspaces(directory, nil)
-		directories := []string{}
-		for _, workspace := range discovered.packages {
-			directories = append(directories, workspace.Directory.Directory)
-		}
-		for _, workspace := range discovered.withoutConfig {
-			directories = append(directories, workspace.Directory)
-		}
-		for _, workspace := range discovered.withoutConfig {
-			if len(p.workspacePackageCoverage(workspace.Directory, directories, p.listFiles).skippedSources) > 0 {
-				facts.CoverageGap = true
-				return
+		unchecked, skippedSources := p.fixCoverage(directory, true)
+		facts.CoverageGap = len(unchecked) > 0 || skippedSources
+	})
+	facts.FixCoverage = func() (unchecked []string, skippedSources bool, err error) {
+		err = run(func() { unchecked, skippedSources = p.fixCoverage(directory, false) })
+		return unchecked, skippedSources, err
+	}
+	return facts, err
+}
+
+// fixCoverage names the workspace packages without a config whose sources are left unread, only the first of them
+// with firstGapOnly, and says whether sources under nested project configs are.
+func (p *planner) fixCoverage(directory string, firstGapOnly bool) (unchecked []string, skippedSources bool) {
+	discovered := p.discoverWorkspaces(directory, nil)
+	directories := []string{}
+	for _, workspace := range discovered.packages {
+		directories = append(directories, workspace.Directory.Directory)
+	}
+	for _, workspace := range discovered.withoutConfig {
+		directories = append(directories, workspace.Directory)
+	}
+	for _, workspace := range discovered.withoutConfig {
+		if len(p.workspacePackageCoverage(workspace.Directory, directories, p.listFiles).skippedSources) > 0 {
+			unchecked = append(unchecked, workspace.Name)
+			if firstGapOnly {
+				return unchecked, false
 			}
 		}
-		if coverage := p.configlessCoverage(directory, p.listFiles); coverage != nil && len(coverage.skippedSources) > 0 {
-			facts.CoverageGap = true
-		}
-	})
-	return facts, err
+	}
+	coverage := p.configlessCoverage(directory, p.listFiles)
+	return unchecked, coverage != nil && len(coverage.skippedSources) > 0
 }

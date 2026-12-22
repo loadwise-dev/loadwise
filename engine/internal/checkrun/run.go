@@ -141,8 +141,16 @@ func (c *Context) startMaint(child plan.Child) {
 // *plan.Error is a check that ends before any checker runs, with Node's message and exit code.
 func Run(options Options) (*Result, error) {
 	started := time.Now()
+	argv, internal, err := takeInternalFlags(options.Argv)
+	if err != nil {
+		return nil, err
+	}
+	options.Argv = argv
 	var asked *lwconfig.CheckOptions
-	scanned, err := scanCheck(options, func(check *lwconfig.CheckOptions) { asked = check })
+	scanned, err := scanCheck(options, func(check *lwconfig.CheckOptions) error {
+		asked = check
+		return internal.apply(check)
+	})
 	if errors.Is(err, errHelp) {
 		return helpResult(options.Argv, asked), nil
 	}
@@ -152,6 +160,9 @@ func Run(options Options) (*Result, error) {
 	context, runs := scanned.context, scanned.runs
 	if err := context.writeBaselines(runs); err != nil {
 		return nil, err
+	}
+	if internal.runs {
+		return context.runsResult(runs)
 	}
 	var dismissals *dismissalReport
 	if context.check.Values.ReportUnusedDismissals {
@@ -195,7 +206,7 @@ type checkScan struct {
 
 // scanCheck plans the check and runs every checker (scanCheck of check.ts). adjust, when set, changes the parsed
 // command line before anything is planned.
-func scanCheck(options Options, adjust func(*lwconfig.CheckOptions)) (*checkScan, error) {
+func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*checkScan, error) {
 	started := time.Now()
 	getenv := options.Getenv
 	if getenv == nil {
@@ -248,7 +259,9 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions)) (*checkScan
 			Polyglot: polyglotScan(options.PackageRoot), HoldPolyglot: session.HoldPolyglot,
 			Admit: func(check *lwconfig.CheckOptions) error {
 				if adjust != nil {
-					adjust(check)
+					if err := adjust(check); err != nil {
+						return err
+					}
 				}
 				context.check = check
 				if check.Values.Help {

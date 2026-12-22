@@ -49,6 +49,10 @@ type CheckOptions struct {
 	// ChangedMaintFiles are the files maintainability's changed-line run names, project-relative; nil for a full
 	// check, empty when there is nothing to scan.
 	ChangedMaintFiles []string
+	// FixSelection is the internal --fix-selection, "all" or finding ids; nil for an ordinary check.
+	FixSelection *string
+	// Runs is the internal --runs, the scan `loadwise fix` reads.
+	Runs bool
 }
 
 // recognizedCommands is recognizedCommands of lib/shared/check-options.ts.

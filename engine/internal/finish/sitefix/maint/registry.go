@@ -34,6 +34,9 @@ func (r *run) registry() sitefix.Registry {
 		"large-module":             r.largeModule,
 		"duplicate-implementation": r.duplicateImplementation,
 	}
+	if r.options.StrictnessPreview && r.options.Project != nil {
+		builders[strictnessRule] = r.strictTypeChecking
+	}
 	if r.options.Undecided != nil {
 		for ruleID, builder := range r.extractionRegistry() {
 			builders[ruleID] = builder

@@ -31,6 +31,8 @@ type Options struct {
 	// ImportSelection is `importSelection`: nil when unset; ImportSelectionAll is the string 'all'.
 	ImportSelection    map[string]bool
 	ImportSelectionAll bool
+	// StrictnessPreview is `strictnessPreview`: preview turning on tsconfig `strict`, which typechecks the project twice.
+	StrictnessPreview bool
 	// IdentifierIndex, IdentifierWitnesses and ProjectFiles are the scan's preview inputs; nil when undefined.
 	IdentifierIndex     map[string]string
 	IdentifierWitnesses map[string][]string
@@ -421,6 +423,10 @@ func (r *run) builderInputFor(finding *jsv.Object, name string) (sitefix.Input, 
 	file := r.load.Load(name)
 	line, lineOK := finding.Number("line")
 	column, columnOK := finding.Number("column")
+	// The strictness preview edits the tsconfig text, which has no syntax tree here.
+	if file != nil && finding.Str("ruleId") == strictnessRule {
+		return sitefix.Input{Finding: finding, File: file, Load: r.load}, true
+	}
 	if file == nil || file.Source == nil || !lineOK || !columnOK || !(line >= 1 && int(line) <= len(file.LineStarts)) {
 		return sitefix.Input{}, false
 	}

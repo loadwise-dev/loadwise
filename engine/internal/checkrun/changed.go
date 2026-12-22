@@ -62,15 +62,18 @@ func (c *Context) changedShortCircuitRuns() ([]*text.ChildRun, error) {
 	return runs, c.addContracts(runs)
 }
 
-// emptySourceRun is what a source checker prints for a change without a file it reads (printEmptyChangedReport of
-// cli-output.ts); `loadwise sec` alone also names its engine.
+// emptySourceRun is what a source checker prints for a change without a file it reads: printEmptyChangedReport of
+// cli-output.ts, or printEmptyChangedScope of security/cli.ts for security alone.
 func (c *Context) emptySourceRun() *text.ChildRun {
-	if c.Plan.Check.Format == "text" {
-		zero := 0
-		return &text.ChildRun{Stdout: "No changed files to check.\n", FindingCount: &zero}
-	}
 	sourceCheckers := slices.DeleteFunc(slices.Clone(c.Plan.Check.Selected), func(name string) bool { return name == "maint" })
-	if slices.Equal(sourceCheckers, []string{"sec"}) {
+	securityAlone := slices.Equal(sourceCheckers, []string{"sec"})
+	zero := 0
+	switch isText := c.Plan.Check.Format == "text"; {
+	case isText && securityAlone:
+		return &text.ChildRun{Stdout: "No changed JavaScript or TypeScript files.\n"}
+	case isText:
+		return &text.ChildRun{Stdout: "No changed files to check.\n", FindingCount: &zero}
+	case securityAlone:
 		return &text.ChildRun{Stdout: `{"scannedFiles":0,"findings":[],"engine":"go"}` + "\n"}
 	}
 	return &text.ChildRun{Stdout: `{"scannedFiles":0,"findings":[]}` + "\n"}
