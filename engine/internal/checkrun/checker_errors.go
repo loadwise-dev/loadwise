@@ -58,9 +58,6 @@ func failedRun(notes []string, message string) *text.ChildRun {
 	for _, note := range notes {
 		stderr.WriteString(note + "\n")
 	}
-	stderr.WriteString(text.TerminalSafe(message) + "\n")
-	if !isExpectedCheckerError(message) {
-		stderr.WriteString(unexpectedErrorNote + "\n")
-	}
+	stderr.WriteString(failureLines(message))
 	return &text.ChildRun{Code: invalidInputExitCode, Stderr: stderr.String()}
 }

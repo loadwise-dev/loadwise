@@ -107,9 +107,6 @@ type Context struct {
 	standalone *standaloneRun
 	// report is the structured report, which --review saves.
 	report *jsv.Object
-	// pendingBaselines are the sections --write-baseline holds back until every checker succeeded, by checker.
-	baselineMutex    sync.Mutex
-	pendingBaselines map[string]*pendingBaseline
 }
 
 // maintFinish is a maint child finishing in the background.
@@ -133,7 +130,7 @@ func (c *Context) startMaint(child plan.Child) {
 			if recovered := recover(); recovered != nil {
 				failure := childFailure{message: fmt.Sprint(recovered), internal: true}
 				var runs map[string]*text.ChildRun
-				if runs, finishing.err = c.failedChild([]string{"maint"}, child.Notes, failure, false); finishing.err == nil {
+				if runs, finishing.err = c.failedChild([]string{"maint"}, child.Notes, failure); finishing.err == nil {
 					finishing.run = runs["maint"]
 				}
 			}
@@ -165,23 +162,32 @@ func Run(options Options) (*Result, error) {
 	if errors.Is(err, errHelp) {
 		return helpResult(options.Argv, asked), nil
 	}
+	if errors.Is(err, errInSequence) {
+		scanned, err = scanInSequence(options, asked.Selected, internal.apply)
+	}
 	if err != nil {
 		return nil, err
 	}
 	context, runs := scanned.context, scanned.runs
-	if err := context.writeBaselines(runs); err != nil {
-		return nil, err
-	}
 	if internal.runs {
 		return context.runsResult(runs)
 	}
 	var dismissals *dismissalReport
 	if context.check.Values.ReportUnusedDismissals {
-		if dismissals, err = context.scanUnusedDismissals(); err != nil {
+		dismissals, err = context.scanUnusedDismissals()
+		var aborted *abortedCheck
+		if errors.As(err, &aborted) {
+			return context.abortedResult(runs, aborted)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
 	result, err := context.checkOutput(runs, dismissals)
+	var aborted *abortedCheck
+	if errors.As(err, &aborted) {
+		return &Result{Stdout: aborted.stdout, Stderr: aborted.stderr, Code: invalidInputCode}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +257,13 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 				if check.Values.Help {
 					return errHelp
 				}
-				return context.checkSupported(check)
+				if err := context.checkSupported(check); err != nil {
+					return err
+				}
+				if check.Baseline.WriteBaseline != nil && len(check.Selected) > 1 {
+					return errInSequence
+				}
+				return nil
 			},
 			StartSchemaScan: context.startSourceExtras,
 			StartMaint:      context.startMaint,
@@ -376,7 +388,7 @@ func (c *Context) childRuns() ([]*text.ChildRun, error) {
 			defer func() {
 				if recovered := recover(); recovered != nil {
 					failure := childFailure{message: fmt.Sprint(recovered), internal: true}
-					runs, err := c.failedChild(childCommands(child), child.Notes, failure, false)
+					runs, err := c.failedChild(childCommands(child), child.Notes, failure)
 					done <- finished{runs, err}
 				}
 			}()
@@ -424,7 +436,7 @@ func (c *Context) childRun(child *plan.Child) (map[string]*text.ChildRun, error)
 	case child.Argv[0] == "maint" && child.Maint == nil:
 		return map[string]*text.ChildRun{"maint": c.maintWithoutChanges()}, nil
 	case child.Err != nil:
-		return c.failedChild(childCommands(child), child.Notes, childFailure{message: child.Err.Message}, false)
+		return c.failedChild(childCommands(child), child.Notes, childFailure{message: child.Err.Message})
 	case child.Source != nil:
 		return c.sourceRuns(child)
 	case child.Maint != nil:

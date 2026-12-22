@@ -360,9 +360,6 @@ func (s *standaloneRun) result(run *text.ChildRun) (*Result, error) {
 	if s.setup.verdicts.Detected() {
 		return nil, unsupported("remembered review verdicts")
 	}
-	if err := c.writeBaselines([]*text.ChildRun{run}); err != nil {
-		return nil, err
-	}
 	stderr := s.stderr.String() + run.Stderr
 	if c.promptsReview() {
 		stderr += reviewPrompt + "\n"

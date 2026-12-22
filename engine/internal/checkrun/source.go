@@ -44,8 +44,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	}
 	// Node's child then prints no report, and its parent fails every checker of it.
 	if failure := scan.Failure; failure != nil {
-		return c.failedChild(scan.Source.Commands, child.Notes, childFailure{message: failure.Message, internal: failure.Internal},
-			c.check.Baseline.WriteBaseline != nil)
+		return c.failedChild(scan.Source.Commands, child.Notes, childFailure{message: failure.Message, internal: failure.Internal})
 	}
 	commands := scan.Source.Commands
 	shared := len(commands) > 1
@@ -127,15 +126,13 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	}
 	var securityFiles secfiles.Result
 	var dependencies *dependencyScan
-	// Node runs security as a process of its own when it is the only source checker or writes a baseline.
-	ownProcess := securityAlone || check.Baseline.WriteBaseline != nil
 	if withSecurity {
 		found, err := scan.SecurityFiles()
 		if err != nil {
 			return nil, unsupported("a security file scan that fails (%v)", err)
 		}
 		securityFiles = found
-		if dependencies, stderr, err = c.addSecurityNotes(stderr, found.Stderr, scan.Source.Directory, values.online, ownProcess); err != nil {
+		if dependencies, stderr, err = c.addSecurityNotes(stderr, found.Stderr, scan.Source.Directory, values.online, securityAlone); err != nil {
 			return nil, err
 		}
 	}
@@ -148,7 +145,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			return nil, err
 		}
 		if command == "sec" {
-			notes = append(notes, dependencies.addTo(report, ownProcess)...)
+			notes = append(notes, dependencies.addTo(report, securityAlone)...)
 		}
 		reports[index], reportNotes[index] = report, notes
 	}
@@ -180,23 +177,16 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	group.Wait()
 
 	runs := map[string]*text.ChildRun{}
-	writingBaseline := check.Baseline.WriteBaseline != nil
-	// Node writes a baseline with one child per checker, whose own notes this shared scan cannot tell apart.
-	if writingBaseline && shared && len(child.Notes) > 0 {
-		return nil, unsupported("--write-baseline with notes of the source scan")
-	}
 	var childStderr, failures strings.Builder
 	for _, line := range stderr {
 		childStderr.WriteString(line + "\n")
 	}
 	hasAutomaticFixes := false
+	rethrown := ""
 	for index, command := range commands {
 		outcome := outcomes[index]
 		if len(outcome.Fallback) > 0 {
 			return nil, unsupported("%s fixes only JavaScript builds (%s)", reportNames[command], strings.Join(outcome.Fallback, ", "))
-		}
-		if writingBaseline && shared && command != "sec" && (len(outcome.Stderr) > 0 || command != "a11y" && len(reportNotes[index]) > 0) {
-			return nil, unsupported("--write-baseline with notes of the %s report", reportNames[command])
 		}
 		for _, line := range reportNotes[index] {
 			childStderr.WriteString(line + "\n")
@@ -207,10 +197,15 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			if err != nil {
 				return nil, err
 			}
-			if shared {
-				message = "The " + reportNames[command] + " checker failed: " + message
+			if !shared {
+				failures.WriteString(failureLines(message))
+			} else {
+				failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
+				// The shared child rethrows the first failure it did not expect, after every report.
+				if rethrown == "" && !isExpectedCheckerError(message) {
+					rethrown = failureLines(message)
+				}
 			}
-			failures.WriteString(text.TerminalSafe(message) + "\n")
 		}
 		code := outcome.Code
 		if skipped, _ := reports[index].Get("skippedFiles").([]any); len(skipped) > 0 {
@@ -226,25 +221,11 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	}
 	first := runs[commands[0]]
 	// The reports fail in a later turn of Node's event loop, after every report has printed its notes.
-	childStderr.WriteString(failures.String())
+	childStderr.WriteString(failures.String() + rethrown)
 	for _, line := range scan.ExitNotes {
 		childStderr.WriteString(line + "\n")
 	}
 	first.Stderr = childStderr.String()
-	if writingBaseline && shared {
-		// Each checker's own child would print these: the security scan's notes, and the markup notes.
-		first.Stderr = ""
-		for index, command := range commands {
-			switch command {
-			case "sec":
-				runs[command].Stderr = childStderr.String()
-			case "a11y":
-				for _, line := range reportNotes[index] {
-					runs[command].Stderr += line + "\n"
-				}
-			}
-		}
-	}
 	first.HasAutomaticFixes = hasAutomaticFixes
 	return runs, nil
 }

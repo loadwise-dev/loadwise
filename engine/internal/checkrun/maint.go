@@ -21,7 +21,7 @@ const showUnprovenRulesVariable = "LOADWISE_SHOW_UNPROVEN_RULES"
 
 // failedMaint is the run of a maintainability child that failed.
 func (c *Context) failedMaint(notes []string, failure childFailure) (*text.ChildRun, error) {
-	runs, err := c.failedChild([]string{"maint"}, notes, failure, false)
+	runs, err := c.failedChild([]string{"maint"}, notes, failure)
 	return runs["maint"], err
 }
 
@@ -121,7 +121,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		if err != nil {
 			return nil, err
 		}
-		failureLine = message + "\n"
+		failureLine = failureLines(message)
 	}
 	if len(outcome.Fallback) > 0 {
 		return nil, unsupported("maintainability fixes only JavaScript builds (%s)", strings.Join(outcome.Fallback, ", "))

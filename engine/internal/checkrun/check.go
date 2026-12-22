@@ -74,11 +74,7 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 		}
 		result.Stdout, result.Code = stdout, code
 		if check.Values.Review {
-			handoff, err := c.reviewHandoff(c.report, code, reviewNotes(selected, runs))
-			if err != nil {
-				return nil, err
-			}
-			notes.WriteString(handoff)
+			notes.WriteString(c.reviewHandoff(c.report, code, reviewNotes(selected, runs)))
 		}
 	}
 	if c.promptsReview() {
@@ -235,7 +231,7 @@ func (c *Context) structuredReport(check *lwconfig.CheckOptions, selected []text
 	}
 	output, err := c.renderReport(check, selected, input.Parsed, report.Object("_coverage"))
 	if err != nil {
-		return "", 0, err
+		return "", 0, &abortedCheck{stderr: notes.String() + failureLines(err.Error())}
 	}
 	if output != "" {
 		output += "\n"

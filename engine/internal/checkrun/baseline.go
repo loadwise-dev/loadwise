@@ -4,19 +4,14 @@ package checkrun
 // the Node CLI, so its fingerprints, its JSON text and its claim file are the ones that code writes.
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	iofs "io/fs"
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -25,16 +20,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/system/fixwrite"
 )
 
 const (
 	baselineVersion         = 1
 	defaultBaselineFileName = "loadwise-baseline.json"
 )
-
-// baselineLockDelays is lockRetryDelaysMs.
-var baselineLockDelays = []time.Duration{10, 20, 40, 80, 160, 320}
 
 // baselineError is an expected Error the Node checker prints as its failure.
 type baselineError struct{ message string }
@@ -66,14 +57,6 @@ type baselineScan struct {
 	projectRules []lwconfig.DeclarativeImportRule
 }
 
-// pendingBaseline is a section --write-baseline still has to publish: the checkers write one at a time, in report
-// order, once nothing can hand the check over to Node any more.
-type pendingBaseline struct {
-	file    string
-	written int
-	update  func(document *jsv.Object) *jsv.Object
-}
-
 // baselineFor is the step a report applies under --baseline or --write-baseline; nil without them.
 func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 	options := c.check.Baseline
@@ -90,12 +73,9 @@ func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 	}
 	return func(report *jsv.Object, findings []*jsv.Object) finish.BaselineResult {
 		if options.WriteBaseline != nil {
-			if err := c.holdBaselineWrite(file, scan, report, findings); err != nil {
-				return finish.BaselineResult{Err: err}
-			}
-			return finish.BaselineResult{Written: true}
+			return c.writeBaseline(file, scan, report, findings)
 		}
-		document, err := readBaseline(file)
+		document, err := readBaseline(file, file)
 		if err == nil && document == nil {
 			err = &baselineError{"Baseline not found: " + file + ". Create it with --write-baseline."}
 		}
@@ -116,92 +96,60 @@ func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 	}
 }
 
-func (c *Context) holdBaselineWrite(file string, scan baselineScan, report *jsv.Object, findings []*jsv.Object) error {
-	if skipped, _ := report.Get("skippedFiles").([]any); len(skipped) > 0 {
-		return unsupported("--write-baseline over a scan that skipped files")
-	}
-	// A damaged file is Node's to report, before any checker writes.
-	if _, err := readBaseline(file); err != nil {
-		return err
-	}
+// writeBaseline publishes the pillar's section and returns the line its checker prints in place of a report. Only one
+// checker runs under --write-baseline at a time (sequence.go).
+func (c *Context) writeBaseline(file string, scan baselineScan, report *jsv.Object, findings []*jsv.Object) finish.BaselineResult {
 	isOutsideScan, err := c.outsideScan(file, scan)
 	if err != nil {
-		return err
+		return finish.BaselineResult{Err: err}
 	}
-	keys := c.findingKeys(file, scan, findings)
-	c.baselineMutex.Lock()
-	defer c.baselineMutex.Unlock()
-	if c.pendingBaselines == nil {
-		c.pendingBaselines = map[string]*pendingBaseline{}
+	skipped, _ := report.Get("skippedFiles").([]any)
+	err = refreshBaseline(file, func(document *jsv.Object) (*jsv.Object, error) {
+		// A skipped file's findings would drop out of a section that already records them.
+		if document != nil && len(skipped) > 0 &&
+			(document.Object("pillars").Has(scan.pillar) || len(recordedEntries(document, scan.pillar, false)) > 0) {
+			first, _ := skipped[0].(*jsv.Object)
+			return nil, &baselineError{"Cannot refresh the " + scan.pillar + " baseline because the scan skipped " +
+				first.Str("file") + ". Resolve skipped files and retry."}
+		}
+		return updatedBaseline(document, scan.pillar, c.findingKeys(file, scan, findings), isOutsideScan), nil
+	})
+	if err != nil {
+		return finish.BaselineResult{Err: err}
 	}
-	c.pendingBaselines[scan.checker] = &pendingBaseline{file: file, written: len(findings),
-		update: func(document *jsv.Object) *jsv.Object {
-			return updatedBaseline(document, scan.pillar, keys, isOutsideScan)
-		}}
-	return nil
+	shown := c.Env.Path.Relative(c.Env.Cwd, c.Env.Cwd, file)
+	if shown == "" {
+		shown = file
+	}
+	line := "Wrote " + jskit.NumberToString(float64(len(findings))) + " finding(s) to " + shown + ".\n"
+	if c.check.Format == "text" {
+		return finish.BaselineResult{Written: true, Stdout: line}
+	}
+	return finish.BaselineResult{Written: true, Stderr: line}
 }
 
-// writeBaselines publishes the held sections in report order and gives each run the line its checker prints.
-func (c *Context) writeBaselines(runs []*text.ChildRun) error {
-	if c.check.Baseline.WriteBaseline == nil {
-		return nil
-	}
-	for _, run := range runs {
-		// A source checker without a source configuration has its own note when Node runs the checkers one by one.
-		if run == nil {
-			return unsupported("--write-baseline with a skipped checker")
-		}
-	}
-	for _, pending := range c.pendingBaselines {
-		// Node reclaims a claim a dead process left behind.
-		if _, claim, err := baselineClaim(pending.file); err != nil {
-			return unsupported("a baseline file that cannot be resolved (%v)", err)
-		} else if _, err := os.Lstat(claim); !errors.Is(err, iofs.ErrNotExist) {
-			return unsupported("a claimed baseline file")
-		}
-	}
-	for index, checker := range c.check.Selected {
-		pending := c.pendingBaselines[checker]
-		if pending == nil {
-			continue
-		}
-		if err := refreshBaseline(pending.file, pending.update); err != nil {
-			return unsupported("a baseline that cannot be written (%v)", err)
-		}
-		shown := c.Env.Path.Relative(c.Env.Cwd, c.Env.Cwd, pending.file)
-		if shown == "" {
-			shown = pending.file
-		}
-		line := "Wrote " + jskit.NumberToString(float64(pending.written)) + " finding(s) to " + shown + ".\n"
-		if c.check.Format == "text" {
-			runs[index].Stdout = line
-		} else {
-			runs[index].Stderr += line
-		}
-	}
-	return nil
-}
-
-// readBaseline is readDocument: nil for a missing file.
-func readBaseline(target string) (*jsv.Object, error) {
+// readBaseline is readDocument: nil for a missing file. file is the name messages give the baseline.
+func readBaseline(file, target string) (*jsv.Object, error) {
 	raw, err := os.ReadFile(target)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, unsupported("a baseline file that cannot be read (%v)", err)
+		if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
+			return nil, &baselineError{"EISDIR: illegal operation on a directory, read"}
+		}
+		return nil, &baselineError{nodeMessage(err)}
 	}
 	// Node decodes invalid UTF-8 to replacement characters and writes them back.
 	contents := strings.TrimPrefix(system.DecodeUTF8(raw), "\uFEFF")
 	parsed, err := jsv.Parse(contents)
 	if err != nil {
-		// Node reports a damaged file as an unexpected error, with its crash-report line.
-		return nil, unsupported("a baseline file with invalid JSON")
+		return nil, &baselineError{"Baseline file contains invalid JSON: " + file}
 	}
 	if document, ok := parsed.(*jsv.Object); ok && isBaselineDocument(document) {
 		return document, nil
 	}
-	return nil, unsupported("a baseline file of another shape")
+	return nil, &baselineError{fmt.Sprintf(`Baseline must be { "version": %d, "pillars": { ... } }: %s`, baselineVersion, file)}
 }
 
 func isBaselineDocument(document *jsv.Object) bool {
@@ -578,7 +526,7 @@ func (c *Context) outsideScan(baselineFile string, scan baselineScan) (func(base
 		root := c.Env.Resolve(scan.projectRoot)
 		folders, err := workspace.SelectedDirectories(root, scan.workspaces)
 		if err != nil {
-			return nil, unsupported("workspaces a baseline cannot read (%v)", err)
+			return nil, &baselineError{err.Error()}
 		}
 		workspaces = []string{}
 		for _, folder := range folders {
@@ -616,64 +564,4 @@ func (c *Context) outsideScan(baselineFile string, scan baselineScan) (func(base
 		}
 		return (workspaces != nil && !inAny(workspaces, entry.file)) || (scanned != nil && !inAny(scanned, entry.file))
 	}, nil
-}
-
-// baselineClaim is the file a baseline is written to and the claim that guards it.
-func baselineClaim(file string) (string, string, error) {
-	target, err := fixwrite.RealTarget(file)
-	if err != nil {
-		return "", "", err
-	}
-	key := filepath.Clean(target)
-	if runtime.GOOS == "windows" {
-		key = jskit.ToLowerCase(key)
-	}
-	sum := sha256.Sum256([]byte(key))
-	return target, filepath.Join(filepath.Dir(target), ".loadwise-"+hex.EncodeToString(sum[:])+".reversal-active.lock"), nil
-}
-
-// claimOwner is the name Node's withFileClaim reads to tell whether the claiming process still runs.
-func claimOwner() (string, error) {
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return "", err
-	}
-	id := hex.EncodeToString(random[:])
-	return fmt.Sprintf("%d-%s-%s-%s-%s-%s.lock", os.Getpid(), id[:8], id[8:12], id[12:16], id[16:20], id[20:]), nil
-}
-
-// refreshBaseline is refreshBaseline: it reads the latest document and replaces it under the file's claim.
-func refreshBaseline(file string, update func(*jsv.Object) *jsv.Object) error {
-	target, claim, err := baselineClaim(file)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
-		return err
-	}
-	owner, err := claimOwner()
-	if err != nil {
-		return err
-	}
-	for attempt := 0; ; attempt++ {
-		handle, err := os.OpenFile(claim, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			_, err = handle.WriteString(owner)
-			err = errors.Join(err, handle.Close())
-			if err == nil {
-				break
-			}
-			return errors.Join(err, os.Remove(claim))
-		}
-		if !errors.Is(err, iofs.ErrExist) || attempt >= len(baselineLockDelays) {
-			return err
-		}
-		time.Sleep(baselineLockDelays[attempt] * time.Millisecond)
-	}
-	defer os.Remove(claim)
-	document, err := readBaseline(target)
-	if err != nil {
-		return err
-	}
-	return fixwrite.WriteFileAtomic(target, jsv.MustStringify(update(document), 2)+"\n", nil)
 }

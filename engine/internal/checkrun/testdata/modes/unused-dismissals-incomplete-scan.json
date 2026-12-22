@@ -1,0 +1,18 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"p\",\"version\":\"1.0.0\"}",
+    "tsconfig.json": "{\"compilerOptions\":{\"strict\":true},\"include\":[\"src\"]}",
+    "src/a.ts": "export async function all(ids: string[], db: any) {\n  for (const id of ids) {\n    await db.user.findMany({ where: { id } })\n  }\n}\n",
+    "src/broken.ts": "export function x( {\n"
+  },
+  "committed": null,
+  "args": [
+    "--only",
+    "perf",
+    "--report-unused-dismissals"
+  ],
+  "code": 2,
+  "stdout": "Scope: . (all files)\nCheckers: perf\n\n",
+  "stderr": "The Performance scan did not complete (exit code 2). Unused dismissals were not checked.\n",
+  "baseline": ""
+}

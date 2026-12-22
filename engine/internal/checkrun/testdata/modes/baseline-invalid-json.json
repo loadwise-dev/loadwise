@@ -1,0 +1,18 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"p\",\"version\":\"1.0.0\"}",
+    "tsconfig.json": "{\"compilerOptions\":{\"strict\":true},\"include\":[\"src\"]}",
+    "src/a.ts": "export async function all(ids: string[], db: any) {\n  for (const id of ids) {\n    await db.user.findMany({ where: { id } })\n  }\n}\n",
+    "loadwise-baseline.json": "{"
+  },
+  "committed": null,
+  "args": [
+    "--only",
+    "perf,rel,maint",
+    "--baseline"
+  ],
+  "code": 2,
+  "stdout": "Scope: . (all files)\nCheckers: perf, rel, maint\n\n== Performance ==\nNo result: the performance checker failed (exit code 2); see the notes below.\n\n== Reliability ==\nNo result: the reliability checker failed (exit code 2); see the notes below.\n\n== Maintainability ==\nNo result: the maintainability checker failed (exit code 2); see the notes below.\n\nTotal: 0 findings reported (scan incomplete).\n",
+  "stderr": "The performance checker failed: Baseline file contains invalid JSON: <project>\\loadwise-baseline.json\nThe reliability checker failed: Baseline file contains invalid JSON: <project>\\loadwise-baseline.json\nBaseline file contains invalid JSON: <project>\\loadwise-baseline.json\nUnexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) to send a crash report with Loadwise diagnostic metadata.\nBaseline file contains invalid JSON: <project>\\loadwise-baseline.json\nUnexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) to send a crash report with Loadwise diagnostic metadata.\n",
+  "baseline": ""
+}

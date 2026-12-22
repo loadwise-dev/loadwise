@@ -6,12 +6,14 @@ package checkrun
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -82,9 +84,12 @@ type reportedSite struct {
 // dismisses a finding in either state.
 func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 	check := c.check
-	sources := slices.ContainsFunc(check.Selected, func(name string) bool { return name != "maint" })
-	if sources && projectConfig(check.Directory) == "" {
-		return nil, unsupported("--report-unused-dismissals over a project without a source config")
+	gap, err := c.sourceCoverageGap()
+	if err != nil {
+		return nil, &abortedCheck{stderr: failureLines(err.Error())}
+	}
+	if gap != "" {
+		return &dismissalReport{stderr: text.TerminalSafe("Unused dismissals were not checked: "+gap+".") + "\n"}, nil
 	}
 	ownNotes := 0
 	second, err := scanCheck(c.Options, func(options *lwconfig.CheckOptions) error {
@@ -107,7 +112,9 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 	for index, checker := range checkers(check.Selected) {
 		run := second.runs[index]
 		if run != nil && run.NotApplicable == "" && run.Code != 0 && run.Code != thresholdMetCode {
-			return nil, unsupported("an incomplete scan while checking unused dismissals")
+			stderr.WriteString(failureLines("The " + checker.Title + " scan did not complete (exit code " +
+				strconv.Itoa(run.Code) + "). Unused dismissals were not checked."))
+			return nil, &abortedCheck{stderr: stderr.String()}
 		}
 		report, _ := parsedReport(run)
 		if report == nil {
@@ -131,6 +138,30 @@ func (c *Context) scanUnusedDismissals() (*dismissalReport, error) {
 		}
 	}
 	return &dismissalReport{unused: c.findUnusedDismissals(pillars, sites), stderr: stderr.String()}, nil
+}
+
+// sourceCoverageGap is sourceCoverageGap of check.ts: why a scan of a folder without a source config leaves sources
+// unread, so a comment there cannot be judged; "" when it reads them all.
+func (c *Context) sourceCoverageGap() (string, error) {
+	check := c.check
+	if !slices.ContainsFunc(check.Selected, func(name string) bool { return name != "maint" }) ||
+		projectConfig(check.Directory) != "" {
+		return "", nil
+	}
+	facts, err := plan.CheckFolder(c.Options.Cwd, check.Directory)
+	if err != nil {
+		return "", err
+	}
+	unchecked, skippedSources, err := facts.FixCoverage()
+	switch {
+	case err != nil:
+		return "", err
+	case len(unchecked) > 0:
+		return "workspace packages are missing a source config: " + strings.Join(unchecked, ", "), nil
+	case skippedSources:
+		return "no tsconfig.json or jsconfig.json in " + check.Directory + " covers the sources under nested project configs", nil
+	}
+	return "", nil
 }
 
 // dismissalFiles is projectFiles: Git's listing, so ignored folders stay out, or a plain walk outside a checkout.

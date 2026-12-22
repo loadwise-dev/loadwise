@@ -31,9 +31,10 @@ type BaselineResult struct {
 	Findings []*jsv.Object
 	// Note is what a --baseline report says beside them.
 	Note *text.Baseline
-	// Written is set by --write-baseline, which prints no report.
-	Written bool
-	Err     error
+	// Written is set by --write-baseline, which prints Stdout and Stderr in place of a report.
+	Written        bool
+	Stdout, Stderr string
+	Err            error
 }
 
 // ApplyBaseline applies --baseline or --write-baseline to a report's shown findings.
@@ -51,6 +52,7 @@ func (apply ApplyBaseline) apply(report *jsv.Object, findings []*jsv.Object, out
 		outcome.Failure, outcome.Code = result.Err, invalidInputExitCode
 		return nil, nil, false
 	case result.Written:
+		outcome.Stdout, outcome.Stderr = result.Stdout, result.Stderr
 		if hasSkippedFiles(report) {
 			outcome.Code = invalidInputExitCode
 		}

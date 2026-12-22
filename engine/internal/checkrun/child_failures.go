@@ -10,6 +10,15 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 )
 
+// failureLines is what a checker process prints for an error it throws (the catch of bin/loadwise.ts).
+func failureLines(message string) string {
+	lines := text.TerminalSafe(message) + "\n"
+	if !isExpectedCheckerError(message) {
+		lines += unexpectedErrorNote + "\n"
+	}
+	return lines
+}
+
 // childFailure is what ended one child.
 type childFailure struct {
 	message string
@@ -39,8 +48,8 @@ var checkerNames = map[string]string{
 }
 
 // failedChild is the runs of a child that failed: every checker exits 2, and the first carries the child's stderr,
-// which runSharedSourceCheck of pillars.ts keeps once. eachPrints is a run that starts one child per checker.
-func (c *Context) failedChild(commands []string, notes []string, failure childFailure, eachPrints bool) (map[string]*text.ChildRun, error) {
+// which runSharedSourceCheck of pillars.ts keeps once.
+func (c *Context) failedChild(commands []string, notes []string, failure childFailure) (map[string]*text.ChildRun, error) {
 	message := failure.describe(commands)
 	// Node reports an unexpected error when asked to, which only it can do.
 	if !isExpectedCheckerError(message) && reportsCrashes(c.Options.Argv, c.Getenv) {
@@ -49,7 +58,7 @@ func (c *Context) failedChild(commands []string, notes []string, failure childFa
 	runs := map[string]*text.ChildRun{}
 	for index, command := range commands {
 		runs[command] = &text.ChildRun{Code: invalidInputExitCode}
-		if index == 0 || eachPrints {
+		if index == 0 {
 			runs[command] = failedRun(notes, message)
 		}
 	}

@@ -35,3 +35,6 @@ func linkCount(path string) (uint64, error) {
 	}
 	return uint64(information.NumberOfLinks), nil
 }
+
+// trustedReportDirectory: Windows has no process.getuid, so any directory passes.
+func trustedReportDirectory(os.FileInfo) bool { return true }

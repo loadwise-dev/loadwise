@@ -1,0 +1,14 @@
+{
+  "files": {
+    "package.json": "{\"name\":\"p\",\"version\":\"1.0.0\"}",
+    "src/a.ts": "export async function all(ids: string[], db: any) {\n  for (const id of ids) {\n    await db.user.findMany({ where: { id } })\n  }\n}\n"
+  },
+  "committed": null,
+  "args": [
+    "--write-baseline"
+  ],
+  "code": 0,
+  "stdout": "Scope: . (all files)\nCheckers: perf, rel, maint, sec, a11y\n\n== Performance ==\nWrote 0 finding(s) to loadwise-baseline.json.\n\n== Reliability ==\nWrote 0 finding(s) to loadwise-baseline.json.\n\n== Maintainability ==\nWrote 2 finding(s) to loadwise-baseline.json.\n\n== Security ==\nWrote 0 finding(s) to loadwise-baseline.json.\n\n== Accessibility ==\n",
+  "stderr": "Note: no frontend sources (JSX, HTML, Vue, Svelte or Angular templates) in <project>; skipped the accessibility checker.\n",
+  "baseline": "{\n  \"version\": 1,\n  \"pillars\": {\n    \"maintainability\": {\n      \"findings\": [\n        {\n          \"ruleId\": \"explicit-any\",\n          \"file\": \"src/a.ts\",\n          \"fingerprint\": \"c552d04893ba\",\n          \"count\": 1,\n          \"contexts\": [\n            \"1aca8d0ae2b1\"\n          ]\n        },\n        {\n          \"ruleId\": \"unreferenced-file\",\n          \"file\": \"src/a.ts\",\n          \"fingerprint\": \"bdefc50c8b50\",\n          \"count\": 1,\n          \"contexts\": [\n            \"1aca8d0ae2b1\"\n          ]\n        }\n      ]\n    },\n    \"performance\": {\n      \"findings\": []\n    },\n    \"reliability\": {\n      \"findings\": []\n    },\n    \"security\": {\n      \"findings\": []\n    }\n  }\n}\n"
+}

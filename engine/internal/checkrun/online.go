@@ -170,10 +170,14 @@ func (c *Context) addSecurityNotes(stderr, fileNotes []string, directory string,
 	return scan, slices.Concat(stderr, lockfileNotes, fileNotes), nil
 }
 
-// finishSecurity is FinishSecurity with the baseline rule of source-report.ts for a partly checked lockfile: a new
-// baseline is not written from it.
+// finishSecurity is FinishSecurity with the baseline rule of source-report.ts for a scan with a gap, a partly checked
+// lockfile or a skipped file: a new baseline is not written from it.
 func (c *Context) finishSecurity(run finish.SourceRun) finish.Outcome {
 	gap := finish.IncompleteDependencyCoverage(run.Result, true)
+	if skipped, _ := run.Result.Get("skippedFiles").([]any); gap == "" && len(skipped) > 0 {
+		first, _ := skipped[0].(*jsv.Object)
+		gap = "the scan skipped " + first.Str("file")
+	}
 	options := c.check.Baseline
 	if gap == "" || options.WriteBaseline == nil || options.Baseline != nil {
 		return c.Env.FinishSecurity(run)
@@ -218,7 +222,7 @@ func (c *Context) dependencyRuns(child *plan.Child) (map[string]*text.ChildRun, 
 		if err != nil {
 			return nil, err
 		}
-		outcome.Stderr += text.TerminalSafe(message) + "\n"
+		outcome.Stderr += failureLines(message)
 		outcome.Code = invalidInputExitCode
 	}
 	run := &text.ChildRun{Code: outcome.Code, Stdout: outcome.Stdout, Stderr: stderr + outcome.Stderr}

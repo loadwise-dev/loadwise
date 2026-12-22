@@ -29,11 +29,7 @@ func (c *Context) renderReport(check *lwconfig.CheckOptions, selected []text.Che
 		}
 		entries[index] = entry
 	}
-	output, err := formats.Render(check.Format, entries, formats.NativeHost(osFS{}, c.Options.Cwd))
-	if err != nil {
-		return "", unsupported("a %s report that throws (%v)", check.Format, err)
-	}
-	return output, nil
+	return formats.Render(check.Format, entries, formats.NativeHost(osFS{}, c.Options.Cwd))
 }
 
 // osFS answers the formats' file system questions from the disk.
