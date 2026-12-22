@@ -24,6 +24,7 @@ test('CI reports every unexpected job result and permits expected skips', () => 
   results['docs-tests'].result = 'skipped';
   results['check-serial'].result = 'skipped';
   results['detection-bench'].result = 'skipped';
+  results['windows-smoke'].result = 'skipped';
   const verify = () =>
     spawnSync(process.execPath, ['-e', source], {
       encoding: 'utf8',
@@ -31,6 +32,9 @@ test('CI reports every unexpected job result and permits expected skips', () => 
     });
   const passing = verify();
   assert.equal(passing.status, 0, passing.stderr);
+  results.scope.outputs = { 'full-matrix': 'true', 'package-smoke': 'true' };
+  assert.match(verify().stderr, /::error::windows-smoke: expected success, received skipped/);
+  results['windows-smoke'].result = 'success';
   results.macos.result = 'cancelled';
   results['editor-package'].result = 'cancelled';
   results.check.result = 'failure';
@@ -125,6 +129,53 @@ test('every job that runs tests or benchmarks has the engine binary first', () =
       assert.ok(engine !== -1 && engine < firstTest, `${definition.name} / ${name}`);
     }
   }
+});
+
+test('a release compiles the engine from its checkout without restoring a cache', () => {
+  const engineSteps = (definition) =>
+    Object.values(definition.jobs)
+      .flatMap(({ steps }) => steps ?? [])
+      .filter(({ uses }) => uses === './.github/actions/build-scan-engine');
+  assert.deepEqual(
+    engineSteps(release).map((step) => step.with?.cache),
+    [false],
+  );
+  // release.yml calls this workflow from a tag push, so only pull request runs may start from a cached engine.
+  const goEngine = workflow('go-engine');
+  assert.deepEqual(
+    engineSteps(goEngine).map((step) => step.with.cache),
+    ["${{ github.event_name == 'pull_request' }}"],
+  );
+  const rebuild = goEngine.jobs.build.steps.find(({ name }) => name === 'Rebuild from an empty cache and compare');
+  assert.match(rebuild.env.GOCACHE, /gocache-second$/);
+  assert.match(rebuild.run, /build\.mjs --require --target/);
+});
+
+test('the Go test shards of each system leave no package out', () => {
+  for (const name of ['go-engine', 'go-engine-platforms']) {
+    const { include } = workflow(name).jobs.test.strategy.matrix;
+    for (const os of new Set(include.map((shard) => shard.os))) {
+      const shards = include.filter((shard) => shard.os === os);
+      const rest = shards.filter((shard) => shard.except);
+      assert.equal(rest.length, 1, `${name} ${os}`);
+      const named = shards.flatMap((shard) => shard.packages?.split(' ') ?? []);
+      assert.deepEqual(rest[0].except.split(' ').sort(), named.sort(), `${name} ${os}`);
+      for (const folder of named) assert.ok(fs.existsSync(new URL(`../../engine/${folder}`, import.meta.url)), folder);
+    }
+  }
+});
+
+test('every workflow and action uses the same Go toolchain', () => {
+  const versions = new Map();
+  for (const folder of ['workflows', 'actions']) {
+    const directory = fileURLToPath(new URL(`../${folder}/`, import.meta.url));
+    for (const file of fs.readdirSync(directory, { recursive: true }).filter((name) => name.endsWith('.yml'))) {
+      const text = fs.readFileSync(path.join(directory, file), 'utf8');
+      for (const [, version] of text.matchAll(/(?:GO_VERSION|go-version): '([\d.]+)'/g)) versions.set(file, version);
+    }
+  }
+  assert.ok(versions.size > 1);
+  assert.equal(new Set(versions.values()).size, 1, JSON.stringify([...versions]));
 });
 
 test('the Action smoke workflow watches each direct local import of the entrypoint', () => {

@@ -13,6 +13,8 @@ on:
       - 'package-lock.json'
       - '.github/workflows/go-engine.yml'
       - '.github/actions/prepare-engine-packaging/**'
+      - '.github/actions/build-scan-engine/**'
+      - '.github/actions/prepare-go-tests/**'
   push:
     branches: [main]
     paths:
@@ -23,6 +25,8 @@ on:
       - 'package-lock.json'
       - '.github/workflows/go-engine.yml'
       - '.github/actions/prepare-engine-packaging/**'
+      - '.github/actions/build-scan-engine/**'
+      - '.github/actions/prepare-go-tests/**'
   workflow_call:
   workflow_dispatch:
 
@@ -38,8 +42,8 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  test:
-    name: go vet and go test
+  vet:
+    name: checks and go vet
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -48,26 +52,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/prepare-go-tests
+        id: go
         with:
-          node-version: 24
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          # The compiler sources are not in go.sum: a new pin or overlay needs a new cache entry.
-          cache-dependency-path: |
-            engine/go.sum
-            engine/typescript-go.pin.json
-            engine/patches/**
-            engine/_tsgo-additions/**
-      - name: Prepare the pinned PostgreSQL parser for Go tests
-        run: |
-          npm ci --omit=dev --omit=optional --ignore-scripts
-          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
+          cache: vet-linux
       - name: Test compiler generation, platform packaging and the build comparison
         run: node --test scripts/go-engine/compiler-module.test.mjs scripts/go-engine/package-platforms.test.mjs scripts/go-engine/engine-pins.test.mjs scripts/go-engine/compare-engines.test.mjs
-      - name: Prepare the pinned compiler and its private module
-        run: node scripts/go-engine/pin.mjs
       - name: Verify the compiler checkout and private module
         run: node scripts/go-engine/pin.mjs --check
       - name: Verify Go dependencies and formatting
@@ -85,12 +75,46 @@ jobs:
         env:
           GOFLAGS: -mod=readonly
         run: go vet ./...
+      - name: Keep the compiled packages
+        if: steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
+
+  # The replay of the recorded cases in internal/engine takes every core for minutes, so it has a runner of its own.
+  test:
+    name: go test (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: engine, packages: internal/engine }
+          - { shard: rest, except: internal/engine }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-go-tests
+        id: go
+        with:
+          cache: test
       - name: go test
-        working-directory: engine
+        id: tests
         env:
-          GOFLAGS: -mod=readonly
-        # The vet step already ran, and tests linked without debug information build in about half the time.
-        run: go test -vet=off -ldflags=-w ./...
+          PACKAGES: ${{ matrix.packages }}
+          EXCEPT: ${{ matrix.except }}
+        run: bash .github/actions/prepare-go-tests/go-test.sh
+      - name: Keep the compiled packages
+        if: ${{ !cancelled() && matrix.shard == 'rest' && steps.tests.outputs.compiled == 'true' && steps.go.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   # One job per release target, so the six double builds run at the same time.
   build:
@@ -110,20 +134,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-      - name: Install the pinned PostgreSQL parser
-        run: npm ci --omit=dev --omit=optional --ignore-scripts
+      # A pull request may take this pass from the cache, so the second pass also proves that the cached engine the other
+      # workflows test is the one these sources build. On main and in a release both passes start from nothing.
       - name: Build (first pass)
-        env:
-          GOCACHE: ${{ runner.temp }}/gocache-first
-          TARGET: ${{ matrix.target }}
-        run: |
-          node scripts/go-engine/build.mjs --require --target "$TARGET"
-          (cd engine/bin && sha256sum "$TARGET"/loadwise-engine*) | tee "$RUNNER_TEMP/first.sha256"
-          test "$(wc -l < "$RUNNER_TEMP/first.sha256")" -eq 1
+        uses: ./.github/actions/build-scan-engine
+        with:
+          target: ${{ matrix.target }}
+          cache: ${{ github.event_name == 'pull_request' }}
       - name: Upload the verified binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -131,11 +148,19 @@ jobs:
           path: engine/bin
           if-no-files-found: error
           overwrite: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Install the pinned PostgreSQL parser
+        run: npm ci --omit=dev --omit=optional --ignore-scripts
       - name: Rebuild from an empty cache and compare
         env:
           GOCACHE: ${{ runner.temp }}/gocache-second
           TARGET: ${{ matrix.target }}
         run: |
+          (cd engine/bin && sha256sum "$TARGET"/loadwise-engine*) | tee "$RUNNER_TEMP/first.sha256"
+          test "$(wc -l < "$RUNNER_TEMP/first.sha256")" -eq 1
           rm -rf engine/bin
           node scripts/go-engine/build.mjs --require --target "$TARGET"
           (cd engine/bin && sha256sum "$TARGET"/loadwise-engine*) > "$RUNNER_TEMP/second.sha256"

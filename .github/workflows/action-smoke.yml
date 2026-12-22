@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/action-smoke.yml'
+      - '.github/actions/build-scan-engine/**'
       - 'action.yml'
       - 'bin/github-action.ts'
       - 'engine/**'
@@ -23,11 +24,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  # The toolchain of go-engine.yml.
-  GO_VERSION: '1.27.5'
-  GOTOOLCHAIN: local
 
 concurrency:
   group: action-smoke-${{ github.ref }}
@@ -48,20 +44,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: |
-            engine/go.sum
-            engine/typescript-go.pin.json
-            engine/patches/**
-            engine/_tsgo-additions/**
       # No engine is published for this commit, so the Action is given the one built from it.
-      - name: Build the scan engine
-        run: |
-          npm ci --omit=dev --omit=optional --ignore-scripts
-          node scripts/go-engine/build.mjs --require
-          rm -rf node_modules
+      - uses: ./.github/actions/build-scan-engine
+      # The Action must install what it needs itself.
+      - run: rm -rf node_modules
       - name: Prepare an offline scan fixture
         shell: bash
         run: |

@@ -12,6 +12,7 @@ on:
       - 'lib/**'
       - 'bin/**'
       - 'scripts/go-engine/**'
+      - '.github/actions/build-scan-engine/**'
       - 'bench/corpus/manifest.json'
       - 'package.json'
       - 'package-lock.json'
@@ -24,6 +25,7 @@ on:
       - 'lib/**'
       - 'bin/**'
       - 'scripts/go-engine/**'
+      - '.github/actions/build-scan-engine/**'
       - 'bench/corpus/manifest.json'
       - 'package.json'
       - 'package-lock.json'
@@ -62,21 +64,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: npm ci --prefer-offline --include=optional --ignore-scripts
+      # For the probe that stands in for the engine and measures it.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: |
-            engine/go.sum
-            engine/typescript-go.pin.json
-            engine/patches/**
-            engine/_tsgo-additions/**
-      - run: npm ci --prefer-offline --include=optional --ignore-scripts
+          cache: false
       - name: Test the CPU gate
         run: node --test scripts/go-engine/cpu-gate.test.mjs
-      - name: Build the CLI and the engine
-        run: |
-          node node_modules/typescript/bin/tsc -p tsconfig.json
-          node scripts/go-engine/build.mjs --require
+      - name: Build the CLI
+        run: node node_modules/typescript/bin/tsc -p tsconfig.json
+      - uses: ./.github/actions/build-scan-engine
       - name: Measure the engine CPU of a cold Rallly check
         env:
           GIT_LFS_SKIP_SMUDGE: '1'
@@ -117,16 +115,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: |
-            engine/go.sum
-            engine/typescript-go.pin.json
-            engine/patches/**
-            engine/_tsgo-additions/**
       - run: npm ci --prefer-offline --include=optional --ignore-scripts
-      - run: node scripts/go-engine/build.mjs --require
+      - uses: ./.github/actions/build-scan-engine
       - name: Fetch the pinned repository
         env:
           GIT_LFS_SKIP_SMUDGE: '1'

@@ -1,0 +1,50 @@
+name: Prepare the Go tests
+description: >-
+  Installs Node and Go, prepares the pinned compiler and PostgreSQL parser, and restores the packages an earlier run
+  compiled. A job that saves them again passes the outputs to actions/cache/save.
+inputs:
+  cache:
+    description: >-
+      Name of the compiled packages to restore. Vet, tests and race tests compile differently, so each kind has its own
+      name; under one shared name the first job to finish would save a cache that is useless to the others.
+    required: true
+outputs:
+  cache-hit:
+    description: Whether these packages were already saved for this compiler.
+    value: ${{ steps.packages.outputs.cache-hit }}
+  cache-key:
+    description: The key to save under.
+    value: ${{ steps.packages.outputs.cache-primary-key }}
+  cache-path:
+    description: The paths to save.
+    value: ${{ steps.paths.outputs.cached }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # The toolchain of go-engine.yml.
+        go-version: '1.27.5'
+        cache: false
+    - id: paths
+      shell: bash
+      run: |
+        echo "GOCACHE=$RUNNER_TEMP/go-build-cache" >> "$GITHUB_ENV"
+        printf 'cached<<END\n%s\n%s\nEND\n' "$RUNNER_TEMP/go-build-cache" '~/go/pkg/mod/cache/download' >> "$GITHUB_OUTPUT"
+    # The compiler sources are not in go.sum: a new pin or overlay needs a new cache entry.
+    - id: packages
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.paths.outputs.cached }}
+        key: >-
+          go-${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('engine/go.sum', 'engine/typescript-go.pin.json',
+          'engine/patches/**', 'engine/_tsgo-additions/**', '.github/actions/prepare-go-tests/action.yml') }}
+    - shell: bash
+      run: |
+        npm ci --omit=dev --omit=optional --ignore-scripts
+        node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
+        node scripts/go-engine/pin.mjs

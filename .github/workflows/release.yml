@@ -169,6 +169,8 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - uses: ./.github/actions/build-scan-engine
+        with:
+          cache: false
       - run: npm run bench:recall
 
   sentry-maps:

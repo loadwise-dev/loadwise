@@ -1,12 +1,14 @@
 name: go-engine-platforms
 
-# Runs the Go tests on macOS and Windows, and the packages that work in parallel with the race detector; go-engine.yml
-# runs every test on Linux. A weekly run catches changes of the runner images.
+# Runs the Go tests on macOS and Windows, vets the code those systems compile, and runs the packages that work in
+# parallel with the race detector; go-engine.yml does all of it for Linux. A weekly run catches changes of the runner
+# images.
 on:
   pull_request:
     paths:
       - 'engine/**'
       - '.github/workflows/go-engine-platforms.yml'
+      - '.github/actions/prepare-go-tests/**'
   schedule:
     - cron: '41 2 * * 0'
   workflow_dispatch:
@@ -18,12 +20,45 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GO_VERSION: '1.27.5'
+  # Stops Go from downloading a different toolchain than the one prepare-go-tests installs.
   GOTOOLCHAIN: local
 
 jobs:
+  # Vet only reads the code, so the scarce macOS and slow Windows runners need not do it.
+  vet:
+    name: go vet (${{ matrix.goos }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [windows, darwin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-go-tests
+        id: go
+        with:
+          cache: vet-${{ matrix.goos }}
+      - name: go vet
+        working-directory: engine
+        env:
+          GOFLAGS: -mod=readonly
+          GOOS: ${{ matrix.goos }}
+        run: go vet ./...
+      - name: Keep the compiled packages
+        if: steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
+
+  # The packages whose tests take minutes have their own runners. `except` of each `rest` shard names all of them.
   test:
-    name: go test (${{ matrix.os }})
+    name: go test (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -31,7 +66,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - { os: windows-latest, shard: engine, packages: internal/engine }
+          - { os: windows-latest, shard: checks, packages: cmd/loadwise-engine internal/checkrun }
+          - { os: windows-latest, shard: rest, except: internal/engine cmd/loadwise-engine internal/checkrun }
+          - { os: macos-latest, shard: engine, packages: internal/engine }
+          - { os: macos-latest, shard: rest, except: internal/engine }
     defaults:
       run:
         shell: bash
@@ -39,64 +79,59 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/prepare-go-tests
+        id: go
         with:
-          node-version: 24
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: |
-            engine/go.sum
-            engine/typescript-go.pin.json
-            engine/patches/**
-            engine/_tsgo-additions/**
-      - name: Prepare the pinned PostgreSQL parser and compiler
-        run: |
-          npm ci --omit=dev --omit=optional --ignore-scripts
-          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
-          node scripts/go-engine/pin.mjs
+          cache: test
       - name: go test
-        working-directory: engine
+        id: tests
         env:
-          GOFLAGS: -mod=readonly
-        run: |
-          go vet ./...
-          go test -vet=off -ldflags=-w ./...
+          PACKAGES: ${{ matrix.packages }}
+          EXCEPT: ${{ matrix.except }}
+        run: bash .github/actions/prepare-go-tests/go-test.sh
+      - name: Keep the compiled packages
+        if: ${{ !cancelled() && matrix.shard == 'rest' && steps.tests.outputs.compiled == 'true' && steps.go.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   race:
-    name: race detector
+    name: race detector (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: checkrun, packages: internal/checkrun }
+          - shard: rest
+            packages: >-
+              internal/engine internal/finish/sitefix/maint internal/observed internal/plan/... internal/replay
+              internal/rules/maint/analysismodule
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/prepare-go-tests
+        id: go
         with:
-          node-version: 24
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: |
-            engine/go.sum
-            engine/typescript-go.pin.json
-            engine/patches/**
-            engine/_tsgo-additions/**
-      - name: Prepare the pinned PostgreSQL parser and compiler
-        run: |
-          npm ci --omit=dev --omit=optional --ignore-scripts
-          node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
-          node scripts/go-engine/pin.mjs
+          cache: race
       - name: go test -race
-        working-directory: engine
+        id: tests
         env:
-          GOFLAGS: -mod=readonly
           CGO_ENABLED: '1'
+          PACKAGES: ${{ matrix.packages }}
+          RACE: 'true'
         # The detector takes several times the memory, so two packages at a time. The recorded cases repeat thousands of
         # small scans that go-engine.yml runs, too many for it.
-        run: >-
-          go test -race -p=2 -vet=off -timeout=30m -skip=TestReplayRecordedCases
-          ./internal/checkrun ./internal/engine ./internal/finish/sitefix/maint ./internal/observed ./internal/plan/...
-          ./internal/replay ./internal/rules/maint/analysismodule
+        run: bash .github/actions/prepare-go-tests/go-test.sh -p=2 -timeout=30m -skip=TestReplayRecordedCases
+      # checkrun links nearly the whole engine, so its compiled packages serve both shards.
+      - name: Keep the compiled packages
+        if: ${{ !cancelled() && matrix.shard == 'checkrun' && steps.tests.outputs.compiled == 'true' && steps.go.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
