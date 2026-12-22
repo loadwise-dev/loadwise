@@ -61,14 +61,26 @@ test('a check defaults to the bundled Go engine when LOADWISE_ENGINE is unset an
   assert.equal(decide(['check'], {}, existing()), undefined);
 });
 
-test('rel migrations runs on Go only when LOADWISE_ENGINE=go', () => {
-  assert.deepEqual(decide(['rel', 'migrations', '--json'], goEnv), {
-    binary: bundled,
-    args: ['migrations', '--json'],
-    env: { LOADWISE_PACKAGE_ROOT: root },
-  });
-  assert.equal(decide(['rel', 'migrations', '--json'], {}), undefined);
-  assert.equal(decide(['rel', 'migrations', '--json'], { LOADWISE_ENGINE: 'js' }), undefined);
+test('rel contracts, rel migrations and sec dockerfile default to the Go engine, as check does', () => {
+  for (const [checker, subcommand] of [
+    ['rel', 'contracts'],
+    ['rel', 'migrations'],
+    ['sec', 'dockerfile'],
+  ]) {
+    for (const env of [goEnv, {}])
+      assert.deepEqual(decide([checker, subcommand, '--help'], env), {
+        binary: bundled,
+        args: [subcommand, '--help'],
+        env: { LOADWISE_PACKAGE_ROOT: root },
+      });
+    assert.equal(decide([checker, subcommand], { LOADWISE_ENGINE: 'js' }), undefined);
+    assert.equal(decide([checker, subcommand], { LOADWISE_GO_CHECK: '0' }), undefined);
+    assert.equal(decide([checker, subcommand], {}, existing()), undefined);
+  }
+});
+
+test('a checker that check started keeps the Node CLI, which reports its findings back over IPC', () => {
+  assert.equal(decide(['rel', 'contracts'], { LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS: '1' }), undefined);
 });
 
 test('the Node CLI keeps every other command line', () => {

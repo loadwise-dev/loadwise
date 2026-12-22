@@ -306,10 +306,16 @@ const workspaceBoundaryError = "Workspace packages must stay within the configur
 // SelectedDirectories returns the root-relative POSIX folders of the --workspace packages matching selectors,
 // in the same order as lib/maintainability/cli.ts's selectedWorkspaceFolders ([...packages, ...withoutConfig]).
 func SelectedDirectories(root string, selectors []string) ([]string, error) {
+	return SelectedDirectoriesFrom(root, root, selectors)
+}
+
+// SelectedDirectoriesFrom is SelectedDirectories for a run whose path selectors were typed in caller, which is not
+// root: `rel contracts --report-root`.
+func SelectedDirectoriesFrom(caller, root string, selectors []string) ([]string, error) {
 	if len(selectors) == 0 {
 		return nil, nil
 	}
-	p := newPlanner(root, Options{Project: root, Workspaces: selectors})
+	p := newPlanner(caller, Options{Project: root, Workspaces: selectors})
 	var folders []string
 	err := run(func() {
 		list := p.discoverWorkspaces(root, selectors)

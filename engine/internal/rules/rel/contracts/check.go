@@ -54,7 +54,8 @@ type comparisonRun struct {
 }
 
 // Check compares the working tree of directory with the merge base of ref and HEAD. includes is false for the
-// files the project's settings ignore. An unsupported error means the git state could not be read.
+// files the project's settings ignore. An error means the git state could not be read, in the words `rel
+// contracts` prints.
 func Check(directory string, ref string, includes func(file string) bool) (*Report, error) {
 	defer scanservice.EnableGit()()
 	run := &comparisonRun{directory: directory, ref: ref, includes: includes, report: &Report{}}
@@ -65,7 +66,7 @@ func Check(directory string, ref string, includes func(file string) bool) (*Repo
 	if len(run.changedOrder) > 0 || len(run.deletedOrder) > 0 {
 		files, listed := system.ListNonLinkFiles(directory)
 		if !listed {
-			return nil, rule.Unsupported("contract checks that cannot list the project files")
+			return nil, errors.New("Cannot list the files Git tracks under " + directory)
 		}
 		projectFiles = files
 	}
@@ -155,9 +156,9 @@ func (run *comparisonRun) filesOfFormat(extension string, selected []string, pro
 }
 
 func (run *comparisonRun) baselineFiles() (map[string]bool, error) {
-	output, ok := run.git(run.directory, "ls-tree", "-r", "--name-only", "-z", run.base, "--", ".")
-	if !ok {
-		return nil, rule.Unsupported("contract checks that cannot list the base files")
+	output, err := run.gitOutput(run.directory, "ls-tree", "-r", "--name-only", "-z", run.base, "--", ".")
+	if err != nil {
+		return nil, err
 	}
 	return fileSet(splitNul(output)), nil
 }
@@ -185,32 +186,54 @@ func (run *comparisonRun) git(directory string, args ...string) (string, bool) {
 	return result.Stdout, result.OK
 }
 
-func (run *comparisonRun) readChanges() error {
-	failed := rule.Unsupported("contract checks whose git changes cannot be read")
+// gitOutput is gitOutputOrThrow of lib/shared/system/git.ts.
+func (run *comparisonRun) gitOutput(directory string, args ...string) (string, error) {
+	limit := gitOutputLimit
+	result := system.RunGit(directory, args, system.GitRunOptions{UseCwd: true, MaxBuffer: &limit})
+	switch {
+	case result.Error != nil:
+		return "", result.Error
+	case !result.OK:
+		return "", errors.New("Command failed: git " + strings.Join(args, " ") + "\n" + result.Stderr)
+	}
+	return result.Stdout, nil
+}
+
+// mergeBaseSince is mergeBaseSince of lib/performance/migrations/enforce.ts.
+func (run *comparisonRun) mergeBaseSince() (string, error) {
 	if run.ref == "" || strings.HasPrefix(run.ref, "-") {
-		return failed
+		return "", errors.New(`--changed-since needs a git ref such as origin/main; refs starting with "-" are rejected.`)
 	}
 	top, ok := run.git(run.directory, "rev-parse", "--show-toplevel")
 	if !ok {
-		return failed
+		return "", errors.New("--changed-since needs a git repository, and git must be on PATH.")
 	}
 	top = strings.TrimSpace(top)
 	resolved, ok := run.git(top, "rev-parse", "--verify", "--quiet", "--end-of-options", run.ref+"^{commit}")
-	if !ok {
-		return failed
+	var base string
+	if ok {
+		base, ok = run.git(top, "merge-base", "--end-of-options", strings.TrimSpace(resolved), "HEAD")
 	}
-	base, ok := run.git(top, "merge-base", "--end-of-options", strings.TrimSpace(resolved), "HEAD")
 	if !ok {
-		return failed
+		return "", errors.New("Cannot resolve git ref `" + run.ref + "` or its merge base with HEAD. In a shallow CI clone, fetch full history " +
+			"(`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.")
 	}
-	run.base = strings.TrimSpace(base)
-	diff, ok := run.git(run.directory, "diff", "--name-status", "-z", "--no-renames", "--relative", "--end-of-options", run.base, "--", ".")
-	if !ok {
-		return failed
+	return strings.TrimSpace(base), nil
+}
+
+func (run *comparisonRun) readChanges() error {
+	base, err := run.mergeBaseSince()
+	if err != nil {
+		return err
 	}
-	untracked, ok := run.git(run.directory, "ls-files", "--others", "--exclude-standard", "-z")
-	if !ok {
-		return failed
+	run.base = base
+	diff, err := run.gitOutput(run.directory, "diff", "--name-status", "-z", "--no-renames", "--relative", "--end-of-options", run.base, "--", ".")
+	if err != nil {
+		return err
+	}
+	untracked, err := run.gitOutput(run.directory, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return err
 	}
 	run.changed, run.deleted = map[string]bool{}, map[string]bool{}
 	addChanged := func(file string) {

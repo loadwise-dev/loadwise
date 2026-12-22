@@ -1,12 +1,72 @@
 package checkrun
 
 import (
+	"os"
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/formats"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
 )
+
+// ContractsOptions are what `rel contracts` adds to its comparison to print it.
+type ContractsOptions struct {
+	// Directory is the compared folder; ReportRoot the folder finding paths are relative to.
+	Directory  string
+	ReportRoot string
+	Ref        string
+	Settings   *lwconfig.Settings
+	JSON       bool
+	Ignore     []string
+	MinImpact  string
+}
+
+// ContractsReport is what `loadwise rel contracts` prints for a comparison, and its exit code.
+func ContractsReport(compared *contracts.Report, options ContractsOptions) (*text.ChildRun, error) {
+	c := &Context{
+		Plan:   &plan.Plan{Check: &lwconfig.CheckOptions{Settings: options.Settings}},
+		Env:    StandaloneEnv(options.ReportRoot),
+		Getenv: os.Getenv,
+	}
+	return c.contractRun(compared, options.Ref, options.Directory,
+		sourceValues{json: options.JSON, ignore: options.Ignore, minImpact: options.MinImpact})
+}
+
+// StandaloneEnv is the finisher's environment of a command that runs in cwd without a scan session.
+func StandaloneEnv(cwd string) *finish.Env { return newEnv(cwd, nil) }
+
+// StandaloneSettings is what createSettings makes a command's finishing settings from.
+func StandaloneSettings(settings *lwconfig.Settings) finish.SettingsInput {
+	return (&Context{Getenv: os.Getenv}).settingsInput(settings, nil)
+}
+
+// Renderer renders the structured formats of a standalone command's report.
+func Renderer(cwd string) text.Renderer {
+	return func(format string, entries []text.Entry) string {
+		converted := make([]formats.Entry, len(entries))
+		for index, entry := range entries {
+			converted[index] = formats.Entry(entry)
+		}
+		output, err := formats.Render(format, converted, formats.NativeHost(osFS{}, cwd))
+		if err != nil {
+			panic(err)
+		}
+		return output
+	}
+}
+
+// ReviewPrompt is the line promptReview adds after the command argv in an agent session, "" elsewhere.
+func ReviewPrompt(argv []string) string {
+	c := &Context{Options: Options{Argv: argv}, Getenv: os.Getenv}
+	if !c.promptsReview() {
+		return ""
+	}
+	return reviewPrompt
+}
 
 // maintWithoutChanges is the maintainability child of a changed-lines run that has no file to scan or cannot read
 // the changes; nil when it scans.

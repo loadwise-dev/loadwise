@@ -15,7 +15,9 @@ const bin = path.join(root, 'dist/bin/loadwise.js');
 const fakeSubcommands = pathToFileURL(path.join(import.meta.dirname, 'fake-subcommands.js')).href;
 
 function run(args: string[], nodeOptions: string[] = [], checker = 'perf') {
-  return spawnSync(process.execPath, [...nodeOptions, bin, checker, ...args], { cwd: root, encoding: 'utf8' });
+  // The fake modules replace the Node commands, which the Go engine would otherwise answer.
+  const env = { ...process.env, LOADWISE_ENGINE: 'js' };
+  return spawnSync(process.execPath, [...nodeOptions, bin, checker, ...args], { cwd: root, encoding: 'utf8', env });
 }
 
 // A config that shows the rules hidden by default, for scans of the repository's examples.

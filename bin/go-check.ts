@@ -1,6 +1,6 @@
-// `loadwise check` on the Go engine runs as one Go process when the engine reproduces its output, before the CLI
+// `loadwise check`, `rel contracts`, `rel migrations` and `sec dockerfile` run as one Go process, before the CLI
 // loads any checker code. The engine exits with fallbackExitCode, having printed nothing, when the Node CLI must run
-// the check instead. Only node: built-ins, the dependency-free environment filter and the engine lookup are imported
+// the command instead. Only node: built-ins, the dependency-free environment filter and the engine lookup are imported
 // here, so deciding loads no checker code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,6 +14,13 @@ const signalExitBase = 128;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // Options that select an engine, or that the Node CLI answers without scanning.
 const nodeOnlyOptions = new Set(['--native', '--help', '-h', '--watch']);
+
+// Commands other than check that the engine runs whole, help and errors included, by their first two arguments.
+const standaloneCommands = new Map([
+  ['rel contracts', 'contracts'],
+  ['rel migrations', 'migrations'],
+  ['sec dockerfile', 'dockerfile'],
+]);
 
 interface GoCheck {
   binary: string;
@@ -37,14 +44,14 @@ function dependencyHelper(binDirectory: string): string {
 }
 
 /**
- * The Go check to start for the command line `argv` (process.argv without node and the script), or undefined when the
+ * The Go command to start for the command line `argv` (process.argv without node and the script), or undefined when the
  * Node CLI runs it: another command, LOADWISE_ENGINE=js (or non-go value), LOADWISE_GO_CHECK=0, an explicit engine
  * option, or no engine binary where resolveEngineBinary of lib/shared/system/engine-binary.ts looks for it. Throws
  * its EngineInstallError when the engine package npm installed is not the one this release pins.
  *
- * `check` defaults to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. `rel migrations` runs on Go
- * only when LOADWISE_ENGINE=go. Standalone per-checker commands stay in Node because their flags and output formats
- * differ from `check --only`.
+ * These commands default to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. Other per-checker
+ * commands stay in Node because their flags and output formats differ from `check --only`. So does a checker `check`
+ * started that reports its findings back over IPC, which the Go process cannot.
  */
 function goCheck(
   argv: readonly string[],
@@ -55,12 +62,11 @@ function goCheck(
   exists: (file: string) => boolean = fs.existsSync,
 ): GoCheck | undefined {
   const isCheck = argv[0] === 'check';
-  const isMigrations = argv[0] === 'rel' && argv[1] === 'migrations';
-  if ((!isCheck && !isMigrations) || env.LOADWISE_GO_CHECK === '0') return undefined;
+  const command = isCheck ? 'check' : standaloneCommands.get(argv.slice(0, 2).join(' '));
+  if (!command || env.LOADWISE_GO_CHECK === '0' || env.LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS === '1') return undefined;
   const selected = env.LOADWISE_ENGINE;
-  if (isMigrations ? selected !== 'go' : selected !== undefined && selected !== '' && selected !== 'go')
-    return undefined;
-  const args = isCheck ? argv.slice(1) : argv.slice(2);
+  if (selected !== undefined && selected !== '' && selected !== 'go') return undefined;
+  const args = argv.slice(isCheck ? 1 : 2);
   const endOfOptions = args.indexOf('--');
   const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
   if (
@@ -74,7 +80,7 @@ function goCheck(
   if (!binary) return undefined;
   return {
     binary,
-    args: [isCheck ? 'check' : 'migrations', ...args],
+    args: [command, ...args],
     env: {
       LOADWISE_PACKAGE_ROOT: packageRoot,
       ...(isCheck && options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),

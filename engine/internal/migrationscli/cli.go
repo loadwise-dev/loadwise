@@ -1,6 +1,4 @@
 // Package migrationscli implements `loadwise rel migrations` in Go using internal/rules/rel/migrations.
-// Any unsupported feature (such as unknown CLI flags) returns FallbackExitCode (3)
-// so the Node launcher can execute the command instead.
 package migrationscli
 
 import (
@@ -12,13 +10,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/nodeargs"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/migrations"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -26,9 +25,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
-
-// FallbackExitCode asks the launcher to run the Node CLI without printing output.
-const FallbackExitCode = 3
 
 const (
 	baselineVersion = 1
@@ -132,100 +128,50 @@ func newFinishEnv(cwd string) *finish.Env {
 	}
 }
 
-func parseOptions(argv []string) (parsedOptions, bool, error) {
-	var opts parsedOptions
-	valueOf := func(index int, name string) (string, int, bool) {
-		arg := argv[index]
-		if strings.HasPrefix(arg, name+"=") {
-			return strings.TrimPrefix(arg, name+"="), index, true
-		}
-		if index+1 >= len(argv) {
-			return "", index, false
-		}
-		// parseArgs rejects a separate value that looks like an option as ambiguous; Node prints that error.
-		if next := argv[index+1]; len(next) > 1 && next[0] == '-' {
-			return "", index, false
-		}
-		return argv[index+1], index + 1, true
+var commandOptions = []nodeargs.Option{
+	{Name: "help", Short: "h", Boolean: true},
+	{Name: "changed-since"},
+	{Name: "baseline"},
+	{Name: "write-baseline", Boolean: true},
+	{Name: "dialect"},
+	{Name: "json", Boolean: true},
+	{Name: "include-contextual", Boolean: true},
+	{Name: "ignore"},
+	{Name: "min-impact"},
+}
+
+func parseOptions(argv []string) (parsedOptions, error) {
+	values, err := nodeargs.Parse(argv, commandOptions)
+	if err != nil {
+		return parsedOptions{}, err
 	}
-	for index := 0; index < len(argv); index++ {
-		arg := argv[index]
-		if arg == "--" {
-			opts.positionals = append(opts.positionals, argv[index+1:]...)
-			break
-		}
-		if arg == "-" || !strings.HasPrefix(arg, "-") {
-			opts.positionals = append(opts.positionals, arg)
-			continue
-		}
-		switch {
-		case arg == "-h" || arg == "--help":
-			opts.help = true
-		case arg == "--write-baseline":
-			opts.writeBaseline = true
-		case arg == "--json":
-			opts.json = true
-		case arg == "--include-contextual" || arg == "--all-findings":
-			opts.includeContextual = true
-		case arg == "--changed-since" || strings.HasPrefix(arg, "--changed-since="):
-			val, next, ok := valueOf(index, "--changed-since")
-			if !ok {
-				return opts, false, nil
-			}
-			opts.hasChangedSince = true
-			opts.changedSince = val
-			index = next
-		case arg == "--baseline" || strings.HasPrefix(arg, "--baseline="):
-			val, next, ok := valueOf(index, "--baseline")
-			if !ok {
-				return opts, false, nil
-			}
-			opts.hasBaseline = true
-			opts.baseline = val
-			index = next
-		case arg == "--dialect" || strings.HasPrefix(arg, "--dialect="):
-			val, next, ok := valueOf(index, "--dialect")
-			if !ok {
-				return opts, false, nil
-			}
-			opts.hasDialect = true
-			opts.dialect = val
-			index = next
-		case arg == "--ignore" || strings.HasPrefix(arg, "--ignore="):
-			val, next, ok := valueOf(index, "--ignore")
-			if !ok {
-				return opts, false, nil
-			}
-			opts.ignore = append(opts.ignore, val)
-			index = next
-		case arg == "--min-impact" || strings.HasPrefix(arg, "--min-impact="):
-			val, next, ok := valueOf(index, "--min-impact")
-			if !ok {
-				return opts, false, nil
-			}
-			opts.hasMinImpact = true
-			opts.minImpact = val
-			index = next
-		default:
-			// Unknown or bundled flags fall back to Node for exact parseArgs errors.
-			return opts, false, nil
-		}
+	opts := parsedOptions{
+		help:              values.Bool("help"),
+		writeBaseline:     values.Bool("write-baseline"),
+		json:              values.Bool("json"),
+		includeContextual: values.Bool("include-contextual"),
+		ignore:            values.All("ignore"),
+		positionals:       values.Positionals,
 	}
+	opts.changedSince, opts.hasChangedSince = values.Last("changed-since")
+	opts.baseline, opts.hasBaseline = values.Last("baseline")
+	opts.dialect, opts.hasDialect = values.Last("dialect")
+	opts.minImpact, opts.hasMinImpact = values.Last("min-impact")
 	if opts.hasDialect && !validDialects[opts.dialect] {
-		return opts, true, errors.New("--dialect must be postgres, mysql, sqlite, or sqlserver.")
+		return opts, errors.New("--dialect must be postgres, mysql, sqlite, or sqlserver.")
 	}
 	if opts.hasMinImpact && !slices.Contains(impactLevels, opts.minImpact) {
-		return opts, true, errors.New("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
+		return opts, errors.New("--min-impact must be one of " + strings.Join(impactLevels, ", ") + ".")
 	}
 	for _, ruleID := range opts.ignore {
 		if !migrations.IsKnownRule(ruleID) {
-			return opts, true, errors.New("Unknown migration rule: " + ruleID)
+			return opts, errors.New("Unknown migration rule: " + ruleID)
 		}
 	}
 	if opts.writeBaseline && opts.hasChangedSince {
-		return opts, true, errors.New("--write-baseline records every migration; it cannot be combined with --changed-since.")
+		return opts, errors.New("--write-baseline records every migration; it cannot be combined with --changed-since.")
 	}
-	return opts, true, nil
+	return opts, nil
 }
 
 func displayPath(file string, cwd string) string {
@@ -298,6 +244,8 @@ func changedFilesSince(ref string, cwd string) (map[string]bool, error) {
 	if ref == "" || strings.HasPrefix(ref, "-") {
 		return nil, errors.New(`--changed-since needs a git ref such as origin/main; refs starting with "-" are rejected.`)
 	}
+	// A process that is not a maint or files scan refuses git until it asks for it.
+	defer scanservice.EnableGit()()
 	topOut, err := runGitStrict(cwd, []string{"rev-parse", "--show-toplevel"})
 	if err != nil {
 		return nil, errors.New("--changed-since needs a git repository, and git must be on PATH.")
@@ -359,9 +307,28 @@ func writeBaselineFile(baselineFile string, loaded []migrations.LoadedMigration)
 	doc.Set("files", files)
 	content := jsv.MustStringify(doc, 2) + "\n"
 	if err := os.WriteFile(baselineFile, []byte(content), 0o644); err != nil {
-		return 0, err
+		return 0, writeFailure(filepath.FromSlash(baselineFile), err)
 	}
 	return len(entries), nil
+}
+
+// writeFailure words a failed fs.writeFileSync as Node does.
+func writeFailure(file string, err error) error {
+	code := system.ErrorCode(err)
+	if info, statErr := os.Stat(file); statErr == nil && info.IsDir() {
+		code = "EISDIR"
+	}
+	description, known := writeFailureDescriptions[code]
+	if !known {
+		return err
+	}
+	return errors.New(code + ": " + description + ", open '" + file + "'")
+}
+
+// writeFailureDescriptions are libuv's words for the codes opening a file to write gives.
+var writeFailureDescriptions = map[string]string{
+	"EISDIR": "illegal operation on a directory", "ENOENT": "no such file or directory", "ENOTDIR": "not a directory",
+	"EACCES": "permission denied", "EPERM": "operation not permitted", "EBUSY": "resource busy or locked",
 }
 
 func formatText(scannedFiles int, findings []*jsv.Object, contextualCount int, includeContextual bool) string {
@@ -395,9 +362,6 @@ func formatText(scannedFiles int, findings []*jsv.Object, contextualCount int, i
 }
 
 func failCLI(stderr *strings.Builder, err error) Result {
-	if _, unsupported := errors.AsType[rule.UnsupportedError](err); unsupported {
-		return Result{Code: FallbackExitCode}
-	}
 	stderr.WriteString(system.TerminalSafe(err.Error()))
 	stderr.WriteByte('\n')
 	return Result{Stderr: stderr.String(), Code: 2}
@@ -406,10 +370,11 @@ func failCLI(stderr *strings.Builder, err error) Result {
 // Run executes `loadwise rel migrations <args>` in opts.Cwd.
 func Run(opts Options) Result {
 	var stderr strings.Builder
-	parsed, supported, err := parseOptions(opts.Args)
-	if !supported {
-		return Result{Code: FallbackExitCode}
+	args, err := nodeargs.GlobalOptions(opts.Args, os.Getenv)
+	if err != nil {
+		return Result{Stderr: err.Error() + "\n", Code: 2}
 	}
+	parsed, err := parseOptions(args)
 	if err != nil {
 		return failCLI(&stderr, err)
 	}
@@ -464,8 +429,7 @@ func Run(opts Options) Result {
 		baselineNorm := tspath.NormalizePath(baselinePath)
 		count, writeErr := writeBaselineFile(baselineNorm, loaded)
 		if writeErr != nil {
-			// Node reports the same failure in its own words.
-			return Result{Code: FallbackExitCode}
+			return failCLI(&stderr, writeErr)
 		}
 		var stdout strings.Builder
 		stdout.WriteString(system.TerminalSafe(fmt.Sprintf("Wrote %d migration file(s) to %s.", count, displayPath(baselinePath, opts.Cwd))))

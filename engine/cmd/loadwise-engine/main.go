@@ -51,6 +51,10 @@ func main() {
 		runCheck(os.Args[2:])
 	case "migrations":
 		runMigrations(os.Args[2:])
+	case "contracts":
+		runContracts(os.Args[2:])
+	case "dockerfile":
+		runDockerfile(os.Args[2:])
 	case "fixture":
 		if err := engine.RunFixtures(os.Stdin, os.Stdout); err != nil {
 			fail(err)

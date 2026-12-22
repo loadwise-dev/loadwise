@@ -7,6 +7,7 @@ package secfiles
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -545,6 +546,32 @@ func (s *scanner) scanFiles(entries [][2]string, unverifiedPaths *jskit.Set[stri
 	}
 	result.Stderr = s.stderr
 	return result
+}
+
+// ScanDockerfiles is scanDockerfiles: the named files only, each of which must be an existing Dockerfile. Of the
+// options it reads FS, CurrentDirectory and IsIgnored.
+func ScanDockerfiles(options Options, paths []string) (Result, error) {
+	var files []string
+	for _, path := range paths {
+		file := tspath.GetNormalizedAbsolutePath(tspath.NormalizeSlashes(path), options.CurrentDirectory)
+		native := filepath.FromSlash(file)
+		info, err := os.Lstat(native)
+		if !filesindex.IsDockerfile(tspath.GetBaseFileName(file)) || err != nil || !info.Mode().IsRegular() {
+			return Result{}, errors.New("Expected an existing Dockerfile: " + native)
+		}
+		files = append(files, file)
+	}
+	never := func(string) bool { return false }
+	options.ShouldCheckMarkup, options.ShouldCheckKubernetes = never, never
+	s := &scanner{options: options, fileSystem: newCwdFS(options.FS, options.CurrentDirectory), skippedFiles: jskit.NewMap[string, model.SkippedFile]()}
+	var entries [][2]string
+	for _, file := range files {
+		if (options.IsIgnored == nil || !options.IsIgnored(file, false)) && !isSkippedFile(file) {
+			entries = append(entries, [2]string{file, file})
+		}
+	}
+	repositories := filesreview.WorkflowRepositoryWorkflowRepositories(s.fileSystem, jskit.NewMap[string, string]())
+	return s.scanFiles(entries, jskit.NewSet[string](), repositories), nil
 }
 
 // cwdFS resolves relative paths against the working directory, as node:fs does, and carries a scan whose

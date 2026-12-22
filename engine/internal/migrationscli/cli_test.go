@@ -3,11 +3,10 @@ package migrationscli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
 func writeFile(t *testing.T, root, rel, content string) string {
@@ -54,23 +53,25 @@ func TestInvalidOptions(t *testing.T) {
 	}
 }
 
-func TestUnknownFlagFallsBack(t *testing.T) {
-	res := Run(Options{Cwd: t.TempDir(), Args: []string{"--unknown-flag"}})
-	if res.Code != FallbackExitCode {
-		t.Fatalf("expected fallback exit %d, got %d", FallbackExitCode, res.Code)
+// The command answers parseArgs errors itself, in Node's words; it has no other CLI to hand over to.
+func TestParseArgsErrors(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--unknown-flag"}, "Unknown option '--unknown-flag'. To specify"},
+		{[]string{"-hx"}, "Unknown option '-x'. To specify"},
+		{[]string{"--json=1"}, "Option '--json' does not take an argument\n"},
+		{[]string{"--baseline"}, "Option '--baseline <value>' argument missing\n"},
+		{[]string{"--write-baseline", "--baseline", "--json"}, "Option '--baseline' argument is ambiguous.\n"},
+		{[]string{"--changed-since", "-x"}, "Option '--changed-since' argument is ambiguous.\n"},
+		{[]string{"--concurrency=fast"}, "--concurrency must be off, auto or a positive whole number (got fast).\n"},
 	}
-}
-
-// Node's parseArgs calls these ambiguous; taking the option as the value would write a baseline named "--json".
-func TestOptionLikeValueFallsBack(t *testing.T) {
 	dir := t.TempDir()
-	for _, args := range [][]string{
-		{"--write-baseline", "--baseline", "--json"},
-		{"--changed-since", "-x"},
-		{"--ignore", "--json"},
-	} {
-		if res := Run(Options{Cwd: dir, Args: args}); res.Code != FallbackExitCode || res.Stdout != "" || res.Stderr != "" {
-			t.Errorf("args %v: %+v, want a silent fallback", args, res)
+	for _, tc := range cases {
+		res := Run(Options{Cwd: dir, Args: tc.args})
+		if res.Code != 2 || res.Stdout != "" || !strings.HasPrefix(res.Stderr, tc.want) {
+			t.Errorf("args %v: %+v, want stderr starting %q", tc.args, res, tc.want)
 		}
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
@@ -78,17 +79,32 @@ func TestOptionLikeValueFallsBack(t *testing.T) {
 	}
 }
 
-func TestUnsupportedErrorFallsBack(t *testing.T) {
-	var stderr strings.Builder
-	if res := failCLI(&stderr, rule.Unsupported("a case Go does not cover")); res.Code != FallbackExitCode || res.Stderr != "" {
-		t.Errorf("%+v, want a silent fallback", res)
+func TestUnwritableBaselineReportsNodeError(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing", "baseline.json")
+	res := Run(Options{Cwd: dir, Args: []string{"--write-baseline", "--baseline=missing/baseline.json"}})
+	want := "ENOENT: no such file or directory, open '" + missing + "'\n"
+	if res.Code != 2 || !strings.HasSuffix(res.Stderr, want) {
+		t.Errorf("%+v, want %q", res, want)
 	}
 }
 
-func TestUnwritableBaselineFallsBack(t *testing.T) {
-	args := []string{"--write-baseline", "--baseline=missing/baseline.json"}
-	if res := Run(Options{Cwd: t.TempDir(), Args: args}); res.Code != FallbackExitCode || res.Stderr != "" {
-		t.Errorf("%+v, want a silent fallback", res)
+func TestChangedSinceReadsGit(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		command := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+		command.Dir = dir
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	writeFile(t, dir, "m.sql", "CREATE INDEX a ON t (a);\n")
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-qm", "base")
+	res := Run(Options{Cwd: dir, Args: []string{"m.sql", "--dialect", "postgres", "--changed-since", "HEAD"}})
+	if res.Code != 0 || !strings.Contains(res.Stdout, "1 migration file(s) checked, 0 finding(s).") {
+		t.Errorf("%+v, want an unchanged migration to pass", res)
 	}
 }
 
