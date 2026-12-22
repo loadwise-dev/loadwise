@@ -14,7 +14,7 @@ description: "Find the Loadwise setup command, minimum requirements and latest t
 | [Workspace task](/editor#run-loadwise-without-an-extension) | Problems, source navigation and refresh on save. Use the extension for hover and fixes. | Editors that support VS Code tasks                                    |
 | Terminal                                                    | On-demand checks and saved reports                                                      | Any editor with a terminal, including Visual Studio desktop and Xcode |
 
-**Operating systems.** Loadwise targets Windows, macOS and Linux for desktop extension packages, each on x64 and ARM64. Linux packages require glibc. For LSP setup, check that your editor, its plug-in and Node.js all support your system. This verification covered Windows x64 only.
+**Operating systems.** Loadwise targets Windows, macOS and Linux for desktop extension packages, each on x64 and ARM64. The scan engine needs Windows 10 or macOS 13, or a later version. Linux packages require glibc. For LSP setup, check that your editor, its plug-in and Node.js all support your system. This verification covered Windows x64 only.
 
 **CLI requirements.** Loadwise 0.13.0 requires Node.js 22.24.0 or later. The setup commands use npm. Run `npx loadwise@latest editor --help` to check which integrations the published CLI includes. A local test build may support editors that the published release does not yet list.
 

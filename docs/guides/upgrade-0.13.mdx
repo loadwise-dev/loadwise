@@ -3,7 +3,7 @@ title: "Upgrade to 0.13"
 description: "What changes when you move from Loadwise 0.12 to 0.13, what to do about it, and how to go back."
 # TODO at the freeze: VSIX size for 0.12 and 0.13; confirm that the packaged extension shows diagnostics with its own engine.
 # TODO at the freeze: link the 0.13 accuracy report.
-# TODO at the freeze: download and installed size of the engine package compared with 0.12; minimum operating system versions; speed compared with 0.12.
+# TODO at the freeze: download and installed size of the engine package compared with 0.12; speed compared with 0.12.
 ---
 
 Loadwise 0.13 replaces the TypeScript scan engine with a new one written in Go. It is the only engine. Read this page before you upgrade a project or a CI job.
@@ -150,7 +150,7 @@ The codes mean the same: 0 passed, 1 findings met the threshold, 2 incomplete sc
 ## Requirements
 
 - Node.js 22.24.0 or later.
-- Windows, Linux (glibc or musl) or macOS, on x64 or ARM64.
+- Windows 10 or Windows Server 2016 or later, macOS 13 or later, or Linux (glibc or musl) with kernel 3.2 or later, on x64 or ARM64. On an older system, stay on 0.12.
 - The engine comes in the optional package `@loadwise/engine-<platform>-<arch>`, at the same version as `loadwise`. npm picks the one for your system.
 
 ## Go back to 0.12

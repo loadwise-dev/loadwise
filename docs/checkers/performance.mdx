@@ -45,7 +45,7 @@ A scan that builds several TypeScript programs, one per config in a monorepo or 
 
 ### Engine package
 
-The engine is an optional npm package for your platform, `@loadwise/engine-<platform>-<arch>`, installed with `loadwise` at the same version. Packages exist for `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-arm64` and `win32-x64`. Without it no source check runs and `loadwise check` exits 2, so install without `--omit=optional` (pnpm: `--no-optional`, Yarn: `--ignore-optional`). On another platform, set `LOADWISE_ENGINE_BINARY` to an engine [built from source](https://github.com/loadwise-dev/loadwise/blob/main/engine/README.md).
+The engine is an optional npm package for your platform, `@loadwise/engine-<platform>-<arch>`, installed with `loadwise` at the same version. Packages exist for `darwin-arm64`, `darwin-x64`, `linux-arm64`, `linux-x64`, `win32-arm64` and `win32-x64`. They need Windows 10, Windows Server 2016 or macOS 13, or a later version. Without it no source check runs and `loadwise check` exits 2, so install without `--omit=optional` (pnpm: `--no-optional`, Yarn: `--ignore-optional`). On another platform, set `LOADWISE_ENGINE_BINARY` to an engine [built from source](https://github.com/loadwise-dev/loadwise/blob/main/engine/README.md).
 
 The ast-grep binary (`@ast-grep/cli-<platform>`) is also an optional package. Without it, the polyglot checks are unavailable. Check stderr and skipped-file counts before interpreting a clean result.
 

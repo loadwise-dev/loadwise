@@ -37,7 +37,7 @@ npx loadwise explain --list --checker perf     # browse rule IDs
 npx loadwise fix                               # preview automatic edits
 ```
 
-To pin an exact version in the project, run `npm install --save-dev --save-exact loadwise`. Do not install with `--omit=optional`: the scan engine is an [optional package for your platform](https://loadwise.mintlify.app/checkers/performance#engine-package), and Loadwise cannot scan without it. Packages exist for Windows, Linux and macOS on x64 and ARM64.
+To pin an exact version in the project, run `npm install --save-dev --save-exact loadwise`. Do not install with `--omit=optional`: the scan engine is an [optional package for your platform](https://loadwise.mintlify.app/checkers/performance#engine-package), and Loadwise cannot scan without it. Packages exist for Windows 10 or later, macOS 13 or later and Linux, on x64 and ARM64.
 
 Use `npx loadwise check --uncommitted` to limit findings to locally changed lines. Opt-in crash reporting stays off unless you run `npx loadwise --report-crashes check`, set `LOADWISE_CRASH_REPORTS=1` or configure a valid `LOADWISE_SENTRY_DSN`.
 

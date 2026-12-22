@@ -217,7 +217,7 @@ function missingEngineMessage(packageRoot: string, platform: string, arch: strin
   const fromSource = `set ${binaryVariable} to an engine built from source.`;
   if (!supported.includes(`${platform}-${arch}`))
     return `Loadwise has no Go engine binary for ${platform}-${arch}. Supported platforms: ${supported.join(', ')}. On ${platform}-${arch}, ${fromSource}`;
-  return `Loadwise needs the Go engine binary for ${platform}-${arch}. It comes in the optional npm package ${enginePackageName(platform, arch)}, which is not installed. Supported platforms: ${supported.join(', ')}. On one of these, install loadwise again without --omit=optional (pnpm: --no-optional, Yarn: --ignore-optional). On any other, ${fromSource}`;
+  return `Loadwise needs the Go engine binary for ${platform}-${arch}. It comes in the optional npm package ${enginePackageName(platform, arch)}, which is not installed: it was left out, or node_modules was installed on another system. Supported platforms: ${supported.join(', ')}. On one of these, install again on this system without --omit=optional (pnpm: --no-optional, Yarn: --ignore-optional). On any other, ${fromSource}`;
 }
 
 /**
