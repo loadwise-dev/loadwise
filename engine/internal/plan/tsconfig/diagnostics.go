@@ -80,6 +80,7 @@ var (
 	diagnosticUnterminatedStringLiteral    = &message{1002, categoryError, "Unterminated string literal."}
 	diagnosticInvalidCharacter             = &message{1127, categoryError, "Invalid character."}
 	diagnosticExpressionExpected           = &message{1109, categoryError, "Expression expected."}
+	diagnosticExpressionOrCommaExpected    = &message{1137, categoryError, "Expression or comma expected."}
 	diagnosticAsteriskSlashExpected        = &message{1010, categoryError, "'*/' expected."}
 	diagnosticHexadecimalDigitExpected     = &message{1125, categoryError, "Hexadecimal digit expected."}
 )

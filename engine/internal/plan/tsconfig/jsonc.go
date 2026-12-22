@@ -79,6 +79,8 @@ type jsonParser struct {
 	quote      uint16
 	number     float64
 	lastEnd    int
+	// openObjects and openArrays count the enclosing objects and arrays, whose closing bracket ends an inner list.
+	openObjects, openArrays int
 }
 
 // parseJSONText parses config text as TypeScript's parseJsonText does for well-formed input, recovering from
@@ -165,7 +167,13 @@ func (parser *jsonParser) parseValue() *jsonNode {
 func (parser *jsonParser) parseObject() *jsonNode {
 	node := &jsonNode{kind: kindObject, start: parser.tokenStart}
 	parser.next()
+	parser.openObjects++
+	defer func() { parser.openObjects-- }()
 	for parser.token != tokenCloseBrace && parser.token != tokenEnd {
+		if parser.token == tokenCloseBracket && parser.openArrays > 0 {
+			parser.error(parser.tokenStart, parser.position-parser.tokenStart, diagnosticPropertyAssignmentExpected)
+			break
+		}
 		property := &jsonProperty{start: parser.tokenStart}
 		switch parser.token {
 		case tokenString, tokenNumber, tokenIdentifier:
@@ -213,7 +221,17 @@ func (parser *jsonParser) parseObject() *jsonNode {
 func (parser *jsonParser) parseArray() *jsonNode {
 	node := &jsonNode{kind: kindArray, start: parser.tokenStart}
 	parser.next()
+	parser.openArrays++
+	defer func() { parser.openArrays-- }()
 	for parser.token != tokenCloseBracket && parser.token != tokenEnd {
+		if parser.token == tokenCloseBrace {
+			parser.error(parser.tokenStart, parser.position-parser.tokenStart, diagnosticExpressionOrCommaExpected)
+			if parser.openObjects > 0 {
+				break
+			}
+			parser.next()
+			continue
+		}
 		if parser.token == tokenComma {
 			parser.error(parser.tokenStart, parser.position-parser.tokenStart, diagnosticExpressionExpected)
 			parser.next()

@@ -14,6 +14,13 @@ func TestSyntaxError(t *testing.T) {
 		"{ unfinished": "'}' expected.",
 		`{ "files"`:    "':' expected.",
 		"":             "",
+		// A bracket of the wrong kind once kept the parser reading the same token forever.
+		`[}`:                              "Expression or comma expected.",
+		`[1}]`:                            "',' expected.",
+		`{ "files": [}`:                   "Expression or comma expected.",
+		`{ "files": ["a" }`:               "',' expected.",
+		`{ "references": [{ "path": 1] }`: "',' expected.",
+		`{ "include": ["a"]] }`:           "',' expected.",
 	}
 	for text, want := range cases {
 		if got := SyntaxError("tsconfig.json", text); got != want {
