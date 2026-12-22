@@ -14,6 +14,7 @@ func TestGeneratedConfigsAreThoseInDotFolders(t *testing.T) {
 		{"/repo/app", "./.other/tsconfig", true, unknownGeneratorHint},
 		{"/repo/app", "/repo/app/configs/tsconfig.json", false, ""},
 		{"/repo/app", "/repo/app/.tsconfig.base.json", false, ""},
+		{"/repo/app", "/repo/app/.config/tsconfig.json", false, ""},
 		// A dot-folder the whole project lies in says nothing.
 		{"/home/.work/repo", "/home/.work/tsconfig.missing.json", false, ""},
 	} {

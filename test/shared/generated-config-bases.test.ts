@@ -34,13 +34,15 @@ for (const [folder, base, command] of [
   }
 }
 
-test('a relative base outside a generated folder still fails', (context) => {
+test('a missing relative base outside a generated folder is named and the rest is still scanned', (context) => {
   const root = tempProject(context, {
     'tsconfig.json': '{"extends":"./.config/tsconfig.json","include":["src"]}',
     'src/load.ts': loaderSource,
   });
-  const result = runChecker(['perf', '-p', root, '--json']);
+  const result = runChecker(['rel', '-p', root, '--json', '--include-contextual'], root);
   assert.equal(result.status, 2);
+  assert.match(result.stderr, /Note: .*\.config[\\/]tsconfig\.json/);
+  assert.match(result.stdout, /"file": ?"src\/load\.ts"/);
 });
 
 // immich's web package before it moved to `$app/tsconfig`: a nested SvelteKit package, scanned from its own folder

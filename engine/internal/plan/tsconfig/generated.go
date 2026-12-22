@@ -30,8 +30,8 @@ func generatedFolder(name string) *regexp.Regexp {
 }
 
 // IsGenerated reports that a missing config is one a tool has not written yet: it lies in a known tool's folder, or
-// in any dot-folder below fromFolder, the folder of the config that names it. Dot-folders above the project say
-// nothing about the config.
+// in any dot-folder below fromFolder, the folder of the config that names it, except `.config`, where people keep
+// configs they write themselves. Dot-folders above the project say nothing about the config.
 func IsGenerated(fromFolder, missing string) bool {
 	if knownGeneratorHint(missing) != "" {
 		return true
@@ -42,7 +42,9 @@ func IsGenerated(fromFolder, missing string) bool {
 	}
 	folders := strings.Split(relative, "/")
 	for _, folder := range folders[:len(folders)-1] {
-		if strings.HasPrefix(folder, ".") && folder != "." && folder != ".." {
+		switch {
+		case folder == "." || folder == ".." || folder == ".config":
+		case strings.HasPrefix(folder, "."):
 			return true
 		}
 	}

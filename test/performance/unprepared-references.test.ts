@@ -79,7 +79,7 @@ for (const [checker, files] of Object.entries(expectedFiles)) {
   });
 }
 
-test('still fails on a missing reference outside a generated folder', (context) => {
+test('names a missing reference outside a generated folder and checks the rest', (context) => {
   const references = JSON.stringify({
     files: [],
     references: [{ path: './.nuxt/tsconfig.app.json' }, { path: './packages/web/tsconfig.json' }],
@@ -87,7 +87,8 @@ test('still fails on a missing reference outside a generated folder', (context) 
   const root = nuxtProject(context, references);
   const result = runChecker(root, ['perf', '-p', '.', '--json']);
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /Project config does not exist: .*packages[\\/]web[\\/]tsconfig\.json/);
+  assert.match(result.stderr, /Note: .*packages[\\/]web[\\/]tsconfig\.json/);
+  assert.ok(findingFiles(result.stdout).includes('app/utils/load.ts'));
 });
 
 test('follows the references that exist and notes the ungenerated ones', (context) => {
