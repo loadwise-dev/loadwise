@@ -47,6 +47,10 @@ const (
 	freshMargin = 50 * time.Millisecond
 	// coarseMargin is the margin on a file system that rounds its times to seconds.
 	coarseMargin = 2 * time.Second
+	// maxAge is how long a stored result is replayed. Every stamp can be fooled by something: a second write
+	// through a memory map, a tool that puts a file's change time back, a mistake in what a manifest covers. The
+	// limit bounds how long such a result is shown, at the cost of one scan a day.
+	maxAge = 24 * time.Hour
 	// clockTolerance is how far the wall clock may drift from the monotonic one during a check before it counts as
 	// set by hand, which makes "changed after the start" undecidable.
 	clockTolerance = 25 * time.Millisecond
@@ -88,11 +92,13 @@ type Stored struct {
 
 // Attempt is one check that may be answered from the store, or stored once it has run.
 type Attempt struct {
-	check   Check
-	key     [digestSize]byte
-	started time.Time
-	stored  *Stored
-	note    string
+	check Check
+	// directory is the folder the results are kept in: check.Directory, or the private folder that stands for it.
+	directory string
+	key       [digestSize]byte
+	started   time.Time
+	stored    *Stored
+	note      string
 	// queries are the inputs of the git queries the check has run so far.
 	queries followed
 	// storing yields how storing went once that work has ended, which may be after Store gave up waiting for it.
@@ -128,14 +134,15 @@ func Begin(check Check) *Attempt {
 	}
 	// The folder is made before the check runs: a check looks at the cache folders, and one that saw this folder
 	// missing would be stored with that and never replayed, since storing it makes the folder.
-	if prepare(check.Directory) != nil || !check.Trusted() {
+	directory, err := prepare(check.Directory)
+	if err != nil || !check.Trusted() {
 		return nil
 	}
 	key, err := keyOf(check)
 	if err != nil {
 		return nil
 	}
-	attempt := &Attempt{check: check, key: key}
+	attempt := &Attempt{check: check, directory: directory, key: key}
 	attempt.stored, attempt.note = attempt.lookup()
 	if attempt.stored == nil {
 		attempt.started = time.Now()
@@ -148,7 +155,7 @@ func Begin(check Check) *Attempt {
 // lookup is the stored result when everything it depends on is unchanged, else why it is not used.
 func (attempt *Attempt) lookup() (*Stored, string) {
 	began := time.Now()
-	found, err := load(attempt.check.Directory, attempt.key)
+	found, err := load(attempt.directory, attempt.key)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, "no result is stored for this check"
 	}
@@ -161,6 +168,11 @@ func (attempt *Attempt) lookup() (*Stored, string) {
 	if err != nil {
 		return nil, "the stored result cannot be used: " + err.Error()
 	}
+	// A result from the future was stored before the clock was set back, so its age cannot be told.
+	if age := began.Sub(found.created); age < 0 || age > maxAge {
+		os.Remove(entryFile(attempt.directory, attempt.key))
+		return nil, fmt.Sprintf("the stored result is older than %v", maxAge)
+	}
 	for _, effect := range found.manifest.effects {
 		if !slices.Contains(attempt.check.Effects, effect.Name) {
 			return nil, "the stored result has an effect this engine does not repeat: " + effect.Name
@@ -171,7 +183,7 @@ func (attempt *Attempt) lookup() (*Stored, string) {
 	}
 	// The newest use decides which results are kept; failing to say so only loses that order.
 	now := time.Now()
-	_ = os.Chtimes(entryFile(attempt.check.Directory, attempt.key), now, now)
+	_ = os.Chtimes(entryFile(attempt.directory, attempt.key), now, now)
 	return &Stored{Outcome: found.outcome, Effects: found.manifest.effects}, ""
 }
 
@@ -285,20 +297,22 @@ func (attempt *Attempt) store(record *observed.Record, followed map[string]*inpu
 	built.queries, built.effects = queries, record.Effects
 	writing := time.Now()
 	defer func() { *steps += fmt.Sprintf("written %v, ", time.Since(writing).Round(time.Microsecond)) }()
-	content := (&entry{key: attempt.key, outcome: outcome, manifest: *built}).encode()
+	// The result is as old as the check's start: what it read may have changed any time since.
+	content := (&entry{key: attempt.key, created: attempt.started, outcome: outcome, manifest: *built}).encode()
 	if len(content) > maxEntryBytes {
 		return fmt.Errorf("a result of %d bytes", len(content))
 	}
-	if err := prepare(attempt.check.Directory); err != nil {
+	directory, err := prepare(attempt.check.Directory)
+	if err != nil {
 		return err
 	}
 	if !attempt.check.Trusted() {
 		return errors.New("the store's folder is not private")
 	}
-	if err := save(attempt.check.Directory, attempt.key, content); err != nil {
+	if err := save(directory, attempt.key, content); err != nil {
 		return err
 	}
-	evict(attempt.check.Directory, entryFile(attempt.check.Directory, attempt.key))
+	evict(directory, entryFile(directory, attempt.key))
 	return nil
 }
 

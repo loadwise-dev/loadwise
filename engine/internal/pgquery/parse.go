@@ -18,6 +18,8 @@ import (
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/privatedir"
 )
 
 // The WASM of npm libpg-query, copied here by scripts/go-engine/build.mjs after checking its hash against
@@ -95,18 +97,31 @@ func Load() error {
 	return shared.err
 }
 
+// cacheFolder is where the compiled native code is kept between runs, nil where there is no compiler or no
+// folder that only the user can write in. The code is loaded and run as it is found, so a folder another account
+// could have written to is never used (privatedir.Open).
+func cacheFolder() *privatedir.Folder {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		return nil
+	}
+	base, err := os.UserCacheDir()
+	if err != nil || base == "" {
+		return nil
+	}
+	folder, err := privatedir.Open(filepath.Join(base, "loadwise", "pgquery-wazero"))
+	if err != nil {
+		return nil
+	}
+	return folder
+}
+
 // runtimeConfig uses wazero's compiler backed by a persistent disk cache so compiled native code is reused across
-// invocations. If the cache directory is unavailable, it falls back to the interpreter to avoid paying AOT compile
-// cost on every process start-up.
-func runtimeConfig() (wazero.RuntimeConfig, wazero.CompilationCache) {
-	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
-		if baseDir, err := os.UserCacheDir(); err == nil && baseDir != "" {
-			cacheDir := filepath.Join(baseDir, "loadwise", "pgquery-wazero")
-			if err := os.MkdirAll(cacheDir, 0o755); err == nil {
-				if cache, err := wazero.NewCompilationCacheWithDir(cacheDir); err == nil {
-					return wazero.NewRuntimeConfigCompiler().WithCompilationCache(cache), cache
-				}
-			}
+// invocations. Without a folder for the cache, it falls back to the interpreter to avoid paying AOT compile cost
+// on every process start-up.
+func runtimeConfig(folder *privatedir.Folder) (wazero.RuntimeConfig, wazero.CompilationCache) {
+	if folder != nil {
+		if cache, err := wazero.NewCompilationCacheWithDir(folder.Path); err == nil {
+			return wazero.NewRuntimeConfigCompiler().WithCompilationCache(cache), cache
 		}
 	}
 	return wazero.NewRuntimeConfigInterpreter(), nil
@@ -124,7 +139,10 @@ func (state *loader) compile() error {
 	if err != nil {
 		return errors.New("libpg-query.wasm is not embedded in this engine build (build it with scripts/go-engine/build.mjs)")
 	}
-	config, cache := runtimeConfig()
+	// The folder is held until the compiled code has been read from it or written to it.
+	folder := cacheFolder()
+	defer folder.Close()
+	config, cache := runtimeConfig(folder)
 	if err = state.compileWith(config, cache, bytes); err != nil && cache != nil {
 		// The disk cache fails the whole compilation when it cannot be read or written: a damaged entry, a full disk,
 		// a folder another user owns, or another process holding the entry open on Windows.

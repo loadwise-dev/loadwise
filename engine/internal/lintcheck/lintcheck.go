@@ -92,6 +92,7 @@ var directDiskPackages = []string{
 	"/internal/migrationscli",
 	"/internal/observed",
 	"/internal/plan",
+	"/internal/privatedir",
 	"/internal/replay",
 	"/internal/rules/maint/polyglot",
 	"/internal/rules/rel/contracts",

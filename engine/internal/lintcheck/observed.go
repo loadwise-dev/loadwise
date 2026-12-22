@@ -64,7 +64,16 @@ var unrecordedOutput = map[string][]string{
 	"fmt": {"Print", "Printf", "Println"},
 }
 
+// clockReads are the functions of package time that read the clock.
+var clockReads = []string{"Now", "Since", "Until"}
+
+// clockFreeFolders are where findings are decided and the report's text is made. A replayed result was made at
+// another time, so nothing there may read the clock unless its allowlist entry says why the output cannot depend
+// on it. What slips through all the same is shown for at most the age replay.maxAge allows.
+var clockFreeFolders = []string{"internal/rules/", "internal/finish/", "internal/shared/"}
+
 const (
+	clockReason      = "a replayed result was made at another time; keep the clock out of findings and report text, or add an allowlist entry saying why the output cannot depend on it"
 	outputReason     = "return the text with the check's result or print it with observed.Stderr, or add an allowlist entry saying why a replay loses nothing"
 	unrecordedReason = "go through internal/observed, or add an allowlist entry saying why a replay cannot go stale"
 	dotImportReason  = "a dot import hides the uses the gate looks for"
@@ -134,6 +143,7 @@ func (allowance Allowance) covers(violation Violation) bool {
 const (
 	poolSizingReason = "reads the machine's memory only to size worker pools and the garbage collector; the output does not depend on it"
 	astGrepReason    = "ast-grep is started through (*scan).start and waited through finish (observed.go), which record its configuration and failed runs; its input files are recorded where they are chosen or read"
+	budgetReason     = "starts the time budget of ast-grep on oversized Go files; a run that exceeds it is recorded by observeDeadline, which keeps the check from being stored"
 	editorReason     = "part of notifyEditor, an effect recorded by observed.Did at its top and repeated on a replay"
 	generatorReason  = "a generator behind //go:build ignore, which no binary holds"
 )
@@ -151,6 +161,7 @@ var allowedUnrecorded = []Allowance{
 	{"internal/checkrun/run.go", "os.Stderr", "debug timings before a check falls back to Node, which is never stored"},
 	{"internal/shared/system/terminal_style.go", "os.Stdout", "only asks whether stdout is a terminal, which is part of the key"},
 	{"internal/checkrun/online.go", "exec.Command", "the dependency helper; observed.Taint right before it keeps the check from being stored"},
+	{"internal/privatedir", "", "looks at who owns and who can write the folders of the engine's own caches (stored results, compiled code); a check prints the same with a cache and without"},
 	{"internal/plan/files/directories.go", "os.Open", "readEntries reads a listing once for users that depend on it to different degrees; Read, Sorted, Known, RegularFile and PlainEntry record what each hands out, and a failed read is recorded with observed.Opened"},
 	{"internal/plan/files/fsinfo_windows.go", "syscall.CreateFile", "openForQuery records the path and outcome with observed.Looked"},
 	{"internal/plan/files/git_other.go", "syscall.Access", "executableFile records the path and outcome with observed.Looked"},
@@ -160,8 +171,12 @@ var allowedUnrecorded = []Allowance{
 	{"internal/rules/maint/polyglot/compatibility.go", "exec.CommandContext", astGrepReason},
 	{"internal/rules/maint/polyglot/large_go.go", "exec.CommandContext", astGrepReason},
 	{"internal/rules/maint/polyglot/polyglot.go", "exec.CommandContext", astGrepReason},
+	{"internal/rules/maint/polyglot/large_go.go", "time.Now", budgetReason},
+	{"internal/rules/maint/polyglot/polyglot.go", "time.Now", budgetReason},
 	{"internal/shared/system/git.go", "exec.CommandContext", "spawnGit, reached only through runGit, whose callers are RunGit and its replay runner (git_observed.go)"},
 	{"internal/shared/system/git_windows.go", "exec.CommandContext", "the PowerShell cleanup after a git run that ended in an error; such an answer keeps the check from being stored"},
+	{"internal/shared/system/git.go", "time.Now", "when a git run started, used only by that cleanup to tell the processes the run left behind"},
+	{"internal/shared/system/git_windows.go", "time.Now", "when a git run ended, used only by that cleanup"},
 	{"internal/shared/system/fixwrite", "", "writes fixes and baselines, which only run under options that are never stored"},
 	{"internal/tsgo/vfs/osvfs", "", "the compiler's disk, which the engine and the compiler's other packages reach only through observed.FS and, for a cache that records each answer it gives, observed.UnrecordedFS"},
 	{"internal/tsgo/nativepath", "", "the system calls behind observed.Realpath, observed.IsSymlinkOrReparsePoint and the compiler's disk"},
@@ -264,7 +279,7 @@ func scanRecordedSource(file string, source []byte) ([]Violation, error) {
 		if spec.Name != nil {
 			name = spec.Name.Name
 		}
-		if name == "." && watchedFunctions(importedPath) != nil {
+		if name == "." && (watchedFunctions(importedPath) != nil || importedPath == "time" && clockFree(file)) {
 			report(spec.Pos(), importedPath, dotImportReason)
 		}
 		if _, unrecorded := unrecordedImports[importedPath]; unrecorded {
@@ -292,6 +307,9 @@ func scanRecordedSource(file string, source []byte) ([]Violation, error) {
 		if slices.Contains(watchedFunctions(importedPath), selector.Sel.Name) {
 			report(selector.Pos(), symbol, unrecordedReason)
 		}
+		if importedPath == "time" && slices.Contains(clockReads, selector.Sel.Name) && clockFree(file) {
+			report(selector.Pos(), symbol, clockReason)
+		}
 		// cmd owns the output of a check, replayed or not. The compiler's packages are scanned for reads only.
 		if strings.HasPrefix(file, "internal/") && !strings.HasPrefix(file, compilerFolder) &&
 			slices.Contains(unrecordedOutput[importedPath], selector.Sel.Name) {
@@ -300,6 +318,11 @@ func scanRecordedSource(file string, source []byte) ([]Violation, error) {
 		return true
 	})
 	return violations, nil
+}
+
+// clockFree reports whether the file lies where nothing may read the clock.
+func clockFree(file string) bool {
+	return slices.ContainsFunc(clockFreeFolders, func(folder string) bool { return strings.HasPrefix(file, folder) })
 }
 
 // isProcessType reports whether an expression names the process type of os/exec.

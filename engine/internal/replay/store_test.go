@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -233,12 +234,15 @@ func (sim *simulation) entryPath() string {
 
 func TestADamagedEntryIsNotReplayedAndIsReplaced(t *testing.T) {
 	damages := map[string]func(content []byte) []byte{
-		"truncated":            func(content []byte) []byte { return content[:len(content)/2] },
-		"empty":                func([]byte) []byte { return nil },
-		"cut short by a byte":  func(content []byte) []byte { return content[:len(content)-1] },
-		"a byte added":         func(content []byte) []byte { return append(content, 0) },
-		"another magic":        func(content []byte) []byte { return append([]byte("LWREPLAY0\n"), content[len(entryMagic):]...) },
-		"a bit of the output":  func(content []byte) []byte { return flipped(content, len(entryMagic)+digestSize+digestSize+3) },
+		"truncated":           func(content []byte) []byte { return content[:len(content)/2] },
+		"empty":               func([]byte) []byte { return nil },
+		"cut short by a byte": func(content []byte) []byte { return content[:len(content)-1] },
+		"a byte added":        func(content []byte) []byte { return append(content, 0) },
+		"another magic":       func(content []byte) []byte { return append([]byte("LWREPLAY0\n"), content[len(entryMagic):]...) },
+		"a bit of the output": func(content []byte) []byte {
+			return flipped(content, len(entryMagic)+digestSize+digestSize+momentSize+3)
+		},
+		"a bit of the time":    func(content []byte) []byte { return flipped(content, len(entryMagic)+digestSize+digestSize+1) },
 		"a bit of the sum":     func(content []byte) []byte { return flipped(content, len(entryMagic)+1) },
 		"a bit of a digest":    func(content []byte) []byte { return flipped(content, len(content)-1) },
 		"a bit in the middle":  func(content []byte) []byte { return flipped(content, len(content)/2) },
@@ -308,7 +312,7 @@ func TestAnEntryThatIsNotAPlainPrivateFileIsNotReplayed(t *testing.T) {
 			if err := os.Remove(file); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Mkdir(file, privateFolder); err != nil {
+			if err := os.Mkdir(file, 0o700); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -337,10 +341,63 @@ func TestAnEntryThatIsNotAPlainPrivateFileIsNotReplayed(t *testing.T) {
 	}
 }
 
+// restamp rewrites the one stored entry as the result of a check that started at the given time.
+func (sim *simulation) restamp(created time.Time) {
+	sim.t.Helper()
+	file := sim.entryPath()
+	content, err := os.ReadFile(file)
+	if err != nil {
+		sim.t.Fatal(err)
+	}
+	stored, err := decodeEntry(content)
+	if err != nil {
+		sim.t.Fatal(err)
+	}
+	stored.created = created
+	if err := os.WriteFile(file, stored.encode(), privateFile); err != nil {
+		sim.t.Fatal(err)
+	}
+}
+
+func TestAStoredResultIsReplayedForADayOnly(t *testing.T) {
+	ages := map[string]time.Duration{"an hour short of a day": maxAge - time.Hour, "an hour more than a day": maxAge + time.Hour,
+		"stored before the clock was set back": -time.Hour}
+	for name, age := range ages {
+		t.Run(name, func(t *testing.T) {
+			sim := newSimulation(t)
+			read := sim.typicalCheck()
+			sim.mustStore(read)
+			sim.restamp(time.Now().Add(-age))
+			if age >= 0 && age <= maxAge {
+				sim.mustReplay(read)
+				return
+			}
+			attempt := Begin(sim.check)
+			if attempt == nil || attempt.Stored() != nil {
+				t.Fatal("the result was replayed, want the check to run: a stale result would have been shown")
+			}
+			attempt.Cancel()
+			if !strings.Contains(attempt.Note(), "older than") {
+				t.Errorf("the check ran because %q", attempt.Note())
+			}
+			if left := sim.entries(); len(left) != 0 {
+				t.Errorf("the store still holds %v", left)
+			}
+			// The check that ran in its place is stored and replayed like any other.
+			sim.mustStore(read)
+			sim.mustReplay(read)
+		})
+	}
+}
+
 func TestOldEntriesAreRemovedAndOtherFilesLeftAlone(t *testing.T) {
 	sim := newSimulation(t)
 	t.Setenv(maxEntriesVariable, "3")
 	read := func() {}
+	// The store's folder is made closed to other accounts; one made any other way may not be used.
+	if _, err := prepare(sim.check.Directory); err != nil {
+		t.Fatal(err)
+	}
 	foreign := sim.write(filepath.Join(sim.check.Directory, "notes.txt"), "not an entry")
 	crashed := sim.write(filepath.Join(sim.check.Directory, "."+hex.EncodeToString(make([]byte, digestSize))+".lwr.0123456789abcdef.tmp"), "half")
 	recent := sim.write(filepath.Join(sim.check.Directory, "."+hex.EncodeToString(make([]byte, digestSize))+".lwr.fedcba9876543210.tmp"), "half")
@@ -416,7 +473,7 @@ func TestTheEntryLimitFollowsTheScanCachesRule(t *testing.T) {
 // entry or none, never a mix, and a whole entry is left at the end.
 func TestChecksStoringAtOnceLeaveOneWholeEntry(t *testing.T) {
 	sim := newSimulation(t)
-	if err := prepare(sim.check.Directory); err != nil {
+	if _, err := prepare(sim.check.Directory); err != nil {
 		t.Fatal(err)
 	}
 	key, err := keyOf(sim.check)
@@ -507,6 +564,7 @@ func TestACrashWhileStoringLeavesNothingThatIsRead(t *testing.T) {
 func TestTheEntryFormatRoundTrips(t *testing.T) {
 	original := &entry{
 		key:     [digestSize]byte{1, 2, 3},
+		created: time.Unix(1_800_000_000, 123_456_789),
 		outcome: Outcome{Stdout: "out\n", Stderr: "err\n", Code: 1},
 		manifest: manifest{
 			directories: []directory{{path: "/project", depth: depthSwept, names: []string{"a", "b"}, digest: [32]byte{9}},

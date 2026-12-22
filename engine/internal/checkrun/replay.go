@@ -53,7 +53,8 @@ func RefreshEditor(options Options, directory string) {
 }
 
 // ReplayDirectory is where stored check results live, beside the scan cache's folder and under its rules: trusted
-// is false when another user could have written there, and then nothing is replayed or stored.
+// is false when another user could have written there, and then nothing is replayed or stored. On Windows these
+// rules know no owner; who owns the folder and who may write in it is asked where it is made (privatedir.Open).
 func ReplayDirectory(options Options) (directory string, trusted bool) {
 	context := &Context{Options: options, Getenv: options.Getenv}
 	if context.Getenv == nil {

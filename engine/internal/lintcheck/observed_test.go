@@ -143,6 +143,42 @@ func use() {
 	expectFound(t, found, "internal/sample/ask.go:5 net/http", "internal/sample/ask.go:6 os/user", "internal/sample/ask.go:11 net.Dial")
 }
 
+func TestCheckRecordedReportsClockReadsWhereFindingsAndReportTextAreMade(t *testing.T) {
+	const timing = `package sample
+
+import (
+	clock "time"
+)
+
+const budget = 2 * clock.Second
+
+func use(started clock.Time) clock.Duration {
+	now := clock.Now
+	_ = clock.Until(now())
+	return clock.Since(started) + budget
+}
+`
+	for _, folder := range []string{"internal/rules/perf/sample", "internal/finish", "internal/shared/system"} {
+		found, _ := syntheticViolations(t, folder, map[string]string{"age.go": timing}, nil)
+		file := folder + "/age.go"
+		expectFound(t, found, file+":10 time.Now", file+":11 time.Until", file+":12 time.Since")
+		found, _ = syntheticViolations(t, folder, map[string]string{"dot.go": "package sample\n\nimport . \"time\"\n"}, nil)
+		expectFound(t, found, folder+"/dot.go:3 time")
+		found, stale := syntheticViolations(t, folder, map[string]string{"age.go": timing}, []Allowance{
+			{Path: file, Symbol: "time.Now", Reason: "a budget"}, {Path: file, Symbol: "time.Until", Reason: "a budget"},
+		})
+		expectFound(t, found, file+":12 time.Since")
+		if len(stale) != 0 {
+			t.Errorf("stale entries %v", stale)
+		}
+	}
+	// What times the run without deciding its output may read the clock.
+	for _, folder := range []string{"internal/plan", "internal/checkrun", "cmd/loadwise-engine", "internal/sharedness"} {
+		found, _ := syntheticViolations(t, folder, map[string]string{"age.go": timing, "dot.go": "package sample\n\nimport . \"time\"\n"}, nil)
+		expectFound(t, found)
+	}
+}
+
 func TestCheckRecordedReadsTheCompilerForReadsButNotForOutput(t *testing.T) {
 	const reading = "package sample\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc use() {\n\tfmt.Println()\n\t_, _ = os.ReadFile(\"file\")\n}\n"
 	found, _ := syntheticViolations(t, "internal/tsgo/sample", map[string]string{"read.go": reading}, nil)

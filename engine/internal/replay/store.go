@@ -3,7 +3,6 @@ package replay
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/privatedir"
 )
 
 const (
@@ -25,7 +26,6 @@ const (
 	// abandonedAfter is how old a temporary file is before a crashed store is assumed to have left it.
 	abandonedAfter  = time.Hour
 	privateFile     = 0o600
-	privateFolder   = 0o700
 	temporarySuffix = ".tmp"
 )
 
@@ -149,17 +149,14 @@ func evict(directory string, kept string) {
 	}
 }
 
-// prepare makes the store's folder, private to the user.
-func prepare(directory string) error {
-	if err := os.MkdirAll(directory, privateFolder); err != nil {
-		return err
-	}
-	info, err := os.Lstat(directory)
+// prepare makes the store's folder and returns the folder to use, which only the user can write in: an entry
+// decides what a check prints. On Windows that is a folder beside the store's when the store's own is open to
+// another account (privatedir.Open). The folder is not held open: each entry is checked again as it is read.
+func prepare(directory string) (string, error) {
+	folder, err := privatedir.Open(directory)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !info.IsDir() {
-		return errors.New("replay: the store is not a folder")
-	}
-	return nil
+	folder.Close()
+	return folder.Path, nil
 }

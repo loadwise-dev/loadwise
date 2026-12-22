@@ -5,15 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 // entryMagic starts every entry file. The digit is the layout's version: change it with the layout or with any rule
 // of what a manifest covers, so that older entries are never read as newer ones.
-const entryMagic = "LWREPLAY1\n"
+const entryMagic = "LWREPLAY2\n"
 
 const digestSize = sha256.Size
+
+// momentSize is the width of a stored time: nanoseconds since 1970.
+const momentSize = 8
 
 // errCorrupt is an entry file that is truncated, damaged or not an entry.
 var errCorrupt = errors.New("replay: the stored result is damaged")
@@ -27,7 +31,9 @@ type Outcome struct {
 
 // entry is one stored result with everything it depends on.
 type entry struct {
-	key      [digestSize]byte
+	key [digestSize]byte
+	// created is when the check that produced the result started; a result is replayed for maxAge from then.
+	created  time.Time
 	outcome  Outcome
 	manifest manifest
 }
@@ -53,11 +59,12 @@ func (out *encoder) texts(values []string) {
 	}
 }
 
-// encode is the entry file: the magic, the checksum of everything after it, then the key, the outcome and the
-// manifest. The checksum catches a truncated or damaged file.
+// encode is the entry file: the magic, the checksum of everything after it, then the key, the time of the check,
+// the outcome and the manifest. The checksum catches a truncated or damaged file.
 func (stored *entry) encode() []byte {
 	body := &encoder{}
 	body.Write(stored.key[:])
+	body.Write(binary.BigEndian.AppendUint64(nil, uint64(stored.created.UnixNano())))
 	body.number(stored.outcome.Code)
 	body.text(stored.outcome.Stdout)
 	body.text(stored.outcome.Stderr)
@@ -142,6 +149,14 @@ func (in *decoder) digest() (digest [digestSize]byte) {
 	return digest
 }
 
+func (in *decoder) moment() time.Time {
+	encoded := in.take(momentSize)
+	if in.failed {
+		return time.Time{}
+	}
+	return time.Unix(0, int64(binary.BigEndian.Uint64(encoded)))
+}
+
 // decodeEntry reads an entry file. Every count is at most the bytes that remain, as each item takes at least one.
 func decodeEntry(file []byte) (*entry, error) {
 	header := len(entryMagic) + digestSize
@@ -152,7 +167,7 @@ func decodeEntry(file []byte) (*entry, error) {
 		return nil, errCorrupt
 	}
 	in := &decoder{rest: file[header:]}
-	stored := &entry{key: in.digest()}
+	stored := &entry{key: in.digest(), created: in.moment()}
 	stored.outcome.Code = in.number()
 	stored.outcome.Stdout = in.text()
 	stored.outcome.Stderr = in.text()
