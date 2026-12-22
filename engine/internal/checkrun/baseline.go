@@ -491,12 +491,7 @@ func updatedBaseline(document *jsv.Object, pillar string, keys []findingKey, isO
 	for _, name := range names {
 		kept, _ := pillars.Get(name).(*jsv.Object)
 		if items, ok := kept.Array("findings"); ok && name != pillar {
-			others := []any{}
-			for _, item := range items {
-				if entry, ok := item.(*jsv.Object); ok && lwconfig.PillarOfRule(entry.Str("ruleId")) != pillar {
-					others = append(others, entry)
-				}
-			}
+			others := withoutPillar(items, pillar)
 			kept = kept.Clone()
 			kept.Set("findings", others)
 		}
@@ -506,6 +501,17 @@ func updatedBaseline(document *jsv.Object, pillar string, keys []findingKey, isO
 	updated.Set("version", float64(baselineVersion))
 	updated.Set("pillars", ordered)
 	return updated
+}
+
+// withoutPillar is the recorded entries whose rule is not one of the pillar's.
+func withoutPillar(items []any, pillar string) []any {
+	others := []any{}
+	for _, item := range items {
+		if entry, ok := item.(*jsv.Object); ok && lwconfig.PillarOfRule(entry.Str("ruleId")) != pillar {
+			others = append(others, entry)
+		}
+	}
+	return others
 }
 
 // insideOrEqual is isPathInsideOrEqual.

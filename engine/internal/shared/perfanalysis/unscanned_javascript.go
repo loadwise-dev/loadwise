@@ -40,7 +40,7 @@ type UnscannedJavaScriptResult struct {
 
 // listFiles is `listFiles` of lib/shared/system/project-files.ts with its defaults; the error is what the TS throws.
 func listFiles(fileSystem vfs.FS, directory string, known model.GitEntrySource) []string {
-	files, err := system.ListFiles(fileSystem, directory, nil, nil, known, nil)
+	files, err := system.ListFiles(fileSystem, directory, system.InventoryOptions{GitEntries: known})
 	if err != nil {
 		panic(err)
 	}

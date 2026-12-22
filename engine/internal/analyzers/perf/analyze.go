@@ -19,7 +19,9 @@ func init() {
 var reviewComments = rule.NewKey[bool]("perf.has-review-comments")
 
 // report is `context.report` of scanFile.
-func report(context *rule.Context, node *ast.Node, ruleID string, message string, contextualReason string, details *rule.Object) {
+func report(context *rule.Context, reported rule.Report) {
+	node, ruleID, message := reported.Node, reported.RuleID, reported.Message
+	contextualReason, details := reported.ContextualReason, reported.Details
 	start := context.Start(node)
 	line, column := context.LineAndColumn(start)
 	hasReviewComments := reviewComments.InFile(context, func() bool { return reportcontext.HasReviewMarkers(context.Text) })

@@ -395,24 +395,10 @@ func (fileSystem *scanFS) Realpath(path string) string {
 	}
 	entry := known.(*resolvedPath)
 	entry.once.Do(func() {
-		if fileSystem.onDisk && fileSystem.watch == nil && !bundled.IsBundled(path) && tspath.IsRootedDiskPath(path) {
-			trimmed := tspath.RemoveTrailingDirectorySeparator(path)
-			if tspath.NormalizePath(trimmed) == trimmed {
-				if directory, name, ok := splitEntry(trimmed); ok {
-					if _, listed := fileSystem.listings.Load(directory); listed {
-						listing := fileSystem.listingOf(directory)
-						if listing.exists {
-							if exactName, nonLink := listing.nonSymlinkNames[fileSystem.entryName(name)]; nonLink {
-								observed.Found(path, true)
-								parentReal := fileSystem.Realpath(directory)
-								entry.resolved = tspath.CombinePaths(parentReal, exactName)
-								entry.done = true
-								return
-							}
-						}
-					}
-				}
-			}
+		if resolved, ok := fileSystem.listedRealpath(path); ok {
+			entry.resolved = resolved
+			entry.done = true
+			return
 		}
 		entry.resolved = fileSystem.observedFS.Realpath(path)
 		entry.done = true
@@ -422,6 +408,35 @@ func (fileSystem *scanFS) Realpath(path string) string {
 		return fileSystem.observedFS.Realpath(path)
 	}
 	return entry.resolved
+}
+
+// listedRealpath resolves a path that the listing of its folder, already read, shows is not a link: its real path is
+// its folder's real path and the listed name, without asking the disk again.
+func (fileSystem *scanFS) listedRealpath(path string) (string, bool) {
+	if !fileSystem.onDisk || fileSystem.watch != nil || bundled.IsBundled(path) || !tspath.IsRootedDiskPath(path) {
+		return "", false
+	}
+	trimmed := tspath.RemoveTrailingDirectorySeparator(path)
+	if tspath.NormalizePath(trimmed) != trimmed {
+		return "", false
+	}
+	directory, name, ok := splitEntry(trimmed)
+	if !ok {
+		return "", false
+	}
+	if _, listed := fileSystem.listings.Load(directory); !listed {
+		return "", false
+	}
+	listing := fileSystem.listingOf(directory)
+	if !listing.exists {
+		return "", false
+	}
+	exactName, nonLink := listing.nonSymlinkNames[fileSystem.entryName(name)]
+	if !nonLink {
+		return "", false
+	}
+	observed.Found(path, true)
+	return tspath.CombinePaths(fileSystem.Realpath(directory), exactName), true
 }
 
 // jobFS is one job's view of the scan's file system. It records every path the job read, probed, listed or resolved,

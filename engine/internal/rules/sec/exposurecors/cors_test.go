@@ -64,7 +64,8 @@ func TestCorsOptionsOrderAndReasons(test *testing.T) {
  app.enableCors({origin: /^.+$/i, credentials: true});
  `)
 	var got []string
-	context.Reporter = func(_ *rule.Context, node *ast.Node, id, message, reason string, _ *rule.Object) {
+	context.Reporter = func(_ *rule.Context, reported rule.Report) {
+		node, id, message, reason := reported.Node, reported.RuleID, reported.Message, reported.ContextualReason
 		if id == RuleId && message != Message || id == corsOriginRegexRuleId && message != corsOriginRegexMessage {
 			test.Error("unexpected message", message)
 		}
@@ -148,7 +149,8 @@ func TestLocalPayloadWriteOrder(test *testing.T) {
 			}
 		})
 		var emitted []string
-		context.Reporter = func(_ *rule.Context, node *ast.Node, _, _, _ string, _ *rule.Object) {
+		context.Reporter = func(_ *rule.Context, reported rule.Report) {
+			node := reported.Node
 			emitted = append(emitted, node.Text())
 		}
 		wrapped := LocalResponseContext(body, reference, context)

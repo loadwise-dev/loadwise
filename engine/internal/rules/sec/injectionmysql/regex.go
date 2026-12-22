@@ -30,7 +30,7 @@ func reportPattern(pattern *ast.Node, context *model.SecurityRuleContext) {
 	if trace == nil {
 		return
 	}
-	injection.ReportTraced(context, pattern, regexRuleId, regexMessage(trace.Label), trace, nil)
+	injection.ReportTraced(context, model.TracedReport{Node: pattern, RuleID: regexRuleId, Message: regexMessage(trace.Label), Trace: trace})
 }
 
 // stringMethod is the `{ receiver, method }` of stringMethodCall.

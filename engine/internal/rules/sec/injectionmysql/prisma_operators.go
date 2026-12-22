@@ -147,7 +147,7 @@ func prismaOperatorsReportWhole(node *ast.Node, context *model.SecurityRuleConte
 		trace = ObjectValueTrace(node, context)
 	}
 	if trace != nil {
-		injection.ReportTraced(context, node, prismaOperatorsRuleId, prismaOperatorsMessage(trace.Label), trace, nil)
+		injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: prismaOperatorsRuleId, Message: prismaOperatorsMessage(trace.Label), Trace: trace})
 	}
 }
 
@@ -159,7 +159,7 @@ func prismaOperatorsReportValue(node *ast.Node, context *model.SecurityRuleConte
 		}
 		trace := ObjectValueTrace(leaf, context)
 		if trace != nil {
-			injection.ReportTraced(context, node, prismaOperatorsRuleId, prismaOperatorsMessage(trace.Label), trace, nil)
+			injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: prismaOperatorsRuleId, Message: prismaOperatorsMessage(trace.Label), Trace: trace})
 			return
 		}
 	}

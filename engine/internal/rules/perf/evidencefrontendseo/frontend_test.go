@@ -58,7 +58,8 @@ func TestFrontendRuleLocationsAndOrder(t *testing.T) {
 	scan := &rule.Scan{FS: fileSystem, CurrentDirectory: "/site"}
 	job := &rule.Program{Scan: scan, TS: program, Checker: typeChecker, FS: fileSystem, Options: options}
 	var got []string
-	report := func(context *rule.Context, node *ast.Node, id, message, reason string, details *rule.Object) {
+	report := func(context *rule.Context, reported rule.Report) {
+		node, id := reported.Node, reported.RuleID
 		got = append(got, id+" "+context.NodeText(node))
 	}
 	pageContext := rule.NewContext(scan, job, program.GetSourceFile(page), "performance")

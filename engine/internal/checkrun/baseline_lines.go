@@ -243,6 +243,8 @@ func (c *Context) baselineContexts(findings []*jsv.Object) func(string, *jsv.Obj
 		if column != float64(int(column)) {
 			hasColumn = false
 		}
-		return contextFingerprint(found.source, found.statement, found.ordinal, int(line), int(column), hasColumn, found.names)
+		return contextFingerprint(found.source,
+			fingerprintedStatement{statement: found.statement, ordinal: found.ordinal, names: found.names},
+			requestedPosition{line: int(line), column: int(column), hasColumn: hasColumn})
 	}
 }

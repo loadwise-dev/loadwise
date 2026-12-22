@@ -455,14 +455,13 @@ func webhookVerificationCheck(route *ast.Node, context *model.SecurityRuleContex
 			return false
 		}
 		reason := "Confirm whether a parent router or upstream gateway verifies the signature before this handler."
-		injection.ReportTraced(
-			context,
-			node,
-			webhookRuleId,
-			"This "+provider+" webhook writes request-body data to a database before a visible signature check. Verify the event before applying writes.",
-			trace,
-			&reason,
-		)
+		injection.ReportTraced(context, model.TracedReport{
+			Node:             node,
+			RuleID:           webhookRuleId,
+			Message:          "This " + provider + " webhook writes request-body data to a database before a visible signature check. Verify the event before applying writes.",
+			Trace:            trace,
+			ContextualReason: &reason,
+		})
 		return true
 	}
 	visit(last.Body())

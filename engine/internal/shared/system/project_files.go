@@ -176,35 +176,9 @@ type InventoryOptions struct {
 	listWorkingTree func(directory string) GitResult
 }
 
-// ListFiles lists the project's files below `root`, sorted. A nil `isIgnored` ignores nothing; an error is what the
+// ListFiles lists the project's files below `root`, sorted. A nil `IsIgnored` ignores nothing; an error is what the
 // TS throws.
-func ListFiles(
-	fileSystem vfs.FS,
-	root string,
-	exclude []string,
-	isIgnored func(file string, subtree bool) bool,
-	gitEntries model.GitEntrySource,
-	coverage *InventoryCoverage,
-) ([]string, error) {
-	return listInventory(fileSystem, root, InventoryOptions{Exclude: exclude, IsIgnored: isIgnored, GitEntries: gitEntries, Coverage: coverage})
-}
-
-// ListFilesWithoutGit replays fixture inventories without consulting the host checkout.
-func ListFilesWithoutGit(
-	fileSystem vfs.FS,
-	root string,
-	exclude []string,
-	isIgnored func(file string, subtree bool) bool,
-	gitEntries model.GitEntrySource,
-	coverage *InventoryCoverage,
-) ([]string, error) {
-	return listInventory(fileSystem, root, InventoryOptions{
-		Exclude: exclude, IsIgnored: isIgnored, GitEntries: gitEntries, Coverage: coverage,
-		listWorkingTree: func(string) GitResult { return missingGit() },
-	})
-}
-
-func listInventory(fileSystem vfs.FS, root string, options InventoryOptions) ([]string, error) {
+func ListFiles(fileSystem vfs.FS, root string, options InventoryOptions) ([]string, error) {
 	seen := map[string]bool{}
 	files := []string{}
 	_, err := visitFiles(fileSystem, root, options,
@@ -220,6 +194,12 @@ func listInventory(fileSystem vfs.FS, root string, options InventoryOptions) ([]
 	}
 	jskit.SortStrings(files)
 	return files, nil
+}
+
+// ListFilesWithoutGit replays fixture inventories without consulting the host checkout.
+func ListFilesWithoutGit(fileSystem vfs.FS, root string, options InventoryOptions) ([]string, error) {
+	options.listWorkingTree = func(string) GitResult { return missingGit() }
+	return ListFiles(fileSystem, root, options)
 }
 
 // The TS lists a group of up to 256 siblings at once on Windows (`regularSiblings`) because that can be faster than an

@@ -18,6 +18,21 @@ import (
 	"unicode/utf8"
 )
 
+// listedPaths reads the paths of a --list file, one per line.
+func listedPaths(listFile string) ([]string, error) {
+	listed, err := os.ReadFile(listFile)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for line := range strings.SplitSeq(string(listed), "\n") {
+		if line = strings.TrimRight(line, "\r"); line != "" {
+			paths = append(paths, line)
+		}
+	}
+	return paths, nil
+}
+
 func main() {
 	var paths []string
 	output := os.Stdout
@@ -25,16 +40,12 @@ func main() {
 	for index := 0; index < len(arguments); index++ {
 		if arguments[index] == "--list" && index+1 < len(arguments) {
 			index++
-			listed, err := os.ReadFile(arguments[index])
+			listed, err := listedPaths(arguments[index])
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(2)
 			}
-			for line := range strings.SplitSeq(string(listed), "\n") {
-				if line = strings.TrimRight(line, "\r"); line != "" {
-					paths = append(paths, line)
-				}
-			}
+			paths = append(paths, listed...)
 			continue
 		}
 		if arguments[index] == "--out" && index+1 < len(arguments) {

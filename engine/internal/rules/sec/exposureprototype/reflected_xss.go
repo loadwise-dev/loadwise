@@ -159,7 +159,7 @@ func CheckBody(body *ast.Node, context *model.SecurityRuleContext, html *HtmlRes
 			continue
 		}
 		if html != nil && html.IsDirect != nil && html.IsDirect(value, traced) {
-			exposuremass.ReportTraced(context, value, reflectedXssRuleId, strings.Replace(reflectedXssMessage, "<source>", traced.Label, 1), traced, nil)
+			exposuremass.ReportTraced(context, model.TracedReport{Node: value, RuleID: reflectedXssRuleId, Message: strings.Replace(reflectedXssMessage, "<source>", traced.Label, 1), Trace: traced})
 			return
 		}
 		if allowContextual && contextualTrace == nil {
@@ -168,7 +168,7 @@ func CheckBody(body *ast.Node, context *model.SecurityRuleContext, html *HtmlRes
 	}
 	if contextualTrace != nil {
 		reason := reflectedXssContextualReason
-		exposuremass.ReportTraced(context, contextualValue, reflectedXssRuleId, strings.Replace(reflectedXssMessage, "<source>", contextualTrace.Label, 1), contextualTrace, &reason)
+		exposuremass.ReportTraced(context, model.TracedReport{Node: contextualValue, RuleID: reflectedXssRuleId, Message: strings.Replace(reflectedXssMessage, "<source>", contextualTrace.Label, 1), Trace: contextualTrace, ContextualReason: &reason})
 	}
 }
 

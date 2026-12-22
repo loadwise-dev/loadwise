@@ -427,7 +427,7 @@ func reportShellInput(input *ast.Node, context *model.SecurityRuleContext, isGua
 	trace := context.Taint.Trace(input, model.SinkKindShell, nil)
 	if trace != nil {
 		if isGuarded == nil || !isGuarded() {
-			injection.ReportTraced(context, input, commandRuleId, commandMessage(trace.Label), trace, nil)
+			injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: commandRuleId, Message: commandMessage(trace.Label), Trace: trace})
 		}
 		return
 	}
@@ -499,12 +499,11 @@ func reportExecutable(first *ast.Node, context *model.SecurityRuleContext) {
 	if trace == nil {
 		return
 	}
-	injection.ReportTraced(
-		context,
-		first,
-		requestSelectedExecutableRuleId,
-		"Request data selects the executable for a process launch. Resolve external choices to an explicit mapping of approved executables.",
-		trace,
-		stringPointer("Review the executable selection boundary and any approved mapping not visible at this call."),
-	)
+	injection.ReportTraced(context, model.TracedReport{
+		Node:             first,
+		RuleID:           requestSelectedExecutableRuleId,
+		Message:          "Request data selects the executable for a process launch. Resolve external choices to an explicit mapping of approved executables.",
+		Trace:            trace,
+		ContextualReason: stringPointer("Review the executable selection boundary and any approved mapping not visible at this call."),
+	})
 }

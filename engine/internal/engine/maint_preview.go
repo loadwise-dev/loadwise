@@ -106,19 +106,24 @@ func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings
 		if !part.covered {
 			return nil
 		}
-		for index := range names {
-			for _, file := range part.matches[index] {
-				if len(matches[index]) < maxWitnessesPerName && !slices.Contains(matches[index], file) {
-					matches[index] = append(matches[index], file)
-				}
-			}
-		}
+		part.addTo(matches)
 	}
 	entries := make([][2]any, len(names))
 	for index, name := range names {
 		entries[index] = [2]any{name, matches[index]}
 	}
 	return entries
+}
+
+// addTo adds this part's witnesses of each name to those of the earlier parts.
+func (part *witnessPart) addTo(matches [][]string) {
+	for index, found := range part.matches {
+		for _, file := range found {
+			if len(matches[index]) < maxWitnessesPerName && !slices.Contains(matches[index], file) {
+				matches[index] = append(matches[index], file)
+			}
+		}
+	}
 }
 
 const witnessFilesPerPart = 512

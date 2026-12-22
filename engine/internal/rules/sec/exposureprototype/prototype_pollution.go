@@ -368,7 +368,7 @@ func prototypePollutionCheckAssignment(node *ast.Node, context *model.SecurityRu
 			continue
 		}
 		if traced != nil {
-			exposuremass.ReportTraced(context, node, prototypePollutionRuleId, reportMessage(traced.Label), traced, nil)
+			exposuremass.ReportTraced(context, model.TracedReport{Node: node, RuleID: prototypePollutionRuleId, Message: reportMessage(traced.Label), Trace: traced})
 			return
 		}
 	}
@@ -610,7 +610,7 @@ func checkLibraryCall(call *ast.Node, context *model.SecurityRuleContext) {
 		for _, argument := range sourceArguments(call, name) {
 			traced := wholeRequest(argument, context)
 			if traced != nil {
-				exposuremass.ReportTraced(context, argument, prototypePollutionRuleId, reportMessage(traced.Label), traced, safeReleaseReason(libraryModule, context))
+				exposuremass.ReportTraced(context, model.TracedReport{Node: argument, RuleID: prototypePollutionRuleId, Message: reportMessage(traced.Label), Trace: traced, ContextualReason: safeReleaseReason(libraryModule, context)})
 				return
 			}
 		}
@@ -620,7 +620,7 @@ func checkLibraryCall(call *ast.Node, context *model.SecurityRuleContext) {
 		}
 		traced := context.Taint.Trace(arguments[1], model.SinkKindProtoKey, nil)
 		if traced != nil {
-			exposuremass.ReportTraced(context, arguments[1], prototypePollutionRuleId, reportMessage(traced.Label), traced, safeReleaseReason(libraryModule, context))
+			exposuremass.ReportTraced(context, model.TracedReport{Node: arguments[1], RuleID: prototypePollutionRuleId, Message: reportMessage(traced.Label), Trace: traced, ContextualReason: safeReleaseReason(libraryModule, context)})
 		}
 	}
 }
@@ -770,7 +770,7 @@ func checkLocalMerge(call *ast.Node, context *model.SecurityRuleContext) {
 	for _, argument := range arguments[1:] {
 		traced := wholeRequest(argument, context)
 		if traced != nil {
-			exposuremass.ReportTraced(context, argument, prototypePollutionRuleId, reportMessage(traced.Label), traced, nil)
+			exposuremass.ReportTraced(context, model.TracedReport{Node: argument, RuleID: prototypePollutionRuleId, Message: reportMessage(traced.Label), Trace: traced})
 			return
 		}
 	}

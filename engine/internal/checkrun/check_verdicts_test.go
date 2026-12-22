@@ -326,3 +326,44 @@ func TestVerdictGuardCachesAncestorsAndNonMatchingStores(t *testing.T) {
 		t.Fatal("expected project store lookup to be shared in storesByProject")
 	}
 }
+
+func TestProjectRootOfFoldersWithOnlyACompilerConfig(t *testing.T) {
+	boundary := t.TempDir()
+	app := filepath.Join(boundary, "app")
+	deep := filepath.Join(app, "src", "deep")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "tsconfig.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	guard := newVerdictGuard(testStateEnv(t.TempDir()), testFlavor())
+	guard.temporaryDirectory = boundary
+
+	app = guard.flavor.Resolve(app)
+	if got := guard.findProjectRoot(deep); got != app {
+		t.Errorf("project of %q = %q, want %q", deep, got, app)
+	}
+	for _, folder := range []string{deep, filepath.Dir(deep), app} {
+		if got := guard.exactProjectByDir[guard.flavor.Resolve(folder)]; got != app {
+			t.Errorf("cached project of %q = %q, want %q", folder, got, app)
+		}
+	}
+}
+
+func TestMovedVerdictNeedsTheSameContextAndAGoneLine(t *testing.T) {
+	context := "context"
+	outcome := &reviewOutcome{LineHash: "line", ContextHash: &context}
+	always := func(*reviewOutcome, string) bool { return true }
+	candidates := []*reviewOutcome{outcome}
+
+	if got := movedVerdict(candidates, map[string]int{}, context, "asker", always); got != outcome {
+		t.Errorf("a gone line with the same context gave %v", got)
+	}
+	if got := movedVerdict(candidates, map[string]int{"line": 1}, context, "asker", always); got != nil {
+		t.Errorf("a line still in the file gave %v", got)
+	}
+	if got := movedVerdict(candidates, map[string]int{}, "other", "asker", always); got != nil {
+		t.Errorf("another context gave %v", got)
+	}
+}

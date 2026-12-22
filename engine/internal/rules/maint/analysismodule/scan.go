@@ -682,7 +682,7 @@ func (host ScanHost) listFiles(fileSystem vfs.FS, root string, exclude []string,
 	if host.WithoutGit {
 		list = system.ListFilesWithoutGit
 	}
-	return list(fileSystem, root, exclude, ignored, nil, coverage)
+	return list(fileSystem, root, system.InventoryOptions{Exclude: exclude, IsIgnored: ignored, Coverage: coverage})
 }
 
 func (host ScanHost) scanInventory(fileSystem vfs.FS, root string, policy model.MaintainabilityPolicy, coverage *system.InventoryCoverage) ([]string, error) {

@@ -149,7 +149,9 @@ func traceSteps(traced any) (steps any, reported bool) {
 
 // report is `context.report` of createAnalyzer: details.taint (a trace result) becomes finding.trace; other details
 // are copied onto the finding.
-func report(context *rule.Context, node *ast.Node, ruleID string, message string, contextualReason string, details *rule.Object) {
+func report(context *rule.Context, call rule.Report) {
+	node, ruleID, message := call.Node, call.RuleID, call.Message
+	contextualReason, details := call.ContextualReason, call.Details
 	start := context.Start(node)
 	key := jskit.NumberToString(float64(start)) + ":" + ruleID
 	reported := reportedKeys.InFile(context, func() map[string]bool { return map[string]bool{} })

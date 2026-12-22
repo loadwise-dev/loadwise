@@ -38,11 +38,11 @@ func TestRecordUnparsedFile(t *testing.T) {
 	sink := &recorder{}
 	skipped := &coveragenotes.SkippedFiles{}
 	flowLine := []SyntaxFailure{{Code: 1, Line: 1}}
-	RecordUnparsedFile(environment, sink, skipped, "/repo/flow.js", flowLine, describeAs("flow.js"))
-	RecordUnparsedFile(environment, sink, skipped, "/repo/mixed.js", []SyntaxFailure{{Code: 1, Line: 1}, {Code: 2, Line: 2}}, describeAs("mixed.js"))
-	RecordUnparsedFile(environment, sink, skipped, "/repo/plain.js", []SyntaxFailure{{Code: 1005, Line: 0}}, describeAs("plain.js"))
-	RecordUnparsedFile(environment, sink, skipped, "/repo/src/tests/case.ts", []SyntaxFailure{{Code: 1005, Line: 0}}, describeAs("src/tests/case.ts"))
-	RecordUnparsedFile(environment, sink, skipped, "/repo/flowproject/a.js", []SyntaxFailure{{Code: 1109, Line: 0}}, describeAs("flowproject/a.js"))
+	RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/flow.js", Failures: flowLine, Describe: describeAs("flow.js")})
+	RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/mixed.js", Failures: []SyntaxFailure{{Code: 1, Line: 1}, {Code: 2, Line: 2}}, Describe: describeAs("mixed.js")})
+	RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/plain.js", Failures: []SyntaxFailure{{Code: 1005, Line: 0}}, Describe: describeAs("plain.js")})
+	RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/src/tests/case.ts", Failures: []SyntaxFailure{{Code: 1005, Line: 0}}, Describe: describeAs("src/tests/case.ts")})
+	RecordUnparsedFile(environment, sink, skipped, UnparsedFile{Filename: "/repo/flowproject/a.js", Failures: []SyntaxFailure{{Code: 1109, Line: 0}}, Describe: describeAs("flowproject/a.js")})
 	if FlowSkipCount(skipped) != 1 {
 		t.Fatalf("flow skips %d, want 1 (only flow.js: a failure no pragma line explains is ordinary, even under a .flowconfig)", FlowSkipCount(skipped))
 	}

@@ -172,8 +172,8 @@ func CheckSvelteLoadWaterfall(sourceFile *ast.SourceFile, context *rule.Context)
 	reportContext := context
 	if anchor != nil && ast.GetSourceFileOfNode(load) != sourceFile {
 		anchored := *context
-		anchored.Reporter = func(_ *rule.Context, _ *ast.Node, ruleID, message, contextualReason string, details *rule.Object) {
-			context.Report(anchor, ruleID, message, contextualReason, details)
+		anchored.Reporter = func(_ *rule.Context, report rule.Report) {
+			context.Report(anchor, report.RuleID, report.Message, report.ContextualReason, report.Details)
 		}
 		reportContext = &anchored
 	}

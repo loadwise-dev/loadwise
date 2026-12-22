@@ -52,11 +52,7 @@ func directEntries(golden *fixtureGolden, pillar string) ([]directTarget, error)
 			if name != exact && (exact != "" || !strings.HasSuffix(name, suffix)) {
 				continue
 			}
-			for _, entry := range rule.Entries(hook) {
-				if entry.Name == name {
-					targets = append(targets, directTarget{hook: hook, entry: entry})
-				}
-			}
+			targets = appendTargetsNamed(targets, hook, name)
 		}
 	}
 	if len(targets) == 0 {
@@ -66,6 +62,15 @@ func directEntries(golden *fixtureGolden, pillar string) ([]directTarget, error)
 		return strings.Compare(string(left.hook), string(right.hook))
 	})
 	return targets, nil
+}
+
+func appendTargetsNamed(targets []directTarget, hook rule.Hook, name string) []directTarget {
+	for _, entry := range rule.Entries(hook) {
+		if entry.Name == name {
+			targets = append(targets, directTarget{hook: hook, entry: entry})
+		}
+	}
+	return targets
 }
 
 // The arguments a test of a node entry is recorded with: the fields of the rule context the test built and what the
@@ -172,11 +177,11 @@ func checkDirectArguments(golden *fixtureGolden, context *rule.Context) error {
 
 // rawReport records what a test's `report` callback received: `{ file, line, column, ruleId, message,
 // contextualReason, ...details }`, with the position sourceFile.getLineAndCharacterOfPosition gives.
-func rawReport(context *rule.Context, node *ast.Node, ruleID string, message string, contextualReason string, details *rule.Object) {
-	line, character := tsx.ECMALineAndCharacter(context.File, context.Start(node))
-	finding := rule.NewFinding(context.FileName(), line+1, character+1, ruleID, message)
-	finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
-	finding.Assign(details)
+func rawReport(context *rule.Context, report rule.Report) {
+	line, character := tsx.ECMALineAndCharacter(context.File, context.Start(report.Node))
+	finding := rule.NewFinding(context.FileName(), line+1, character+1, report.RuleID, report.Message)
+	finding.SetIf(report.ContextualReason != "", "contextualReason", report.ContextualReason)
+	finding.Assign(report.Details)
 	context.Emit(finding)
 }
 

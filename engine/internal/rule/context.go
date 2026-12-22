@@ -163,9 +163,19 @@ func (p *Program) TakeNotesSince(mark int) []Note {
 	return notes
 }
 
-// Reporter builds and records a finding for an analyzer's `context.report(node, ruleId, message, contextualReason,
-// details)`. Each analyzer installs its own, since each attaches different context.
-type Reporter func(context *Context, node *ast.Node, ruleID string, message string, contextualReason string, details *Object)
+// Report is what one `context.report(node, ruleId, message, contextualReason, details)` call passes: an empty
+// ContextualReason and a nil Details are left out.
+type Report struct {
+	Node             *ast.Node
+	RuleID           string
+	Message          string
+	ContextualReason string
+	Details          *Object
+}
+
+// Reporter builds and records a finding for an analyzer's Report. Each analyzer installs its own, since each attaches
+// different context.
+type Reporter func(context *Context, report Report)
 
 // Context is one source file under one analyzer. It belongs to one goroutine.
 type Context struct {
@@ -233,7 +243,7 @@ func (c *Context) LineAndColumn(position int) (line int, column int) {
 // Report is `context.report(node, ruleId, message, contextualReason, details)` of the analyzer that is running. Pass
 // "" for no contextual reason and nil for no details.
 func (c *Context) Report(node *ast.Node, ruleID string, message string, contextualReason string, details *Object) {
-	c.Reporter(c, node, ruleID, message, contextualReason, details)
+	c.Reporter(c, Report{Node: node, RuleID: ruleID, Message: message, ContextualReason: contextualReason, Details: details})
 }
 
 // Emit records a finding the rule built itself, for analyzers whose rules return finding objects.

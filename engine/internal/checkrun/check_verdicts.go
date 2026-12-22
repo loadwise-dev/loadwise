@@ -373,23 +373,15 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 
 			var matched *reviewOutcome
 			for _, outcome := range candidates {
-				if outcome.LineHash == lineHash && claimable(outcome, asker) {
-					if !repeated || sameVerdictSite(outcome, contextOf(fl.real, line, column, hasColumn), line) {
-						matched = outcome
-						break
-					}
+				if outcome.LineHash == lineHash && claimable(outcome, asker) &&
+					(!repeated || sameVerdictSite(outcome, contextOf(fl.real, line, column, hasColumn), line)) {
+					matched = outcome
+					break
 				}
 			}
 			if matched == nil {
 				ctx := contextOf(fl.real, line, column, hasColumn)
-				for _, outcome := range candidates {
-					if outcome.ContextHash != nil && fl.hashCounts[outcome.LineHash] == 0 && claimable(outcome, asker) {
-						if *outcome.ContextHash == ctx && ctx != "" {
-							matched = outcome
-							break
-						}
-					}
-				}
+				matched = movedVerdict(candidates, fl.hashCounts, ctx, asker, claimable)
 			}
 			if matched == nil {
 				continue
@@ -402,6 +394,18 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 		}
 		return ""
 	}
+}
+
+// movedVerdict is the outcome asker may claim whose line is gone from the file and whose context is still there.
+func movedVerdict(candidates []*reviewOutcome, hashCounts map[string]int, contextHash, asker string,
+	claimable func(*reviewOutcome, string) bool) *reviewOutcome {
+	for _, outcome := range candidates {
+		if outcome.ContextHash != nil && hashCounts[outcome.LineHash] == 0 && claimable(outcome, asker) &&
+			*outcome.ContextHash == contextHash && contextHash != "" {
+			return outcome
+		}
+	}
+	return nil
 }
 
 func sameVerdictSite(outcome *reviewOutcome, contextHash string, line int) bool {
@@ -442,14 +446,7 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 		if real == g.realDirectory(g.temporaryDirectory) || real == home {
 			g.cacheMu.Lock()
 			defer g.cacheMu.Unlock()
-			if configRoot != "" {
-				for _, d := range visited[:configIdx+1] {
-					g.exactProjectByDir[d] = configRoot
-				}
-				return configRoot
-			}
-			g.exactProjectByDir[dir] = dir
-			return dir
+			return g.cacheUnmarkedRoot(dir, configRoot, visited[:configIdx+1])
 		}
 		if g.pathExists(filepath.Join(candidate, "package.json")) || g.pathExists(filepath.Join(candidate, ".git")) {
 			g.cacheMu.Lock()
@@ -467,19 +464,24 @@ func (g *verdictGuard) findProjectRoot(start string) string {
 		parent := g.flavor.Dirname(candidate)
 		if parent == candidate {
 			g.cacheMu.Lock()
-			if configRoot != "" {
-				for _, d := range visited[:configIdx+1] {
-					g.exactProjectByDir[d] = configRoot
-				}
-				g.cacheMu.Unlock()
-				return configRoot
-			}
-			g.exactProjectByDir[dir] = dir
-			g.cacheMu.Unlock()
-			return dir
+			defer g.cacheMu.Unlock()
+			return g.cacheUnmarkedRoot(dir, configRoot, visited[:configIdx+1])
 		}
 		candidate = parent
 	}
+}
+
+// cacheUnmarkedRoot records and returns the project of a folder with no package.json or .git above it: the closest
+// folder with a compiler config, for the folders up to that one, else the folder itself. The caller holds cacheMu.
+func (g *verdictGuard) cacheUnmarkedRoot(dir, configRoot string, upToConfig []string) string {
+	if configRoot == "" {
+		g.exactProjectByDir[dir] = dir
+		return dir
+	}
+	for _, below := range upToConfig {
+		g.exactProjectByDir[below] = configRoot
+	}
+	return configRoot
 }
 
 func (g *verdictGuard) historyCandidates(projectRoot string) []string {

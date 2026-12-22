@@ -405,16 +405,7 @@ func mergeResults(program *rule.Program, results []fileResult, outcome *protocol
 			claimed[key] = true
 		}
 		for _, step := range result.steps {
-			for _, note := range step.notes {
-				switch {
-				case note.Key != "":
-					program.NoteOnce(note.Key, note.Line)
-				case shards > 1 && printed[note.Line]:
-				default:
-					program.Note(note.Line)
-					printed[note.Line] = true
-				}
-			}
+			recordNotes(program, step.notes, printed, shards > 1)
 			if step.skipped == nil {
 				continue
 			}
@@ -432,12 +423,8 @@ func mergeResults(program *rule.Program, results []fileResult, outcome *protocol
 			unresolved.Add(name)
 		}
 		for _, group := range result.groups {
-			for _, finding := range group.Findings {
-				if finding.Plans != nil {
-					plans = append(plans, protocol.Plan{Finding: findingCount, Plans: finding.Plans})
-				}
-				findingCount++
-			}
+			plans = appendPlans(plans, group.Findings, findingCount)
+			findingCount += len(group.Findings)
 			outcome.Groups = append(outcome.Groups, group)
 		}
 		if result.scanned != "" {
@@ -446,6 +433,31 @@ func mergeResults(program *rule.Program, results []fileResult, outcome *protocol
 	}
 	outcome.UnresolvedPackages = unresolved.Values()
 	return plans
+}
+
+// appendPlans adds the fix plans of findings, the first of which is the outcome's finding number first.
+func appendPlans(plans []protocol.Plan, findings []*rule.Finding, first int) []protocol.Plan {
+	for index, finding := range findings {
+		if finding.Plans != nil {
+			plans = append(plans, protocol.Plan{Finding: first + index, Plans: finding.Plans})
+		}
+	}
+	return plans
+}
+
+// recordNotes puts one step's notes on the program. printed holds the plain lines of the earlier steps, which
+// dropRepeated leaves out.
+func recordNotes(program *rule.Program, notes []rule.Note, printed map[string]bool, dropRepeated bool) {
+	for _, note := range notes {
+		switch {
+		case note.Key != "":
+			program.NoteOnce(note.Key, note.Line)
+		case dropRepeated && printed[note.Line]:
+		default:
+			program.Note(note.Line)
+			printed[note.Line] = true
+		}
+	}
 }
 
 // withoutClaimed drops the findings whose key an earlier file claimed, and a group left without findings.

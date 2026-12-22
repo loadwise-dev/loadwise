@@ -308,7 +308,7 @@ func TestListFilesWithGitEntries(t *testing.T) {
 		}
 	}
 	coverage := &InventoryCoverage{}
-	files, err := ListFiles(fileSystem, testRoot+"/proj", nil, nil, gitEntries, coverage)
+	files, err := ListFiles(fileSystem, testRoot+"/proj", InventoryOptions{GitEntries: gitEntries, Coverage: coverage})
 	if err != nil {
 		t.Fatal(err)
 	}

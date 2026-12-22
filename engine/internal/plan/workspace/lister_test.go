@@ -29,8 +29,8 @@ func (lister *systemLister) List(request ListRequest) (Listing, error) {
 	if request.CollectSkipped {
 		coverage = &system.InventoryCoverage{SkippedFiles: &skipped}
 	}
-	files, err := system.ListFiles(lister.fileSystem, filepath.ToSlash(request.Dir), request.Exclude, request.IsIgnored,
-		lister.gitEntries, coverage)
+	files, err := system.ListFiles(lister.fileSystem, filepath.ToSlash(request.Dir), system.InventoryOptions{
+		Exclude: request.Exclude, IsIgnored: request.IsIgnored, GitEntries: lister.gitEntries, Coverage: coverage})
 	if err != nil {
 		return Listing{}, err
 	}

@@ -197,7 +197,9 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 				default:
 					fixCommand = c.fixAllCommand(command, project, values)
 				}
-				outcomes[index] = c.finishPillar(command, reports[index], project, scan, fixCommand, values)
+				outcomes[index] = c.finishPillar(pillarReport{
+					command: command, report: reports[index], project: project, scan: scan, fixCommand: fixCommand,
+				}, values)
 				return nil
 			})
 		})
@@ -232,15 +234,15 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+defectMessage) + "\n" + c.contained())
 			continue
 		}
-		if outcome.Failure != nil {
-			if !shared {
-				failures.WriteString(failureLines(message))
-			} else {
-				failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
-				// The shared child rethrows the first failure it did not expect, after every report.
-				if rethrown == "" && !isExpectedCheckerError(message) {
-					rethrown = failureLines(message)
-				}
+		switch {
+		case outcome.Failure == nil:
+		case !shared:
+			failures.WriteString(failureLines(message))
+		default:
+			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
+			// The shared child rethrows the first failure it did not expect, after every report.
+			if rethrown == "" && !isExpectedCheckerError(message) {
+				rethrown = failureLines(message)
 			}
 		}
 		code := outcome.Code
@@ -681,15 +683,7 @@ func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupRe
 				finding.Set(key, jsv.Undefined)
 			}
 		}
-		if related, ok := finding.Get("related").([]any); ok {
-			for _, location := range related {
-				if object, ok := location.(*jsv.Object); ok {
-					if file, ok := object.Get("file").(string); ok {
-						object.Set("file", c.Env.Path.Normalize(file))
-					}
-				}
-			}
-		}
+		c.normalizeRelatedPaths(finding)
 		items = append(items, finding)
 	}
 	report.Set("findings", items)
@@ -699,9 +693,33 @@ func (c *Context) appendMarkupFindings(report *jsv.Object, markup *plan.MarkupRe
 	return nil
 }
 
+func (c *Context) normalizeRelatedPaths(finding *jsv.Object) {
+	related, _ := finding.Get("related").([]any)
+	for _, location := range related {
+		object, ok := location.(*jsv.Object)
+		if !ok {
+			continue
+		}
+		if file, ok := object.Get("file").(string); ok {
+			object.Set("file", c.Env.Path.Normalize(file))
+		}
+	}
+}
+
+// pillarReport is one checker's report of a source scan, before its findings are finished.
+type pillarReport struct {
+	command string
+	report  *jsv.Object
+	project string
+	scan    *plan.SourceScan
+	// fixCommand is empty when the report names no command that applies its fixes.
+	fixCommand string
+}
+
 // finishPillar is printResult of cli-output.ts (or of source-report.ts for security) for one report, with the values
 // reportPillar gives it.
-func (c *Context) finishPillar(command string, report *jsv.Object, project string, scan *plan.SourceScan, fixCommand string, values sourceValues) finish.Outcome {
+func (c *Context) finishPillar(found pillarReport, values sourceValues) finish.Outcome {
+	command, report, project, scan := found.command, found.report, found.project, found.scan
 	directory := scan.Source.Directory
 	pillar := reportNames[command]
 	settings := finish.NewSettings(c.Env, c.settingsInput(scan.Settings, nil))
@@ -733,7 +751,7 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project strin
 		}),
 		Output: text.SourceOptions{
 			Format:              format,
-			FixCommand:          fixCommand,
+			FixCommand:          found.fixCommand,
 			IncludeContextual:   values.includeContext,
 			FailOn:              values.failOn,
 			Pillar:              pillar,

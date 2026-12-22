@@ -487,7 +487,7 @@ func GeneratedConfigHint(base string, found bool) string {
 
 // listFiles is system.ListFiles, which throws in TypeScript and returns an error here.
 func listFiles(fileSystem vfs.FS, directory string, exclude []string, gitEntries model.GitEntrySource) []string {
-	files, err := system.ListFiles(fileSystem, directory, exclude, nil, gitEntries, nil)
+	files, err := system.ListFiles(fileSystem, directory, system.InventoryOptions{Exclude: exclude, GitEntries: gitEntries})
 	if err != nil {
 		throwError(err.Error())
 	}

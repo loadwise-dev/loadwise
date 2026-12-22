@@ -52,18 +52,19 @@ func hopReason(trace *model.Trace) string {
 	return ""
 }
 
-// ReportTraced: contextualReason is nil where the TypeScript omits it (`??` keeps an explicit empty string).
-func ReportTraced(context *model.SecurityRuleContext, node *ast.Node, ruleID string, message string, trace *model.Trace, contextualReason *string) {
+// ReportTraced: ContextualReason is nil where the TypeScript omits it (`??` keeps an explicit empty string).
+func ReportTraced(context *model.SecurityRuleContext, report model.TracedReport) {
+	trace := report.Trace
 	reason := hopReason(trace)
-	if contextualReason != nil {
-		reason = *contextualReason
+	if report.ContextualReason != nil {
+		reason = *report.ContextualReason
 	}
 	// `trace && { taint: trace }`
 	var details *rule.Object
 	if trace != nil {
 		details = rule.NewObject().Set("taint", trace)
 	}
-	context.Report(node, ruleID, message, reason, details)
+	context.Report(report.Node, report.RuleID, report.Message, reason, details)
 }
 
 // The called property name, or undefined.

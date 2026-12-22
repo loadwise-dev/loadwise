@@ -814,11 +814,11 @@ func RedosCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	}
 	trace := context.Taint.Trace(parts.subject, model.SinkKindRegexSubject, nil)
 	if trace != nil {
-		injection.ReportTraced(context, node, redosRuleId, redosMessage(trace.Label, kind), trace, nil)
+		injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: redosRuleId, Message: redosMessage(trace.Label, kind), Trace: trace})
 		return
 	}
 	if parameterName, ok := parameterSubjectName(parts.subject, context.Checker); ok {
 		reason := parameterReason
-		injection.ReportTraced(context, node, redosRuleId, redosMessage(parameterName, kind), nil, &reason)
+		injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: redosRuleId, Message: redosMessage(parameterName, kind), ContextualReason: &reason})
 	}
 }

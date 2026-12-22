@@ -48,7 +48,8 @@ func TestBcryptFirstCallUsesFirstKnownCost(t *testing.T) {
 	t.Cleanup(job.Track())
 	context := rule.NewContext(scan, job, program.GetSourceFile(path), "performance")
 	reports := 0
-	context.Reporter = func(_ *rule.Context, node *ast.Node, id, message, reason string, details *rule.Object) {
+	context.Reporter = func(_ *rule.Context, reported rule.Report) {
+		node, id, message := reported.Node, reported.RuleID, reported.Message
 		reports++
 		if node.Text() != "compare" || id != "password-hash-pure-js" || !strings.Contains(message, "at cost 1.25 burns") {
 			t.Errorf("unexpected report %s at %s: %s", id, node.Text(), message)

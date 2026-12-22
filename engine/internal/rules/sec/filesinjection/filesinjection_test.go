@@ -101,7 +101,8 @@ func securityContext(test *testing.T, source string, reports *[]reportedFinding)
 	tracked := &rule.Program{TS: program, Checker: typeChecker}
 	test.Cleanup(tracked.Track())
 	context := &rule.Context{File: file, Text: source, Checker: typeChecker, Program: tracked}
-	context.Reporter = func(context *rule.Context, node *ast.Node, ruleID string, message string, contextualReason string, details *rule.Object) {
+	context.Reporter = func(context *rule.Context, reported rule.Report) {
+		node, ruleID, message, contextualReason := reported.Node, reported.RuleID, reported.Message, reported.ContextualReason
 		line, column := context.LineAndColumn(context.Start(node))
 		*reports = append(*reports, reportedFinding{line, column, ruleID + ": " + message, contextualReason})
 	}

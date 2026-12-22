@@ -175,6 +175,17 @@ type PerformanceRuleContext struct {
 	IsRuleEnabled func(ruleID string) bool
 }
 
+// TracedReport is one report of a finding that rests on a request value the engine traced.
+type TracedReport struct {
+	Node    *ast.Node
+	RuleID  string
+	Message string
+	// Trace is nil when the finding has none.
+	Trace *Trace
+	// ContextualReason replaces the reason the trace gives; nil keeps that one.
+	ContextualReason *string
+}
+
 // SecurityRuleContext is what the security analyzer hands each rule: the members every rule context has (the
 // embedded *rule.Context, whose File is `sourceFile`) plus the members below.
 type SecurityRuleContext struct {

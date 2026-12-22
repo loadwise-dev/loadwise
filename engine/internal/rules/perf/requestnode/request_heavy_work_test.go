@@ -93,7 +93,8 @@ func TestRequestRuleReports(t *testing.T) {
 	defer job.Track()()
 	context := rule.NewContext(base.Scan, job, source, "performance")
 	var reports []string
-	context.Reporter = func(_ *rule.Context, _ *ast.Node, id, message, reason string, details *rule.Object) {
+	context.Reporter = func(_ *rule.Context, reported rule.Report) {
+		id, details := reported.RuleID, reported.Details
 		reports = append(reports, id)
 		if id == syncFsRule {
 			if details == nil {

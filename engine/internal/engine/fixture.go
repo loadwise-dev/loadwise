@@ -672,7 +672,8 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 		}
 		// The registry of rule pillars stays in Node; the golden's own findings say which rules it files under reliability.
 		scan.ReliabilityRules = reliabilityRules
-		found, err := replayPlannedProgram(layout, scan, fileSystem, options, &plan, virtualScripts(layout, golden), emails)
+		planned := plannedProgram{plan: &plan, options: options, scripts: virtualScripts(layout, golden)}
+		found, err := replayPlannedProgram(layout, scan, fileSystem, planned, emails)
 		if err != nil {
 			return nil, err
 		}
@@ -746,12 +747,21 @@ func moveToComponents(text string) string {
 	})
 }
 
-func replayPlannedProgram(layout *fixtureLayout, scan *rule.Scan, fileSystem *scanFS, options *core.CompilerOptions, plan *fixtureProgramPlan, scripts [][2]string, emails *perfanalysis.EmailProgramSet) ([]*rule.Finding, error) {
+// plannedProgram is one program of a golden's plan with what it is built from.
+type plannedProgram struct {
+	plan    *fixtureProgramPlan
+	options *core.CompilerOptions
+	// scripts are the virtual Vue and Svelte script files the program holds.
+	scripts [][2]string
+}
+
+func replayPlannedProgram(layout *fixtureLayout, scan *rule.Scan, fileSystem *scanFS, planned plannedProgram, emails *perfanalysis.EmailProgramSet) ([]*rule.Finding, error) {
+	plan := planned.plan
 	rootNames := make([]string, 0, len(plan.RootNames))
 	for _, name := range plan.RootNames {
 		rootNames = append(rootNames, layout.mapOriginal(name))
 	}
-	loaded, release, err := loadFixtureProgram(scan, fileSystem, options, rootNames, scripts)
+	loaded, release, err := loadFixtureProgram(scan, fileSystem, planned.options, rootNames, planned.scripts)
 	if err != nil {
 		return nil, err
 	}

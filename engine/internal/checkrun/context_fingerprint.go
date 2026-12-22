@@ -56,18 +56,33 @@ func contextHashOf(realFile string, line int, column int, hasColumn bool) string
 		return ""
 	}
 	names := finish.IndexDeclarationPaths(source, map[float64]bool{float64(line): true})[float64(line)]
-	return contextFingerprint(source, statement, 0, line, column, hasColumn, names)
+	return contextFingerprint(source, fingerprintedStatement{statement: statement, names: names},
+		requestedPosition{line: line, column: column, hasColumn: hasColumn})
+}
+
+// fingerprintedStatement is the statement that holds a requested line, with what tells it apart from its likes.
+type fingerprintedStatement struct {
+	statement *ast.Node
+	// ordinal counts the requested lines of one statement.
+	ordinal int
+	// names are the declarations that enclose the line.
+	names []string
+}
+
+// requestedPosition is the line, and the column when one is known, a fingerprint is asked for.
+type requestedPosition struct {
+	line, column int
+	hasColumn    bool
 }
 
 // contextFingerprint is fingerprintAt for a statement's ordinal-th requested line.
-func contextFingerprint(source *ast.SourceFile, statement *ast.Node, ordinal, line, column int, hasColumn bool,
-	names []string) string {
-	diagOffset, hasDiag := diagnosticOffset(source, line, column, hasColumn)
-	tokens := statementTokens(source, statement, diagOffset, hasDiag)
-	parts := make([]string, 0, len(names)+5)
+func contextFingerprint(source *ast.SourceFile, found fingerprintedStatement, position requestedPosition) string {
+	diagOffset, hasDiag := diagnosticOffset(source, position.line, position.column, position.hasColumn)
+	tokens := statementTokens(source, found.statement, diagOffset, hasDiag)
+	parts := make([]string, 0, len(found.names)+5)
 	parts = append(parts, contextFingerprintVersion)
-	parts = append(parts, names...)
-	parts = append(parts, "\x00", strings.Join(tokens, " "), "\x00", strconv.Itoa(ordinal))
+	parts = append(parts, found.names...)
+	parts = append(parts, "\x00", strings.Join(tokens, " "), "\x00", strconv.Itoa(found.ordinal))
 	return finish.HashParts(parts...)
 }
 

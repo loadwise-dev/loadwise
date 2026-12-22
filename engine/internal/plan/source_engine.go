@@ -303,10 +303,10 @@ func (run *sourceRun) recordSkippedFiles(entries []protocol.SkippedFile, notes [
 		}
 		unparsed := entry.Unparsed
 		sink := &capturedSink{run: run}
-		flowskips.RecordUnparsedFile(environment, sink, skipped, entry.File, syntaxFailures(unparsed.Failures),
-			func(index int) flowskips.UnparsedNote {
+		flowskips.RecordUnparsedFile(environment, sink, skipped, flowskips.UnparsedFile{Filename: entry.File, Failures: syntaxFailures(unparsed.Failures),
+			Describe: func(index int) flowskips.UnparsedNote {
 				return flowskips.UnparsedFileNote(file, unparsed.Reasons[index])
-			})
+			}})
 		notesAt[unparsed.NoteAt] = append(notesAt[unparsed.NoteAt], sink.lines...)
 	}
 	return skipped.Entries, flowskips.FlowSkipCount(skipped), run.noteLines(notes, notesAt)

@@ -509,10 +509,10 @@ func (run *sourceRun) engineFindings(absolute string, check *protocol.Standalone
 	if unparsed := check.Unparsed; unparsed != nil {
 		file := run.relativeToWorkingDirectory(absolute)
 		environment := &flowskips.Environment{FS: run.carrier, CurrentDirectory: run.carrier.scan.CurrentDirectory}
-		flowskips.RecordUnparsedFile(environment, childSink{run}, run.skipped, absolute, syntaxFailures(unparsed.Failures),
-			func(index int) flowskips.UnparsedNote {
+		flowskips.RecordUnparsedFile(environment, childSink{run}, run.skipped, flowskips.UnparsedFile{Filename: absolute, Failures: syntaxFailures(unparsed.Failures),
+			Describe: func(index int) flowskips.UnparsedNote {
 				return flowskips.UnparsedFileNote(file, unparsed.Reasons[index])
-			})
+			}})
 		return nil
 	}
 	for _, finding := range check.Findings {

@@ -112,7 +112,8 @@ func TestTypeormProjectionOrder(t *testing.T) {
 	loadwiseProgram := &rule.Program{TS: program, Checker: typeChecker, FS: fileSystem}
 	defer loadwiseProgram.Track()()
 	context := &rule.Context{File: file, Checker: typeChecker}
-	context.Reporter = func(_ *rule.Context, node *ast.Node, ruleID, message, reason string, details *rule.Object) {
+	context.Reporter = func(_ *rule.Context, reported rule.Report) {
+		node, ruleID, message, reason, details := reported.Node, reported.RuleID, reported.Message, reported.ContextualReason, reported.Details
 		if node.Text() != "find" || ruleID != "typeorm-wide-projection" || reason != "" || details != nil {
 			t.Errorf("unexpected report at %s for %s", node.Text(), ruleID)
 		}

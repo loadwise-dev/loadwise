@@ -252,9 +252,9 @@ func CheckCode(node *ast.Node, context *model.SecurityRuleContext) {
 		}
 		trace := context.Taint.Trace(input, model.SinkKindCode, nil)
 		if trace != nil {
-			injection.ReportTraced(context, input, codeInjectionRuleId, codeMessage(trace.Label), trace, nil)
+			injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: codeInjectionRuleId, Message: codeMessage(trace.Label), Trace: trace})
 		} else if isEvaluatorCall(node, context) && derivesFromParameter(input, context.Checker) {
-			injection.ReportTraced(context, input, codeInjectionRuleId, codeMessage(context.NodeText(input)), nil, stringPointer(parameterReason))
+			injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: codeInjectionRuleId, Message: codeMessage(context.NodeText(input)), ContextualReason: stringPointer(parameterReason)})
 		}
 	}
 }
@@ -267,7 +267,7 @@ func CheckTemplate(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 	trace := context.Taint.Trace(input, model.SinkKindTemplate, nil)
 	if trace != nil {
-		injection.ReportTraced(context, input, templateInjectionRuleId, templateMessage(trace.Label), trace, nil)
+		injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: templateInjectionRuleId, Message: templateMessage(trace.Label), Trace: trace})
 	}
 }
 
@@ -279,6 +279,6 @@ func CheckDeserialization(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 	trace := context.Taint.Trace(input, model.SinkKindCode, nil)
 	if trace != nil {
-		injection.ReportTraced(context, input, insecureDeserializationRuleId, deserializationMessage(trace.Label), trace, nil)
+		injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: insecureDeserializationRuleId, Message: deserializationMessage(trace.Label), Trace: trace})
 	}
 }

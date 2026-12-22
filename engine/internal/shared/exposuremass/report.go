@@ -3,21 +3,19 @@ package exposuremass
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 const secondHopReason = "Reached through two calls; confirm the intermediate functions do not validate the value."
 
 // ReportTraced reports a finding that rests on a traced request value; a second hop is contextual, as the design
-// requires. A nil contextualReason is the TypeScript's omitted argument.
-// loadwise-reviewed long-parameter-list -- mirrors the positional shape of context.report (node, ruleId, message, reason) plus the trace; every security rule calls it positionally and the optional reason is the only trailing argument
-func ReportTraced(context *model.SecurityRuleContext, node *ast.Node, ruleID string, message string, traced *model.Trace, contextualReason *string) {
+// requires. A nil ContextualReason is the TypeScript's omitted argument.
+func ReportTraced(context *model.SecurityRuleContext, report model.TracedReport) {
 	reason := ""
-	if traced.Hops >= 2 {
+	if report.Trace.Hops >= 2 {
 		reason = secondHopReason
 	}
-	if contextualReason != nil {
-		reason = *contextualReason
+	if report.ContextualReason != nil {
+		reason = *report.ContextualReason
 	}
-	context.Report(node, ruleID, message, reason, rule.NewObject().Set("taint", traced))
+	context.Report(report.Node, report.RuleID, report.Message, reason, rule.NewObject().Set("taint", report.Trace))
 }

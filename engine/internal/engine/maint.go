@@ -262,10 +262,10 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 					diagnostics[index].Code = *failure.Code
 				}
 			}
-			flowskips.RecordUnparsedFile(environment, program, skipped, filename, diagnostics, func(index int) flowskips.UnparsedNote {
+			flowskips.RecordUnparsedFile(environment, program, skipped, flowskips.UnparsedFile{Filename: filename, Failures: diagnostics, Describe: func(index int) flowskips.UnparsedNote {
 				file, note := describe(index)
 				return flowskips.UnparsedNote{Skipped: file, Note: note}
-			})
+			}})
 			*files = skipped.Entries
 		},
 		NoteFlowSkips: func(files []model.SkippedFile) {

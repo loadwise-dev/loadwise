@@ -127,7 +127,7 @@ func replayListFiles(golden *fixtureGolden, fileSystem vfs.FS, root string) ([]j
 		entries[directory] = &model.GitEntries{Entries: result.Entries, Links: jskit.NewSet(result.Links.Values...)}
 	}
 	source := func(directory string) *model.GitEntries { return entries[directory] }
-	files, err := system.ListFilesWithoutGit(fileSystem, root, exclude, nil, source, coverage)
+	files, err := system.ListFilesWithoutGit(fileSystem, root, system.InventoryOptions{Exclude: exclude, GitEntries: source, Coverage: coverage})
 	if err != nil {
 		return nil, err
 	}

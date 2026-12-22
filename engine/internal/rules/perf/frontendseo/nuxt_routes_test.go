@@ -6,7 +6,6 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
@@ -104,7 +103,8 @@ func TestNuxtPageFindingOrder(t *testing.T) {
 	defer job.Track()()
 	context := rule.NewContext(scan, job, program.GetSourceFile(filename), "perf")
 	var got []string
-	context.Reporter = func(context *rule.Context, node *ast.Node, id, message, reason string, details *rule.Object) {
+	context.Reporter = func(context *rule.Context, reported rule.Report) {
+		node, id := reported.Node, reported.RuleID
 		got = append(got, id+" "+context.NodeText(node))
 	}
 	CheckNuxtPage(context.File, context)

@@ -112,7 +112,7 @@ func TestGitInventoryNodeParity(t *testing.T) {
 			if err := json.Unmarshal(output, &expected); err != nil {
 				t.Fatal(err)
 			}
-			actual, err := ListFiles(osvfs.FS(), filepath.ToSlash(directory), nil, nil, nil, nil)
+			actual, err := ListFiles(osvfs.FS(), filepath.ToSlash(directory), InventoryOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestGitDisabledFixture(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "file.ts"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := ListFilesWithoutGit(osvfs.FS(), filepath.ToSlash(root), nil, nil, nil, nil)
+	files, err := ListFilesWithoutGit(osvfs.FS(), filepath.ToSlash(root), InventoryOptions{})
 	if err != nil || !slices.Equal(files, []string{"file.ts"}) {
 		t.Fatal(files, err)
 	}

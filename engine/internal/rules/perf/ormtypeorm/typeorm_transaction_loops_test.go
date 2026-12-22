@@ -105,7 +105,8 @@ func TestTransactionLoopTarget(t *testing.T) {
 	context := typeormTestContext(t, source, declarations)
 	check := CreateTransactionLoopCheck(context.File, context.Checker)
 	var messages, targets []string
-	context.Reporter = func(_ *rule.Context, node *ast.Node, id, message, reason string, details *rule.Object) {
+	context.Reporter = func(_ *rule.Context, reported rule.Report) {
+		node, id, message, reason, details := reported.Node, reported.RuleID, reported.Message, reported.ContextualReason, reported.Details
 		if id != "typeorm-transaction-in-loop" || reason != "" || details != nil {
 			t.Errorf("unexpected report at %q for %q", node.Text(), id)
 		}

@@ -170,7 +170,7 @@ func (c *Context) dismissalFiles() []string {
 	defer scanservice.EnableGit()()
 	files, listed := system.ListNonLinkFiles(directory)
 	if !listed {
-		files, _ = system.ListFiles(c.Session.FS(), system.NormalizeSlashes(directory), nil, nil, nil, nil)
+		files, _ = system.ListFiles(c.Session.FS(), system.NormalizeSlashes(directory), system.InventoryOptions{})
 	}
 	for index, file := range files {
 		files[index] = c.Env.Path.Resolve(c.Env.Cwd, directory, file)

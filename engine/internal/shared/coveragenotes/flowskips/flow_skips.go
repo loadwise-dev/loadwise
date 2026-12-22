@@ -164,23 +164,29 @@ func flowStateOf(skippedFiles *coveragenotes.SkippedFiles) *coveragenotes.FlowSt
 	return skippedFiles.Flow
 }
 
+// UnparsedFile is a file that does not parse.
+type UnparsedFile struct {
+	Filename string
+	Failures []SyntaxFailure
+	// Describe words the diagnostic at an index.
+	Describe func(index int) UnparsedNote
+}
+
 // RecordUnparsedFile is recordUnparsedFile. A file that does not parse is listed like any skipped file, but the
 // Flow-typed ones share the one note of NoteFlowSkips instead of a note each. A test or fixture file that does not
 // parse is often broken on purpose, such as a fixture for a syntax-error message, so it keeps its note but is not
-// listed: production coverage stays complete. `describe` words the diagnostic at an index.
+// listed: production coverage stays complete.
 func RecordUnparsedFile(
 	environment *Environment,
 	sink coveragenotes.Sink,
 	skippedFiles *coveragenotes.SkippedFiles,
-	filename string,
-	failures []SyntaxFailure,
-	describe func(index int) UnparsedNote,
+	file UnparsedFile,
 ) {
 	state := flowStateOf(skippedFiles)
-	ordinary := environment.firstOrdinaryFailure(filename, failures, state.FlowconfigByFolder)
-	described := describe(max(ordinary, 0))
+	ordinary := environment.firstOrdinaryFailure(file.Filename, file.Failures, state.FlowconfigByFolder)
+	described := file.Describe(max(ordinary, 0))
 	switch {
-	case ordinary != -1 && environment.inTestLocation(filename, described.Skipped.File):
+	case ordinary != -1 && environment.inTestLocation(file.Filename, described.Skipped.File):
 		coveragenotes.NoteOnce(sink, jsonKey("unparsed test file", described.Skipped.File, described.Skipped.Reason), "Note: "+described.Note)
 	case ordinary != -1:
 		coveragenotes.RecordSkippedFile(sink, skippedFiles, described.Skipped, described.Note)

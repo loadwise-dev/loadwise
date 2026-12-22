@@ -25,7 +25,7 @@ func llmTestCall(source string) *ast.Node {
 
 func TestLLMCallWithoutOptions(t *testing.T) {
 	call := llmTestCall("client.responses.create();")
-	LlmMaxTokensCheck(call, &rule.Context{Reporter: func(*rule.Context, *ast.Node, string, string, string, *rule.Object) {
+	LlmMaxTokensCheck(call, &rule.Context{Reporter: func(*rule.Context, rule.Report) {
 		t.Fatal("a call without an options literal must stay quiet")
 	}})
 }

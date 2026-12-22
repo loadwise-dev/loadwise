@@ -86,7 +86,8 @@ func TestTypeormUpdatesCheck(t *testing.T) {
 	t.Cleanup(loadwiseProgram.Track())
 	context := rule.NewContext(nil, loadwiseProgram, program.GetSourceFile(path), "perf")
 	var messages []string
-	context.Reporter = func(_ *rule.Context, node *ast.Node, id, message, reason string, details *rule.Object) {
+	context.Reporter = func(_ *rule.Context, reported rule.Report) {
+		node, id, message, reason, details := reported.Node, reported.RuleID, reported.Message, reported.ContextualReason, reported.Details
 		if node.Text() != "save" || id != "typeorm-load-then-save" || reason != "" || details != nil {
 			t.Errorf("unexpected report at %s for %s", node.Text(), id)
 		}

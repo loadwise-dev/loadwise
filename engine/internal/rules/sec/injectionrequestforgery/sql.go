@@ -626,7 +626,7 @@ func checkTarget(target SqlTextTarget, call *ast.Node, context *model.SecurityRu
 		}
 		reason = &chosen
 	}
-	injection.ReportTraced(context, argument, target.RuleID, messageOf(target.RuleID, injection.SourceSuffix(dynamic.trace)), dynamic.trace, reason)
+	injection.ReportTraced(context, model.TracedReport{Node: argument, RuleID: target.RuleID, Message: messageOf(target.RuleID, injection.SourceSuffix(dynamic.trace)), Trace: dynamic.trace, ContextualReason: reason})
 }
 
 func prismaText(call *ast.Node, method string) *ast.Node {

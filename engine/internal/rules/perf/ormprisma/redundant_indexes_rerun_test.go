@@ -60,7 +60,8 @@ export class AcademicYear extends TenantBaseEntity {
 		analyze := func() []int {
 			lines := []int{}
 			context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
-			context.Reporter = func(_ *rule.Context, node *ast.Node, id, _, _ string, details *rule.Object) {
+			context.Reporter = func(_ *rule.Context, reported rule.Report) {
+				node, id := reported.Node, reported.RuleID
 				if id == redundantIndexRuleID {
 					target := ast.GetSourceFileOfNode(node)
 					lines = append(lines, scanner.GetECMALineOfPosition(target, scanner.SkipTrivia(target.Text(), node.Pos()))+1)

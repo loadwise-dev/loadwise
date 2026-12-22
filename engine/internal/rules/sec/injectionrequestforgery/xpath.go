@@ -56,12 +56,10 @@ func xpathCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	if trace == nil {
 		return
 	}
-	injection.ReportTraced(
-		context,
-		expression,
-		xpathRuleId,
-		"XPath expression includes request data"+injection.SourceSuffix(trace)+", risking XPath injection. Pass the value as an XPath variable or match it against an allowlist.",
-		trace,
-		nil,
-	)
+	injection.ReportTraced(context, model.TracedReport{
+		Node:    expression,
+		RuleID:  xpathRuleId,
+		Message: "XPath expression includes request data" + injection.SourceSuffix(trace) + ", risking XPath injection. Pass the value as an XPath variable or match it against an allowlist.",
+		Trace:   trace,
+	})
 }

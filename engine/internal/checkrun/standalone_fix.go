@@ -32,8 +32,18 @@ type fixScan struct {
 	noChangedFiles bool
 }
 
-func (s *standaloneRun) fixOutput(project *string, directory, incomplete string, movedIDs []any, skipped any,
-	findings []*jsv.Object) string {
+// fixReport is what the fix scan output says about the scanned project and what the scan found.
+type fixReport struct {
+	// project is nil when the report names none.
+	project               *string
+	directory, incomplete string
+	movedIDs              []any
+	// skipped is nil when the report lists no skipped files.
+	skipped  any
+	findings []*jsv.Object
+}
+
+func (s *standaloneRun) fixOutput(report fixReport) string {
 	args := s.args
 	ids := []any{}
 	for _, id := range args.onlyIds() {
@@ -52,20 +62,20 @@ func (s *standaloneRun) fixOutput(project *string, directory, incomplete string,
 	options.Set("workspace", jskit.AnyItems(args.Multiples["workspace"]))
 	options.Set("files", jskit.AnyItems(args.Positionals))
 
-	items := make([]any, len(findings))
-	for index, finding := range findings {
+	items := make([]any, len(report.findings))
+	for index, finding := range report.findings {
 		items[index] = finding
 	}
 	scan := jsv.NewObject()
 	scan.Set("options", options)
-	if project != nil {
-		scan.Set("project", *project)
+	if report.project != nil {
+		scan.Set("project", *report.project)
 	}
-	scan.Set("directory", directory)
-	scan.Set("incomplete", incomplete)
-	scan.Set("movedIds", movedIDs)
-	if skipped != nil {
-		scan.Set("skippedFiles", skipped)
+	scan.Set("directory", report.directory)
+	scan.Set("incomplete", report.incomplete)
+	scan.Set("movedIds", report.movedIDs)
+	if report.skipped != nil {
+		scan.Set("skippedFiles", report.skipped)
 	}
 	scan.Set("findings", items)
 	output := jsv.NewObject()
@@ -121,8 +131,8 @@ func (s *standaloneRun) sourceFixScan(run finish.SourceRun) finish.Outcome {
 	if run.Project != "" {
 		project = &run.Project
 	}
-	outcome.Stdout = s.fixOutput(project, s.context.Plan.Children[0].Source.Source.Directory, incomplete, movedIDs,
-		result.Get("skippedFiles"), findings)
+	outcome.Stdout = s.fixOutput(fixReport{project: project, directory: s.context.Plan.Children[0].Source.Source.Directory,
+		incomplete: incomplete, movedIDs: movedIDs, skipped: result.Get("skippedFiles"), findings: findings})
 	return outcome
 }
 
@@ -221,7 +231,8 @@ func (s *standaloneRun) maintFixOutput(root string, report *jsv.Object, finished
 	if jsv.IsUndefined(skipped) {
 		skipped = nil
 	}
-	finished.Stdout = s.fixOutput(&root, root, "", []any{}, skipped, s.fix.findings)
+	finished.Stdout = s.fixOutput(fixReport{project: &root, directory: root, movedIDs: []any{}, skipped: skipped,
+		findings: s.fix.findings})
 }
 
 // namedIDs is the --fix-selection the scan plans for, so it reads the project as a fix does.

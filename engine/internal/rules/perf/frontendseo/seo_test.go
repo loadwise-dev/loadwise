@@ -99,7 +99,8 @@ func TestNuxtSitewideNoindexOrder(t *testing.T) {
 	fileSystem := vfstest.FromMap(map[string]string{"/site/package.json": `{"dependencies":{"nuxt":"4","@nuxtjs/seo":"1"}}`}, true)
 	context := rule.NewContext(&rule.Scan{FS: fileSystem, CurrentDirectory: "/site"}, nil, file, "perf")
 	var reports []string
-	context.Reporter = func(context *rule.Context, node *ast.Node, id, message, reason string, details *rule.Object) {
+	context.Reporter = func(context *rule.Context, reported rule.Report) {
+		node, id, reason := reported.Node, reported.RuleID, reported.ContextualReason
 		if id != nuxtSitewideNoindexRuleID || reason == "" {
 			t.Errorf("unexpected report %q (%q)", id, reason)
 		}

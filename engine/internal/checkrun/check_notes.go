@@ -91,13 +91,8 @@ func dedupeBrokenConfigNotes(runs []*text.ChildRun) []*text.ChildRun {
 		}
 		var stderr strings.Builder
 		for line := range strings.Lines(run.Stderr) {
-			if rest, broken := strings.CutPrefix(line, brokenConfigNote); broken {
-				// The file names the config: the two parsers may word one error differently.
-				file, _, _ := strings.Cut(rest, ": ")
-				if noted[file] {
-					continue
-				}
-				noted[file] = true
+			if rest, broken := strings.CutPrefix(line, brokenConfigNote); broken && alreadyNotedConfig(rest, noted) {
+				continue
 			}
 			stderr.WriteString(line)
 		}
@@ -106,6 +101,17 @@ func dedupeBrokenConfigNotes(runs []*text.ChildRun) []*text.ChildRun {
 		deduped[index] = &copied
 	}
 	return deduped
+}
+
+// alreadyNotedConfig reports whether the config of a broken-config note was noted before, and records it.
+func alreadyNotedConfig(note string, noted map[string]bool) bool {
+	// The file names the config: the two parsers may word one error differently.
+	file, _, _ := strings.Cut(note, ": ")
+	if noted[file] {
+		return true
+	}
+	noted[file] = true
+	return false
 }
 
 // dedupeMissingBaseNotes is dedupeMissingBaseNotes of check.ts: a missing tsconfig base that several checkers warn
@@ -163,11 +169,8 @@ func dedupeIgnoredOptionNotes(runs []*text.ChildRun) []*text.ChildRun {
 		}
 		var stderr strings.Builder
 		for line := range strings.SplitAfterSeq(run.Stderr, "\n") {
-			if note := strings.TrimSuffix(line, "\n"); tsconfig.IsIgnoredNote(note) {
-				if reported[note] {
-					continue
-				}
-				reported[note] = true
+			if note := strings.TrimSuffix(line, "\n"); tsconfig.IsIgnoredNote(note) && alreadyReported(note, reported) {
+				continue
 			}
 			stderr.WriteString(line)
 		}
@@ -178,4 +181,13 @@ func dedupeIgnoredOptionNotes(runs []*text.ChildRun) []*text.ChildRun {
 		}
 	}
 	return deduped
+}
+
+// alreadyReported reports whether the note was written before, and records it.
+func alreadyReported(note string, reported map[string]bool) bool {
+	if reported[note] {
+		return true
+	}
+	reported[note] = true
+	return false
 }

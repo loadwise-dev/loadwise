@@ -297,7 +297,7 @@ func massAssignmentCheckData(expression *ast.Node, context *model.SecurityRuleCo
 		confirmation := "Confirm that request validation or middleware limits writable fields."
 		reason = &confirmation
 	}
-	exposuremass.ReportTraced(context, expression, massAssignmentRuleId, massAssignmentMessage, traced, reason)
+	exposuremass.ReportTraced(context, model.TracedReport{Node: expression, RuleID: massAssignmentRuleId, Message: massAssignmentMessage, Trace: traced, ContextualReason: reason})
 }
 
 func massAssignmentCheckCall(call *ast.Node, context *model.SecurityRuleContext) {

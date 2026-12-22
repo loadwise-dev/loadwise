@@ -57,7 +57,7 @@ func TestListFilesUnreadableDirectory(t *testing.T) {
 		fileSystem.failure = failure
 		var skippedFiles []model.SkippedFile
 		coverage := &InventoryCoverage{SkippedFiles: &skippedFiles}
-		files, err := ListFilesWithoutGit(fileSystem, root, nil, nil, nil, coverage)
+		files, err := ListFilesWithoutGit(fileSystem, root, InventoryOptions{Coverage: coverage})
 		if err != nil || !reflect.DeepEqual(files, []string{"visible/two.ts"}) {
 			t.Fatalf("%s inventory = %v, %v", code, files, err)
 		}
@@ -72,12 +72,12 @@ func TestListFilesUnreadableDirectory(t *testing.T) {
 		}
 	}
 	fileSystem.failure = errors.New("unexpected listing failure")
-	if _, err := ListFilesWithoutGit(fileSystem, root, nil, nil, nil, nil); !errors.Is(err, fileSystem.failure) {
+	if _, err := ListFilesWithoutGit(fileSystem, root, InventoryOptions{}); !errors.Is(err, fileSystem.failure) {
 		t.Errorf("unexpected listing failure was lost: %v", err)
 	}
 	fileSystem.blocked = root
 	fileSystem.failure = fs.ErrPermission
-	if _, err := ListFilesWithoutGit(fileSystem, root, nil, nil, nil, nil); !errors.Is(err, fs.ErrPermission) {
+	if _, err := ListFilesWithoutGit(fileSystem, root, InventoryOptions{}); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("unreadable root must fail the scan: %v", err)
 	}
 }

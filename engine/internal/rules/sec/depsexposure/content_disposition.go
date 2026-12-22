@@ -117,14 +117,13 @@ func ContentDispositionCheck(call *ast.Node, context *rule.Context) {
 			}
 			if trace != nil {
 				reason := "Review filename parameter encoding and any validation performed before this response."
-				injection.ReportTraced(
-					securityContext,
-					part.node,
-					"raw-content-disposition-filename",
-					"Request data is inserted into a raw Content-Disposition filename parameter. Use a disposition builder or a framework attachment API.",
-					trace,
-					&reason,
-				)
+				injection.ReportTraced(securityContext, model.TracedReport{
+					Node:             part.node,
+					RuleID:           "raw-content-disposition-filename",
+					Message:          "Request data is inserted into a raw Content-Disposition filename parameter. Use a disposition builder or a framework attachment API.",
+					Trace:            trace,
+					ContextualReason: &reason,
+				})
 				return
 			}
 		}

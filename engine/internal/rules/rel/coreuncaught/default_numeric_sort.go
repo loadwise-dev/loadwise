@@ -33,9 +33,9 @@ func CheckDefaultNumericSorts(context *rule.Context) {
 	// The shared sort proof calls Report, but reliability owns this finding's shape.
 	sortContext := rule.NewContext(context.Scan, context.Program, context.File, context.Pillar)
 	sortContext.Checker = context.Checker
-	sortContext.Reporter = func(_ *rule.Context, node *ast.Node, ruleID, message, contextualReason string, _ *rule.Object) {
-		finding := coreresource.FindingAt(context.File, file, node, ruleID, message)
-		finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
+	sortContext.Reporter = func(_ *rule.Context, report rule.Report) {
+		finding := coreresource.FindingAt(context.File, file, report.Node, report.RuleID, report.Message)
+		finding.SetIf(report.ContextualReason != "", "contextualReason", report.ContextualReason)
 		context.Emit(finding)
 	}
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {

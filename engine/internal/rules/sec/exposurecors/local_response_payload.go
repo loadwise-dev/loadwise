@@ -181,9 +181,9 @@ func LocalResponseContext(body *ast.Node, reference *ast.Node, context *model.Se
 	suppressed := suppressedNodes.InFile(context.Context, func() suppressionMap { return suppressionMap{} })
 	wrapped := *context
 	reporting := *context.Context
-	reporting.Reporter = func(_ *rule.Context, node *ast.Node, ruleID, message, reason string, details *rule.Object) {
-		if !isSuppressed(node) {
-			context.Report(node, ruleID, message, reason, details)
+	reporting.Reporter = func(_ *rule.Context, report rule.Report) {
+		if !isSuppressed(report.Node) {
+			context.Report(report.Node, report.RuleID, report.Message, report.ContextualReason, report.Details)
 		}
 	}
 	wrapped.Context = &reporting

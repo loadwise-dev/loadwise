@@ -216,26 +216,35 @@ func printPlan(built *plan.Plan, timings []string, inline bool, out string) erro
 	}
 	children := []plannedChild{}
 	for position, child := range built.Children {
-		summary := plannedChild{Argv: child.Argv, Notes: child.Notes, Error: child.Err, Requests: []plannedRequest{}}
-		for index, request := range child.Requests {
-			entry := plannedRequest{Kind: requestKind(request), Bytes: len(request)}
-			if inline {
-				entry.Request = request
-			}
-			if out != "" {
-				name := fmt.Sprintf("%d-%s-%d.json", position, strings.Join(child.Argv[:1], ""), index)
-				entry.File = filepath.Join(out, name)
-				if err := os.WriteFile(entry.File, request, 0o644); err != nil {
-					return err
-				}
-			}
-			summary.Requests = append(summary.Requests, entry)
+		requests, err := plannedRequests(position, child, inline, out)
+		if err != nil {
+			return err
 		}
-		children = append(children, summary)
+		children = append(children, plannedChild{Argv: child.Argv, Notes: child.Notes, Error: child.Err, Requests: requests})
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(map[string]any{"notes": built.Notes, "children": children, "timings": timings})
+}
+
+// plannedRequests lists a child's requests, writing each to the folder out when there is one.
+func plannedRequests(position int, child plan.Child, inline bool, out string) ([]plannedRequest, error) {
+	requests := []plannedRequest{}
+	for index, request := range child.Requests {
+		entry := plannedRequest{Kind: requestKind(request), Bytes: len(request)}
+		if inline {
+			entry.Request = request
+		}
+		if out != "" {
+			name := fmt.Sprintf("%d-%s-%d.json", position, strings.Join(child.Argv[:1], ""), index)
+			entry.File = filepath.Join(out, name)
+			if err := os.WriteFile(entry.File, request, 0o644); err != nil {
+				return nil, err
+			}
+		}
+		requests = append(requests, entry)
+	}
+	return requests, nil
 }
 
 // requestKind names a request by its first scan's kind, or "program" for a request of program jobs.

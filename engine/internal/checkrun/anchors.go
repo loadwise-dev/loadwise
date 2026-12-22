@@ -126,12 +126,12 @@ func anchorsOfFile(file string, requested map[float64]bool, texts map[string]str
 		if !independent {
 			ordinals[statement]++
 		}
-		names := found.paths[number]
+		fingerprinted := fingerprintedStatement{statement: statement, ordinal: ordinal, names: found.paths[number]}
 		found.fingerprints[line] = func(column *int) string {
 			if column == nil {
-				return contextFingerprint(source, statement, ordinal, line, 0, false, names)
+				return contextFingerprint(source, fingerprinted, requestedPosition{line: line})
 			}
-			return contextFingerprint(source, statement, ordinal, line, *column, true, names)
+			return contextFingerprint(source, fingerprinted, requestedPosition{line: line, column: *column, hasColumn: true})
 		}
 	}
 	return found

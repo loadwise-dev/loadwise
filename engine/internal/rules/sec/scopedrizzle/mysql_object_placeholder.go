@@ -387,7 +387,7 @@ func reportBound(value *ast.Node, context *model.SecurityRuleContext) {
 			trace = injectionmysql.ObjectValueTrace(leaf, context)
 		}
 		if trace != nil {
-			injection.ReportTraced(context, value, mysqlObjectPlaceholderRuleId, mysqlObjectPlaceholderMessage(trace.Label), trace, nil)
+			injection.ReportTraced(context, model.TracedReport{Node: value, RuleID: mysqlObjectPlaceholderRuleId, Message: mysqlObjectPlaceholderMessage(trace.Label), Trace: trace})
 			return
 		}
 	}
@@ -400,7 +400,7 @@ func reportRequestList(values *ast.Node, context *model.SecurityRuleContext) {
 	}
 	trace := injectionmysql.ObjectValueTrace(values, context)
 	if trace != nil {
-		injection.ReportTraced(context, values, mysqlObjectPlaceholderRuleId, mysqlObjectPlaceholderMessage(trace.Label), trace, nil)
+		injection.ReportTraced(context, model.TracedReport{Node: values, RuleID: mysqlObjectPlaceholderRuleId, Message: mysqlObjectPlaceholderMessage(trace.Label), Trace: trace})
 	}
 }
 

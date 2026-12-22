@@ -129,12 +129,10 @@ func LdapCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	if trace == nil {
 		return
 	}
-	injection.ReportTraced(
-		context,
-		filterExpr,
-		ldapRuleId,
-		"LDAP search filter includes request data"+injection.SourceSuffix(trace)+", risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.",
-		trace,
-		nil,
-	)
+	injection.ReportTraced(context, model.TracedReport{
+		Node:    filterExpr,
+		RuleID:  ldapRuleId,
+		Message: "LDAP search filter includes request data" + injection.SourceSuffix(trace) + ", risking LDAP filter injection. Use a filter builder or RFC 4515 filter escaping.",
+		Trace:   trace,
+	})
 }
