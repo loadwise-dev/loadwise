@@ -872,6 +872,8 @@ test('editor watch stays idle after a Windows scan timeout without a queued chan
 
 test('editor watch exits and reports failure when a timed-out worker cannot be killed', async (context) => {
   const root = tempProject(context, { 'source.ts': 'export const count = 1;' });
+  // The pretended platform names the engine file differently from this machine's build.
+  withEnvironment(context, { LOADWISE_ENGINE_BINARY: process.execPath });
   await enableMockTimers(context);
   const killSignals: (NodeJS.Signals | number | undefined)[] = [];
   let unreffed = false;
