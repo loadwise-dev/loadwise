@@ -53,11 +53,16 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 			}
 		}()
 	}
+	attempts := map[string]int{}
 	for index, finding := range findings {
 		if jsv.Truthy(finding.Get("fix")) {
 			continue
 		}
-		if _, ok := registry[finding.Str("ruleId")]; ok {
+		if _, ok := registry[finding.Str("ruleId")]; !ok {
+			continue
+		}
+		if file := finding.Str("file"); attempts[file] < MaxFixesPerFile {
+			attempts[file]++
 			next <- index
 		}
 	}
@@ -88,6 +93,10 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 	comments.DropConflicting(findings)
 	return stderr.String()
 }
+
+// MaxFixesPerFile bounds the fixes built for one file's findings. Building one reparses the edited file and copies its
+// changed rows, so thousands of findings in one generated file took minutes, gigabytes and a gigabyte of output.
+const MaxFixesPerFile = 500
 
 // PanicHook, when set, sees each builder failure AttachSource turns into a warning; tests use it to report the cause.
 var PanicHook func(finding *jsv.Object, value any)

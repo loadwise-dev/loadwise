@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/astnav"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
@@ -219,7 +220,7 @@ func missingBindingAlias(file *ast.SourceFile, start int) bool {
 }
 
 func syntaxFailureMessage(file *ast.SourceFile, diagnostic *ast.Diagnostic) string {
-	reason := flattenedMessage(diagnostic) + " (TS" + strconv.Itoa(int(diagnostic.Code())) + ")"
+	reason := coresyntaxast.WithCompilerCode(flattenedMessage(diagnostic), diagnostic.Code())
 	for _, info := range diagnostic.RelatedInformation() {
 		if info.Code() != matchingDelimiter || info.File() != file {
 			continue

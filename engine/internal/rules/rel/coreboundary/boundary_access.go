@@ -180,16 +180,21 @@ func rootSource(node *ast.Node, context *rule.Context) *boundaryValue {
 	if ast.IsAwaitExpression(node) && isAwaitedJson(node) {
 		return &boundaryValue{source: parsedJSON, declaredType: declaresBodyType(node)}
 	}
-	if !ast.IsPropertyAccessExpression(node) || hasUnknownReceiver(node, context.Checker) {
+	if !ast.IsPropertyAccessExpression(node) {
 		return nil
 	}
-	if isRequestInput(node) || isKoaContextInput(node) {
-		return &boundaryValue{source: requestInput}
+	var source *boundaryValue
+	switch {
+	case isRequestInput(node) || isKoaContextInput(node):
+		source = &boundaryValue{source: requestInput}
+	case isAxiosData(node, context):
+		source = &boundaryValue{source: responseData}
 	}
-	if isAxiosData(node, context) {
-		return &boundaryValue{source: responseData}
+	// Asked last: it resolves the whole receiver chain, which for every access of a long chain takes minutes.
+	if source == nil || hasUnknownReceiver(node, context.Checker) {
+		return nil
 	}
-	return nil
+	return source
 }
 
 func hasRequestDecorator(declaration *ast.Node) bool {

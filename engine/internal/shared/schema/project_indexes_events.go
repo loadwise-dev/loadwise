@@ -529,6 +529,12 @@ func readKeys(contents string) []model.ParsedKey {
 	return keys
 }
 
+// startsIncludeOrWithOrWhere says whether includeTail or partialTail can match tail at all.
+func startsIncludeOrWithOrWhere(tail string) bool {
+	rest := strings.TrimLeftFunc(tail, jskit.IsWhitespace)
+	return rest != "" && strings.IndexByte("iIwW", rest[0]) >= 0
+}
+
 func createEvents(text string) []migrationEvent {
 	events := []migrationEvent{}
 	for _, match := range createIndexPattern.All(text) {
@@ -539,8 +545,11 @@ func createEvents(text string) []migrationEvent {
 		}
 		keys := readKeys(text[open+1 : closeAt])
 		tail := text[closeAt+1:]
-		include := includeTail.Test(tail)
-		partial := partialTail.Test(tail)
+		include, partial := false, false
+		// Both patterns are anchored, yet a failed Test reads the whole tail, once per index in the file.
+		if startsIncludeOrWithOrWhere(tail) {
+			include, partial = includeTail.Test(tail), partialTail.Test(tail)
+		}
 		unique := group(match, 1) != ""
 		named := namedIndex(group(match, 2))
 		events = append(events, migrationEvent{

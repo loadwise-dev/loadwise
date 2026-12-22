@@ -1,0 +1,31 @@
+Suggest spellings for only the first ten unresolved names of a checker, as TypeScript does.
+
+diff --git a/internal/checker/checker.go b/internal/checker/checker.go
+index b639d48..58cad82 100644
+--- a/internal/checker/checker.go
++++ b/internal/checker/checker.go
+@@ -578,6 +578,8 @@ type Host interface {
+ var nextCheckerID atomic.Uint32
+ 
+ type Checker struct {
++	// Loadwise: how many unresolved names were given a spelling suggestion.
++	loadwiseSuggestions                         int
+ 	id                                          uint32
+ 	program                                     Program
+ 	compilerOptions                             *core.CompilerOptions
+@@ -1582,8 +1584,13 @@ func (c *Checker) onFailedToResolveSymbol(errorLocation *ast.Node, name string,
+ 		c.error(errorLocation, nameNotFoundMessage, declarationName, suggestedLib)
+ 		return
+ 	}
+-	// Then spelling suggestions
+-	suggestion := c.getSuggestedSymbolForNonexistentSymbol(errorLocation, name, meaning)
++	// Then spelling suggestions. Loadwise: only for the first few names, as TypeScript does (maximumSuggestionCount);
++	// each one compares the name with every symbol in scope, which is quadratic in a script of undeclared globals.
++	var suggestion *ast.Symbol
++	if c.loadwiseSuggestions < 10 {
++		c.loadwiseSuggestions++
++		suggestion = c.getSuggestedSymbolForNonexistentSymbol(errorLocation, name, meaning)
++	}
+ 	if suggestion != nil && !(suggestion.ValueDeclaration != nil && ast.IsAmbientModule(suggestion.ValueDeclaration) && ast.IsGlobalScopeAugmentation(suggestion.ValueDeclaration)) {
+ 		suggestionName := c.symbolToString(suggestion)
+ 		isUncheckedJS := c.isUncheckedJSSuggestion(errorLocation, suggestion, false /*excludeClasses*/)

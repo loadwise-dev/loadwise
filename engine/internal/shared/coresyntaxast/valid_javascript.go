@@ -248,6 +248,17 @@ func missingBindingAlias(source *ast.SourceFile, start int) bool {
 	return false
 }
 
+// Loadwise's own refusals of a file (internal/parser/loadwise_limits.go) carry codes the compiler does not use.
+const firstLoadwiseCode = 100_000
+
+// WithCompilerCode appends the diagnostic's TS code to its message, unless the message is one of Loadwise's refusals.
+func WithCompilerCode(message string, code int32) string {
+	if code >= firstLoadwiseCode {
+		return message
+	}
+	return message + " (TS" + strconv.Itoa(int(code)) + ")"
+}
+
 // SyntaxFailureMessage is syntaxFailureMessage(source, diagnostic, reason). A nil reason is the omitted argument (the
 // flattened message text followed by the TS code).
 func SyntaxFailureMessage(source *ast.SourceFile, diagnostic *ast.Diagnostic, reason *string) string {
@@ -256,7 +267,7 @@ func SyntaxFailureMessage(source *ast.SourceFile, diagnostic *ast.Diagnostic, re
 		message = *reason
 	} else {
 		flattened := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), "\n", locale.Default)
-		message = flattened + " (TS" + strconv.Itoa(int(diagnostic.Code())) + ")"
+		message = WithCompilerCode(flattened, diagnostic.Code())
 	}
 	for _, info := range diagnostic.RelatedInformation() {
 		if info.Code() != matchingDelimiter || info.File() != source {

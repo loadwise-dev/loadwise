@@ -689,6 +689,9 @@ type flowCaches struct {
 	unusedLocalFunctions  map[*ast.Node]bool
 	unusedLocalInProgress map[*ast.Node]bool
 	passingCalls          map[*ast.Node][]*ast.Node
+	// callsByArgument lists each scope's calls under the identifiers they pass, so a file of many functions is walked
+	// once and not once per function.
+	callsByArgument map[*ast.Node]map[string][]*ast.Node
 }
 
 var flowCachesKey = rule.NewKey[*flowCaches]("queryloopstransaction.flowCaches")
@@ -699,6 +702,7 @@ func flowCachesOf(typeChecker *checker.Checker) *flowCaches {
 			unusedLocalFunctions:  map[*ast.Node]bool{},
 			unusedLocalInProgress: map[*ast.Node]bool{},
 			passingCalls:          map[*ast.Node][]*ast.Node{},
+			callsByArgument:       map[*ast.Node]map[string][]*ast.Node{},
 		}
 	})
 }
@@ -777,17 +781,41 @@ func CallsPassingFunction(fn *ast.Node, typeChecker *checker.Checker) []*ast.Nod
 		passesFunction := func(argument *ast.Node) bool {
 			return ast.IsIdentifier(argument) && argument.Text() == name.Text() && namedFunction(argument, typeChecker) == fn
 		}
+		for _, call := range callsPassingName(caches, scope, name.Text()) {
+			if slices.ContainsFunc(argumentsOf(call), passesFunction) && !isInUnusedLocalFunction(call, typeChecker) {
+				calls = append(calls, call)
+			}
+		}
+	}
+	caches.passingCalls[fn] = calls
+	return calls
+}
+
+// callsPassingName is the calls in scope that pass an identifier spelled name, in source order.
+func callsPassingName(caches *flowCaches, scope *ast.Node, name string) []*ast.Node {
+	byArgument, known := caches.callsByArgument[scope]
+	if !known {
+		byArgument = map[string][]*ast.Node{}
 		var visit func(node *ast.Node)
 		visit = func(node *ast.Node) {
-			if ast.IsCallExpression(node) && slices.ContainsFunc(argumentsOf(node), passesFunction) && !isInUnusedLocalFunction(node, typeChecker) {
-				calls = append(calls, node)
+			if ast.IsCallExpression(node) {
+				for _, argument := range argumentsOf(node) {
+					if !ast.IsIdentifier(argument) {
+						continue
+					}
+					// A call that repeats an argument is listed once.
+					listed := byArgument[argument.Text()]
+					if len(listed) == 0 || listed[len(listed)-1] != node {
+						byArgument[argument.Text()] = append(listed, node)
+					}
+				}
 			}
 			tsx.ForEachChild(node, visit)
 		}
 		visit(scope)
+		caches.callsByArgument[scope] = byArgument
 	}
-	caches.passingCalls[fn] = calls
-	return calls
+	return byArgument[name]
 }
 
 // spanSqlText is a template span's contribution to the SQL text: a literal interpolation is joined as its own text, so

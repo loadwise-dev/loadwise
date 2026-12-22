@@ -188,7 +188,9 @@ func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) 
 			byFile[file] = index
 			groups = append(groups, nil)
 		}
-		groups[index] = append(groups[index], finding)
+		if len(groups[index]) < sitefix.MaxFixesPerFile {
+			groups[index] = append(groups[index], finding)
+		}
 	}
 	if len(groups) > 1 {
 		weights := make([]int64, len(groups))
