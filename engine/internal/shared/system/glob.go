@@ -347,26 +347,38 @@ func newGlobPattern(nodes []*globNode) *GlobPattern {
 }
 
 // Test reports whether the whole text matches. The text is read as code units, as a regular expression without the
-// unicode flag reads them.
+// unicode flag reads them. They are decoded as they are read: one pattern is tested against every file of a project,
+// and converting each name first was most of that cost.
 func (pattern *GlobPattern) Test(text string) bool {
 	pattern.mutex.Lock()
 	defer pattern.mutex.Unlock()
 	current := pattern.initial
-	units := utf16.Encode([]rune(text))
-	for index := 0; index < len(units) && len(current.states) > 0; index++ {
-		character := units[index]
-		following, known := current.next[character]
-		if !known {
-			following = pattern.advance(current, character)
-			// A transition to an uncached step would keep that step alive outside the caps.
-			if following.cached && pattern.cachedTransitions < maxCachedTransitions {
-				current.next[character] = following
-				pattern.cachedTransitions++
-			}
+	for _, character := range text {
+		if len(current.states) == 0 {
+			break
 		}
-		current = following
+		if character > 0xFFFF {
+			high, low := utf16.EncodeRune(character)
+			current = pattern.transition(pattern.transition(current, uint16(high)), uint16(low))
+		} else {
+			current = pattern.transition(current, uint16(character))
+		}
 	}
 	return current.accepting
+}
+
+// transition is the step after reading one code unit in `current`.
+func (pattern *GlobPattern) transition(current *globStep, character uint16) *globStep {
+	following, known := current.next[character]
+	if !known {
+		following = pattern.advance(current, character)
+		// A transition to an uncached step would keep that step alive outside the caps.
+		if following.cached && pattern.cachedTransitions < maxCachedTransitions {
+			current.next[character] = following
+			pattern.cachedTransitions++
+		}
+	}
+	return following
 }
 
 func (pattern *GlobPattern) advance(current *globStep, character uint16) *globStep {
