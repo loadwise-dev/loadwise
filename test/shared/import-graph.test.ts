@@ -75,8 +75,6 @@ const allowed: Record<string, true> = {
   'lib/editor/diagnostics -> typescript': true,
   'lib/editor/doctor-workspace -> typescript': true,
   'lib/editor/workspace-task -> typescript': true,
-  'lib/editor/language-server -> lib/security/files/index': true,
-  'lib/editor/scan-session -> lib/security/files/index': true,
   'lib/editor/workspace-files -> lib/security/files/index': true,
   // Deleting the native TypeScript 7 engine
   'lib/editor/doctor -> lib/performance/engine/native-runtime': true,
