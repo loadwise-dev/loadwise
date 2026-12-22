@@ -1,9 +1,12 @@
 package maintanalysis
 
 import (
+	"math/rand/v2"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
@@ -26,14 +29,21 @@ func TestCanUseIndex(t *testing.T) {
 	}
 }
 
-func TestRuntimeReaderPrefilter(t *testing.T) {
-	for _, name := range []string{
-		"readFile", "readFileSync", "readdir", "readdirSync", "existsSync", "createReadStream", "sendFile", "static",
-		"readfile", "ReadFileSync", "statically", "open", "ΔreadFile", "",
-	} {
-		text := "loader." + name + "('./data/files/' + key)"
-		if hasFileReader(text) != fileReaders.Test(text) {
-			t.Errorf("reader test changed for %q", name)
+// fileReaders is the pattern of lib/maintainability that hasFileReader answers.
+var fileReaders = jsre.MustCompile(`\b(?:readFile(?:Sync)?|readdir(?:Sync)?|existsSync|createReadStream|sendFile|static)\b`, "")
+
+func TestHasFileReaderAgreesWithPattern(t *testing.T) {
+	alphabet := []string{"readFile", "readdir", "Sync", "existsSync", "createReadStream", "sendFile", "static",
+		"ReadFile", "x", "S", "_", "1", "$", ".", "(", " ", "é", "\u212a", "\u017f", "\xff", "\n"}
+	random := rand.New(rand.NewPCG(5, 6))
+	for range 40000 {
+		var text strings.Builder
+		for range random.IntN(6) {
+			text.WriteString(alphabet[random.IntN(len(alphabet))])
+		}
+		input := text.String()
+		if got, want := hasFileReader(input), fileReaders.Test(input); got != want {
+			t.Fatalf("hasFileReader(%q) = %v, the pattern says %v", input, got, want)
 		}
 	}
 }

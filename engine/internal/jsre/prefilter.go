@@ -13,7 +13,9 @@ import (
 // case and are compared ASCII-case-insensitively; because the regexp2 engine folds a few non-ASCII letters onto
 // ASCII ones (see the package comment), a literal with letters is then only trusted on ASCII text.
 type prefilter struct {
-	literals   []string
+	literals []string
+	// anchors holds anchorOffset of each literal, when ignoreCase.
+	anchors    []int
 	ignoreCase bool
 	hasLetters bool
 	// exact: the pattern is that one literal and nothing else, so containing it is the match.
@@ -50,6 +52,7 @@ func newPrefilter(pattern string, flags string) *prefilter {
 			filter.hasLetters = true
 		}
 		filter.literals = append(filter.literals, literal)
+		filter.anchors = append(filter.anchors, anchorOffset(literal))
 	}
 	if filter.exact && (len(filter.literals) != 1 || !isASCII(filter.literals[0])) {
 		filter.exact = false
@@ -63,15 +66,25 @@ func (f *prefilter) verdict(text string) (possible bool, decided bool) {
 	if f.ignoreCase && f.hasLetters && !isASCII(text) {
 		return true, false
 	}
-	for _, literal := range f.literals {
-		if f.ignoreCase && containsFoldASCII(text, literal) || !f.ignoreCase && strings.Contains(text, literal) {
+	for index, literal := range f.literals {
+		if f.ignoreCase && containsFoldASCII(text, literal, f.anchors[index]) || !f.ignoreCase && strings.Contains(text, literal) {
 			return true, f.exact
 		}
 	}
 	return false, true
 }
 
+// isASCII tests eight bytes at a time: it runs over the whole text before every case-insensitive prefilter.
 func isASCII(text string) bool {
+	const highBits = 0x8080808080808080
+	for len(text) >= 8 {
+		word := uint64(text[0]) | uint64(text[1])<<8 | uint64(text[2])<<16 | uint64(text[3])<<24 |
+			uint64(text[4])<<32 | uint64(text[5])<<40 | uint64(text[6])<<48 | uint64(text[7])<<56
+		if word&highBits != 0 {
+			return false
+		}
+		text = text[8:]
+	}
 	for index := 0; index < len(text); index++ {
 		if text[index] >= utf8.RuneSelf {
 			return false
@@ -96,29 +109,74 @@ func lowerASCII(character byte) byte {
 	return character
 }
 
-// containsFoldASCII reports whether text contains literal (lower case) ignoring ASCII case.
-func containsFoldASCII(text string, literal string) bool {
-	first := literal[0]
-	upperFirst := first
-	if first >= 'a' && first <= 'z' {
-		upperFirst = first - ('a' - 'A')
+// commonBytes are the bytes source text is full of, the most frequent first.
+const commonBytes = " etaoinsr.(lcdu)pmfhg;,byvkwxjqz"
+
+// anchorOffset picks the literal's least frequent byte: a search anchored there stops the fewest times.
+func anchorOffset(literal string) int {
+	anchor, rarest := 0, -1
+	for offset := range len(literal) {
+		rank := strings.IndexByte(commonBytes, literal[offset])
+		if rank < 0 {
+			return offset
+		}
+		if rank > rarest {
+			anchor, rarest = offset, rank
+		}
 	}
-	for start := 0; start+len(literal) <= len(text); start++ {
-		if text[start] != first && text[start] != upperFirst {
+	return anchor
+}
+
+// containsFoldASCII reports whether text contains literal (lower case) ignoring ASCII case. It jumps between the
+// places where the literal's byte at anchor occurs in either case, which strings.IndexByte finds many bytes at a time.
+func containsFoldASCII(text string, literal string, anchor int) bool {
+	last := len(text) - len(literal)
+	if last < 0 {
+		return false
+	}
+	lower := literal[anchor]
+	upper := lower
+	if lower >= 'a' && lower <= 'z' {
+		upper = lower - ('a' - 'A')
+	}
+	// The anchor byte of a match that starts at n is at position n of anchors.
+	anchors := text[anchor : anchor+last+1]
+	nextLower := strings.IndexByte(anchors, lower)
+	nextUpper := -1
+	if upper != lower {
+		nextUpper = strings.IndexByte(anchors, upper)
+	}
+	for nextLower >= 0 || nextUpper >= 0 {
+		if nextUpper < 0 || nextLower >= 0 && nextLower < nextUpper {
+			if matchesFoldASCII(text[nextLower:nextLower+len(literal)], literal) {
+				return true
+			}
+			nextLower = indexByteFrom(anchors, lower, nextLower+1)
 			continue
 		}
-		matched := true
-		for offset := 1; offset < len(literal); offset++ {
-			if lowerASCII(text[start+offset]) != literal[offset] {
-				matched = false
-				break
-			}
-		}
-		if matched {
+		if matchesFoldASCII(text[nextUpper:nextUpper+len(literal)], literal) {
 			return true
 		}
+		nextUpper = indexByteFrom(anchors, upper, nextUpper+1)
 	}
 	return false
+}
+
+func indexByteFrom(text string, character byte, from int) int {
+	found := strings.IndexByte(text[from:], character)
+	if found < 0 {
+		return -1
+	}
+	return from + found
+}
+
+func matchesFoldASCII(text string, literal string) bool {
+	for offset := range len(literal) {
+		if lowerASCII(text[offset]) != literal[offset] {
+			return false
+		}
+	}
+	return true
 }
 
 // headAlternative is a necessary condition for an anchored pattern, read from the start of the text alone: one of
@@ -249,7 +307,7 @@ func (h headAlternative) holds(text string) bool {
 	if !isASCII(start) && hasASCIILetter(h.literal) {
 		return true
 	}
-	return len(start) == len(h.literal) && containsFoldASCII(start, h.literal)
+	return len(start) == len(h.literal) && matchesFoldASCII(start, h.literal)
 }
 
 func (r *Regexp) possibleAtStart(text string) bool {

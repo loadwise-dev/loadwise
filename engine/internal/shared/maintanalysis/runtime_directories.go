@@ -8,16 +8,35 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
-var fileReaders = jsre.MustCompile(`\b(?:readFile(?:Sync)?|readdir(?:Sync)?|existsSync|createReadStream|sendFile|static)\b`, "")
+var readerNames = [...]string{"readFile", "readdir", "existsSync", "createReadStream", "sendFile", "static"}
 
-// Most files never use a runtime file reader. Avoid converting their entire text to runes.
+// Most files never use a runtime file reader. Looking for the names as words spares converting a whole file to
+// runes for the regular expression.
 func hasFileReader(text string) bool {
-	for _, name := range [...]string{"readFile", "readdir", "existsSync", "createReadStream", "sendFile", "static"} {
-		if strings.Contains(text, name) {
-			return fileReaders.Test(text)
+	for _, name := range readerNames {
+		syncVariant := name == "readFile" || name == "readdir"
+		for from := 0; ; {
+			found := strings.Index(text[from:], name)
+			if found < 0 {
+				break
+			}
+			start := from + found
+			end := start + len(name)
+			if syncVariant && strings.HasPrefix(text[end:], "Sync") {
+				end += len("Sync")
+			}
+			if (start == 0 || !isWordByte(text[start-1])) && (end == len(text) || !isWordByte(text[end])) {
+				return true
+			}
+			from = start + 1
 		}
 	}
 	return false
+}
+
+// isWordByte is `\w` without the u and i flags, which is ASCII only.
+func isWordByte(character byte) bool {
+	return character == '_' || character >= '0' && character <= '9' || character|0x20 >= 'a' && character|0x20 <= 'z'
 }
 
 // `'./data/static/codefixes/' + key` names a folder whose files are read by a computed name.

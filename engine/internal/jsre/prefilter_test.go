@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestPrefilterLiterals(t *testing.T) {
@@ -81,5 +82,49 @@ func TestPrefilterAgreesWithRegexp2(t *testing.T) {
 				t.Fatalf("/%s/%s on %q: All found %d, regexp2 %d", p[0], p[1], input, got, want)
 			}
 		}
+	}
+}
+
+func TestContainsFoldASCIIAgreesWithLowering(t *testing.T) {
+	alphabet := []string{"a", "A", "e", "E", "t", "q", "Q", "_", ".", " ", "(", "1", "é", "\u212a", "\xff"}
+	random := rand.New(rand.NewPCG(3, 4))
+	pick := func(length int) string {
+		var text strings.Builder
+		for range length {
+			text.WriteString(alphabet[random.IntN(len(alphabet))])
+		}
+		return text.String()
+	}
+	for range 200000 {
+		text := pick(random.IntN(24))
+		literal := strings.Map(func(character rune) rune {
+			if character < utf8.RuneSelf {
+				return rune(lowerASCII(byte(character)))
+			}
+			return character
+		}, pick(1+random.IntN(4)))
+		lowered := []byte(text)
+		for index, character := range lowered {
+			lowered[index] = lowerASCII(character)
+		}
+		if got, want := containsFoldASCII(text, literal, anchorOffset(literal)), strings.Contains(string(lowered), literal); got != want {
+			t.Fatalf("containsFoldASCII(%q, %q) = %v, want %v", text, literal, got, want)
+		}
+		wantASCII := strings.IndexFunc(text, func(character rune) bool { return character >= utf8.RuneSelf }) < 0
+		if isASCII(text) != wantASCII {
+			t.Fatalf("isASCII(%q) = %v", text, !wantASCII)
+		}
+	}
+}
+
+func BenchmarkContainsFoldASCII(b *testing.B) {
+	text := strings.Repeat("export function handleRequest(request, response) { return response.json(request.body) }\n", 200)
+	for _, literal := range []string{"private key", "static", "password", "eslint-"} {
+		b.Run(literal, func(b *testing.B) {
+			anchor := anchorOffset(literal)
+			for b.Loop() {
+				containsFoldASCII(text, literal, anchor)
+			}
+		})
 	}
 }
