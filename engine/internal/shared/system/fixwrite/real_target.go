@@ -72,6 +72,11 @@ func RealTarget(filename string, depth ...int) (string, error) {
 		return nativeResolve(resolved), nil
 	}
 	if system.ErrorCode(err) != "ENOENT" {
+		// Node names the call it made, not the ones the resolution made on the way.
+		var pathError *os.PathError
+		if errors.As(err, &pathError) {
+			err = &os.PathError{Op: "realpath", Path: filename, Err: pathError.Err}
+		}
 		return "", err
 	}
 	// A trailing separator forces lstat to follow the final link instead of inspecting it.

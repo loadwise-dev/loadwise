@@ -1,0 +1,17 @@
+name: Scan engine
+description: Puts the engine binary an earlier job of this workflow run built for this runner where a source checkout looks for it.
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: engine
+        path: engine/bin
+    # Artifacts drop file modes, so the binary is made executable again.
+    - shell: bash
+      run: |
+        binary=loadwise-engine
+        if [[ "$RUNNER_OS" == Windows ]]; then binary=loadwise-engine.exe; fi
+        platform=$(node -p 'process.platform + "-" + process.arch')
+        cp "engine/bin/$platform/$binary" "engine/bin/$binary"
+        chmod 755 "engine/bin/$binary"

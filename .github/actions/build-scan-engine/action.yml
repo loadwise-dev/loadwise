@@ -1,0 +1,25 @@
+name: Build the scan engine
+description: Builds the Go scan engine from this checkout into engine/bin. Needs the npm dependencies installed.
+inputs:
+  options:
+    description: Options for scripts/go-engine/build.mjs, such as --all for every platform. Default is this runner's own.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # The toolchain of go-engine.yml.
+        go-version: '1.27.5'
+        cache-dependency-path: |
+          engine/go.sum
+          engine/typescript-go.pin.json
+          engine/patches/**
+          engine/_tsgo-additions/**
+    - shell: bash
+      env:
+        BUILD_OPTIONS: ${{ inputs.options }}
+        # Stops Go from downloading a different toolchain mid-build.
+        GOTOOLCHAIN: local
+      # Unquoted on purpose: the input is a list of options.
+      run: node scripts/go-engine/build.mjs --require $BUILD_OPTIONS

@@ -182,7 +182,13 @@ function readTarballs(folder) {
 }
 
 async function passThrough(request, response) {
-  const upstream = await fetch(publicRegistry + request.url, {
+  const target = new URL(request.url, publicRegistry);
+  // A request line may hold a whole address; only the public registry is asked.
+  if (target.origin !== new URL(publicRegistry).origin) {
+    response.writeHead(400).end();
+    return;
+  }
+  const upstream = await fetch(target, {
     headers: { accept: request.headers.accept ?? 'application/json' },
   });
   response.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });

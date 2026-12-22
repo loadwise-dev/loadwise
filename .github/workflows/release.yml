@@ -173,6 +173,7 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run build
+      - uses: ./.github/actions/build-scan-engine
       - run: npm run bench:recall
 
   sentry-maps:

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -113,9 +114,18 @@ func neutralPaths(text, project string) string {
 	return strings.ReplaceAll(text, filepath.ToSlash(project), "<project>")
 }
 
+// underAFile is what Node prints on Linux and macOS for a baseline named below a file: resolving the name already fails
+// there, where Windows gets as far as creating the folder.
+var underAFile = strings.NewReplacer(`EEXIST: file already exists, mkdir '<project>/package.json'`,
+	`ENOTDIR: not a directory, realpath '<project>/package.json/x.json'`)
+
 // forThisSystem rewrites the separators of a recorded stream, plain or JSON, for the system the test runs on.
 func forThisSystem(recorded string) string {
-	return winrecording.Paths(winrecording.Paths(recorded, `\\`), `\`)
+	recorded = winrecording.Paths(winrecording.Paths(recorded, `\\`), `\`)
+	if runtime.GOOS != "windows" {
+		recorded = underAFile.Replace(recorded)
+	}
+	return recorded
 }
 
 func TestCheckModesMatchNode(t *testing.T) {

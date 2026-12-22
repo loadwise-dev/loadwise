@@ -228,6 +228,33 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Builds the scan engine once for every platform; the test jobs take their binary from here and need no Go.
+  engine:
+    name: scan engine
+    needs: scope
+    if: needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev --omit=optional --ignore-scripts
+      - uses: ./.github/actions/build-scan-engine
+        with:
+          options: --all
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine
+          path: engine/bin
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
   # Formatting and lint run once; they do not depend on the Node version.
   lint:
     name: format and lint
@@ -291,7 +318,7 @@ jobs:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (ubuntu-latest, node 24, shard ${{ matrix.shard }}/4)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -312,6 +339,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - run: node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/4
 
   # Node 22 and Windows run on main code pushes and on OS/packaging/CI-sensitive PRs (or with the `full-ci` label).
@@ -319,7 +347,7 @@ jobs:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (${{ matrix.os }}, node ${{ matrix.node }}, shard ${{ matrix.shard }}/4)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.full-matrix != 'false'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -349,6 +377,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - name: Smoke-test the installed tarball
         if: matrix.os == 'windows-latest' && matrix.shard == 1 && needs.scope.outputs.package-smoke == 'true'
         run: node dist/scripts/pack-smoke.js
@@ -358,7 +387,7 @@ jobs:
   # It also runs the package and recall smoke tests, which kept the first Node 24 shard on the critical path.
   node-minimum:
     name: smoke test (ubuntu-latest, node 22.24.0)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -376,6 +405,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - run: node dist/bin/loadwise.js --version
       - run: node dist/bin/loadwise.js check examples/clean
       - name: Smoke-test the installed tarball
@@ -394,7 +424,7 @@ jobs:
   # differ from the inventory in that file.
   detection-bench:
     name: detection benchmark
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.detection-bench == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -411,6 +441,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - run: npm run bench:detection -- --expected bench/detection/known-failures.json
       - run: npm run bench:incremental
       - run: npm run bench:parity:fixtures
@@ -421,9 +452,10 @@ jobs:
   # Two macOS runners cover platform-sensitive suites on main code pushes, and full macOS shards when `full-ci` is set.
   macos:
     name: tests (macos-latest, node 24, shards ${{ matrix.first }} and ${{ matrix.second }} of 4)
-    needs: [scope, build, editor-package]
+    needs: [scope, build, engine, editor-package]
     if: >-
       !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' &&
+      needs.engine.result == 'success' &&
       needs.scope.outputs.macos != 'false'
     runs-on: macos-latest
     timeout-minutes: 45
@@ -452,6 +484,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - name: Run full JavaScript test shards
         if: needs.scope.outputs.macos-full == 'true'
         run: node dist/scripts/run-tests.js --ci-shard="$FIRST_SHARD,$SECOND_SHARD/4"
@@ -487,7 +520,7 @@ jobs:
 
   native-engine:
     name: performance tests on the native engine (shard ${{ matrix.shard }}/2)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -508,6 +541,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       # Weighted like the other shards, so the two halves of the native files finish closer together.
       - run: >-
           node dist/scripts/run-tests.js --ci-shard=${{ matrix.shard }}/2 --test-concurrency=2 --
@@ -533,7 +567,7 @@ jobs:
     env:
       LOADWISE_REQUIRE_AST_GREP: '1'
     name: tests (serial)
-    needs: [scope, build]
+    needs: [scope, build, engine]
     if: needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -550,6 +584,7 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: ./.github/actions/scan-engine
       - name: Smoke-test the installed tarball
         if: needs.scope.outputs.package-smoke == 'true'
         run: node dist/scripts/pack-smoke.js
@@ -575,6 +610,7 @@ jobs:
     needs:
       - scope
       - build
+      - engine
       - lint
       - docs-tests
       - check
@@ -601,6 +637,7 @@ jobs:
           const skipFullMatrix = outputs['full-matrix'] === 'false';
           const serial = outputs.serial === 'true';
           const skippedWhen = {
+            engine: docsOnly && outputs['package-smoke'] !== 'true',
             'docs-tests': !docsOnly,
             check: docsOnly || serial,
             'check-serial': docsOnly || !serial,
