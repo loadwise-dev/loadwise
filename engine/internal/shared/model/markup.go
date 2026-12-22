@@ -46,6 +46,8 @@ type MarkupAttribute struct {
 	// TwoWayBinding: a two-way binding (Vue `v-model`, Svelte `bind:value`) writes what the user types back into the
 	// value.
 	TwoWayBinding bool
+	// HandlerText is the source of a JSX event handler's expression, "" for any other attribute.
+	HandlerText string
 	// Line and Column are the 1-based position of the attribute name, for findings and fixes.
 	Line   int
 	Column int

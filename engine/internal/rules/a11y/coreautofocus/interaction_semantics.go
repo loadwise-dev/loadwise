@@ -554,6 +554,12 @@ func delegatedActivationReview(element *template.MarkupElement, document *templa
 			"The wrapper and its only child both clear the same state used for styling.",
 		)
 	}
+	if repeatsNestedControl(element, ancestors) {
+		return reviewFor(
+			"Verify that the nested control offers the wrapper’s action to keyboard users.",
+			"The wrapper repeats the handler of a control inside it, which is reachable and activated with a keyboard.",
+		)
+	}
 	return nil
 }
 

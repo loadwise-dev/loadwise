@@ -87,7 +87,6 @@ var positiveIntegerText = jsre.MustCompile(`^\+?\d+$`, "")
 var personalDataSeparators = jsre.MustCompile(`[_\s-]`, "g")
 var controlSuffix = jsre.MustCompile(`[-_]?control$`, "i")
 var displayingClass = jsre.MustCompile(`(?::|^d-(?:\w+-)?)!?(?:block|flex|inline|inline-block|inline-flex|grid|table|contents)$`, "")
-var emailTemplatePath = jsre.MustCompile(`(?:^|\/)(?:e-?mails?|mails?|mailers?)(?:[-_]templates?)?\/|(?:^|\/)(?:e-?mail|mail)[-_]?templates?\/`, "i")
 var testPageName = jsre.MustCompile(`(?:^|\/)(?:test(?:[-_.][\w.-]+)?|[\w.-]+[-_.]test)\.html?$`, "i")
 var vendoredAssetPath = jsre.MustCompile(`(?:^|\/)assets\/libs?\/`, "i")
 var angularLocalizeOn = jsre.MustCompile(`"localize"\s*:\s*(?:true|\[)`, "")
@@ -515,8 +514,6 @@ func unservedPageReason(fileSystem vfs.FS, file string, scopedPath string) strin
 		return "Page for end-to-end tests; verify whether this document is served to users."
 	case maintanalysis.IsVendoredSourcePath(scopedPath) || vendoredAssetPath.Test(scopedPath):
 		return "Third-party page copied into the project; its markup is its authors' to change."
-	case emailTemplatePath.Test(scopedPath):
-		return "Email template; verify how the sent message declares its language."
 	}
 	return ""
 }
@@ -1031,10 +1028,12 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 	// starts over at it instead of comparing exclusive branches.
 	if !context.IncludesOtherTemplates {
 		for _, root := range document.Roots {
-			for _, result := range coreautofocus.SkippedHeadingFindings(document, root) {
-				markHtmlFixture(fileSystem, document, result)
-				findings = append(findings, result)
-			}
+			findings = append(findings, coreautofocus.SkippedHeadingFindings(document, root)...)
+		}
+	}
+	for _, result := range findings {
+		if result.String("contextualReason") == "" {
+			markHtmlFixture(fileSystem, document, result)
 		}
 	}
 	return findings

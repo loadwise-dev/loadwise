@@ -323,11 +323,20 @@ func translateAttributes(
 			Value:           attributeValue(attribute, name),
 			PreventsDefault: preventsDefault,
 			CapturePhase:    capturePhase,
+			HandlerText:     handlerText(sourceFile, attribute, name),
 			Line:            line,
 			Column:          column,
 		})
 	}
 	return attributes, hasSpreadAttributes
+}
+
+func handlerText(sourceFile *ast.SourceFile, attribute *ast.Node, name string) string {
+	initializer := attribute.AsJsxAttribute().Initializer
+	if !strings.HasPrefix(name, "on") || initializer == nil || !ast.IsJsxExpression(initializer) || initializer.Expression() == nil {
+		return ""
+	}
+	return tsx.Text(sourceFile, unwrapExpression(initializer.Expression()))
 }
 
 // Join the literal expressions and plain JSX text directly inside an element. The second result is false where the TS

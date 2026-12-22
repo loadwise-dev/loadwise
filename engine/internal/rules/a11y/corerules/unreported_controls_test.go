@@ -45,12 +45,28 @@ func TestPagesVisitorsDoNotOpenAreContextual(t *testing.T) {
 	for file, wantShown := range map[string]bool{
 		"index.html": true, "public/contest.html": true, "docs/latest.html": true,
 		"standalone/test-embed.html": false, "e2e/harness.html": false, "test.html": false,
-		"assets/libs/pyodide/console.html": false, "vendor/page.html": false, "server/email-templates/welcome.html": false,
+		"assets/libs/pyodide/console.html": false, "vendor/page.html": false,
+		"server/email-templates/welcome.html": true, "core/mail/templates/invite.html": true, "test/mail/welcome.html": false,
 		"/r/src/index.html": false,
 	} {
 		got := outcomeOf(file, `<html><body>Hi</body></html>`, "a11y-html-missing-lang")
 		if got == "none" || (got == "shown") != wantShown {
 			t.Errorf("%s: %s", file, got)
+		}
+	}
+}
+
+func TestEveryRuleKnowsThePagesVisitorsDoNotOpen(t *testing.T) {
+	const page = `<html lang="en"><head><meta name="viewport" content="user-scalable=no"></head><body><img src="a.png"></body></html>`
+	for _, ruleID := range []string{"a11y-viewport-zoom-disabled", "a11y-img-missing-alt"} {
+		for file, wantShown := range map[string]bool{
+			"standalone/test-embed.html": false, "test/fixtures/card.html": false,
+			"public/index.html": true, "server/mail/templates/welcome.html": true,
+		} {
+			got := outcomeOf(file, page, ruleID)
+			if got == "none" || (got == "shown") != wantShown {
+				t.Errorf("%s in %s: %s", ruleID, file, got)
+			}
 		}
 	}
 }
