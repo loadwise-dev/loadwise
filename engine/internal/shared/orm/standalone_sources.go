@@ -57,7 +57,8 @@ func holdingFolders(fileSystem vfs.FS, files []string) []string {
 	kept := map[string]bool{}
 	holding := []string{}
 	for _, folder := range folders {
-		key := standaloneKey(fileSystem, folder)
+		// GetDirectoryPath answers with `/`, so a key with Windows separators would never match its parent's.
+		key := tspath.NormalizeSlashes(standaloneKey(fileSystem, folder))
 		current := key
 		isHolding := false
 		for !kept[current] {
