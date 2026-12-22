@@ -111,7 +111,7 @@ var usageFailures = []string{plan.NoSourceFiles, "Project config does not exist:
 func commandError(message string) *lwconfig.Error {
 	starts := func(prefix string) bool { return strings.HasPrefix(message, prefix) }
 	// A selection that names no package is the command line's mistake, not a fault of Loadwise.
-	if slices.ContainsFunc(usageFailures, starts) || strings.Contains(message, " is a directory; pass it with -p ") ||
+	if cliUsageErrors[message] || slices.ContainsFunc(usageFailures, starts) || strings.Contains(message, " is a directory; pass it with -p ") ||
 		strings.Contains(message, " matches no workspace package.") {
 		return lwconfig.NewUsageError(message)
 	}

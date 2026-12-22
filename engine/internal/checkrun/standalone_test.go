@@ -65,3 +65,28 @@ func TestStandaloneMatchesNode(t *testing.T) {
 		})
 	}
 }
+
+// A setting with a wrong value is the user's to correct, so it asks for no crash report and sends none.
+func TestAWrongWorkerSettingIsNoCrash(t *testing.T) {
+	project := writeProject(t, map[string]string{"index.ts": "export const count = 1;\n"})
+	t.Chdir(project)
+	for _, reporting := range []string{"", "1"} {
+		environment := modeEnvironment(t.TempDir())
+		result, err := RunStandalone(Options{Cwd: project, Argv: []string{"maint", "--json"}, PackageRoot: filepath.Join(project, "none"),
+			Getenv: func(name string) string {
+				switch name {
+				case "LOADWISE_MAINT_WORKERS":
+					return "bogus"
+				case "LOADWISE_CRASH_REPORTS":
+					return reporting
+				}
+				return environment(name)
+			}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "LOADWISE_MAINT_WORKERS must be a positive integer.\n"; result.Stderr != want || result.Code != invalidInputExitCode || result.Launcher.CrashReport {
+			t.Errorf("reports %q: stderr %q, exit code %d, crash report %t", reporting, result.Stderr, result.Code, result.Launcher.CrashReport)
+		}
+	}
+}

@@ -40,6 +40,9 @@ func objectWithKeys(value any, allowed []string, name string) (*rule.Object, err
 	return object, nil
 }
 
+// folderSlash is the slash that ends a folder name. A line break before it is not a name that one can end.
+var folderSlash = regexp.MustCompile(`([^\n\r\x{2028}\x{2029}])/$`)
+
 var absoluteName = regexp.MustCompile(`^(?:[A-Za-z]:|/)`)
 
 // relativeName is relativeName of lib/maintainability/project.ts.
@@ -49,9 +52,7 @@ func relativeName(value any, allowRoot bool) (string, error) {
 		return "", errors.New("Expected a project-relative path.")
 	}
 	normalized := strings.TrimPrefix(strings.ReplaceAll(text, `\`, "/"), "./")
-	if len(normalized) > 1 && strings.HasSuffix(normalized, "/") {
-		normalized = normalized[:len(normalized)-1]
-	}
+	normalized = folderSlash.ReplaceAllString(normalized, "$1")
 	if allowRoot && normalized == "." {
 		return ".", nil
 	}
