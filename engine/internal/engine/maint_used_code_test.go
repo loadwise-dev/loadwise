@@ -135,6 +135,34 @@ func TestUsedCodeIsNotReportedUnused(t *testing.T) {
 			want: []string{"other/app/b.ts", "src/a.ios.ts"},
 		},
 		{
+			name: "sveltekit aliases without the generated tsconfig",
+			project: map[string]string{
+				"package.json":            `{"private":true,"devDependencies":{"@sveltejs/kit":"2"}}`,
+				"tsconfig.json":           `{"extends":"./.svelte-kit/tsconfig.json"}`,
+				"src/routes/+page.svelte": "<script>\nimport { user } from '$lib/stores';\nimport Spare from '$lib/spare.worker?worker';\n</script>",
+				"src/lib/spare.worker.ts": "self.close();",
+				"src/lib/stores/index.ts": "export const user = 1;\nexport const neverUsed = 2;",
+				// An alias that names no file leaves the folder it points to uncertain.
+				"src/Widget.svelte":     "<script>\nimport { gone } from '$lib/pins/gone';\n</script>",
+				"src/lib/pins/other.ts": "export const other = 1;",
+			},
+			want: []string{"src/lib/pins/other.ts (context)", "src/lib/stores/index.ts#neverUsed"},
+		},
+		{
+			name: "nuxt aliases without the generated tsconfig",
+			project: map[string]string{
+				"package.json":        `{"private":true,"dependencies":{"nuxt":"4"}}`,
+				"tsconfig.json":       `{"extends":"./.nuxt/tsconfig.json"}`,
+				"nuxt.config.ts":      "export default defineNuxtConfig({ srcDir: 'client' })",
+				"client/app.vue":      "<script setup>\nimport { context } from '~/context';\nimport '@/loader';\n</script>",
+				"client/context.ts":   "export const context = 1;\nexport const neverUsed = 2;",
+				"client/loader.ts":    "import.meta.glob('~/globbed/*.ts');",
+				"client/globbed/a.ts": "export const a = 1;",
+				"client/forgotten.ts": "export const forgotten = 1;",
+			},
+			want: []string{"client/context.ts#neverUsed", "client/forgotten.ts"},
+		},
+		{
 			name: "shadcn kit exports are hidden, not dropped",
 			project: map[string]string{
 				"package.json":              `{"private":true}`,

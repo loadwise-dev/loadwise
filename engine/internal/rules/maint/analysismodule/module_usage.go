@@ -19,7 +19,7 @@ import (
 
 var (
 	// A bundler query such as `?worker` or `?url` chooses how a file loads; the file is the same one.
-	projectSpecifierQuery = jsre.MustCompile(`^(\.\.?\/|[@~]\/|#)([^?]*)\?.*$`, "s")
+	projectSpecifierQuery = jsre.MustCompile(`^(\.\.?\/|[@~]\/|\$[\w-]*\/|#)([^?]*)\?.*$`, "s")
 	nodeShebang           = jsre.MustCompile(`^#![ \t]*(?:\/[^\s]*\/env[ \t]+(?:-S[ \t]+)?node|\/(?:[^/\s]+\/)*node)(?=[ \t\r\n]|$)`, "")
 	reflectionText        = jsre.MustCompile(`\b(?:module|exports|require|eval|Function)\b|\bimport\s*\(`, "")
 	typescriptFileName    = jsre.MustCompile(`\.[cm]?tsx?$`, "i")

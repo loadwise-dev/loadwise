@@ -54,6 +54,8 @@ type projectResolver struct {
 	folders    map[string]*resolutionSettings
 	referenced map[tspath.Path]*resolutionSettings
 	references []*resolutionSettings
+	aliases    map[string]*frameworkAliases
+	aliased    map[aliasedKey]*resolutionSettings
 	// onBrokenConfig hears of every config with a syntax error, or that cannot be read; nil ignores them.
 	onBrokenConfig func(tsconfig.BrokenConfig)
 }
@@ -80,6 +82,16 @@ func (project *projectResolver) moduleResolver() model.ModuleResolver {
 			return nil
 		}
 		return project.fileSettings(tspath.GetNormalizedAbsolutePath(filename, project.folder)).options
+	}, AliasOptionsFor: func(filename string) *core.CompilerOptions {
+		absolute := tspath.GetNormalizedAbsolutePath(filename, project.folder)
+		if _, ok := project.indexed[project.key(absolute)]; !ok && !project.isComponent(absolute) {
+			return nil
+		}
+		settings := project.fileSettings(absolute)
+		if aliased, _ := project.aliasedSettings(settings, absolute); aliased != nil {
+			return aliased.options
+		}
+		return settings.options
 	}}
 }
 
@@ -91,13 +103,28 @@ func CreateFileResolver(fileSystem vfs.FS, root string, files []string, onBroken
 	return project.moduleResolver(), func(source string) model.ModuleResolver {
 		filename := tspath.GetNormalizedAbsolutePath(source, project.folder)
 		var settings resolutionSettings
+		var aliased *resolutionSettings
+		var aliases *frameworkAliases
 		if _, indexed := project.indexed[project.key(filename)]; indexed {
 			settings = *project.fileSettings(filename)
 			// The TypeScript resolver is concurrent. Our file format cache is local.
 			settings.formats = make(map[string]ast.SourceFileMetaData)
+			// Found here, on the owner: the maps it fills are not safe for a worker.
+			var shared *resolutionSettings
+			if shared, aliases = project.aliasedSettings(project.fileSettings(filename), filename); shared != nil {
+				local := *shared
+				local.formats = make(map[string]ast.SourceFileMetaData)
+				aliased = &local
+			}
 		}
 		return model.ModuleResolver{
 			OptionsFor: func(string) *core.CompilerOptions { return settings.options },
+			AliasOptionsFor: func(string) *core.CompilerOptions {
+				if aliased != nil {
+					return aliased.options
+				}
+				return settings.options
+			},
 			Resolve: func(specifier, containing string, usage *ast.Node, onUnscanned func(model.UnscannedLocation)) (string, bool) {
 				if containing != source {
 					panic("maintainability resolver used outside its source file")
@@ -105,7 +132,11 @@ func CreateFileResolver(fileSystem vfs.FS, root string, files []string, onBroken
 				if settings.resolver == nil {
 					return "", false
 				}
-				return project.resolveWith(&settings, specifier, filename, usage, onUnscanned)
+				resolved, ok := project.resolveWith(&settings, specifier, filename, usage, onUnscanned)
+				if !ok && aliased != nil && namesAlias(aliases, specifier) {
+					return project.resolveWith(aliased, specifier, filename, usage, onUnscanned)
+				}
+				return resolved, ok
 			},
 		}
 	}
@@ -123,6 +154,8 @@ func newProjectResolver(fileSystem vfs.FS, root string, files, declarations []st
 		containers:     make(map[tspath.Path]bool),
 		folders:        make(map[string]*resolutionSettings),
 		referenced:     make(map[tspath.Path]*resolutionSettings),
+		aliases:        make(map[string]*frameworkAliases),
+		aliased:        make(map[aliasedKey]*resolutionSettings),
 	}
 	project.realFolder = project.fs.Realpath(project.folder)
 	for _, file := range files {
@@ -542,9 +575,15 @@ func (project *projectResolver) resolve(specifier, filename string, usage *ast.N
 	if _, indexed := project.indexed[key]; !indexed && !project.containers[key] {
 		return "", false
 	}
-	resolved, ok := project.resolveWith(project.fileSettings(filename), specifier, filename, usage, onUnscanned)
+	settings := project.fileSettings(filename)
+	resolved, ok := project.resolveWith(settings, specifier, filename, usage, onUnscanned)
 	if !ok && project.isComponent(filename) {
-		return project.resolveFromReferences(specifier, filename, usage)
+		resolved, ok = project.resolveFromReferences(specifier, filename, usage)
+	}
+	if !ok {
+		if aliased, aliases := project.aliasedSettings(settings, filename); aliased != nil && namesAlias(aliases, specifier) {
+			return project.resolveWith(aliased, specifier, filename, usage, onUnscanned)
+		}
 	}
 	return resolved, ok
 }

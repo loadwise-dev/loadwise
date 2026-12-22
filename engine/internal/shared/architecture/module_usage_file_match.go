@@ -200,10 +200,14 @@ func nativeIsAbsolute(file string) bool {
 // Follows specifiers through the `paths` aliases of the file's tsconfig, such as `@modules/*.ts` to
 // `src/modules/*.ts` for `"@modules/*": ["./src/modules/*"]`. Only a resolver that knows compiler options can.
 func TsconfigAliasPaths(resolve model.ModuleResolver, fileAbsolute string, file string) AliasPaths {
-	if resolve.OptionsFor == nil {
+	optionsFor := resolve.AliasOptionsFor
+	if optionsFor == nil {
+		optionsFor = resolve.OptionsFor
+	}
+	if optionsFor == nil {
 		return nil
 	}
-	options := resolve.OptionsFor(fileAbsolute)
+	options := optionsFor(fileAbsolute)
 	if options == nil || options.Paths == nil {
 		return nil
 	}

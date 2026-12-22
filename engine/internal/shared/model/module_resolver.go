@@ -25,4 +25,6 @@ type ModuleResolver struct {
 	Resolve SpecifierResolver
 	// OptionsFor returns nil when no options apply (undefined in TypeScript).
 	OptionsFor func(filename string) *core.CompilerOptions
+	// AliasOptionsFor is OptionsFor with the default aliases of the file's framework added; nil means OptionsFor.
+	AliasOptionsFor func(filename string) *core.CompilerOptions
 }
