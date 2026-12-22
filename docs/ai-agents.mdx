@@ -106,7 +106,7 @@ Pass a saved report path from `loadwise agent pending` directly to `loadwise age
 
 ## Scan, fix and verify loop
 
-This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev/loadwise/blob/main/examples/slow.ts) and its `tsconfig.json` in an empty folder. Finding IDs depend on the file path, so yours can differ. The three findings in this example come from rules that are [hidden by default](/false-positives#rules-hidden-by-default), and `loadwise fix` proposes no fix for a hidden rule, so first save `{ "showUnprovenRules": true }` as `loadwise.config.json` in that folder.
+This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev/loadwise/blob/main/examples/slow.ts) and its `tsconfig.json` in an empty folder. Finding IDs depend on the file path, so yours can differ. The three findings in this example come from rules that are [hidden by default](/false-positives#rules-hidden-by-default), and a plain `loadwise fix` proposes no fix for a hidden rule, so first save `{ "showUnprovenRules": true }` as `loadwise.config.json` in that folder.
 
 **1. Scan a scope.** Keep the scan read-only and save the JSON outside the project, here in the parent folder.
 
