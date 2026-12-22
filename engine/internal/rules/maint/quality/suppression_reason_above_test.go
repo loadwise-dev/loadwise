@@ -13,6 +13,8 @@ func TestACommentAboutTypesAboveASuppressionIsItsReason(t *testing.T) {
 		"// The type definition is wrong here\n\n// @ts-ignore\ncall();":                                                              {3},
 		"call(); // unknown type error\n// @ts-ignore\ncall();":                                                                       {2},
 		"// The type definition is wrong here\n// @ts-ignore\n// @ts-ignore\ncall();":                                                 {3},
+		"// if (dead) {\n//   // @ts-ignore\n// }\n// @ts-ignore\ncall();":                                                            {4},
+		"// ts-ignore: the library ships none\n// @ts-ignore\ncall();":                                                                {},
 		"// The type definition is wrong here\ncall();\n// @ts-ignore\ncall();":                                                       {3},
 	})
 }

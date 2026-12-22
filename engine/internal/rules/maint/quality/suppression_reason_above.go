@@ -8,7 +8,8 @@ import (
 )
 
 // A comment above a suppression usually describes the code. Only one that talks about types explains the suppression.
-var typeProblemWords = jsre.MustCompile(`\b(?:typings?|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated)))\b`, "i")
+// `@ts-ignore` itself is a directive in code that was commented out.
+var typeProblemWords = jsre.MustCompile(`(?<!@)\b(?:typings?|typescript|tsc|ts-ignore|ts-expect-error|types? (?:errors?|definitions?|declarations?|inference|mismatch(?:es)?|(?:is|are) (?:wrong|missing|incorrect|incomplete|outdated)))\b`, "i")
 
 // A lint directive names rules such as `@typescript-eslint/ban-ts-comment`, which says nothing about the type problem.
 var lintDirectiveComment = jsre.MustCompile(`^\/[/*]+\s*(?:eslint|oxlint|biome|prettier|tslint)\b`, "")

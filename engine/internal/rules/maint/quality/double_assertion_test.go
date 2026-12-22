@@ -28,6 +28,18 @@ func expectHygieneLines(t *testing.T, ruleID string, cases map[string][]int) {
 	}
 }
 
+func TestDoubleAssertionsInEndToEndTestSetupAreSkipped(t *testing.T) {
+	files := vfstest.FromMap(map[string]string{"/project/package.json": "{}"}, true)
+	const source = "const database = connection as unknown as Database;"
+	for file, want := range map[string]int{
+		"backend/src/setup/database.ts": 1, "backend/e2e-testing/setup/database.ts": 1, "backend/e2e-test/setup/database.ts": 0,
+	} {
+		if got := len(CheckTypeSafetyHygiene(files, parseTypeScript(source, "/project/"+file), file)); got != want {
+			t.Errorf("%s: %d findings, want %d", file, got, want)
+		}
+	}
+}
+
 func TestCastsOfTheGlobalObjectAreAccepted(t *testing.T) {
 	expectHygieneLines(t, "double-type-assertion", map[string][]int{
 		"const cache = globalThis as unknown as { prisma?: Client };":                                             {},
