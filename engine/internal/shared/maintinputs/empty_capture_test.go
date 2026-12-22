@@ -21,7 +21,7 @@ func TestResolverEmptyPathCapture(t *testing.T) {
 	for _, name := range entries {
 		files["/repo/"+name] = ""
 	}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", entries, nil)
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", entries, nil, nil)
 	candidates := []struct{ specifier, want string }{
 		{"@lib", ""},
 		{"@lib/util", "src/util.ts"},
@@ -61,7 +61,7 @@ func TestResolverEmptyCaptureIgnoresSubstitutionDecoys(t *testing.T) {
 	for _, name := range entries {
 		files["/repo/"+name] = ""
 	}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", entries, nil)
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", entries, nil, nil)
 	candidates := []struct{ specifier, want string }{
 		{"@lib", ""},
 		{"prefixpost", ""},

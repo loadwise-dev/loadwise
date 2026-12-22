@@ -93,7 +93,12 @@ func (parse *parser) parseConfig(file *sourceFile, basePath, configFileName stri
 func (parse *parser) extendedConfig(path string, resolutionStack []string) *parsedConfig {
 	text, ok := parse.host.ReadFile(path)
 	if !ok {
-		parse.errors = append(parse.errors, newCompilerDiagnostic(diagnosticCannotReadFile, path))
+		// A base that does not exist is a missing one, not a broken one.
+		if parse.host.FileExists(path) {
+			parse.errors = append(parse.errors, unreadableDiagnostic(path))
+		} else {
+			parse.errors = append(parse.errors, newCompilerDiagnostic(diagnosticCannotReadFile, path))
+		}
 		return nil
 	}
 	file := parseJSONText(path, text)

@@ -1,6 +1,9 @@
 package maintinputs
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +27,7 @@ func TestResolverTargets(t *testing.T) {
 		"/repo/.env":                             "",
 		"/repo/node_modules/external/index.d.ts": "",
 	}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "lib/index.ts", "types.d.ts", "../outside.ts"}, []string{"types.d.ts"})
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "lib/index.ts", "types.d.ts", "../outside.ts"}, []string{"types.d.ts"}, nil)
 	for _, test := range []struct {
 		from, specifier, want string
 		location              model.UnscannedLocation
@@ -62,7 +65,7 @@ func TestResolverConfigScopes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			test.config["/repo/src/main.ts"] = ""
 			test.config["/repo/src/lib.ts"] = ""
-			resolver := CreateResolver(vfstest.FromMap(test.config, true), "/repo/src", []string{"main.ts", "lib.ts"}, nil)
+			resolver := CreateResolver(vfstest.FromMap(test.config, true), "/repo/src", []string{"main.ts", "lib.ts"}, nil, nil)
 			if got, ok := resolver.Resolve("@lib", "/repo/src/main.ts", nil, nil); !ok || got != "lib.ts" {
 				t.Errorf("alias resolved to %q", got)
 			}
@@ -78,7 +81,7 @@ func TestResolverUsageMode(t *testing.T) {
 		"/repo/require.ts":   "",
 		"/repo/package.json": `{"imports":{"#api":{"import":"./import.ts","require":"./require.ts"}}}`,
 	}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "import.ts", "require.ts"}, nil)
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts", "import.ts", "require.ts"}, nil, nil)
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/repo/main.ts", Path: "/repo/main.ts"}, source, core.ScriptKindTS)
 	usage := file.Statements.Nodes[0].AsImportDeclaration().ModuleSpecifier
 	if got, ok := resolver.Resolve("#api", "/repo/main.ts", usage, nil); !ok || got != "import.ts" {
@@ -99,7 +102,7 @@ func TestResolverKeepsDefaultsWhenGeneratedConfigDisappears(test *testing.T) {
 			return files.ReadFile(filename)
 		},
 	})
-	resolver := CreateResolver(fileSystem, "/repo", []string{".nuxt/main.ts"}, nil)
+	resolver := CreateResolver(fileSystem, "/repo", []string{".nuxt/main.ts"}, nil, nil)
 	options := resolver.OptionsFor("/repo/.nuxt/main.ts")
 	if !readAttempted {
 		test.Fatal("resolver did not attempt to read the generated config")
@@ -112,7 +115,7 @@ func TestResolverKeepsDefaultsWhenGeneratedConfigDisappears(test *testing.T) {
 
 func TestResolverRejectsInvalidConfig(t *testing.T) {
 	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": `{"compilerOptions":{"unknownOption":true}}`}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil)
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil, nil)
 	defer func() {
 		failure, ok := recover().(error)
 		if !ok || !strings.Contains(failure.Error(), "Invalid compiler configuration /repo/tsconfig.json") {
@@ -137,7 +140,7 @@ func TestResolverNotesMissingBaseBeforeAnError(t *testing.T) {
 		"/repo/tsconfig.json": `{"compilerOptions":{"unknownOption":true},"extends":"not-installed/tsconfig.json"}`,
 	}
 	program := &rule.Program{}
-	resolver := CreateResolver(programFS{vfstest.FromMap(files, true), program}, "/repo", []string{"main.ts"}, nil)
+	resolver := CreateResolver(programFS{vfstest.FromMap(files, true), program}, "/repo", []string{"main.ts"}, nil, nil)
 	defer func() {
 		if failure, ok := recover().(ConfigError); !ok || failure.Message != "Unknown compiler option 'unknownOption'." {
 			t.Errorf("unexpected failure %v", failure)
@@ -177,7 +180,7 @@ func TestResolverImportsNotUsedAsValues(test *testing.T) {
 				files["/repo/base.json"] = files[config]
 				files[config] = `{"extends":"./base.json"}`
 			}
-			resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.js"}, nil)
+			resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.js"}, nil, nil)
 			if scenario.wantError != "" {
 				defer func() {
 					want := ConfigError{Filename: config, Message: scenario.wantError}
@@ -204,7 +207,7 @@ func TestResolverInheritedBaseURL(t *testing.T) {
 		"/repo/other/jsconfig.json":   `{"compilerOptions":{"allowSyntheticDefaultImports":false}}`,
 		"/repo/other/main.js":         "",
 	}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"src/entry.ts", "src/core/item.ts", "feature/main.js", "other/main.js"}, nil)
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"src/entry.ts", "src/core/item.ts", "feature/main.js", "other/main.js"}, nil, nil)
 	for _, specifier := range []string{"@core/item", "src/core/item"} {
 		if got, ok := resolver.Resolve(specifier, "/repo/src/entry.ts", nil, nil); !ok || got != "src/core/item.ts" {
 			t.Errorf("%s resolved to %q", specifier, got)
@@ -218,14 +221,16 @@ func TestResolverInheritedBaseURL(t *testing.T) {
 	}
 }
 
-func TestResolverMalformedConfig(t *testing.T) {
+func TestResolverReportsMalformedConfig(t *testing.T) {
 	files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": "{ unfinished"}
-	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil)
-	defer func() {
-		failure, ok := recover().(error)
-		if !ok || failure.Error() != "Invalid compiler configuration /repo/tsconfig.json: '}' expected." {
-			t.Errorf("unexpected diagnostic: %v", failure)
-		}
-	}()
-	resolver.OptionsFor("/repo/main.ts")
+	var broken []tsconfig.BrokenConfig
+	resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil,
+		func(config tsconfig.BrokenConfig) { broken = append(broken, config) })
+	if resolver.OptionsFor("/repo/main.ts") == nil {
+		t.Error("a broken config left the file without settings")
+	}
+	want := []tsconfig.BrokenConfig{{File: filepath.FromSlash("/repo/tsconfig.json"), Message: "'}' expected."}}
+	if !slices.Equal(broken, want) {
+		t.Errorf("unexpected report: %+v", broken)
+	}
 }

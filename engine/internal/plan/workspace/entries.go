@@ -192,7 +192,7 @@ func (planner *programPlanner) visit(entry ScanEntry) {
 	parsed := p.configs.parseProjectConfig(entry.Config)
 	for _, reference := range parsed.references {
 		missing := p.fs.statIfPresent(filepath.FromSlash(reference)) == nil
-		if missing && isGeneratedConfigPath(reference) {
+		if missing && (parsed.broken || isGeneratedConfigPath(reference)) {
 			continue
 		}
 		planner.visit(ScanEntry{Config: p.resolveConfig(reference), Scope: entry.Scope, Explicit: entry.Explicit})

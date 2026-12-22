@@ -2,12 +2,15 @@
 package maintinputs
 
 import (
+	"cmp"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
@@ -19,7 +22,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/diagnosticwriter"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/locale"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/module"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -51,6 +53,8 @@ type projectResolver struct {
 	containers map[tspath.Path]bool
 	folders    map[string]*resolutionSettings
 	referenced map[tspath.Path]*resolutionSettings
+	// onBrokenConfig hears of every config with a syntax error, or that cannot be read; nil ignores them.
+	onBrokenConfig func(tsconfig.BrokenConfig)
 }
 
 func (project *projectResolver) key(name string) tspath.Path {
@@ -63,8 +67,9 @@ func (project *projectResolver) relative(root, name string) (string, bool) {
 }
 
 // CreateResolver indexes only implementation files. Declarations can import those files but are never targets.
-func CreateResolver(fileSystem vfs.FS, root string, files, declarations []string) model.ModuleResolver {
+func CreateResolver(fileSystem vfs.FS, root string, files, declarations []string, onBrokenConfig func(tsconfig.BrokenConfig)) model.ModuleResolver {
 	project := newProjectResolver(fileSystem, root, files, declarations)
+	project.onBrokenConfig = onBrokenConfig
 	return project.moduleResolver()
 }
 
@@ -79,8 +84,9 @@ func (project *projectResolver) moduleResolver() model.ModuleResolver {
 
 // CreateFileResolver binds one source at a time, in inventory order. Discovering
 // a project reference can change the settings selected for later files.
-func CreateFileResolver(fileSystem vfs.FS, root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
+func CreateFileResolver(fileSystem vfs.FS, root string, files []string, onBrokenConfig func(tsconfig.BrokenConfig)) (model.ModuleResolver, func(string) model.ModuleResolver) {
 	project := newProjectResolver(fileSystem, root, files, nil)
+	project.onBrokenConfig = onBrokenConfig
 	return project.moduleResolver(), func(source string) model.ModuleResolver {
 		filename := tspath.GetNormalizedAbsolutePath(source, project.folder)
 		var settings resolutionSettings
@@ -155,7 +161,7 @@ func (project *projectResolver) inheritAliases(options *core.CompilerOptions) {
 		if config == "" {
 			continue
 		}
-		parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(config, nil, nil, project, nil)
+		parsed := project.parseConfig(config)
 		if parsed == nil || parsed.CompilerOptions().Paths == nil {
 			continue
 		}
@@ -167,6 +173,56 @@ func (project *projectResolver) inheritAliases(options *core.CompilerOptions) {
 			}
 		}
 	}
+}
+
+// parseConfig is nil for a config that cannot be read.
+func (project *projectResolver) parseConfig(config string) *tsoptions.ParsedCommandLine {
+	parsed, configDiagnostics := tsoptions.GetParsedCommandLineOfConfigFile(config, nil, nil, project, nil)
+	if parsed != nil {
+		configDiagnostics = append(configDiagnostics, parsed.Errors...)
+	}
+	project.reportBroken(config, parsed, configDiagnostics)
+	return parsed
+}
+
+// reportBroken reports the configs parsing config found broken and returns their diagnostics, which stop nothing.
+func (project *projectResolver) reportBroken(config string, parsed *tsoptions.ParsedCommandLine, configDiagnostics []*ast.Diagnostic) (ownBroken bool, lost map[*ast.Diagnostic]bool) {
+	report := func(file, message string) {
+		if project.onBrokenConfig != nil {
+			project.onBrokenConfig(tsconfig.BrokenConfig{File: filepath.FromSlash(file), Message: message})
+		}
+	}
+	reportSyntax := func(source *ast.SourceFile, diagnostic *ast.Diagnostic) {
+		message := tsconfig.SyntaxError(source.FileName(), source.Text())
+		report(source.FileName(), cmp.Or(message, diagnosticMessage(diagnostic)))
+	}
+	lost = map[*ast.Diagnostic]bool{}
+	if parsed != nil && parsed.ConfigFile != nil {
+		if own := parsed.ConfigFile.SourceFile.Diagnostics(); len(own) > 0 {
+			ownBroken = true
+			reportSyntax(parsed.ConfigFile.SourceFile, own[0])
+		}
+	}
+	for _, diagnostic := range configDiagnostics {
+		switch source := diagnostic.File(); {
+		// A file that does not exist is a missing base, not a broken one.
+		case diagnostic.Code() == diagnostics.Cannot_read_file_0.Code() && project.fs.FileExists(diagnostic.MessageArgs()[0]):
+			ownBroken = ownBroken || parsed == nil
+			if project.onBrokenConfig != nil {
+				project.onBrokenConfig(tsconfig.UnreadableConfig(diagnostic.MessageArgs()[0]))
+			}
+		case source != nil && slices.Contains(source.Diagnostics(), diagnostic):
+			reportSyntax(source, diagnostic)
+		default:
+			continue
+		}
+		lost[diagnostic] = true
+	}
+	return ownBroken, lost
+}
+
+func diagnosticMessage(diagnostic *ast.Diagnostic) string {
+	return diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), " ", locale.Default)
 }
 
 // ResolverOptions adapts TypeScript 6 baseUrl and paths without changing the
@@ -242,7 +298,7 @@ func (project *projectResolver) indexReferences(solution *tsoptions.ParsedComman
 		if _, inside := project.relative(project.folder, config); !inside {
 			continue
 		}
-		parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(config, nil, nil, project, nil)
+		parsed := project.parseConfig(config)
 		if parsed == nil {
 			continue
 		}
@@ -300,11 +356,12 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 		configDiagnostics = append(configDiagnostics, parsed.Errors...)
 	}
 	const emptyFileList, noInputs = 18002, 18003
+	ownBroken, lost := project.reportBroken(config, parsed, configDiagnostics)
 	// Every missing base is noted before the first error stops the scan.
 	var invalid *ConfigError
 	for _, reported := range configDiagnostics {
 		diagnostic := validateImportsNotUsedAsValues(reported)
-		if diagnostic == nil || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
+		if diagnostic == nil || lost[reported] || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
 			continue
 		}
 		if base, missing := sharedcore.MissingPackageBase(diagnostic); missing {
@@ -316,14 +373,11 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 			}
 			continue
 		}
-		if invalid != nil {
+		// The values of a broken config are recovered guesses.
+		if invalid != nil || ownBroken {
 			continue
 		}
-		message := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), " ", locale.Default)
-		if diagnostic.Code() == diagnostics.Property_assignment_expected.Code() && diagnostic.File() != nil && unfinishedShorthand(diagnostic.File().Text()) {
-			message = "'}' expected."
-		}
-		invalid = &ConfigError{Filename: config, Message: message}
+		invalid = &ConfigError{Filename: config, Message: diagnosticMessage(diagnostic)}
 	}
 	if invalid != nil {
 		panic(*invalid)
@@ -335,14 +389,6 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 	}
 	project.indexReferences(parsed)
 	return parsed.CompilerOptions()
-}
-
-// TypeScript 6 parses a bare identifier as a shorthand property before
-// reporting the missing closing brace. The Go JSON parser rejects it earlier.
-func unfinishedShorthand(source string) bool {
-	tokens := scanner.NewScanner()
-	tokens.SetText(source)
-	return tokens.Scan() == ast.KindOpenBraceToken && tokens.Scan() == ast.KindIdentifier && tokens.Scan() == ast.KindEndOfFile
 }
 
 func (project *projectResolver) settings(folder string) *resolutionSettings {

@@ -496,7 +496,9 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	}
 	compilerOptions := tsconfig.OptionsWithFallbackJsx(parsed, len(missingBases) > 0)
 	allowsJs := allowsJavaScript(parsed.Options)
-	if blocking := run.blockingConfigErrors(parsed, missingBases, allowsJs, entry.Explicit); len(blocking) > 0 {
+	broken := parsed.BrokenConfigs()
+	run.noteBrokenConfigs(broken)
+	if blocking := parsed.BlockingErrors(run.blockingConfigErrors(parsed, missingBases, allowsJs, entry.Explicit)); len(blocking) > 0 {
 		texts := make([]string, len(blocking))
 		for index, diagnostic := range blocking {
 			texts[index] = tsconfig.DiagnosticText(diagnostic)
@@ -508,9 +510,13 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	var followed, unprepared []string
 	for _, reference := range parsed.ProjectReferences {
 		path := tsconfig.ResolveProjectReferencePath(reference)
-		if _, err := os.Stat(path); err != nil && generatedConfig.MatchString(path) {
+		_, err := os.Stat(path)
+		switch {
+		case err != nil && generatedConfig.MatchString(path):
 			unprepared = append(unprepared, path)
-		} else {
+		case err != nil && len(broken) > 0:
+			// A reference recovered from broken text may name nothing.
+		default:
 			followed = append(followed, path)
 		}
 	}
@@ -540,6 +546,9 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	}
 	run.recordJavaScriptBoundary(entry, allowsJs, checksFolder)
 	rootFiles := run.existingRootFiles(filename, parsed.FileNames)
+	if len(broken) > 0 && len(rootFiles) == 0 && len(followed) == 0 {
+		rootFiles = run.existingRootFiles(filename, tsconfig.DefaultFileNames(filename, run.host))
+	}
 	if run.source.StandaloneScope == nil && slices.Contains(run.pillars, reliabilityPillar) && run.options.Engine != nil {
 		sources := slices.DeleteFunc(slices.Clone(rootFiles), sharedmisc.IsComponentFile)
 		visited := orm.VisitedConfig{Config: filename, Scope: entry.Scope, Explicit: entry.Explicit, FileNames: sources}
@@ -560,7 +569,12 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 		return (entry.Scope == "" || system.IsPathInsideOrEqual(entry.Scope, file)) &&
 			(!entry.Companion || !run.isScanned(file)) && !entry.ExcludedRoots[fileKey(file)]
 	}
-	run.scan(rootFiles, compilerOptions, analyzes, filename)
+	programConfig := filename
+	if parsed.Unreadable() {
+		// The engine cannot open it either.
+		programConfig = ""
+	}
+	run.scan(rootFiles, compilerOptions, analyzes, programConfig)
 }
 
 func scopeOr(scope, fallback string) string {
@@ -605,6 +619,14 @@ func (run *sourceRun) blockingConfigErrors(parsed *tsconfig.Parsed, missingBases
 		}
 	}
 	return blocking
+}
+
+// noteBrokenConfigs lists each broken config as skipped input, so that no report of the scan looks complete.
+func (run *sourceRun) noteBrokenConfigs(broken []tsconfig.BrokenConfig) {
+	for _, config := range broken {
+		coveragenotes.RecordSkippedFile(childSink{run}, run.skipped,
+			model.SkippedFile{File: run.relativeToWorkingDirectory(config.File), Reason: config.Reason()}, config.Reason())
+	}
 }
 
 // noteMissingBases is noteMissingBases of project-host.ts.

@@ -189,7 +189,9 @@ func (parser *jsonParser) parseObject() *jsonNode {
 			property.value = parser.parseValue()
 		} else {
 			property.notAssignment = true
-			if parser.token != tokenComma && parser.token != tokenCloseBrace {
+			// TypeScript reads a bare name at the end of the text as a whole shorthand property.
+			unfinishedShorthand := parser.token == tokenEnd && property.name != nil && property.name.kind == kindOther
+			if parser.token != tokenComma && parser.token != tokenCloseBrace && !unfinishedShorthand {
 				parser.error(parser.tokenStart, parser.position-parser.tokenStart, diagnosticExpected, ":")
 				property.value = parser.parseValue()
 				property.notAssignment = false
@@ -199,7 +201,7 @@ func (parser *jsonParser) parseObject() *jsonNode {
 		node.properties = append(node.properties, property)
 		if parser.token == tokenComma {
 			parser.next()
-		} else if parser.token != tokenCloseBrace {
+		} else if parser.token != tokenCloseBrace && parser.token != tokenEnd {
 			parser.error(parser.tokenStart, parser.position-parser.tokenStart, diagnosticExpected, ",")
 		}
 	}
@@ -220,7 +222,7 @@ func (parser *jsonParser) parseArray() *jsonNode {
 		node.elements = append(node.elements, parser.parseValue())
 		if parser.token == tokenComma {
 			parser.next()
-		} else if parser.token != tokenCloseBracket {
+		} else if parser.token != tokenCloseBracket && parser.token != tokenEnd {
 			parser.error(parser.tokenStart, parser.position-parser.tokenStart, diagnosticExpected, ",")
 		}
 	}

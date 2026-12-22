@@ -2,6 +2,8 @@ package analysismodule
 
 import (
 	"fmt"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
@@ -51,7 +53,7 @@ func TestParallelFileAnalysisPreservesResultsAndResolverOrder(test *testing.T) {
 			return newFS()
 		}}
 		host.CreateResolver = func(root string, files, declarations []string) model.ModuleResolver {
-			resolver := maintinputs.CreateResolver(scan.FS, root, files, declarations)
+			resolver := maintinputs.CreateResolver(scan.FS, root, files, declarations, nil)
 			optionsFor := resolver.OptionsFor
 			resolver.OptionsFor = func(filename string) *core.CompilerOptions {
 				resolved = append(resolved, filename)
@@ -188,7 +190,7 @@ func TestParallelLimitPreservesCacheAndUnreadableFileHandling(test *testing.T) {
 		WorkerLimit: 2,
 		NewWorkerFS: func() vfs.FS { panic("unexpected worker") },
 		CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
-			return maintinputs.CreateResolver(owner, root, files, declarations)
+			return maintinputs.CreateResolver(owner, root, files, declarations, nil)
 		},
 	}
 	environment := "test"
@@ -250,10 +252,10 @@ func TestBoundFileAnalysisMatchesSerialResolution(test *testing.T) {
 			WorkerLimit: limit,
 			NewWorkerFS: newFS,
 			CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
-				return maintinputs.CreateResolver(scan.FS, root, files, declarations)
+				return maintinputs.CreateResolver(scan.FS, root, files, declarations, nil)
 			},
 			CreateFileResolver: func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
-				shared, bind := maintinputs.CreateFileResolver(scan.FS, root, files)
+				shared, bind := maintinputs.CreateFileResolver(scan.FS, root, files, nil)
 				return shared, func(filename string) model.ModuleResolver {
 					boundFiles = append(boundFiles, filename)
 					return bind(filename)
@@ -298,8 +300,8 @@ func TestBoundFileAnalysisMatchesMalformedSourceConfigLookup(test *testing.T) {
 	// Even without recovered imports, collectModuleUsage consults the
 	// tsconfig aliases of the malformed source.
 	files := []string{"broken/input.ts", "later.ts"}
-	run := func(limit int, config string) (results []model.SourceAnalysis, failure any) {
-		defer func() { failure = recover() }()
+	run := func(limit int, config string) (results []model.SourceAnalysis, broken []tsconfig.BrokenConfig) {
+		record := func(found tsconfig.BrokenConfig) { broken = append(broken, found) }
 		newFS := func() vfs.FS {
 			return vfstest.FromMap(map[string]string{
 				"/repo/broken/input.ts":      "const broken = ;",
@@ -312,26 +314,27 @@ func TestBoundFileAnalysisMatchesMalformedSourceConfigLookup(test *testing.T) {
 			WorkerLimit: limit,
 			NewWorkerFS: newFS,
 			CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
-				return maintinputs.CreateResolver(owner, root, files, declarations)
+				return maintinputs.CreateResolver(owner, root, files, declarations, record)
 			},
 			CreateFileResolver: func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
-				return maintinputs.CreateFileResolver(owner, root, files)
+				return maintinputs.CreateFileResolver(owner, root, files, record)
 			},
 		}
-		return analyzeFiles(owner, host, "/repo", files, scanAnalysisOptions{}), nil
+		results = analyzeFiles(owner, host, "/repo", files, scanAnalysisOptions{})
+		return results, broken
 	}
 	for _, config := range []string{"{}", "{ broken"} {
-		serial, serialFailure := run(1, config)
-		parallel, parallelFailure := run(2, config)
+		serial, serialBroken := run(1, config)
+		parallel, parallelBroken := run(2, config)
 		if config == "{}" {
-			if serialFailure != nil || serial[0].Unparsable == nil || serial[1].Analyzed == nil {
-				test.Fatalf("fixture requires a recovered source and a later analysis, got %v", serialFailure)
+			if serialBroken != nil || serial[0].Unparsable == nil || serial[1].Analyzed == nil {
+				test.Fatalf("fixture requires a recovered source and a later analysis, got %v", serialBroken)
 			}
-		} else if diagnostic, ok := serialFailure.(maintinputs.ConfigError); !ok || diagnostic.Filename != "/repo/broken/tsconfig.json" {
-			test.Fatalf("serial lookup should report the broken file's config, got %v", serialFailure)
+		} else if len(serialBroken) == 0 || serialBroken[0].File != filepath.FromSlash("/repo/broken/tsconfig.json") {
+			test.Fatalf("serial lookup should report the broken file's config, got %v", serialBroken)
 		}
-		if !reflect.DeepEqual(serial, parallel) || !reflect.DeepEqual(serialFailure, parallelFailure) {
-			test.Fatalf("configuration %q changed analysis or failure from %v to %v", config, serialFailure, parallelFailure)
+		if !reflect.DeepEqual(serial, parallel) || !reflect.DeepEqual(serialBroken, parallelBroken) {
+			test.Fatalf("configuration %q changed analysis or reports from %v to %v", config, serialBroken, parallelBroken)
 		}
 	}
 }

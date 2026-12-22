@@ -114,7 +114,7 @@ func TestParallelPendingFinishBeatsLaterLimitsPanic(test *testing.T) {
 		WorkerLimit: 2,
 		NewWorkerFS: newFS,
 		CreateFileResolver: func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
-			shared, bind := maintinputs.CreateFileResolver(scan.FS, root, files)
+			shared, bind := maintinputs.CreateFileResolver(scan.FS, root, files, nil)
 			return shared, func(filename string) model.ModuleResolver {
 				resolver := bind(filename)
 				optionsFor := resolver.OptionsFor

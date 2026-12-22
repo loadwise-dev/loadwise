@@ -69,6 +69,8 @@ type Parsed struct {
 	Errors            []*Diagnostic
 	// Raw is the config's JSON after extends filled in its files, include and exclude.
 	Raw *Object
+	// ownError is set when the config itself is broken; TypeScript keeps a base's parse errors in Errors, not its own.
+	ownError *Diagnostic
 }
 
 // ConfigError is the unrecoverable diagnostic of a config that cannot be read; its message is the text
@@ -109,15 +111,24 @@ func ParseAll(configFiles []string, host Host) ([]*Parsed, []error) {
 // ParseWithExtensions parses configFile with the given extra file extensions.
 func ParseWithExtensions(configFile string, host Host, extraFileExtensions []FileExtension) (*Parsed, error) {
 	text, ok := host.ReadFile(configFile)
+	var ownError *Diagnostic
 	if !ok {
-		return nil, &ConfigError{Diagnostic: newCompilerDiagnostic(diagnosticCannotReadFile, configFile)}
+		if !host.FileExists(configFile) {
+			return nil, &ConfigError{Diagnostic: newCompilerDiagnostic(diagnosticCannotReadFile, configFile)}
+		}
+		text, ownError = "{}", unreadableDiagnostic(configFile)
 	}
 	file := parseJSONText(configFile, text)
+	if len(file.diagnostics) > 0 {
+		ownError = file.diagnostics[0]
+	}
 	currentDirectory := host.CurrentDirectory()
 	basePath := tspath.GetNormalizedAbsolutePath(tspath.GetDirectoryPath(configFile), currentDirectory)
 	configFileName := tspath.GetNormalizedAbsolutePath(configFile, currentDirectory)
 	parse := &parser{host: host, caseSensitive: host.UseCaseSensitiveFileNames()}
-	return parse.parseContent(file, basePath, configFileName, extraFileExtensions), nil
+	parsed := parse.parseContent(file, basePath, configFileName, extraFileExtensions)
+	parsed.ownError = ownError
+	return parsed, nil
 }
 
 type parser struct {

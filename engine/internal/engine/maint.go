@@ -236,6 +236,7 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 	fileSystem := program.Scan.FS
 	environment := &flowskips.Environment{FS: fileSystem, CurrentDirectory: program.Scan.CurrentDirectory}
 	skipped := &coveragenotes.SkippedFiles{}
+	broken := &brokenConfigs{program: program, root: request.Root}
 	host := analysismodule.ScanHost{
 		ChangedFiles:         request.ChangedFiles,
 		NoteOnce:             program.NoteOnce,
@@ -244,7 +245,7 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 		InventorySkips:       request.InventorySkips,
 		InventorySkippedLink: request.InventorySkippedLink,
 		CreateResolver: func(root string, files, declarations []string) model.ModuleResolver {
-			return maintinputs.CreateResolver(fileSystem, root, files, declarations)
+			return maintinputs.CreateResolver(fileSystem, root, files, declarations, broken.record)
 		},
 		LanguageOf: func(extension string) (string, bool) {
 			language, found := request.Languages[extension]
@@ -278,7 +279,7 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 		shared, scan := files.scanFS, program.Scan
 		host.WorkerLimit = request.WorkerLimit
 		host.CreateFileResolver = func(root string, files []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
-			return maintinputs.CreateFileResolver(fileSystem, root, files)
+			return maintinputs.CreateFileResolver(fileSystem, root, files, broken.record)
 		}
 		host.NewWorkerFS = func() vfs.FS {
 			worker := &kindFS{scanFS: shared, program: &rule.Program{Scan: scan}}
@@ -310,7 +311,11 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 	if enabled := request.Options.MayEnableRule; enabled != nil {
 		options.MayEnableRule = func(ruleID string) bool { return enabled[ruleID] }
 	}
-	return analysismodule.Scan(fileSystem, host, request.Root, policy, options)
+	result, err = analysismodule.Scan(fileSystem, host, request.Root, policy, options)
+	if err == nil {
+		result.SkippedFiles = append(result.SkippedFiles, broken.skipped...)
+	}
+	return result, err
 }
 
 func maintReply(scan model.SourceScan) *rule.Object {

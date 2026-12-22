@@ -73,7 +73,7 @@ func (p diskProject) ReadDir(dir string) ([]string, bool) {
 
 func (p diskProject) CompilerOptions(absolute string) *core.CompilerOptions {
 	name := tspath.NormalizePath(absolute)
-	return maintinputs.CreateResolver(osvfs.FS(), tspath.NormalizePath(p.root), []string{name}, nil).OptionsFor(name)
+	return maintinputs.CreateResolver(osvfs.FS(), tspath.NormalizePath(p.root), []string{name}, nil, nil).OptionsFor(name)
 }
 
 func (p diskProject) Root() string { return p.root }

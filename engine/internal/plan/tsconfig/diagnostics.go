@@ -16,6 +16,8 @@ type Diagnostic struct {
 	Length   int
 
 	source *sourceFile
+	// unreadable is the path of a config that exists but cannot be read.
+	unreadable string
 }
 
 // LineAndCharacter returns the zero-based line and UTF-16 column of the diagnostic start, as TypeScript's

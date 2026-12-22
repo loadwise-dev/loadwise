@@ -1,7 +1,9 @@
 package maint
 
 import (
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 )
 
 type strictPosixFS struct {
+	mutex     sync.Mutex
 	statCalls []string
 }
 
@@ -32,6 +35,8 @@ func (f *strictPosixFS) Stat(path string) vfs.FileInfo {
 	if strings.ContainsRune(path, '\\') || !tspath.IsRootedDiskPath(path) {
 		panic("vfs: path is not normalized absolute POSIX: " + path)
 	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
 	f.statCalls = append(f.statCalls, path)
 	return nil
 }
@@ -70,6 +75,8 @@ func TestAttachPortedNormalizesWindowsPathsBeforeStat(t *testing.T) {
 	if len(fs.statCalls) != 2 {
 		t.Fatalf("expected 2 Stat calls, got %d (%v)", len(fs.statCalls), fs.statCalls)
 	}
+	// Workers ask in any order.
+	slices.Sort(fs.statCalls)
 	if fs.statCalls[0] != "C:/repo/project/src/a.ts" || fs.statCalls[1] != "C:/repo/project/src/b.ts" {
 		t.Fatalf("unexpected Stat paths: %v", fs.statCalls)
 	}

@@ -189,7 +189,7 @@ func replayMaintQuality(golden *fixtureGolden, fileSystem vfs.FS, root string) (
 		return maintFindings(quality.CheckTsconfigStrictness(fileSystem, root, args.Inventory))
 	case "analyzeSource":
 		project := args.Resolve.Project
-		resolver := maintinputs.CreateResolver(fileSystem, root, project.FileSet, project.DeclarationFiles)
+		resolver := maintinputs.CreateResolver(fileSystem, root, project.FileSet, project.DeclarationFiles, nil)
 		var options model.AnalysisOptions
 		if err = json.Unmarshal(golden.Policy["options"], &options); err != nil {
 			return nil, err

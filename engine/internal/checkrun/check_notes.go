@@ -2,6 +2,7 @@ package checkrun
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
@@ -73,6 +74,37 @@ func noteLineEnd(text string, at int) (int, bool) {
 		return at, true
 	}
 	return 0, false
+}
+
+// brokenConfigNote starts the note of a config with a syntax error, which the source scan and maintainability both
+// make.
+const brokenConfigNote = "Note: Invalid compiler configuration "
+
+// dedupeBrokenConfigNotes leaves each broken config's note to the first checker that made it.
+func dedupeBrokenConfigNotes(runs []*text.ChildRun) []*text.ChildRun {
+	noted := map[string]bool{}
+	deduped := slices.Clone(runs)
+	for index, run := range runs {
+		if run == nil || !strings.Contains(run.Stderr, brokenConfigNote) {
+			continue
+		}
+		var stderr strings.Builder
+		for line := range strings.Lines(run.Stderr) {
+			if rest, broken := strings.CutPrefix(line, brokenConfigNote); broken {
+				// The file names the config: the two parsers may word one error differently.
+				file, _, _ := strings.Cut(rest, ": ")
+				if noted[file] {
+					continue
+				}
+				noted[file] = true
+			}
+			stderr.WriteString(line)
+		}
+		copied := *run
+		copied.Stderr = stderr.String()
+		deduped[index] = &copied
+	}
+	return deduped
 }
 
 // dedupeMissingBaseNotes is dedupeMissingBaseNotes of check.ts: a missing tsconfig base that several checkers warn

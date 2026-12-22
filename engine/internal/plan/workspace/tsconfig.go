@@ -27,6 +27,8 @@ type parsedConfig struct {
 	references   []string
 	allowsJs     bool
 	errors       int
+	// broken is set for a config with a syntax error, whose references are recovered guesses.
+	broken bool
 }
 
 type configHost struct {
@@ -134,7 +136,11 @@ func (reader *configReader) parse(filename string, extensions []tsoptions.FileEx
 	configFileName := tspath.GetNormalizedAbsolutePath(filepath.ToSlash(filename), reader.host.currentDirectory)
 	text, readable := reader.host.fileSystem.ReadFile(configFileName)
 	if !readable {
-		return nil, false
+		if !reader.host.fileSystem.FileExists(configFileName) {
+			return nil, false
+		}
+		// The scan reports a config that cannot be read, and takes its folder's default files.
+		text = "{}"
 	}
 	configPath := tspath.ToPath(configFileName, reader.host.currentDirectory, reader.host.fileSystem.UseCaseSensitiveFileNames())
 	parsed := tsoptions.ParseJsonSourceFileConfigFileContent(
@@ -167,6 +173,7 @@ func summarize(parsed *tsoptions.ParsedCommandLine) *parsedConfig {
 		references:   references,
 		allowsJs:     allowsJs,
 		errors:       len(parsed.Errors),
+		broken:       len(parsed.ConfigFile.SourceFile.Diagnostics()) > 0,
 	}
 }
 

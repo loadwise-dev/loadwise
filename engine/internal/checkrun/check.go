@@ -44,7 +44,7 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 	if err := c.checkSupported(check); err != nil {
 		return nil, err
 	}
-	runs = dedupeMissingBaseNotes(runs)
+	runs = dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs))
 	selected := checkers(check.Selected)
 	var notes strings.Builder
 	writeNotes(&notes, c.Plan.Notes, runs)

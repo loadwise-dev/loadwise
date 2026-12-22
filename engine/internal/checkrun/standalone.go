@@ -5,13 +5,11 @@ package checkrun
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -25,7 +23,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/third_party/astrocompiler"
 )
 
@@ -203,22 +200,6 @@ func (s *standaloneRun) snapshot() ([]byte, error) {
 	return data, nil
 }
 
-var trailingComma = regexp.MustCompile(`("(?:\\.|[^"\\])*")|,(\s*[}\]])`)
-
-// hasSyntaxError says a project config is not the JSON with comments and trailing commas TypeScript reads. Node fails
-// on one, where the Go scan reads what it can of it and reports a pass.
-func (s *standaloneRun) hasSyntaxError(config string) bool {
-	if config == "" {
-		return false
-	}
-	data, err := os.ReadFile(s.resolve(config))
-	if err != nil {
-		return false
-	}
-	masked, err := template.MaskJsonComments(config, strings.TrimPrefix(string(data), "\uFEFF"))
-	return err != nil || !json.Valid([]byte(trailingComma.ReplaceAllString(masked, "$1$2")))
-}
-
 // source runs `loadwise perf`, `rel`, `sec` or `a11y`.
 func (s *standaloneRun) source() (*Result, error) {
 	args, c := s.args, s.context
@@ -260,9 +241,6 @@ func (s *standaloneRun) source() (*Result, error) {
 	var discoveryNotes []string
 	configure := func(source *workspace.Source) error {
 		discovered, discoveryNotes = source, slices.Clone(source.Notes)
-		if slices.ContainsFunc(source.Entries, func(entry workspace.ScanEntry) bool { return s.hasSyntaxError(entry.Config) }) {
-			return unsupported("a project config with a syntax error")
-		}
 		settings, err := lwconfig.LoadSourceSettings(s.resolve(source.Directory), check.Values.Config, check.Values.Ignore, s.getenv)
 		if err != nil {
 			return err

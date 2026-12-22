@@ -157,7 +157,7 @@ func replayResolver(golden *fixtureGolden, fileSystem vfs.FS, root string) ([]js
 	if err := json.Unmarshal(golden.MaintConfig["calls"], &invocations); err != nil {
 		return nil, err
 	}
-	resolver := maintinputs.CreateResolver(fileSystem, root, files.Values, nil)
+	resolver := maintinputs.CreateResolver(fileSystem, root, files.Values, nil, nil)
 	calls := make([]any, 0, len(invocations))
 	occurrences := map[string]int{}
 	for _, invocation := range invocations {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestMaintScanKind(t *testing.T) {
 	}
 }
 
-func TestMaintConfigErrorWithoutStack(t *testing.T) {
+func TestMaintSkipsBrokenConfig(t *testing.T) {
 	root := t.TempDir()
 	for name, text := range map[string]string{"app.ts": "export const app = 1;", "tsconfig.json": "{ unfinished"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
@@ -89,8 +90,12 @@ func TestMaintConfigErrorWithoutStack(t *testing.T) {
 			Scans: []protocol.ScanRequest{{Kind: "maint", Payload: payload}},
 		})
 		reply := replies[1]
-		if reply.Kind != "error" || reply.Message != expected || len(reply.Stderr) != 0 {
-			t.Fatalf("changed %v: expected %q without a stack, got %+v", changed, expected, reply)
+		var report struct {
+			SkippedFiles []protocol.SkippedFile
+		}
+		if reply.Kind != "scan" || json.Unmarshal(reply.Result, &report) != nil ||
+			!slices.Equal(report.SkippedFiles, []protocol.SkippedFile{{File: "tsconfig.json", Reason: expected}}) {
+			t.Fatalf("changed %v: expected the config listed as skipped with %q, got %+v", changed, expected, reply)
 		}
 	}
 }

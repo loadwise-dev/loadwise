@@ -300,7 +300,7 @@ func (p maintProject) CompilerOptions(absolute string) *core.CompilerOptions {
 		}
 		program := &rule.Program{}
 		resolver := maintinputs.CreateResolver(noteCarrier{FS: baseFS, program: program}, tspath.NormalizePath(p.root),
-			[]string{name}, nil)
+			[]string{name}, nil, nil)
 		entry.options = resolver.OptionsFor(name)
 		entry.notes = program.TakeNotes()
 	})

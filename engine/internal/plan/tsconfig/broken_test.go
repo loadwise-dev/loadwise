@@ -1,0 +1,31 @@
+package tsconfig
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestSyntaxError(t *testing.T) {
+	cases := map[string]string{
+		"{\n": "'}' expected.",
+		`{ "compilerOptions": { "strict": true, }, "include": ["src" `: "']' expected.",
+		`{ "compilerOptions": { "strict": tr`:                          "'}' expected.",
+		"// a\n{ /* b */ \"include\": [\"src\",], }":                   "",
+		"{ unfinished": "'}' expected.",
+		`{ "files"`:    "':' expected.",
+		"":             "",
+	}
+	for text, want := range cases {
+		if got := SyntaxError("tsconfig.json", text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestUnreadableConfigNamesTheNativePath(t *testing.T) {
+	want := filepath.FromSlash("/repo/base.json")
+	got := UnreadableConfig("/repo/base.json")
+	if got.File != want || got.Reason() != "Invalid compiler configuration "+want+": Cannot read file '"+want+"'." {
+		t.Errorf("%+v", got)
+	}
+}
