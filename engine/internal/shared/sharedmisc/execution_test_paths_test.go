@@ -14,6 +14,12 @@ func TestCachedTestPathPriority(t *testing.T) {
 		want TestPathKind
 	}{
 		{"tests/item.ts", TestPathTestDirectory},
+		{"src/auth/token.servertest.ts", TestPathTestFile},
+		{"src/table.clienttest.tsx", TestPathTestFile},
+		{"src/__e2e__/utils/auth.ts", TestPathE2E},
+		{"src/mcp.gatewaye2e.ts", TestPathE2E},
+		{"src/routes/deployments.latest.ts", TestPathNone},
+		{"src/openapi.apispec.ts", TestPathNone},
 		{"tests/item.spec.tsx", TestPathTestFile},
 		{"tests/item.cy.ts", TestPathE2E},
 		{"tests/test-helpers.ts", TestPathHelper},

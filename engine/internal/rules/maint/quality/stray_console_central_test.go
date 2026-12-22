@@ -13,6 +13,12 @@ func TestStrayConsoleAllowsMigrationsAndCentralErrorHandlers(test *testing.T) {
 		want       int
 	}{
 		{"src/preview.ts", "console.log();", 0},
+		{"src/server.ts", "function logServer(event: string) { console.log(`[server] ${new Date().toISOString()} ${event}`) }", 0},
+		{"src/server.ts", "function logStart(port: number) { console.log(`listening on ${port}`) }", 1},
+		{"src/server.ts", "function logReady() { console.log(state) }", 1},
+		{"src/server.ts", "function report(event: string) { console.log(event) }", 1},
+		{"dev-env/mock-server.ts", "console.log('adding posts');", 0},
+		{"src/dev-environment.ts", "console.log('served');", 1},
 		{"src/preview.ts", "console.error();", 0},
 		{"src/preview.ts", "console.trace();", 1},
 		{"src/preview.ts", "console.log('');", 1},

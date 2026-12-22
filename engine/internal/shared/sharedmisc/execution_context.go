@@ -53,7 +53,7 @@ type NodeEntry struct {
 }
 
 var (
-	testFilePattern            = jsre.MustCompile(`[.-](?:i?(?:spec|test)|int-spec|test-d)\.[cm]?[jt]sx?$`, "i")
+	testFilePattern            = jsre.MustCompile(`(?:[.-](?:i?(?:spec|test)|int-spec|test-d)|\.(?:client|server|unit|integration|browser|node|dom|component|visual)(?:test|spec))\.[cm]?[jt]sx?$`, "i")
 	testDirectoryPattern       = jsre.MustCompile(`(?:^|\/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint|test[-_]projects?|(?:[\w-]+-)?(?:acceptance|deploy|emulator|end-to-end|integration|regression|smoke|unit)-tests)\/|(?:^|\/)scripts\/(?:[^\/]+\/)*?[\w-]+-tests\/`, "i")
 	testFixturePattern         = jsre.MustCompile(`(?:^|\/)(?:fixtures?|__fixtures__|__mocks__|__stories__|stories)\/`, "i")
 	testHelperDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:(?:[\w-]+-)?(?:test-utils|evals?)|sandbox|evaluations?)\/`, "i")
@@ -65,8 +65,8 @@ var (
 		`(?:^(?:vitest\.[^/]+\.setup|jest\.setup|playwright(?:-ct)?\.(?:config|setup))|(?:^|[._-])test[-_.]?(?:helpers?|utils?|setup|fixtures?))\.[cm]?[jt]sx?$`,
 		"i",
 	)
-	e2eFilePattern      = jsre.MustCompile(`[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)\.[cm]?[jt]sx?$`, "i")
-	e2eDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:e2e(?:_tests?|-tests)?|cypress|playwright)\/`, "i")
+	e2eFilePattern      = jsre.MustCompile(`(?:[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)|\.[\w-]+e2e)\.[cm]?[jt]sx?$`, "i")
+	e2eDirectoryPattern = jsre.MustCompile(`(?:^|\/)(?:e2e(?:_tests?|-tests)?|__e2e__|cypress|playwright)\/`, "i")
 )
 
 // HasTestCaseFileName reports whether the file name is a test or e2e case file.

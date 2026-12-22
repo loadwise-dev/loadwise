@@ -16,7 +16,8 @@ var platformVariant = regexp.MustCompile(`\.(?:ios|android|native|web)(\.[cm]?[j
 
 var platformSuffixes = []string{".ios", ".android", ".native", ".web"}
 
-// platformGroups is the platform variants of each module path without its platform and extension.
+// platformGroups is the platform variants of each module path without its platform and extension, together with
+// the file without a platform that the other platforms load.
 type platformGroups struct {
 	variants map[string][]string
 	// names is the last segment an import of a group can end with.
@@ -40,18 +41,22 @@ func groupPlatformVariants(files []string) platformGroups {
 			groups.names[path.Base(path.Dir(base))] = true
 		}
 	}
+	for _, file := range files {
+		base := withoutExtension(file)
+		if !platformVariant.MatchString(file) && len(groups.variants[base]) > 0 {
+			groups.variants[base] = append(groups.variants[base], file)
+		}
+	}
 	return groups
 }
 
+// of is the other files of the target's group. The target can be a variant: `moduleSuffixes` resolves `./X` to one.
 func (groups platformGroups) of(target string) []string {
-	if platformVariant.MatchString(target) {
-		return nil
-	}
-	return groups.variants[withoutExtension(target)]
+	return slices.DeleteFunc(slices.Clone(groups.containing(target)), func(member string) bool { return member == target })
 }
 
-func (groups platformGroups) containing(variant string) []string {
-	return groups.variants[withoutExtension(platformVariant.ReplaceAllString(variant, "$1"))]
+func (groups platformGroups) containing(file string) []string {
+	return groups.variants[withoutExtension(platformVariant.ReplaceAllString(file, "$1"))]
 }
 
 func dependsOnReactNative(project scannedProject, inventory []string) bool {

@@ -32,11 +32,14 @@ var stderrMethods = map[string]bool{"warn": true, "error": true, "trace": true}
 var (
 	// Files that are run once by hand or by a tool, where printing is the point. Matched against the
 	// project-relative path the scan reports, so directories above the project root never count.
-	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)(?:[\w.-]*[.-])?(?:migrations?|migrate)\.[cm]?[jt]s$|(?:^|\/)(?:[\w.]+-)?migrations?-(?:runner|scripts?)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
+	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|dev-?env|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)(?:[\w.-]*[.-])?(?:migrations?|migrate)\.[cm]?[jt]s$|(?:^|\/)(?:[\w.]+-)?migrations?-(?:runner|scripts?)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
 	// Frontend folders hold code that runs in a browser, which this rule leaves alone.
 	frontendPath             = jsre.MustCompile(`(?:^|\/)(?:client|frontend|web|browser|public|static|ui|components|views|hooks|composables)\/`, "i")
 	loggerFileName           = jsre.MustCompile(`^(?:logger|log|logging|[\w-]*[.-]logger)$`, "i")
 	loggerImplementationName = jsre.MustCompile(`^(?:log|logger|createLogger|makeLogger|getLogger|\w*Logger)$`, "i")
+	logWrapperName           = jsre.MustCompile(`^log(?:[A-Z_]\w*)?$`, "")
+	bracketTag               = jsre.MustCompile(`\[[^\]]*\]`, "g")
+	word                     = jsre.MustCompile(`[A-Za-z]{2,}`, "")
 	devWhenTrue              = jsre.MustCompile(`^(?:__DEV__|import\.meta\.env\.DEV|process\.env\.NODE_ENV!==?['"]production['"]|process\.env\.NODE_ENV===?['"](?:development|dev)['"])$`, "")
 	devWhenFalse             = jsre.MustCompile(`^(?:import\.meta\.env\.PROD|process\.env\.NODE_ENV===?['"]production['"]|process\.env\.NODE_ENV!==?['"](?:development|dev)['"])$`, "")
 	fileExtension            = jsre.MustCompile(`\.[^.]+$`, "")
@@ -422,6 +425,46 @@ func isInsideLoggerImplementationOrBoundary(node *ast.Node) bool {
 		}
 	}
 	return false
+}
+
+// `function logServer(event) { console.log(`[server] ${event}`) }` is the project's logger under its own name: it
+// is named for logging and prints what its caller hands it, adding no words of its own.
+func isInsideLogWrapper(node *ast.Node) bool {
+	wrapper := tsx.FindAncestor(node, ast.IsFunctionDeclaration)
+	if wrapper == nil || wrapper.Name() == nil || !logWrapperName.Test(wrapper.Name().Text()) {
+		return false
+	}
+	forwardsParameter := false
+	for _, argument := range tsx.Arguments(node) {
+		if addsWords(argument) {
+			return false
+		}
+		forwardsParameter = forwardsParameter || maintanalysis.SearchNodes(argument, func(candidate *ast.Node) model.WalkStep {
+			if ast.IsIdentifier(candidate) && hasParameterNamed(wrapper, candidate.Text()) {
+				return model.WalkStepStop
+			}
+			return model.WalkStepContinue
+		})
+	}
+	return forwardsParameter
+}
+
+// Whether literal text in a console argument says something itself, beyond `[tags]` and punctuation.
+func addsWords(argument *ast.Node) bool {
+	literals := []string{}
+	if ast.IsStringLiteralLike(argument) {
+		literals = append(literals, argument.Text())
+	}
+	if ast.IsTemplateExpression(argument) {
+		template := argument.AsTemplateExpression()
+		literals = append(literals, template.Head.Text())
+		for _, span := range template.TemplateSpans.Nodes {
+			literals = append(literals, span.AsTemplateSpan().Literal.Text())
+		}
+	}
+	return slices.ContainsFunc(literals, func(literal string) bool {
+		return word.Test(bracketTag.Replace(literal, func(*jsre.Match) string { return "" }))
+	})
 }
 
 func isProcessEventHandler(function *ast.Node) bool {
@@ -841,6 +884,7 @@ func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.S
 	return !isBlankLine(node, method) &&
 		!isInDevGuard(hoisted, node, sourceFile) &&
 		!isInsideLoggerImplementationOrBoundary(node) &&
+		!isInsideLogWrapper(node) &&
 		!(method == "error" && (isLastResortReport(node, sourceFile) || isCentralErrorHandler(node))) &&
 		!isFailFastReport(node, method)
 }

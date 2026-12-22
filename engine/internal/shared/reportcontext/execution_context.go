@@ -6,13 +6,13 @@ import (
 
 // Patterns for test and vendored paths. `\s` never appears in them, so the RE2 spelling is the same.
 var (
-	testFilePattern            = regexp.MustCompile(`(?i)[.-](?:i?(?:spec|test)|int-spec|test-d)\.[cm]?[jt]sx?$`)
+	testFilePattern            = regexp.MustCompile(`(?i)(?:[.-](?:i?(?:spec|test)|int-spec|test-d)|\.(?:client|server|unit|integration|browser|node|dom|component|visual)(?:test|spec))\.[cm]?[jt]sx?$`)
 	testDirectoryPattern       = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint|test[-_]projects?|(?:[\w-]+-)?(?:acceptance|deploy|emulator|end-to-end|integration|regression|smoke|unit)-tests)/|(?:^|/)scripts/(?:[^/]+/)*?[\w-]+-tests/`)
 	testFixturePattern         = regexp.MustCompile(`(?i)(?:^|/)(?:fixtures?|__fixtures__|__mocks__|__stories__|stories)/`)
 	testHelperDirectoryPattern = regexp.MustCompile(`(?i)(?:^|/)(?:(?:[\w-]+-)?(?:test-utils|evals?)|sandbox|evaluations?)/`)
 	testHelperFilePattern      = regexp.MustCompile(`(?i)(?:^(?:vitest\.[^/]+\.setup|jest\.setup|playwright(?:-ct)?\.(?:config|setup))|(?:^|[._-])test[-_.]?(?:helpers?|utils?|setup|fixtures?))\.[cm]?[jt]sx?$`)
-	e2eFilePattern             = regexp.MustCompile(`(?i)[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)\.[cm]?[jt]sx?$`)
-	e2eDirectoryPattern        = regexp.MustCompile(`(?i)(?:^|/)(?:e2e(?:_tests?|-tests)?|cypress|playwright)/`)
+	e2eFilePattern             = regexp.MustCompile(`(?i)(?:[.-](?:ie2e|e2e(?:-ee|-spec|-test)?|cy)|\.[\w-]+e2e)\.[cm]?[jt]sx?$`)
+	e2eDirectoryPattern        = regexp.MustCompile(`(?i)(?:^|/)(?:e2e(?:_tests?|-tests)?|__e2e__|cypress|playwright)/`)
 
 	// The DefinitelyTyped layout: a package's type tests sit beside its declarations.
 	typeTestFile = regexp.MustCompile(`(?i)(?:^|/)types/tests\.ts$`)

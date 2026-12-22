@@ -85,9 +85,9 @@ func minifiedText(text string) bool {
 	return false
 }
 
-// GeneratedSource says whether a file is generated, a declaration file or minified, so it is never compared.
+// GeneratedSource says whether a file is generated, bundled, a declaration file or minified, so it is never compared.
 func GeneratedSource(file *ast.SourceFile, path string) bool {
-	if file.IsDeclarationFile || sharedmisc.IsGeneratedPath(path) || minifiedText(file.Text()) {
+	if file.IsDeclarationFile || sharedmisc.IsGeneratedPath(path) || minifiedText(file.Text()) || bundlerOutput(file, path) {
 		return true
 	}
 	// text.slice(0, generatedHeaderLength) without measuring the whole text.

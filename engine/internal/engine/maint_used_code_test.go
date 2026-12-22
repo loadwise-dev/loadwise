@@ -112,6 +112,18 @@ func TestUsedCodeIsNotReportedUnused(t *testing.T) {
 			want: []string{"components/Button.ios.tsx#onlyIos", "components/lonely.ios.ts", "plugins/forgotten.js"},
 		},
 		{
+			name: "moduleSuffixes resolving a plain import to a platform file",
+			project: map[string]string{
+				"package.json":           `{"private":true,"dependencies":{"react-native":"1"}}`,
+				"tsconfig.json":          `{"compilerOptions":{"moduleSuffixes":[".ios",".android",""]}}`,
+				"index.ts":               "export { Picker } from './src/Picker';",
+				"src/Picker.tsx":         "export const Picker = 1;",
+				"src/Picker.android.tsx": "export const Picker = 2;",
+				"src/forgotten.tsx":      "export const forgotten = 1;",
+			},
+			want: []string{"src/forgotten.tsx"},
+		},
+		{
 			name: "without expo or react native the conventions do not apply",
 			project: map[string]string{
 				"package.json":   `{"private":true}`,

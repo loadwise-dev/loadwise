@@ -10,7 +10,7 @@ fixable: inline
 
 ## What it flags
 
-A JS/TS file has more lines of code than the configured limit (600 by default), not counting comments and blank lines. Generated and test files are skipped.
+A JS/TS file has more lines of code than the configured limit (600 by default), not counting comments and blank lines. Generated, bundled and test files are skipped.
 
 ## How to review or fix
 

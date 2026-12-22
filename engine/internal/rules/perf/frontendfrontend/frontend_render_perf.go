@@ -415,6 +415,26 @@ func renderedComponents(outer functionNode, context *rule.Context) map[*ast.Node
 	return rendered
 }
 
+// A function with the `'widget'` directive is serialized and run on its own by the widget host, so everything it
+// renders has to live inside it, and nothing is remounted between renders.
+func runsAsWidget(function functionNode) bool {
+	for current := function; current != nil; current = enclosingFunction(current) {
+		body := current.Body()
+		if body == nil || !ast.IsBlock(body) {
+			continue
+		}
+		for _, statement := range tsx.Statements(body) {
+			if !ast.IsExpressionStatement(statement) || !ast.IsStringLiteral(statement.Expression()) {
+				break
+			}
+			if statement.Expression().Text() == "widget" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 	typeChecker := context.Checker
 	name, hasName := declaredName(fn, typeChecker)
@@ -423,7 +443,7 @@ func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 		return
 	}
 	outer := enclosingFunction(fn)
-	if outer == nil || !renderedComponents(outer, context)[declaration] {
+	if outer == nil || !renderedComponents(outer, context)[declaration] || runsAsWidget(outer) {
 		return
 	}
 	owner := declarationOf(outer, typeChecker)
