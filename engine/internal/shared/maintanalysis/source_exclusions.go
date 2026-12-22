@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -98,19 +99,39 @@ func IsAttributedBundle(source *ast.SourceFile, file string) bool {
 		revisionOrVersion.Test(header)
 }
 
+// mayStartComments reports whether the compiler's comment scan from position could find a comment: it only passes
+// white space and ends at any other ASCII byte than a slash. Most node positions are followed by code, and scanning
+// each of them costs more than the whole walk. Position 0 may hold a shebang line ahead of the comments.
+func mayStartComments(text string, position int) bool {
+	if position == 0 {
+		return true
+	}
+	for ; position < len(text); position++ {
+		switch character := text[position]; character {
+		case ' ', '\t', '\n', '\r', '\v', '\f':
+		case '/':
+			return true
+		default:
+			return character >= utf8.RuneSelf
+		}
+	}
+	return false
+}
+
 func CommentRangesOf(sourceFile *ast.SourceFile) []ast.CommentRange {
 	seenPositions := map[int]bool{}
 	ranges := map[int]ast.CommentRange{}
+	text := sourceFile.Text()
 	collectAt := func(position int) {
-		if seenPositions[position] {
+		if !mayStartComments(text, position) || seenPositions[position] {
 			return
 		}
 		seenPositions[position] = true
 		// A directive after code on the same line (`setup(); // @ts-ignore`) is a trailing comment of the previous token.
-		for commentRange := range scanner.GetLeadingCommentRanges(nil, sourceFile.Text(), position) {
+		for commentRange := range scanner.GetLeadingCommentRanges(nil, text, position) {
 			ranges[commentRange.Pos()] = commentRange
 		}
-		for commentRange := range scanner.GetTrailingCommentRanges(nil, sourceFile.Text(), position) {
+		for commentRange := range scanner.GetTrailingCommentRanges(nil, text, position) {
 			ranges[commentRange.Pos()] = commentRange
 		}
 	}

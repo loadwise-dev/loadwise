@@ -446,25 +446,62 @@ func (engine *taintSummaryEngine) nameIndex() map[string][]*ast.Node {
 	}
 	engine.indexed = true
 	engine.callsByName = make(map[string][]*ast.Node)
+	scan := rule.ProgramOf(engine.program).Scan
 	for _, sourceFile := range engine.program.GetSourceFiles() {
 		if !IsProjectSource(sourceFile) {
 			continue
 		}
-		var visit func(node *ast.Node)
-		visit = func(node *ast.Node) {
-			if alias, found := aliasOf(node); found {
-				engine.aliasSpellings[alias.name] = append(engine.aliasSpellings[alias.name], alias.spelling)
-			}
-			if ast.IsCallExpression(node) {
-				if calledName, ok := coresyntaxast.CalleeName(node, nil); ok && calledName != "" {
-					engine.callsByName[calledName] = append(engine.callsByName[calledName], node)
-				}
-			}
-			tsx.ForEachChild(node, visit)
+		names := namesOf(scan, sourceFile)
+		for _, alias := range names.aliases {
+			engine.aliasSpellings[alias.name] = append(engine.aliasSpellings[alias.name], alias.spelling)
 		}
-		visit(sourceFile.AsNode())
+		for _, named := range names.calls {
+			engine.callsByName[named.name] = append(engine.callsByName[named.name], named.call)
+		}
 	}
 	return engine.callsByName
+}
+
+// fileNames is what the name index takes from one file, in source order.
+type fileNames struct {
+	calls   []namedCall
+	aliases []aliasSpelling
+}
+
+type namedCall struct {
+	name string
+	call *ast.Node
+}
+
+// The facts read syntax only, so every program and shard that holds a shared parsed tree reuses one walk of it.
+var fileNamesKey = rule.NewKey[*rule.Memo[*ast.SourceFile, *fileNames]]("queryloopsguard.fileNames")
+
+func namesOf(scan *rule.Scan, sourceFile *ast.SourceFile) *fileNames {
+	memo := fileNamesKey.InScan(scan, func() *rule.Memo[*ast.SourceFile, *fileNames] {
+		return &rule.Memo[*ast.SourceFile, *fileNames]{}
+	})
+	return memo.Get(sourceFile, func() *fileNames { return collectNames(sourceFile) })
+}
+
+func collectNames(sourceFile *ast.SourceFile) *fileNames {
+	names := &fileNames{}
+	var visit func(node *ast.Node)
+	visit = func(node *ast.Node) {
+		if alias, found := aliasOf(node); found {
+			names.aliases = append(names.aliases, alias)
+		}
+		if ast.IsCallExpression(node) {
+			if calledName, ok := coresyntaxast.CalleeName(node, nil); ok && calledName != "" {
+				names.calls = append(names.calls, namedCall{calledName, node})
+			}
+		}
+		tsx.ForEachChild(node, visit)
+	}
+	visit(sourceFile.AsNode())
+	// The lists live as long as the scan.
+	names.calls = slices.Clone(names.calls)
+	names.aliases = slices.Clone(names.aliases)
+	return names
 }
 
 // Re-exports and imports can each rename the same binding. The set also stops alias cycles; spellings come in the

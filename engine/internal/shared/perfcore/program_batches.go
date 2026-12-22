@@ -99,39 +99,21 @@ var projectFactPatterns = []projectFactPattern{
 	},
 }
 
-// containsFoldASCII reports whether text contains lower (all lowercase ASCII bytes) ignoring ASCII case, without allocating.
+// containsFoldASCII reports whether text contains lower (lowercase ASCII with a hyphen) ignoring ASCII case. A hyphen
+// has no other case, so strings.IndexByte can skip from one candidate to the next instead of comparing every byte.
+// A window of len(lower) bytes holds as many runes as lower only when it is ASCII, so EqualFold folds ASCII alone.
 func containsFoldASCII(text, lower string) bool {
-	if len(lower) == 0 {
-		return true
-	}
-	if len(text) < len(lower) {
-		return false
-	}
-	first := lower[0]
-	firstUpper := first - ('a' - 'A')
-	if first < 'a' || first > 'z' {
-		firstUpper = first
-	}
-	limit := len(text) - len(lower)
-	for i := 0; i <= limit; i++ {
-		c := text[i]
-		if c != first && c != firstUpper {
-			continue
+	anchor := strings.IndexByte(lower, '-')
+	for from := anchor; from < len(text); {
+		found := strings.IndexByte(text[from:], '-')
+		if found < 0 {
+			return false
 		}
-		matched := true
-		for j := 1; j < len(lower); j++ {
-			b := text[i+j]
-			if b >= 'A' && b <= 'Z' {
-				b += 'a' - 'A'
-			}
-			if b != lower[j] {
-				matched = false
-				break
-			}
-		}
-		if matched {
+		start := from + found - anchor
+		if end := start + len(lower); end <= len(text) && strings.EqualFold(text[start:end], lower) {
 			return true
 		}
+		from += found + 1
 	}
 	return false
 }

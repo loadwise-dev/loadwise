@@ -17,15 +17,9 @@ func pushChildren(pending []*ast.Node, node *ast.Node) []*ast.Node {
 	return pending
 }
 
-// WalkNodes visits every node in source order with an explicit stack.
+// WalkNodes visits every node in source order.
 func WalkNodes(root *ast.Node, visit func(node *ast.Node)) {
-	pending := []*ast.Node{root}
-	for len(pending) > 0 {
-		node := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		visit(node)
-		pending = pushChildren(pending, node)
-	}
+	tsx.ForEachDescendant(root, visit)
 }
 
 // SearchNodes is like WalkNodes, for searches that prune subtrees or end at the first match. Returns whether a visit ended the walk.

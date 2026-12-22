@@ -3,6 +3,8 @@ package maintanalysis
 import (
 	"reflect"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
 func TestIdentifierIndexOfKeepsDistinctRunsInOrder(t *testing.T) {
@@ -109,5 +111,29 @@ func TestDirectiveCovers(t *testing.T) {
 func TestFirstDotSegment(t *testing.T) {
 	if firstDotSegment("h.createElement") != "h" || firstDotSegment("h") != "h" {
 		t.Fatal("firstDotSegment")
+	}
+}
+
+// The comment scan is skipped where no comment can start, so compare with the compiler's scan of every position.
+func TestMayStartCommentsKeepsEveryPositionTheScannerAnswers(test *testing.T) {
+	for _, text := range []string{
+		"#!/usr/bin/env node\n// head\ncall();",
+		"call(); // tail\n\t/* block */ other(); /* open",
+		"a(\u00a0// no-break space\nb);\u2028// line separator\nc(\ufeff/* byte order mark */ d);",
+		"a = b / c; e = /re/; f\r\n\v\f // after blanks\n",
+		"   ",
+	} {
+		for position := range len(text) + 1 {
+			found := false
+			for range scanner.GetLeadingCommentRanges(nil, text, position) {
+				found = true
+			}
+			for range scanner.GetTrailingCommentRanges(nil, text, position) {
+				found = true
+			}
+			if found && !mayStartComments(text, position) {
+				test.Errorf("%q: the comment at %d is skipped", text, position)
+			}
+		}
 	}
 }

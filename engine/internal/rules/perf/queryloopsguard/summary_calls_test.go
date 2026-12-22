@@ -173,3 +173,18 @@ swap('fixed', 'x');`, "swap")
 		t.Errorf("%d rounds, %d states", rounds, len(epochByRound))
 	}
 }
+
+// The names of a file are read once per parsed tree, so a later engine must still see exactly its own program.
+func TestCallNamesAreTheSameForEveryEngineOfAScan(t *testing.T) {
+	project := testprogram.New(t, map[string]string{
+		"main.ts":    "import { consume as run } from './consume.js';\nrun('first');",
+		"consume.ts": "export function consume(value: string) { return value; }",
+	})
+	function := firstFunction(t, project, "consume.ts")
+	for engine := range 2 {
+		calls := queryloopsguard.CreateSummaries(project.Program).CallSites(function)
+		if got := callTexts(t, project, calls); !slices.Equal(got, []string{"run('first')"}) {
+			t.Errorf("engine %d: %q", engine, got)
+		}
+	}
+}

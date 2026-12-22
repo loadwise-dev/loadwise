@@ -67,8 +67,7 @@ const (
 
 // IsPackageManifest is isPackageManifest.
 func IsPackageManifest(file string) bool {
-	parts := executableSplit.Split(file)
-	return parts[len(parts)-1] == "package.json"
+	return file[strings.LastIndexAny(file, `\/`)+1:] == "package.json"
 }
 
 var wrapperValueFlags = jskit.NewSet("-u", "--user", "--unset", "-g", "--group", "-C", "--chdir")
