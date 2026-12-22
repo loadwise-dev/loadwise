@@ -38,10 +38,17 @@ type traceCase struct {
 	Want    *wantedTrace   `json:"want"`
 }
 
-// testdata/trace_cases.json holds every project the TypeScript taint tests traced, the sink argument and what
-// TypeScript's context.taint.trace returned for it. Positions are UTF-16 offsets; the sources are ASCII.
+// The testdata files hold every project the TypeScript taint tests traced, the sink argument and what TypeScript's
+// context.taint.trace returned for it; trace_cases_extra.json adds those of the taint, taint-v2, nested summary and
+// validator and framework source tests. Positions are UTF-16 offsets; the sources are ASCII.
 func TestTaintTracesEqualTypescriptTests(t *testing.T) {
-	content, err := os.ReadFile("testdata/trace_cases.json")
+	for _, name := range []string{"trace_cases.json", "trace_cases_extra.json"} {
+		t.Run(name, func(t *testing.T) { replayTraces(t, "testdata/"+name) })
+	}
+}
+
+func replayTraces(t *testing.T, path string) {
+	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
