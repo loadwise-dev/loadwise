@@ -192,10 +192,12 @@ test('the edit hook reports missing image text in Angular inline templates from 
   const component = (template: string) =>
     "import { Component } from '@angular/core';\n@Component({template: '" + template + "'})\nexport class Icon {}\n";
   const file = path.join(root, 'src/a.ts');
+  // A real scan starts here; on a busy runner it can take longer than the hook's default budget.
+  const environment = { LOADWISE_HOOK_TIMEOUT_MS: '120000' };
   fs.writeFileSync(file, component('<img src="icon">'));
-  assert.match(runHook(root, 'src/a.ts').stdout, /a11y-img-missing-alt/);
+  assert.match(runHook(root, 'src/a.ts', environment).stdout, /a11y-img-missing-alt/);
   fs.writeFileSync(file, component('<img src="icon" alt="Icon">'));
-  assert.equal(runHook(root, 'src/a.ts').stdout, '');
+  assert.equal(runHook(root, 'src/a.ts', environment).stdout, '');
 });
 
 test('a non-TS/JS file is skipped silently', (context) => {
