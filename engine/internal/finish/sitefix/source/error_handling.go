@@ -1,7 +1,6 @@
 package source
 
-// Port of lib/performance/site-fixes/error-handling.ts (async-route-unhandled-rejection and
-// async-callback-unhandled-rejection).
+// Fixes async-route-unhandled-rejection and async-callback-unhandled-rejection.
 
 import (
 	"strings"

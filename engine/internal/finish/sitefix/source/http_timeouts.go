@@ -15,7 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// This file ports performance/site-fixes/http-timeouts.ts and the helpers.ts edit helpers it uses.
+// Timeout fixes for HTTP calls and the edit helpers they use.
 
 var limitSource = map[string]string{"signal": "AbortSignal.timeout(10_000)", "timeout": "10_000"}
 
@@ -206,8 +206,7 @@ func nodeHttpFix(source *ast.SourceFile, call *ast.Node, target *model.HttpCallD
 		call, target, nil)
 }
 
-// importedBindingInFile is http-client-timeouts.ts importedBindingInFile: the import or require an identifier names in
-// its own file, read from syntax.
+// importedBindingInFile returns the import or require an identifier names in its own file, read from syntax.
 func importedBindingInFile(identifier *ast.Node) *model.ModuleBinding {
 	for _, statement := range tsx.Statements(ast.GetSourceFileOfNode(identifier).AsNode()) {
 		if required := requiredBinding(statement, identifier.Text()); required != nil {
@@ -290,7 +289,6 @@ func requiredBinding(statement *ast.Node, name string) *model.ModuleBinding {
 	return nil
 }
 
-// timeoutFix is http-timeouts.ts timeoutFix.
 func timeoutFix(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil

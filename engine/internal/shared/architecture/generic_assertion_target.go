@@ -85,11 +85,9 @@ func containsInstantiableType(typeToCheck *checker.Type) bool {
 }
 
 // TypeScript cannot relate a value to a composite target such as `Partial<Row>`, so the double cast is the standard
-// workaround there. An unconstrained bare `T` checks nothing either way. A plain `as T` to a constrained type
-// parameter is checked against the constraint, so going through unknown throws that check away, unless the value is
-// itself generic.
-// TargetsEnclosingTypeParameter reads originalProgram(sourceFile).getTypeChecker() in the TS (isolated-program.ts
-// stays in Node): the checker of the file checked alone is passed in.
+// workaround there. An unconstrained bare `T` checks nothing either way. A plain `as T` to a constrained type parameter
+// is checked against the constraint, so going through unknown throws that check away, unless the value is itself
+// generic. TargetsEnclosingTypeParameter needs the checker of the file checked alone, which is passed in.
 func TargetsEnclosingTypeParameter(isolatedChecker *checker.Checker, node *ast.Node) bool {
 	if !ast.IsAsExpression(node) && !ast.IsTypeAssertion(node) {
 		return false

@@ -408,7 +408,7 @@ func exportedConfigScope(source *ast.Node) *ast.Node {
 	return nil
 }
 
-// ReadViteEnvConfig ports readViteEnvConfig; nil when undefined. It parses config as vite.config.ts.
+// ReadViteEnvConfig returns nil when there is nothing to read. It parses config as vite.config.ts.
 func ReadViteEnvConfig(config string) *ViteEnvConfig {
 	sourceFile := parser.ParseSourceFile(
 		ast.SourceFileParseOptions{FileName: viteConfigFileName, Path: tspath.Path(viteConfigFileName)},

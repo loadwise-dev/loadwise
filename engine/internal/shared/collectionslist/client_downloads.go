@@ -286,7 +286,7 @@ func responseTypeDownload(call *ast.Node, context *rule.Context) *ClientDownload
 	return &ClientDownload{Values: values, Anchor: property, TextOnly: false, Message: bufferedMessage(context.NodeText(property), advice)}
 }
 
-// ClientDownloadsClientDownload is `clientDownload` of client-downloads.ts; nil when the call is no download.
+// ClientDownloadsClientDownload returns nil when the call is no download.
 func ClientDownloadsClientDownload(call *ast.Node, context *rule.Context) *ClientDownload {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
 	if ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee) {

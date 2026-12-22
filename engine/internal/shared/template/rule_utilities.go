@@ -13,7 +13,7 @@ type LineColumn struct {
 	Column int
 }
 
-// Finding is finding of rule-utilities.ts: the finding object of one markup rule.
+// Finding returns the finding object of one markup rule.
 func Finding(document *MarkupDocument, at LineColumn, ruleID string, message string) *rule.Finding {
 	return rule.NewFinding(document.File, at.Line, at.Column, ruleID, message)
 }

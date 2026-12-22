@@ -10,7 +10,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// FrameworkImport is the FrameworkImport interface of framework-handler-imports.ts.
 type FrameworkImport struct {
 	Module                string
 	Imported              string
@@ -19,7 +18,6 @@ type FrameworkImport struct {
 	Declaration           *ast.Node // VariableDeclaration, nil when absent
 }
 
-// HandlerBindings is the HandlerBindings interface of framework-handler-imports.ts.
 type HandlerBindings struct {
 	// ByName holds handlers a registration names, keyed by the scope that owns the name.
 	ByName *jskit.Map[*ast.Node, *jskit.Map[string, []*ast.Node]]
@@ -29,8 +27,7 @@ type HandlerBindings struct {
 	expansion *handlerExpansion
 }
 
-// fileImports is the WeakMap of the same name in framework-handler-imports.ts; its values are pure functions of the
-// file, so a memo does.
+// fileImports memoizes the framework imports of a file; they are a pure function of it.
 var fileImports rule.Memo[*ast.SourceFile, *jskit.Map[string, *FrameworkImport]]
 
 // skipOuterExpressions is ts.skipOuterExpressions(node) with its default kinds.
@@ -57,7 +54,6 @@ func lexicalConstInitializer(identifier *ast.Node) (initializer *ast.Node, found
 	return nil, true
 }
 
-// HasNamedExportModifier is hasNamedExportModifier of framework-handler-imports.ts.
 func HasNamedExportModifier(declaration *ast.Node) bool {
 	flags := ast.GetCombinedModifierFlags(declaration)
 	return flags&(ast.ModifierFlagsExport|ast.ModifierFlagsDefault) == ast.ModifierFlagsExport
@@ -126,7 +122,7 @@ func handlerExportNames(fn *ast.Node) []string {
 	return []string{}
 }
 
-// isAssignmentOperator of framework-handler-imports.ts: kind >= FirstAssignment && kind <= LastAssignment.
+// isAssignmentOperator reports whether kind >= FirstAssignment && kind <= LastAssignment.
 func isAssignmentOperator(kind ast.Kind) bool {
 	return ast.IsAssignmentOperator(kind)
 }
@@ -207,7 +203,7 @@ func redeclaresName(node *ast.Node, name string, scope *ast.Node, afterPos int) 
 	return false
 }
 
-// declaredFunctionInfo is the DeclaredFunction interface of framework-handler-imports.ts.
+// declaredFunctionInfo describes a declared function.
 type declaredFunctionInfo struct {
 	name string
 	// boundTo is the identifier that declares the binding a call has to reach to invoke the function.
@@ -534,7 +530,7 @@ func recordMemberHandler(access *ast.Node, handlers *HandlerBindings) {
 	}
 }
 
-// handlerExpansion is the HandlerExpansion interface of framework-handler-imports.ts.
+// handlerExpansion describes the expansion of a handler.
 type handlerExpansion struct {
 	// active holds array initializers whose elements are being read now, so a cyclic initializer stops.
 	active *jskit.Set[*ast.Node]
@@ -643,7 +639,7 @@ func recordNamedHandler(argument *ast.Node, handlers *HandlerBindings) {
 	}
 }
 
-// namedHandlerBindings is namedHandlerBindings of framework-handler-imports.ts; cache is the WeakMap the caller owns.
+// namedHandlerBindings uses the cache the caller owns.
 func namedHandlerBindings(
 	file *ast.SourceFile,
 	cache *rule.Memo[*ast.SourceFile, *HandlerBindings],
@@ -782,7 +778,7 @@ func recordRequireDeclaration(declaration *ast.Node, found *jskit.Map[string, *F
 	}
 }
 
-// importBindings is importBindings of framework-handler-imports.ts; the map keeps the TS insertion order.
+// importBindings returns the framework imports of a file in source order.
 func importBindings(file *ast.SourceFile) *jskit.Map[string, *FrameworkImport] {
 	return fileImports.Get(file, func() *jskit.Map[string, *FrameworkImport] {
 		found := jskit.NewMap[string, *FrameworkImport]()
@@ -856,7 +852,6 @@ func importsFrom(file *ast.SourceFile, pattern *jsre.Regexp) bool {
 	return false
 }
 
-// IsFrameworkGlobal is isFrameworkGlobal of framework-handler-imports.ts.
 func IsFrameworkGlobal(identifier *ast.Node) bool {
 	name := identifier.Text()
 	if importBindings(ast.GetSourceFileOfNode(identifier)).Has(name) {

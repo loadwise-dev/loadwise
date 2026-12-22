@@ -159,7 +159,7 @@ func sourceText(node *ast.Node) string {
 	return tsx.Text(ast.GetSourceFileOfNode(node), node)
 }
 
-// importedFrom is `importedFrom(identifier, checker)` of security/bindings.ts read as a truthy value.
+// importedFrom reads the import behind identifier as a truthy value.
 func importedFrom(identifier *ast.Node, checkerAdapter *checker.Checker) bool {
 	return securitybindings.ImportedFrom(identifier, checkerAdapter) != nil
 }

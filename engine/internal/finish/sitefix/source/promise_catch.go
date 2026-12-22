@@ -1,7 +1,6 @@
 package source
 
-// Port of lib/performance/site-fixes/promise-catch.ts and the AST helpers of async/promise-return-escapes-catch.ts
-// (promise-return-escapes-catch and floating-promise).
+// Fixes promise-return-escapes-catch and floating-promise.
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"

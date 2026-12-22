@@ -16,7 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
-// The expected values come from the TypeScript (testdata/generate.mjs).
+// The expected values were recorded from the TypeScript implementation.
 
 type parityFile struct {
 	HclCases []struct {

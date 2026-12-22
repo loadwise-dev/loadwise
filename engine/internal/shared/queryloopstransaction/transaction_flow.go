@@ -39,7 +39,7 @@ const maxSqlNesting = 64
 // characters and whitespace are ever compared, and a character outside the BMP is two units that match nothing).
 type sqlText = []rune
 
-// maskSql is maskSql of transaction-flow.ts: the SQL with comments and literals masked.
+// maskSql returns the SQL with comments and literals masked.
 func maskSql(sql string, mysql bool) string {
 	// Raw SQL may use MySQL identifiers even when the TypeORM driver is unknown.
 	if !mysql {
@@ -81,7 +81,7 @@ type sqlWord struct {
 	next int
 }
 
-// readWord is readWord of transaction-flow.ts; ok is false where TypeScript returns undefined.
+// readWord returns false when there is no word to read.
 func readWord(sql sqlText, position int, end int) (sqlWord, bool) {
 	cursor := position
 	for cursor < end && isSqlWordCharacter(sql[cursor]) {
@@ -333,11 +333,9 @@ func hasWriteStatement(sql sqlText, start int, end int, depth int) bool {
 	return false
 }
 
-// IsWriteSql is isWriteSql of transaction-flow.ts (mysql defaults to false).
-//
-// Whether SQL text writes: any top-level statement is an INSERT, UPDATE, DELETE, MERGE or MySQL
-// REPLACE, or a `WITH` query whose statement or CTE modifies data. A read statement before a write
-// does not hide it; comments, literals and quoted identifiers are masked before classification.
+// IsWriteSql reports whether SQL text writes: any top-level statement is an INSERT, UPDATE, DELETE, MERGE or MySQL
+// REPLACE, or a `WITH` query whose statement or CTE modifies data. A read statement before a write does not hide it;
+// comments, literals and quoted identifiers are masked before classification.
 func IsWriteSql(sql string, mysql bool) bool {
 	if writeStatement.Test(jskit.TrimStart(sql)) {
 		return true
@@ -346,7 +344,6 @@ func IsWriteSql(sql string, mysql bool) bool {
 	return hasWriteStatement(masked, 0, len(masked), 0)
 }
 
-// IsAmbient is isAmbient of transaction-flow.ts.
 func IsAmbient(name *ast.Node, typeChecker *checker.Checker) bool {
 	symbol := typeChecker.GetSymbolAtLocation(name)
 	if symbol == nil || len(symbol.Declarations) == 0 {
@@ -360,7 +357,6 @@ func IsAmbient(name *ast.Node, typeChecker *checker.Checker) bool {
 	return true
 }
 
-// OutermostWrapper is outermostWrapper of transaction-flow.ts.
 func OutermostWrapper(node *ast.Node) *ast.Node {
 	current := node
 	for parentOf(current) != nil && (ast.IsParenthesizedExpression(parentOf(current)) || ast.IsAsExpression(parentOf(current))) {
@@ -369,7 +365,6 @@ func OutermostWrapper(node *ast.Node) *ast.Node {
 	return current
 }
 
-// IsAwaited is isAwaited of transaction-flow.ts.
 func IsAwaited(node *ast.Node) bool {
 	current := OutermostWrapper(node)
 	return parentOf(current) != nil && ast.IsAwaitExpression(parentOf(current))
@@ -561,12 +556,9 @@ func joinedAggregateConsumer(node *ast.Node, typeChecker *checker.Checker, isRet
 	return AwaitedWorkConsumer(promiseChainResult(aggregate), typeChecker, isReturnedFromTransaction, visited)
 }
 
-// AwaitedWorkConsumer is awaitedWorkConsumer of transaction-flow.ts (nil when undefined). A nil visited stands for the
-// TS default `new Set()`.
-//
-// The await or returned expression where a transaction waits for a promise: directly awaited,
-// returned by the transaction callback, joined into an awaited aggregate, or stored in a const
-// that is awaited later.
+// AwaitedWorkConsumer returns, or nil, the await or returned expression where a transaction waits for a promise:
+// directly awaited, returned by the transaction callback, joined into an awaited aggregate, or stored in a const that
+// is awaited later.
 func AwaitedWorkConsumer(node *ast.Node, typeChecker *checker.Checker, isReturnedFromTransaction func(node *ast.Node) bool, visited map[*ast.Node]bool) *ast.Node {
 	if visited == nil {
 		visited = map[*ast.Node]bool{}
@@ -583,14 +575,13 @@ func AwaitedWorkConsumer(node *ast.Node, typeChecker *checker.Checker, isReturne
 	return awaitedThroughLocal(node, typeChecker, isReturnedFromTransaction, visited)
 }
 
-// IsReturned is isReturned of transaction-flow.ts.
 func IsReturned(node *ast.Node) bool {
 	current := OutermostWrapper(node)
 	parent := parentOf(current)
 	return is(parent, ast.KindReturnStatement) || (is(parent, ast.KindArrowFunction) && tsx.Unreparse(parent.Body()) == current)
 }
 
-// IsReturnedFunction is isReturnedFunction of transaction-flow.ts: a function the enclosing function returns,
+// IsReturnedFunction reports whether fn runs after the enclosing function: a function the enclosing function returns,
 // directly or through a local it returns, runs after it.
 func IsReturnedFunction(fn *ast.Node, typeChecker *checker.Checker) bool {
 	if IsReturned(fn) {
@@ -622,8 +613,7 @@ func IsReturnedFunction(fn *ast.Node, typeChecker *checker.Checker) bool {
 	return visit(scope)
 }
 
-// PropertyKey is propertyKey of transaction-flow.ts (ok is false when undefined): a property name as written: `key`,
-// `'key'` or `['key']`; undefined when computed from a value.
+// PropertyKey returns a property name as written: `key`, `'key'` or `['key']`; ok is false when computed from a value.
 func PropertyKey(name *ast.Node) (string, bool) {
 	if ast.IsIdentifier(name) || ast.IsStringLiteralLike(name) {
 		return name.Text(), true
@@ -683,8 +673,8 @@ func namedFunction(argument *ast.Node, typeChecker *checker.Checker) Transaction
 	return nil
 }
 
-// flowCaches are the module-level WeakMaps of transaction-flow.ts (unusedLocalFunctions, unusedLocalInProgress and
-// passingCalls), kept per checker.
+// flowCaches are the transaction flow memos (unused local functions, those in progress and passing calls), kept per
+// checker.
 type flowCaches struct {
 	unusedLocalFunctions  map[*ast.Node]bool
 	unusedLocalInProgress map[*ast.Node]bool
@@ -707,9 +697,9 @@ func flowCachesOf(typeChecker *checker.Checker) *flowCaches {
 	})
 }
 
-// LocalBindingName is localBindingName of transaction-flow.ts (nil when undefined): the local binding of a function for
-// reachability: `function work() {}`, or a variable initializer. Unlike `functionName` this accepts mutable bindings,
-// since any reassignment is an outside reference.
+// LocalBindingName returns, or nil, the local binding of a function for reachability: `function work() {}`, or a
+// variable initializer. Unlike `functionName` this accepts mutable bindings, since any reassignment is an outside
+// reference.
 func LocalBindingName(fn *ast.Node) *ast.Node {
 	if ast.IsFunctionDeclaration(fn) {
 		return fn.Name()
@@ -729,7 +719,6 @@ func referenceInUnusedFunction(reference *ast.Node, typeChecker *checker.Checker
 	return owner != nil && IsUnusedLocalFunction(owner, typeChecker)
 }
 
-// IsUnusedLocalFunction is isUnusedLocalFunction of transaction-flow.ts.
 func IsUnusedLocalFunction(fn *ast.Node, typeChecker *checker.Checker) bool {
 	caches := flowCachesOf(typeChecker)
 	if known, ok := caches.unusedLocalFunctions[fn]; ok {
@@ -762,8 +751,7 @@ func isInUnusedLocalFunction(call *ast.Node, typeChecker *checker.Checker) bool 
 	return owner != nil && IsUnusedLocalFunction(owner, typeChecker)
 }
 
-// CallsPassingFunction is callsPassingFunction of transaction-flow.ts: the calls in a named function's scope that pass
-// it as an argument by name.
+// CallsPassingFunction returns the calls in a named function's scope that pass it as an argument by name.
 func CallsPassingFunction(fn *ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	caches := flowCachesOf(typeChecker)
 	if known, ok := caches.passingCalls[fn]; ok {
@@ -834,7 +822,7 @@ func spanSqlText(expression *ast.Node) string {
 	return "$1"
 }
 
-// StaticSqlText is staticSqlText of transaction-flow.ts (ok is false when undefined; expression may be nil).
+// StaticSqlText returns false when the SQL text is not static; expression may be nil.
 func StaticSqlText(expression *ast.Node) (string, bool) {
 	if expression == nil {
 		return "", false

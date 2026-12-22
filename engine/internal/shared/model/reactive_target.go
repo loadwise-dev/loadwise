@@ -2,8 +2,7 @@ package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
-// MutationRule is MutationRule of lib/reliability/signal-mutation-lifecycle.ts, hoisted here because ReactiveTarget
-// is read by the boundary helpers.
+// MutationRule is here because ReactiveTarget is read by the boundary helpers.
 type MutationRule string
 
 const (
@@ -12,8 +11,7 @@ const (
 	MutationRuleSolidSignalMutatedInPlace   MutationRule = "solid-signal-mutated-in-place"
 )
 
-// ReactiveTarget is ReactiveTarget of lib/reliability/signal-mutation-lifecycle.ts. Setter and Initial are nil when
-// undefined.
+// ReactiveTarget describes a reactive value a rule follows. Setter and Initial are nil when undefined.
 type ReactiveTarget struct {
 	RuleID MutationRule
 	// Base is the signal getter call or Lit field the mutation reaches through, possibly below it: `items()[0].tags`.

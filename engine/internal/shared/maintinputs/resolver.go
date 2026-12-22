@@ -1,4 +1,4 @@
-// Port of lib/maintainability/cli/inputs.ts and unused/ancestor-aliases.ts.
+// Package maintinputs resolves the files and path aliases the maintainability checks read, including ancestor aliases.
 package maintinputs
 
 import (

@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ReturnedRouter is returnedRouter of express-router-factories.ts. Only a synchronous factory whose sole return
-// is this router can link a mount to its route declarations. Nil stands for undefined.
+// ReturnedRouter returns the router a factory returns, or nil. Only a synchronous factory whose sole return is this
+// router can link a mount to its route declarations.
 func ReturnedRouter(factory *ast.Node, checker *checker.Checker) *ast.Node {
 	body := factory.Body()
 	if body == nil || factory.AsFunctionDeclaration().AsteriskToken != nil || ast.GetCombinedModifierFlags(factory)&ast.ModifierFlagsAsync != 0 {
@@ -197,8 +197,8 @@ func selectedLoopFactories(statement *ast.Node, block *ast.Node, value *ast.Node
 	return switchCaseFactories(choose, matches, checker)
 }
 
-// MountedFactories is mountedFactories of express-router-factories.ts. Link the factory selected at this mount.
-// Require a fresh binding, one assignment per case and a guard that skips unassigned iterations.
+// MountedFactories links the factory selected at this mount. Require a fresh binding, one assignment per case and a
+// guard that skips unassigned iterations.
 func MountedFactories(call *ast.Node, checker *checker.Checker) []*ast.Node {
 	arguments := tsx.Arguments(call)
 	if len(arguments) != 2 {

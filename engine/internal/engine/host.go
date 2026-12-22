@@ -139,8 +139,8 @@ func (h *programHost) GetResolvedProjectReference(fileName string, path tspath.P
 	return stored.(*tsoptions.ParsedCommandLine)
 }
 
-// ResolveUnresolvedModule mirrors resolveWorkspaceSources (lib/performance/workspace-sources.ts): only bare
-// specifiers of known workspace packages fall back, and only after standard resolution failed.
+// ResolveUnresolvedModule falls back to workspace sources: only bare specifiers of known workspace packages do, and
+// only after standard resolution failed.
 func (h *programHost) ResolveUnresolvedModule(moduleName string, _ string) string {
 	if len(h.workspacePackages) == 0 || isRelativeOrAbsoluteSpecifier(moduleName) {
 		return ""

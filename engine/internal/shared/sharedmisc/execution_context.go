@@ -222,8 +222,8 @@ type packageRootAnswer struct {
 	found bool
 }
 
-// executionFiles holds the module-level caches of execution-context.ts. The TypeScript clears them at the end of each
-// synchronous batch. A Go program is one such batch and records its own file system dependencies.
+// executionFiles holds the execution context caches. A program is one batch and records its own file system
+// dependencies.
 type executionFiles struct {
 	fileSystem       vfs.FS
 	currentDirectory string

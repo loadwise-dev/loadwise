@@ -16,7 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// focused-test.ts: remove a proven `.only` modifier from a direct test-runner call.
+// Removes a proven `.only` modifier from a direct test-runner call.
 
 // runnerReference is RunnerReference: a binding, or one of the names 'node-test', 'node-suite', 'vitest:test',
 // 'vitest:suite', 'vitest-module', 'node-test.describe', 'node-test.suite' and 'node-test-object'.

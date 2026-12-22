@@ -11,8 +11,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
-// The edits are what the TypeScript addOptionsArgument returned (maint/testdata/helpers/record.mjs); both Go copies of
-// it must give them. The sources are ASCII, so the offsets are byte offsets too.
+// The edits are what the TypeScript addOptionsArgument returned; both Go copies of it must give them. The sources are
+// ASCII, so the offsets are byte offsets too.
 func TestAddOptionsArgumentMatchesTypeScript(t *testing.T) {
 	text, err := os.ReadFile(filepath.Join("..", "maint", "testdata", "helpers", "cases.json"))
 	if err != nil {

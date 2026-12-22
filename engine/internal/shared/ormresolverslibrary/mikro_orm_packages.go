@@ -57,14 +57,13 @@ func isOwnedByMikroOrm(callee *ast.Node, checker *checker.Checker, owners map[st
 	return true
 }
 
-// IsMikroOrmQueryMethod is isMikroOrmQueryMethod of mikro-orm-packages.ts: true when the called method is declared by a
-// MikroORM entity manager, repository or query builder.
+// IsMikroOrmQueryMethod is true when the called method is declared by a MikroORM entity manager, repository or query
+// builder.
 func IsMikroOrmQueryMethod(callee *ast.Node, checker *checker.Checker) bool {
 	return isOwnedByMikroOrm(callee, checker, mikroOrmQueryOwners)
 }
 
-// IsMikroOrmQueryBuilderMethod is isMikroOrmQueryBuilderMethod of mikro-orm-packages.ts: true when the called method is
-// declared on a MikroORM QueryBuilder.
+// IsMikroOrmQueryBuilderMethod is true when the called method is declared on a MikroORM QueryBuilder.
 func IsMikroOrmQueryBuilderMethod(callee *ast.Node, checker *checker.Checker) bool {
 	return isOwnedByMikroOrm(callee, checker, mikroOrmQueryBuilderOwners)
 }

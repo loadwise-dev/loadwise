@@ -18,7 +18,7 @@ var batchedReadMethods = map[string]bool{
 	"find": true, "findBy": true, "findMany": true, "findAll": true, "findByIds": true, "findAndCount": true, "getMany": true,
 }
 
-// throwOnMissIsAwaited is isAwaited of throw-on-miss-loops.ts; a nil initializer is undefined.
+// throwOnMissIsAwaited treats a nil initializer as not there.
 func throwOnMissIsAwaited(initializer *ast.Node) bool {
 	return initializer != nil && ast.IsAwaitExpression(skipOuterExpressions(initializer))
 }
@@ -199,10 +199,8 @@ func throwsWhenReadMisses(declaration model.FunctionWithBody, typeChecker *check
 	return false
 }
 
-// IsThrowOnMissValidation is isThrowOnMissValidation of throw-on-miss-loops.ts.
-//
-// A validation loop after a batched read: only ids missing from the result reach the call, and the
-// callee throws on that miss, so the first iteration that reaches it ends the loop.
+// IsThrowOnMissValidation recognizes a validation loop after a batched read: only ids missing from the result reach the
+// call, and the callee throws on that miss, so the first iteration that reaches it ends the loop.
 func IsThrowOnMissValidation(call *ast.Node, owner model.RepeatOwner, callee model.FunctionWithBody, typeChecker *checker.Checker) bool {
 	// Iteration callbacks (`Promise.all(ids.map(async ...))`) start every item before a rejection stops anything.
 	if ast.IsFunctionLike(owner) {

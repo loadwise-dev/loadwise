@@ -1,5 +1,5 @@
-// Turns the attribute spellings of HTML, Vue, Svelte and Angular templates into the one name and value shape the
-// rules read (see markup.ts).
+// Turns the attribute spellings of HTML, Vue, Svelte and Angular templates into the one name and value shape the rules
+// read.
 package template
 
 import (

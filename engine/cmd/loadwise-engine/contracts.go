@@ -42,7 +42,7 @@ func runContracts(args []string) {
 	runWhole([]string{"rel", "contracts"}, args, func() commandResult { return contractsCommand(workingDirectory(), args) })
 }
 
-// contractsCommand is run of lib/performance/contracts/cli.ts, which prints every failure itself.
+// contractsCommand prints every failure itself.
 func contractsCommand(cwd string, args []string) commandResult {
 	var notes []string
 	result, err := compareContractsIn(cwd, args, &notes)

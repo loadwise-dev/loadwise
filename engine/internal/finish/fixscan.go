@@ -2,9 +2,8 @@ package finish
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 
-// SelectFixFindings is what applySourceFixes of cli-scan.ts, and runFixMode of security/cli.ts, offer for fixing: the
-// findings the report would show, without its baseline. Unlike the report, only security orders them by impact. Their
-// ids are assigned already.
+// SelectFixFindings returns what is offered for fixing: the findings the report would show, without its baseline.
+// Unlike the report, only security orders them by impact. Their ids are assigned already.
 func (e *Env) SelectFixFindings(run SourceRun) []*jsv.Object {
 	if run.Pillar == "security" {
 		return e.SelectSecurityFindings(run.Result, run.Skipped, run.selectOptions())

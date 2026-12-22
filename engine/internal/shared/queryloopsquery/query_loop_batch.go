@@ -180,7 +180,7 @@ func projectsItem(callback *ast.Node, typeChecker *checker.Checker) bool {
 	return usesParameter(body)
 }
 
-// iteratedCollection of query-loop-batch.ts; the same name in query-loop-bounds.ts is queryLoopBoundsIteratedCollection.
+// iteratedCollection finds the collection a batch query iterates.
 func iteratedCollection(value *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker) *ast.Node {
 	if ast.IsForOfStatement(owner) &&
 		ast.IsVariableDeclarationList(owner.AsForInOrOfStatement().Initializer) &&
@@ -263,8 +263,7 @@ func isDrainPage(initializer *ast.Node, owner model.RepeatOwner, typeChecker *ch
 	return hasBatchSize && ormorm.IsSequentialByDesign(fetch, owner)
 }
 
-// IsBatchCollection is isBatchCollection of query-loop-batch.ts. A nil expression stands for undefined; depth is 0 when
-// the caller omits it.
+// IsBatchCollection treats a nil expression as undefined; depth is 0 when the caller omits it.
 func IsBatchCollection(expression *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker, depth int) bool {
 	if expression == nil || depth > 8 {
 		return false
@@ -467,8 +466,8 @@ func isMedusaBatchProperty(name string, value *ast.Node, owner model.RepeatOwner
 		(IsBatchCollection(value, owner, typeChecker, 0) || IsBatchCollection(collections.ReadProperty(value, "$in"), owner, typeChecker, 0))
 }
 
-// BatchPredicate is batchPredicate of query-loop-batch.ts. A nil predicate stands for undefined; a nil family for an
-// undefined family; compoundDepth is 0 when the caller omits it.
+// BatchPredicate treats a nil predicate as undefined, and likewise a nil family; compoundDepth is 0 when the caller
+// omits it.
 func BatchPredicate(predicate *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker, family *string, compoundDepth int) bool {
 	if predicate == nil {
 		return false

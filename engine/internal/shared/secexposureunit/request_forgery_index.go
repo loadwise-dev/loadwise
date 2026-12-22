@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
 )
 
-// The checks of request-forgery/{ssrf,zip-slip,tar-preserve-paths,upload-client-names}.ts and
-// auth-crypto/file-route-rate-limits.ts have no unit of their own; they run through the entries below.
+// The SSRF, zip slip, tar preserve paths, upload client name and file route rate limit checks have no unit of their
+// own; they run through the entries below.
 func init() {
 	const (
 		ssrfRule      = "ssrf-request-url"

@@ -62,8 +62,8 @@ const (
 	operatorEffectFlatten  operatorEffect = "flatten"
 )
 
-// declaredInPackage is `declaredInPackage(node, checker, packages)` of schema/ts-helpers.ts. The TS reads project files
-// through the module-level file system; the Go function reads through the job file system of the checker's program.
+// declaredInPackage reports whether node is declared in one of packages. It reads project files through the job file
+// system of the checker's program.
 func declaredInPackage(node *ast.Node, checkerAdapter *checker.Checker, packages []string) bool {
 	return perfanalysis.DeclaredInPackage(rule.ProgramOfChecker(checkerAdapter).FS, node, checkerAdapter, packages)
 }

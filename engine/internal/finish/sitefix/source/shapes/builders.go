@@ -1,6 +1,5 @@
-// Package shapes ports the performance query-shape and index site-fix builders: indexes.ts, drizzle-index.ts,
-// query-shapes.ts (orm-cartesian-include, redis-incr-then-expire, retry-without-backoff), redis-keys.ts,
-// queue-loops.ts, and transaction-io.ts.
+// Package shapes holds the performance query-shape and index site-fix builders, among them orm-cartesian-include,
+// redis-incr-then-expire and retry-without-backoff, plus Redis keys, queue loops and transaction I/O.
 package shapes
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"

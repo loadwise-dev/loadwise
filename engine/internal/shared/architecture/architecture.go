@@ -521,8 +521,7 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 		return false
 	}
 	collectImportDeclarations(sourceFile, preserveImports, collections)
-	// The TS keeps the children in one reused module-level buffer (child-buffer.ts); programs run on parallel
-	// goroutines here, so each walk owns its buffer.
+	// Programs run on parallel goroutines here, so each walk owns its buffer.
 	var childBuffer []*ast.Node
 	candidates := collections.candidates
 	used := collections.used

@@ -7,11 +7,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// bindingIndex is BindingIndex of fastify-receivers.ts: a declared name maps to its identifier, or to nil when the
-// name is declared more than once (the TS `undefined`).
+// bindingIndex maps a declared name to its identifier, or to nil when the name is declared more than once.
 type bindingIndex = *jskit.Map[string, *ast.Node]
 
-// bindingsByFile is the WeakMap of fastify-receivers.ts. Its value is a pure function of the file, so a memo does.
+// bindingsByFile memoizes the bindings of a file; they are a pure function of it.
 var bindingsByFile rule.Memo[*ast.SourceFile, bindingIndex]
 
 // A name declared in more than one scope is ambiguous without a checker. Skip it rather than
@@ -84,7 +83,7 @@ func isFastifyRequire(expression *ast.Node, bindings bindingIndex) bool {
 		arguments[0].Text() == "fastify"
 }
 
-// constantInitializer is constantInitializer of fastify-receivers.ts; nil is undefined.
+// constantInitializer returns nil when the identifier has no constant initializer.
 func constantInitializer(identifier *ast.Node, bindings bindingIndex) *ast.Node {
 	binding, _ := bindings.Get(identifier.Text())
 	if binding == nil {
@@ -119,7 +118,6 @@ func createsFastifyInstance(expression *ast.Node, bindings bindingIndex) bool {
 	return initializer != nil && isFastifyRequire(initializer, bindings)
 }
 
-// IsProvenFastifyReceiver is isProvenFastifyReceiver of fastify-receivers.ts.
 func IsProvenFastifyReceiver(expression *ast.Node) bool {
 	receiver := ast.SkipOuterExpressions(expression, ast.OEKAll)
 	if receiver.Kind != ast.KindIdentifier && receiver.Kind != ast.KindCallExpression {

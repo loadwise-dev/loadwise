@@ -23,7 +23,7 @@ type urlPiece struct {
 // pathOnlyFields are the URL fields that never carry a host.
 var pathOnlyFields = []string{"pathname", "search", "hash"}
 
-// urlPartsMaxAliasDepth is the `maxAliasDepth` of url-parts.ts: const aliases followed before giving up.
+// urlPartsMaxAliasDepth bounds the const aliases followed before giving up.
 const urlPartsMaxAliasDepth = 4
 
 func isPathOnlyField(name string) bool {

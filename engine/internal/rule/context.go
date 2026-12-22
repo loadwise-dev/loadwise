@@ -221,7 +221,7 @@ func (c *Context) NodeText(node *ast.Node) string {
 }
 
 // LineAndColumn is the one-based line and column findings report for an offset: lines break at \n only and columns
-// count UTF-16 code units (lib/performance/analysis/source-lines.ts newlineLineAndCharacter, plus one).
+// count UTF-16 code units.
 func (c *Context) LineAndColumn(position int) (line int, column int) {
 	if c.newlineStarts == nil {
 		c.newlineStarts = tsx.NewlineStarts(c.Text)

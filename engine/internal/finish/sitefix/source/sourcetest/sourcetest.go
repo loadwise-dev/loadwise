@@ -1,9 +1,9 @@
-// Package sourcetest replays what the JavaScript performance/site-fix.ts#attachSiteFixes attached to real findings,
-// so each package of ported source builders can check its fixes byte for byte.
+// Package sourcetest replays the fixes the JavaScript attached to real findings, so each package of source builders can
+// check its fixes byte for byte.
 //
 // A package keeps fixture projects in testdata/recorded/projects/<name>/ and the JavaScript side in
-// testdata/recorded/recorded.json, which ../testdata/record.mjs writes by running `loadwise check --all-findings --json`
-// on a copy of each project with the finisher capture hook preloaded.
+// testdata/recorded/recorded.json, recorded by running
+// `loadwise check --all-findings --json` on a copy of each project with the finisher capture hook preloaded.
 package sourcetest
 
 import (
@@ -159,7 +159,7 @@ func (tallies Tallies) Report(t *testing.T) {
 	}
 }
 
-// Recorded reads the calls record.mjs saved in folder/recorded.json; each runs in folder/projects/<project>.
+// Recorded reads the calls saved in folder/recorded.json; each runs in folder/projects/<project>.
 func Recorded(t *testing.T, folder string) []Call {
 	t.Helper()
 	folder, err := filepath.Abs(folder)
@@ -195,7 +195,7 @@ func Recorded(t *testing.T, folder string) []Call {
 	return calls
 }
 
-// replaceRoot puts this checkout's project folder where record.mjs left <<ROOT>> (native separators) and <<ROOT/>>.
+// replaceRoot puts this checkout's project folder where the recording left <<ROOT>> (native separators) and <<ROOT/>>.
 func replaceRoot(value jsv.Value, native string, slashed string) jsv.Value {
 	switch typed := value.(type) {
 	case string:

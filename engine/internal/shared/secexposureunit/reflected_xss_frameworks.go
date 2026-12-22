@@ -30,12 +30,10 @@ const (
 	mediaTypeAmbiguous mediaType = "ambiguous"
 )
 
-// h3 1.x sends a returned string as `text/html`; 2.x sends it as `text/plain`, so a plain `h3` import
-// stays contextual. Nitro 2 (and Nuxt) bundle h3 1.x.
-// h3Modules of reflected-xss-frameworks.ts.
+// h3 1.x sends a returned string as `text/html`; 2.x sends it as `text/plain`, so a plain `h3` import stays contextual.
+// Nitro 2 (and Nuxt) bundle h3 1.x.
 var reflectedXssFrameworksH3Modules = []string{"h3", "nitropack", "nitropack/runtime", "#imports"}
 
-// h3HandlerFactories of reflected-xss-frameworks.ts.
 var reflectedXssFrameworksH3HandlerFactories = []string{"defineEventHandler", "eventHandler"}
 
 var h3SingleHeaderSetters = []string{"setHeader", "setResponseHeader"}
@@ -148,8 +146,7 @@ func checkHtmlBody(body *ast.Node, context *model.SecurityRuleContext, parameter
 	}, true)
 }
 
-// `c` in `app.get('/', (c) => …)` or a parameter typed as Hono's `Context`. isHonoContext of
-// reflected-xss-frameworks.ts.
+// `c` in `app.get('/', (c) => …)` or a parameter typed as Hono's `Context`.
 func reflectedXssFrameworksIsHonoContext(receiver *ast.Node, typeChecker *checker.Checker) bool {
 	node := unwrap(receiver)
 	if !ast.IsIdentifier(node) {
@@ -287,7 +284,6 @@ func checkH3Handler(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// ReflectedXssFrameworksCheckCall is checkCall of reflected-xss-frameworks.ts.
 func ReflectedXssFrameworksCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
 	if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "html" {
@@ -397,7 +393,6 @@ func tupleHeaderMediaType(headers *ast.Node) mediaType {
 	return combineContentTypes(matches)
 }
 
-// CheckNew is checkNew of reflected-xss-frameworks.ts.
 func CheckNew(node *ast.Node, context *model.SecurityRuleContext) {
 	if !coresyntaxast.IsUnshadowedGlobal(unwrap(node.Expression()), "Response", context.Checker) {
 		return
@@ -554,10 +549,9 @@ func nestContentType(method *ast.Node, typeChecker *checker.Checker) (contentTyp
 	return declared, true
 }
 
-// A NestJS route that returns a string: Express sends it as HTML unless `@Header` says otherwise, and
-// the Fastify adapter sends it as plain text, so only an explicit HTML header is reported by default.
-// ReflectedXssFrameworksCheckReturn is checkReturn of reflected-xss-frameworks.ts. The statement is a
-// ReturnStatement.
+// A NestJS route that returns a string: Express sends it as HTML unless `@Header` says otherwise, and the Fastify
+// adapter sends it as plain text, so only an explicit HTML header is reported by default.
+// ReflectedXssFrameworksCheckReturn takes a ReturnStatement.
 func ReflectedXssFrameworksCheckReturn(statement *ast.Node, context *model.SecurityRuleContext) {
 	returned := tsx.Unreparse(statement.Expression())
 	if returned == nil {

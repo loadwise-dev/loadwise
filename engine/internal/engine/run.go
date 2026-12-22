@@ -271,8 +271,8 @@ func (r *scanRun) runJob(job *protocol.Job) (reply *protocol.Reply) {
 	}, loaded.program.TakeKeyedNotes())
 }
 
-// scanProgram is scanProgram of lib/performance/program-scan.ts: every analyzer on every input file, in input order.
-// Parts that are not ported yet are marked TODO with the unit that owns them (go-port-inventory.json).
+// scanProgram runs every analyzer on every input file, in input order. Parts that are not ported yet are marked TODO
+// with the unit that owns them (go-port-inventory.json).
 func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []protocol.Plan, error) {
 	job := loaded.job
 	program := loaded.program

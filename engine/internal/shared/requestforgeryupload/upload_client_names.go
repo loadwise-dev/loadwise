@@ -76,7 +76,7 @@ func isFallbackOperator(kind ast.Kind) bool {
 	return kind == ast.KindQuestionQuestionToken || kind == ast.KindBarBarToken
 }
 
-// uploadClientNamesMaxDepth is maxDepth of upload-client-names.ts.
+// uploadClientNamesMaxDepth bounds how far upload client names are followed.
 const uploadClientNamesMaxDepth = 4
 
 // packageTypeChecks is context.isPackageType of the security rule context, created once per file.

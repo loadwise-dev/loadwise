@@ -30,8 +30,7 @@ var hostFields = map[string]bool{"hostname": true, "host": true, "origin": true}
 // `^host$` or `^(host|host)$` where each host is letters, digits, `-` and escaped dots.
 var fixedHostAlternation = jsre.MustCompile(`^\^(?:(?:\(\?:|\()((?:[\w-]|\\\.)+(?:\|(?:[\w-]|\\\.)+)*)\)|((?:[\w-]|\\\.)+))\$$`, "")
 
-// valueRootBinding is `ValueRoot` of parsed-host-guard.ts (named apart from the valueRoot function): the binding a value
-// is read from, and the aliases it was copied through.
+// valueRootBinding is the binding a value is read from, and the aliases it was copied through.
 type valueRootBinding struct {
 	symbol      *ast.Symbol
 	declaration *ast.Node
@@ -167,9 +166,8 @@ func settledFields(symbol *ast.Symbol, declaration *ast.Node, typeChecker *check
 	return !visit(secmisc.ScopeOf(declaration))
 }
 
-// hostValueBinding is `HostValue` of parsed-host-guard.ts (named apart from the hostValue function): the value parsed
-// into the guarded host, and what the host holds if no parse ran. hasFallback is false where the TS `fallback` is
-// undefined.
+// hostValueBinding is the value parsed into the guarded host, and what the host holds if no parse ran. hasFallback is
+// false when there is no fallback.
 type hostValueBinding struct {
 	parses      []*ast.Node
 	fallback    string
@@ -314,7 +312,7 @@ func literalList(node *ast.Node, typeChecker *checker.Checker) (hosts []string, 
 	return hosts, true
 }
 
-// allowlist is `Allowlist` of parsed-host-guard.ts: a condition that, when it has `truth`, pins `subject` to one of `allowed`.
+// allowlist is a condition that, when it has `truth`, pins `subject` to one of `allowed`.
 type allowlist struct {
 	subject *ast.Node
 	allowed []string

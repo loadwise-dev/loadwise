@@ -1,8 +1,6 @@
-// Port of lib/shared/reporting/coverage-notes.ts.
-//
-// The TypeScript prints through console.error and keeps the keys it has printed in a module-level set. The engine has
-// no terminal: a note goes to the Sink of the program or scan that made it, keyed notes keep their key, and Node prints
-// each key once across every job and scan (go-engine.ts), which is what the set does there.
+// Package coveragenotes is the port of lib/shared/reporting/coverage-notes.ts. The engine has no terminal: a note
+// goes to the Sink of the program or scan that made it, keyed notes keep their key, and Node prints each key once
+// across every job and scan.
 package coveragenotes
 
 import (
@@ -63,15 +61,15 @@ func NoteOnce(sink Sink, key string, message string) {
 	sink.NoteOnce(key, message)
 }
 
-// FlowState is what flow-skips.ts keeps per skipped-file list: how many Flow-typed files were skipped and which
-// folders have a .flowconfig above them. Package flowskips owns it.
+// FlowState records, per skipped-file list, how many Flow-typed files were skipped and which folders have a .flowconfig
+// above them. Package flowskips owns it.
 type FlowState struct {
 	Count              int
 	FlowconfigByFolder map[string]bool
 }
 
-// SkippedFiles is a skippedFiles array of the TypeScript together with what the module keeps beside it in WeakMaps:
-// the file and reason pairs it holds (a lookup instead of a scan of the list) and the Flow state of flow-skips.ts.
+// SkippedFiles is the list of skipped files together with the file and reason pairs it holds (a lookup instead of a
+// scan of the list) and its Flow state.
 type SkippedFiles struct {
 	Entries []model.SkippedFile
 	// Flow is nil until the first Flow-typed file or hand-over of a count.

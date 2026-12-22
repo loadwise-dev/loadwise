@@ -16,7 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// duplicate-arrows.ts: copies that are arrow functions, exported ones and configuration callbacks.
+// Copies that are arrow functions, exported ones and configuration callbacks.
 
 type exportedArrowShape struct {
 	name      string

@@ -24,9 +24,9 @@ type eachBlock struct {
 	start, bodyStart, bodyEnd int
 }
 
-// expressionEnd is closingBracket or closingQuote of list-identity.ts on bytes: the offset just past the bracket or
-// quote that closes the one at start, -1 when it never closes or the brackets do not pair up. Every character it
-// compares is ASCII, so no UTF-16 conversion is needed.
+// expressionEnd returns the offset just past the bracket or quote that closes the one at start, -1 when it never closes
+// or the brackets do not pair up. It works on bytes: every character it compares is ASCII, so no UTF-16 conversion is
+// needed.
 func expressionEnd(text string, start int) int {
 	var expected []byte
 	var quote byte

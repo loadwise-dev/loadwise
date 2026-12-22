@@ -188,7 +188,7 @@ func validatedDecorator(parameter *ast.Node, typeChecker *checker.Checker) *ast.
 	return nil
 }
 
-// validatorsClassOf is classOf of validators.ts (accessors.ts declares another one).
+// validatorsClassOf finds the class of a node (the accessors have their own).
 func validatorsClassOf(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if node == nil || !ast.IsIdentifier(node) {
 		return nil

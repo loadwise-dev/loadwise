@@ -73,7 +73,7 @@ func IsPrunedType(node *ast.Node, typeChecker *checker.Checker) bool {
 	return scalarOnly(typeAtNode)
 }
 
-// IsGuarded is isGuarded: the subject passed a guard that pins its value before `use` (see guards.ts), and is not
+// IsGuarded is isGuarded: the subject passed a guard that pins its value before `use`, and is not
 // reassigned. sinkKind "" is the TS `undefined`.
 func IsGuarded(subject *ast.Node, use *ast.Node, typeChecker *checker.Checker, sinkKind model.SinkKind) bool {
 	return IsGuardedUse(subject, use, typeChecker, sinkKind == model.SinkKindPath, sinkKind)

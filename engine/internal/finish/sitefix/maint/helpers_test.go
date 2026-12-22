@@ -19,8 +19,8 @@ type recordedEdit struct {
 	Text       string
 }
 
-// recordedHelpers is testdata/helpers/cases.json, what the TypeScript helpers returned (record.mjs writes it). The
-// sources are ASCII, so their offsets are byte offsets too.
+// recordedHelpers is testdata/helpers/cases.json, what the TypeScript helpers returned. The sources are ASCII, so their
+// offsets are byte offsets too.
 type recordedHelpers struct {
 	BooleanReturns []struct {
 		File, Source string

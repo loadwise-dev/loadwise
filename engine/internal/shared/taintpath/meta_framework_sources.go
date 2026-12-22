@@ -11,7 +11,7 @@ import (
 )
 
 // SvelteKit and Nuxt/h3 entry points, recognised from file conventions and how handlers are exported
-// or registered. The request containers they read stay in sources.ts.
+// or registered.
 
 // ExportedLocal is exportedLocal: the local binding an export-list entry names: the specifier's own symbol is an
 // alias. nil when undefined.

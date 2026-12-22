@@ -19,7 +19,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/prisma-aggregates.ts, prisma-fields.ts, and helpers from orm/prisma-aggregates.ts.
+// The Prisma aggregate fixes and their helpers.
 
 var (
 	prismaDistinctFix = fixkit.RequireReview(

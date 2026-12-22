@@ -37,7 +37,7 @@ type postgresJsQuery struct {
 	values []postgresJsQueryValue
 }
 
-// queryText of postgres-js-paging.ts (the file declares the same name as postgres-js.ts).
+// postgresJsPagingQueryText reads the query text for the paging rule.
 func postgresJsPagingQueryText(node *ast.Node) postgresJsQuery {
 	template := tsx.Unreparse(node.AsTaggedTemplateExpression().Template)
 	if ast.IsNoSubstitutionTemplateLiteral(template) {
@@ -85,7 +85,6 @@ func isNestedFragment(node *ast.Node) bool {
 	return false
 }
 
-// Check is check of postgres-js-paging.ts.
 func Check(context *rule.Context, node *ast.Node) {
 	tag := tsx.Unreparse(node.AsTaggedTemplateExpression().Tag)
 	if !isPackageType(context, tag, postgresJsPackages, postgresJsSqlTypes) {

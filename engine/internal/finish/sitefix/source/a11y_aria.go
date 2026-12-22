@@ -19,12 +19,12 @@ var (
 
 const (
 	maxRoleFixDistance = 1
-	// shortRoleLength and shortRoleSuggestionDistance are aria-tables.ts closestRoleName's limits.
+	// shortRoleLength and shortRoleSuggestionDistance are closestRoleName's limits for short roles.
 	shortRoleLength             = 6
 	shortRoleSuggestionDistance = 1
 )
 
-// closestRoleName is aria-tables.ts closestRoleName: the single valid role within the distance, in UTF-16 edits.
+// closestRoleName returns the single valid role within the distance, in UTF-16 edits.
 func closestRoleName(misspelled string, maximumDistance int) (string, bool) {
 	distance := maximumDistance
 	if jskit.Length(misspelled) < shortRoleLength {
@@ -100,7 +100,6 @@ func roleTypo(input sitefix.Input, initializer *ast.Node) *sitefix.Result {
 	}
 }
 
-// ariaTypo is accessibility/site-fixes/aria-typo.ts.
 func ariaTypo(input sitefix.Input) *sitefix.Result {
 	node := input.Node
 	if input.File == nil || input.File.Source == nil || node == nil || !ast.IsIdentifier(node) ||

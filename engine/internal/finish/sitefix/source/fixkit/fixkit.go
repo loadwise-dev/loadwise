@@ -1,5 +1,5 @@
-// Package fixkit ports performance/site-fixes/helpers.ts, the syntax helpers every source site-fix builder shares.
-// Edits are byte offsets into the file text (sitefix.Edit).
+// Package fixkit holds the syntax helpers every source site-fix builder shares. Edits are byte offsets into the file
+// text (sitefix.Edit).
 package fixkit
 
 import (
@@ -137,7 +137,7 @@ func IsLoopKind(kind ast.Kind) bool {
 var iteratingMethods = jskit.NewSet("map", "forEach", "filter", "some", "every", "find", "findIndex", "flatMap",
 	"reduce")
 
-// Iteration is helpers.ts Iteration: a loop statement (Callback nil), or the call of an array-iteration callback.
+// Iteration is a loop statement (Callback nil), or the call of an array-iteration callback.
 type Iteration struct {
 	Node     *ast.Node
 	Callback *ast.Node
@@ -385,8 +385,8 @@ func EndOfLineComments(text string, statementEnd int) int {
 	return end
 }
 
-// NewImportInsertion mirrors lib/shared/fix/import-text-edits.ts newImportInsertion: after the last import, else
-// after the directive prologue, else after a byte order mark and a shebang line.
+// NewImportInsertion places an import after the last import, else after the directive prologue, else after a byte order
+// mark and a shebang line.
 func NewImportInsertion(text string, source *ast.SourceFile, existingImports []*ast.Node, lines []string) sitefix.Edit {
 	lineBreak := "\n"
 	if strings.Contains(text, "\r\n") {

@@ -225,8 +225,8 @@ func kafkaSend(call *ast.Node, callee *ast.Node, context *rule.Context) *Library
 	return &send
 }
 
-// LibrarySend is librarySend of queue-library-sends.ts (nil when undefined): the library a per-item send belongs to,
-// when it is bee-queue, pg-boss, SQS v3 or kafkajs.
+// LibrarySend returns, or nil, the library a per-item send belongs to, when it is bee-queue, pg-boss, SQS v3 or
+// kafkajs.
 func LibrarySend(call *ast.Node, context *rule.Context) *LibrarySendInfo {
 	callee := expressionOf(call)
 	if !ast.IsPropertyAccessExpression(callee) {
@@ -244,7 +244,7 @@ func LibrarySend(call *ast.Node, context *rule.Context) *LibrarySendInfo {
 	return kafkaSend(call, callee, context)
 }
 
-// LibrarySendMessage is librarySendMessage of queue-library-sends.ts.
+// LibrarySendMessage is the message of a per-item send.
 func LibrarySendMessage(send *LibrarySendInfo, callee *ast.Node) string {
 	unit := string(send.Unit)
 	return "`" + nodeText(callee) + "()` sends one " + send.Library + " " + unit + " per item, and each call is " + send.RoundTrip + ". Collect the " + unit + "s and send them with " + send.Batch + ". Ignore if a later " + unit + " needs the earlier one's result or id."

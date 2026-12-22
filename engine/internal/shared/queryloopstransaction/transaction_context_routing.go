@@ -566,8 +566,7 @@ func mongooseRoutingIn(files []*ast.SourceFile, typeChecker *checker.Checker) bo
 	return hasEnabled && !hasDisabledOrUnknown
 }
 
-// IsContextRouted is isContextRouted of transaction-context-routing.ts: whether the project's observable settings
-// establish automatic transaction binding.
+// IsContextRouted reports whether the project's observable settings establish automatic transaction binding.
 func IsContextRouted(library string, context *rule.Context, sourceFile *ast.SourceFile) bool {
 	if library != "Mongoose" && library != "Sequelize" {
 		return false
@@ -643,7 +642,7 @@ func typeormDriverType(node *ast.Node, typeChecker *checker.Checker) (string, bo
 	return "", false
 }
 
-// TypeormDriverDialect is typeormDriverDialect of transaction-context-routing.ts: a mixed-driver or undeclared project
+// TypeormDriverDialect returns the SQL dialect of the project's TypeORM driver. A mixed-driver or undeclared project
 // cannot say which rules parse a query, and the difference decides writes: MySQL reads `#` as a line comment while
 // other dialects read an operator.
 func TypeormDriverDialect(program *compiler.Program, typeChecker *checker.Checker, sourceFile *ast.SourceFile) TypeormDialect {
@@ -781,8 +780,8 @@ func separateMongooseInstance(node *ast.Node, typeChecker *checker.Checker, dept
 	return false
 }
 
-// UsesSeparateMongooseInstance is usesSeparateMongooseInstance of transaction-context-routing.ts: whether the write or
-// the transaction it sits in provably belongs to a non-default Mongoose instance.
+// UsesSeparateMongooseInstance reports whether the write or the transaction it sits in provably belongs to a
+// non-default Mongoose instance.
 func UsesSeparateMongooseInstance(expressions []*ast.Node, typeChecker *checker.Checker) bool {
 	for _, expression := range expressions {
 		if separateMongooseInstance(expression, typeChecker, 0) {

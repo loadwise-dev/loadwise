@@ -1,8 +1,6 @@
-// Package maint builds the maintainability site fixes: the Go side of lib/maintainability/cli/site-fix.ts and the
-// builders under lib/maintainability/site-fixes. Builders work on the parsed files the scan already holds; only a
+// Package maint builds the maintainability site fixes. Builders work on the parsed files the scan already holds; only a
 // rewritten text is parsed again, and the builders that ask the type checker check the file alone against the bundled
-// standard library, as isolated-program.ts does.
-//
+// standard library.
 // Findings of different files are built concurrently; the findings of one file are built in order on one goroutine,
 // since they share that file's isolated checker.
 package maint
@@ -61,11 +59,10 @@ type Project interface {
 	ReadFile(file string) (string, bool)
 	// ReadDir lists the entry names of a project-relative directory (fs.readdirSync); false when unreadable.
 	ReadDir(dir string) ([]string, bool)
-	// CompilerOptions is project-options.ts projectOptions: createResolver(root, [file]).optionsFor(file) for the
-	// absolute file name; nil for none.
+	// CompilerOptions returns the options of the file's tsconfig for the absolute file name; nil for none.
 	CompilerOptions(absolute string) *core.CompilerOptions
-	// ListFiles is listFiles(projectRoot) of lib/maintainability/cli/inputs.ts, project-relative; false when the
-	// listing skipped a file (coverage.skippedFiles), which makes the JavaScript give up.
+	// ListFiles returns the project-relative files; false when the listing skipped a file (coverage.skippedFiles),
+	// which makes the fix give up.
 	ListFiles() ([]string, bool)
 }
 

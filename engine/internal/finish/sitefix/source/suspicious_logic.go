@@ -1,7 +1,6 @@
 package source
 
-// Port of reliability/site-fixes/suspicious-logic.ts (unreachable-code), with the statement-run helpers of
-// reliability/suspicious-logic.ts it reads.
+// Fixes unreachable-code, with the statement-run helpers it reads.
 
 import (
 	"slices"

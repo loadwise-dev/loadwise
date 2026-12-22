@@ -2,8 +2,7 @@ package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
-// WorkflowRepository is WorkflowRepository of lib/security/files/workflow-repository.ts: what the GitHub Actions
-// checks know about the file's repository.
+// WorkflowRepository is what the GitHub Actions checks know about the file's repository.
 type WorkflowRepository struct {
 	// RunsWorkflows is false for a workflow file outside the repository root's .github/workflows, which GitHub never
 	// runs.

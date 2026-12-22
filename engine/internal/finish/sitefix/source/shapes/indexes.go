@@ -20,7 +20,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/indexes.ts, performance/site-fixes/drizzle-index.ts, and prisma-fields.ts.
+// The index fixes, including the Drizzle ones and the Prisma field helpers they need.
 
 const (
 	typeormPackage  = "typeorm"

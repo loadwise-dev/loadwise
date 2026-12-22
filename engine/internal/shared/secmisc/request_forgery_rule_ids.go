@@ -1,6 +1,6 @@
 package secmisc
 
-// RuleIdsDefault2 lists the entries in insertion order (`default` of request-forgery/rule-ids.ts).
+// RuleIdsDefault2 lists the entries in insertion order.
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
 var RuleIdsDefault2 = []RuleNeeds{
 	{"open-redirect", "import"},

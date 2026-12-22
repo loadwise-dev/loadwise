@@ -78,8 +78,8 @@ func declaredInMatchingPackage(node *ast.Node, typeChecker *checker.Checker, mat
 	return true
 }
 
-// declaredInPackage is declaredInPackage of schema/ts-helpers.ts. The TypeScript reads project files when the
-// types are missing; the file system is the job's, found through the checker.
+// declaredInPackage reports whether node is declared in one of packages. It reads project files when the types are
+// missing; the file system is the job's, found through the checker.
 func declaredInPackage(node *ast.Node, typeChecker *checker.Checker, packages []string) bool {
 	return perfanalysis.DeclaredInPackage(rule.ProgramOfChecker(typeChecker).FS, node, typeChecker, packages)
 }

@@ -52,12 +52,11 @@ func typeormDecorators(node *ast.Node, typeChecker *checker.Checker) []*model.De
 	return decorators
 }
 
-// Patterns of typeorm-schema.ts's snakeCase (distinct from the one of text-helpers.ts); the classes are spelled out,
-// so Go's regexp agrees with the JavaScript one.
+// Patterns of typeormSnakeCase (distinct from the one of text-helpers.ts); the classes are spelled out, so Go's
+// regexp agrees with the JavaScript one.
 var typeormSnakeLowerUpper = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 var typeormSnakeUpperRun = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
 
-// snakeCase of typeorm-schema.ts.
 func typeormSnakeCase(name string) string {
 	name = typeormSnakeLowerUpper.ReplaceAllString(name, "${1}_${2}")
 	name = typeormSnakeUpperRun.ReplaceAllString(name, "${1}_${2}")

@@ -8,7 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
-// The TS `plain` of this file is the one of scope-evidence.ts; object_filter.go declares its Go counterpart.
+// The `plain` helper of this file is the one object_filter.go declares.
 
 var updateCalls = map[string]bool{"updateOne": true, "updateMany": true, "findOneAndUpdate": true}
 var replaceCalls = map[string]bool{"replaceOne": true, "findOneAndReplace": true}

@@ -2,9 +2,8 @@ package reportcontextunit
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
-// The client packages Loadwise knows as database, cache and queue clients, and the methods of each
-// that cost a round trip. Pure data: the loop analysis in service-loops.ts decides what a call to
-// one of them means.
+// The client packages Loadwise knows as database, cache and queue clients, and the methods of each that cost a round
+// trip. Pure data: the loop analysis decides what a call to one of them means.
 
 // PackageOperations is a client package family and the methods of it that cost a round trip.
 type PackageOperations struct {
@@ -289,7 +288,6 @@ var queueOperations = jskit.NewSet("add", "remove", "getJob")
 
 var TransactionMethods = jskit.NewSet("transaction", "$transaction")
 
-// ServiceLoopOperationsPackageOperations is packageOperations of service-loop-operations.ts.
 var ServiceLoopOperationsPackageOperations = []PackageOperations{
 	{Family: "typeorm", Packages: []string{"typeorm"}, Operations: TypeormOperations},
 	{Family: "pg", Packages: []string{"pg", "@types/pg", "pg-pool", "@types/pg-pool"}, Operations: jskit.NewSet("query")},

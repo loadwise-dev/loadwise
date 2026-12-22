@@ -264,7 +264,6 @@ func TestLongRunsOfNameCharactersStayLinear(t *testing.T) {
 	}
 }
 
-// A case of test/security/private-key-body.test.ts.
 func TestLongRunsOfNameCharactersAreScannedInLinearTime(t *testing.T) {
 	const length = 200_000
 	if name := BindingNameBefore(strings.Repeat("a", length)); name != nil {

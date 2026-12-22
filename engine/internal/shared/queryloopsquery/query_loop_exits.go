@@ -151,9 +151,8 @@ func probesUntilFree(call model.QueryCall, owner model.RepeatOwner, typeChecker 
 		ast.IsReturnStatement(exit)
 }
 
-// onlyCalledOnFailure of query-loop-exits.ts. TypeScript memoises the answer per method in a WeakMap. The answer is a
-// pure function of the syntax tree, so the Go port recomputes it: the findings are the same, a method asked about twice
-// walks its scope twice.
+// onlyCalledOnFailure is a pure function of the syntax tree and is not memoised: a method asked about twice walks its
+// scope twice.
 func onlyCalledOnFailure(method *ast.Node) bool {
 	return findFailureOnlyCallers(method)
 }

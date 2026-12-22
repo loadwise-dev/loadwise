@@ -1,5 +1,4 @@
-// Package typeorm ports performance/site-fixes/typeorm.ts, typeorm-updates.ts, small-rewrites.ts,
-// and list-queries.ts.
+// Package typeorm holds the TypeORM site-fix builders, small rewrites and list queries.
 package typeorm
 
 import (

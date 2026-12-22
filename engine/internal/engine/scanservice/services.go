@@ -1,7 +1,7 @@
 // Package scanservice is what the engine gives a scan beyond its file system: the package root Node passes, the
 // documents Node parsed with parsers the engine does not have, the git service of the scan kinds that may run git, and
-// an isolated checker for one file (isolated-program.ts). Rule packages read it from the scan they run in; the engine
-// installs it when a request starts.
+// an isolated checker for one file. Rule packages read it from the scan they run in; the engine installs it when a
+// request starts.
 package scanservice
 
 import (

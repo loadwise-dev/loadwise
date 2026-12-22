@@ -20,7 +20,6 @@ import (
 var autoplayAttribute = jsre.MustCompile(
 	`^autoplay(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r "'=<>`+"`"+`]+))?(?=[\t\n\f\r />])`, "i")
 
-// controlledAutoplayReview is media-rules.ts controlledAutoplayReview.
 const controlledAutoplayReview = "Playback controls are present. Review whether the media should start by itself."
 
 type autoplayOffset struct{ lineStart, offset int }
@@ -80,8 +79,7 @@ type autoplayIndex struct {
 	offsets map[string]autoplayOffset
 }
 
-// autoplayFix is accessibility/site-fixes/media-autoplay.ts. The JavaScript caches an index per loader and file; a
-// registry holds one cache, so build a registry per run.
+// autoplayFix caches an index per loader and file; a registry holds one cache, so build a registry per run.
 func autoplayFix(fileSystem vfs.FS) sitefix.Builder {
 	var cache sync.Map
 	return func(input sitefix.Input) *sitefix.Result {

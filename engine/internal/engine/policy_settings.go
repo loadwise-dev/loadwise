@@ -13,10 +13,9 @@ import (
 )
 
 // Port of the rule filters of createSettings (lib/shared/config.ts: ruleSettings, levelFor, ruleOptions,
-// isRuleEnabled), of relativeToBase (lib/shared/project-root.ts) and of performanceRuleFilter
-// (lib/performance/parallel/worker-policy.ts). Node sends the layers of the loaded config chain; the three functions
-// of a policy are answered here as a worker thread's rebuilt policy answers them (rebuildPolicy), so command-line
-// --ignore ids reach them only through the performance scope.
+// isRuleEnabled), of relativeToBase (lib/shared/project-root.ts) and of the performance rule filter. Node sends the
+// layers of the loaded config chain; the three functions of a policy are answered here as a worker thread's rebuilt
+// policy answers them (rebuildPolicy), so command-line --ignore ids reach them only through the performance scope.
 
 // ruleSetting is RuleSetting: a level alone, or a level with options.
 type ruleSetting struct {
@@ -35,7 +34,6 @@ type settingsLayer struct {
 	overrides []settingsOverride
 }
 
-// performanceRuleScope is PerformanceRuleScope of worker-policy.ts.
 type performanceRuleScope struct {
 	RunsPerformance bool     `json:"runsPerformance"`
 	Ignore          []string `json:"ignore"`

@@ -23,8 +23,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
-// diskLoader is createFileCache of maintainability/cli/site-fix.ts: project-relative files read once from disk,
-// refused outside the root or when not UTF-8, with a byte order mark dropped.
+// diskLoader reads project-relative files once from disk, refused outside the root or when not UTF-8, with a byte order
+// mark dropped.
 type diskLoader struct {
 	root  string
 	mutex sync.Mutex

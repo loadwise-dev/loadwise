@@ -127,7 +127,6 @@ func libraryQueryNames() map[string]bool {
 	return names
 }
 
-// InvokesPromiseCallback is invokesPromiseCallback of guard-query-libraries.ts.
 func InvokesPromiseCallback(consumer *ast.Node, checker *checker.Checker) bool {
 	then := skipOuterExpressions(tsx.Unreparse(consumer.Expression()))
 	if !ast.IsPropertyAccessExpression(then) || then.Name().Text() != "then" {
@@ -286,7 +285,6 @@ func executes(call *ast.Node, execution execution, typeChecker *checker.Checker)
 // packageTypeTestKey holds `context.isPackageType` of the performance rule context, created once per file.
 var packageTypeTestKey = rule.NewKey[func(node *ast.Node, packages []string, typeNames []string) bool]("H-perf-collections-list.packageTypeTest")
 
-// IsLibraryQuery is isLibraryQuery of guard-query-libraries.ts.
 func IsLibraryQuery(call *ast.Node, context *rule.Context) bool {
 	isPackageType := packageTypeTestKey.InFile(context, func() func(node *ast.Node, packages []string, typeNames []string) bool {
 		return perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)

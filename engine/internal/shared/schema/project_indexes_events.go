@@ -294,7 +294,7 @@ func readKey(item string) model.ParsedKey {
 	}
 }
 
-// projectIndexesEventsIndexName is indexName of project-indexes-events.ts.
+// projectIndexesEventsIndexName returns the name of an index from an identifier.
 func projectIndexesEventsIndexName(identifier string) string {
 	if identifier == "" {
 		return ""

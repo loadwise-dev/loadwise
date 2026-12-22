@@ -25,7 +25,6 @@ func TestAnUnreadableComponentNamesEachEnabledTemplateCheck(t *testing.T) {
 	}
 }
 
-// A case of test/security/template-server-raw.test.ts.
 func TestAnOversizedServerTemplateIsSkippedWithATemplateNote(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "page.ejs")
 	if err := os.WriteFile(file, []byte(strings.Repeat("a", maxFileBytes+1)), 0o600); err != nil {

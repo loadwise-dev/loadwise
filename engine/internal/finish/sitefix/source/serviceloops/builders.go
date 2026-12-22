@@ -1,5 +1,4 @@
-// Package serviceloops ports lib/performance/site-fixes/service-loops.ts and its service-loop-* helpers for
-// service-query-in-loop.
+// Package serviceloops holds the site-fix builders for service-query-in-loop.
 package serviceloops
 
 import (

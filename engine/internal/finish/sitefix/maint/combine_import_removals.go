@@ -9,9 +9,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-// CombineImportRemovals is combineImportRemovals of unused-bindings.ts: before is one import declaration and afters
-// what each approved removal alone would leave. ok is false when the previews stay as they are: two safe removals that
-// jointly drop the last value import need a review of their own.
+// CombineImportRemovals merges approved removals of one import: before is one import declaration and afters what each
+// approved removal alone would leave. ok is false when the previews stay as they are: two safe removals that jointly
+// drop the last value import need a review of their own.
 func CombineImportRemovals(before string, afters []string) (string, bool) {
 	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/imports.ts", Path: tspath.Path("/imports.ts")},
 		before, core.ScriptKindTS)

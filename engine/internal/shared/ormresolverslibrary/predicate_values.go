@@ -26,8 +26,8 @@ var singleValueObjectTypes = map[string]bool{
 
 var operatorProperties = []string{"$in", "$nin", "$ne", "$gt", "$gte", "$lt", "$lte", "$regex", "$exists"}
 
-// PredicateValueKind is PredicateValueKind of predicate-values.ts: how far a filter value is from one column value:
-// `single` pins, `multi` cannot, `unknown` is unread.
+// PredicateValueKind is how far a filter value is from one column value: `single` pins, `multi` cannot, `unknown` is
+// unread.
 type PredicateValueKind string
 
 const (
@@ -141,8 +141,8 @@ func hasOperatorProperty(typ *checker.Type, typeChecker *checker.Checker) bool {
 	return false
 }
 
-// ClassifyPredicateValue is classifyPredicateValue of predicate-values.ts: the kinds of value a query's filter compares
-// against a column. `undefined` is `multi` because TypeORM drops it from a `where`, which leaves every row eligible.
+// ClassifyPredicateValue returns the kinds of value a query's filter compares against a column. `undefined` is `multi`
+// because TypeORM drops it from a `where`, which leaves every row eligible.
 func ClassifyPredicateValue(expression *ast.Node, typeChecker *checker.Checker) PredicateValueKind {
 	value := ast.SkipOuterExpressions(expression, ast.OEKAll)
 	if ast.IsObjectLiteralExpression(value) || ast.IsArrayLiteralExpression(value) {

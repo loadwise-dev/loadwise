@@ -2,9 +2,8 @@ package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
 
-// The types below are the element model of lib/accessibility/markup.ts, hoisted here because the performance
-// front-end rules read it as well as the accessibility rules. The template package declares its own copies until it
-// aliases these.
+// The types below are the element model of accessibility markup, here because the performance front-end rules read it
+// as well as the accessibility rules. The template package declares its own copies until it aliases these.
 
 // MarkupAttributeValueKind is the `kind` discriminant of MarkupAttributeValue.
 type MarkupAttributeValueKind string
@@ -119,7 +118,7 @@ type MarkupDocument struct {
 	Text string
 }
 
-// FormContext is the form and label facts of one document (lib/accessibility/form-context.ts).
+// FormContext is the form and label facts of one document.
 type FormContext struct {
 	// FormsByID maps a static form id to its element, or to nil when the id is repeated (the TS `undefined`).
 	FormsByID *jskit.Map[string, *MarkupElement]

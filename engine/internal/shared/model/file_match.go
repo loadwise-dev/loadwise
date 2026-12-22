@@ -8,9 +8,9 @@ const (
 	FileMatchKindContext FileMatchKind = "context"
 )
 
-// FileMatch is FileMatch of lib/maintainability/unused/module-usage-file-match.ts, hoisted here because
-// DynamicLoadSite names it: a bundler call that loads every file matching a literal pattern (Vite's
-// `import.meta.glob(...)`, webpack's `require.context(...)`). Plain data; paths are relative to the scanned project.
+// FileMatch is here because DynamicLoadSite names it: a bundler call that loads every file matching a literal pattern
+// (Vite's `import.meta.glob(...)`, webpack's `require.context(...)`). Plain data; paths are relative to the scanned
+// project.
 type FileMatch struct {
 	Kind FileMatchKind
 	// Include and Exclude are set for the 'glob' kind.

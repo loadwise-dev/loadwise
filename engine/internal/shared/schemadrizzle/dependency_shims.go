@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// schemaCache is a per-checker declaration table: the schemaCache() of ts-helpers.ts, one per module that calls it.
-// The table lives in the program of the checker, which one goroutine analyses.
+// schemaCache is a per-checker declaration table, one per module that uses it. The table lives in the program of the
+// checker, which one goroutine analyses.
 type schemaCache = rule.Key[map[*ast.Node]*model.SchemaTable]
 
 func newSchemaCache(name string) *schemaCache {

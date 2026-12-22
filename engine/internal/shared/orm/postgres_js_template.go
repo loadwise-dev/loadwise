@@ -19,10 +19,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// POSTGRES_PACKAGES of postgres-js.ts; postgres-js-paging.ts declares the same name.
+// postgresJsPackages are the packages of postgres.js.
 var postgresJsPackages = []string{"postgres"}
 
-// SQL_TYPES of postgres-js.ts; postgres-js-paging.ts declares the same name.
+// postgresJsSqlTypes are the postgres.js types that run SQL.
 var postgresJsSqlTypes = []string{"Sql", "TransactionSql", "ReservedSql"}
 
 // The patterns have no `\s \d \w \b .` outside jsre, so jsre keeps their JavaScript meaning.

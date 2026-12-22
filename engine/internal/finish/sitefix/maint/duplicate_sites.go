@@ -15,9 +15,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-// site-fixes/duplicates.ts, duplicate-implementation: keeps one top-level function and makes every other copy call
-// it. Applied only when each name the copies use resolves to the same binding, so the call runs exactly the code the
-// copy ran.
+// duplicate-implementation: keeps one top-level function and makes every other copy call it. Applied only when each
+// name the copies use resolves to the same binding, so the call runs exactly the code the copy ran.
 
 // Importing one decorated class module from the other can introduce a cycle or execute decorators earlier. A new,
 // independent module is an alternative for identical private helpers whose only consumers call them.

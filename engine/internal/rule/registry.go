@@ -41,7 +41,7 @@ type Entry struct {
 	Direct func(context *Context, arguments map[string]json.RawMessage)
 }
 
-// Analyzer is one of the scan's analyzers (lib/<checker>/analyze.ts analyzeFile).
+// Analyzer is one of the scan's analyzers.
 type Analyzer struct {
 	// Pillar is the name the scan request uses: performance, reliability, security or accessibility.
 	Pillar string

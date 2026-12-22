@@ -198,7 +198,8 @@ func returnsTypeArgument(call *ast.Node, checkerInstance *checker.Checker) bool 
 		returned.AsTypeReferenceNode().TypeName.Text() == typeParameters[0].Name().Text()
 }
 
-// declaredTypeNode of orm-owners.ts (collections.DeclaredTypeNode is another function of that name).
+// ormOwnersDeclaredTypeNode returns the declared type node of a receiver (collections.DeclaredTypeNode is another
+// function of a similar name).
 func ormOwnersDeclaredTypeNode(receiver *ast.Node, checkerInstance *checker.Checker) *ast.Node {
 	value := ast.SkipOuterExpressions(receiver, ast.OEKAll)
 	name := value

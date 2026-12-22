@@ -7,7 +7,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// IsInPackages is isInPackages of package-declarations.ts.
 func IsInPackages(declaration *ast.Node, packages []string) bool {
 	if declaration == nil {
 		return false

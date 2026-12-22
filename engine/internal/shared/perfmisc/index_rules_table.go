@@ -49,7 +49,6 @@ type indexProbe struct {
 	Expression string
 }
 
-// IndexProbe is the IndexProbe type of index-rules-table.ts.
 type IndexProbe = indexProbe
 
 // IndexSummaryKey is one key of an IndexSummary.
@@ -378,11 +377,11 @@ func ContextFor(fileSystem vfs.FS, info *TableInfo, node *ast.Node) (string, boo
 	return ContextForFile(fileSystem, info, fileName, "Query")
 }
 
-// isToolingSource calls isToolingSource of review-context.ts, which here takes a context while ContextFor has only a
-// file system; the context is rebuilt around it. The scan's working directory and policy come from the scan the file
-// system belongs to, and the reads go through the file system given, so they are recorded for the job.
-// TODO(F-scan-program): ContextFor should take the *rule.Context its callers hold; the rebuilt context has no
-// program, so the per-program path caches of review-context are recomputed (the result is the same).
+// isToolingSource needs a context but ContextFor has only a file system, so the context is rebuilt around it. The
+// scan's working directory and policy come from the scan the file system belongs to, and the reads go through the file
+// system given, so they are recorded for the job. TODO(F-scan-program): ContextFor should take the *rule.Context its
+// callers hold; the rebuilt context has no program, so the per-program path caches of the review context are recomputed
+// (the result is the same).
 func isToolingSource(fileSystem vfs.FS, source *ast.SourceFile) bool {
 	scan := &rule.Scan{FS: fileSystem}
 	if known := scanOfFileSystem(fileSystem); known != nil {
@@ -420,7 +419,7 @@ func ContextForFile(fileSystem vfs.FS, info *TableInfo, filename string, subject
 	return "", false
 }
 
-// PlaceIn is place of index-rules-table.ts; `currentDirectory` is process.cwd() of the scan.
+// PlaceIn takes `currentDirectory`, the process.cwd() of the scan.
 func PlaceIn(currentDirectory string, table *model.SchemaTable) string {
 	if table.File == "" {
 		return ""
@@ -441,7 +440,7 @@ func RelatedToIn(currentDirectory string, table *model.SchemaTable) []model.Decl
 	return []model.DeclarationLink{DeclarationLinkIn(currentDirectory, table)}
 }
 
-// DeclarationLinkIn is declarationLink of index-rules-table.ts; `currentDirectory` is process.cwd() of the scan.
+// DeclarationLinkIn takes `currentDirectory`, the process.cwd() of the scan.
 func DeclarationLinkIn(currentDirectory string, table *model.SchemaTable) model.DeclarationLink {
 	kind := "Table"
 	switch table.Orm {

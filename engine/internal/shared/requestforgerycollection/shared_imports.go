@@ -12,17 +12,17 @@ import (
 // Small adapters for the names the TypeScript files import from './shared.js' and '../taint/guards.js'. They only fill
 // in JavaScript's default and missing arguments.
 
-// strip is `stripExpression as strip` of bindings.ts.
+// strip removes the wrappers around an expression.
 func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(node)
 }
 
-// pathCall is pathCall of shared.ts, which answers false for an undefined node.
+// pathCall answers false for a nil node.
 func pathCall(node *ast.Node, method string, context *model.SecurityRuleContext) bool {
 	return node != nil && queryloopsguard.PathCall(node, method, context)
 }
 
-// isReassigned is isReassigned of guards.ts with its default `properties = false` and no `before`.
+// isReassigned reports reassignment of the binding itself, not of its properties, anywhere in the file.
 func isReassigned(scope *ast.Node, symbol *ast.Symbol, typeChecker *checker.Checker) bool {
 	return taintpath.IsReassigned(scope, symbol, typeChecker, false, nil)
 }

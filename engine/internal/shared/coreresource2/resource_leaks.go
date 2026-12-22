@@ -7,7 +7,7 @@ import (
 	sharedresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 )
 
-// unitID is the porting unit that owns resource-leaks.ts.
+// unitID is the porting unit that owns this package.
 const unitID = "H-rel-core-resource-2"
 
 func init() {

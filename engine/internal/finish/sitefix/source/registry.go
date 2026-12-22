@@ -1,5 +1,4 @@
-// Package source holds the Go ports of the performance, reliability, security and accessibility site-fix builders that
-// performance/site-fix.ts registers.
+// Package source holds the performance, reliability, security and accessibility site-fix builders.
 package source
 
 import (
@@ -91,8 +90,8 @@ func BuildersWith(options Options) sitefix.Registry {
 	return registry
 }
 
-// AllJavaScriptRules is every rule id that has a JavaScript builder in performance/site-fix.ts, ported or not, in
-// registry order. A finding of one of these rules that Builders lacks needs the JavaScript builder.
+// AllJavaScriptRules is every rule id in the recorded list of builders, in registry order, whether or not Builders has
+// it.
 func AllJavaScriptRules() []string {
 	return slices.Clone(sitefix.Data().JavaScriptRules)
 }

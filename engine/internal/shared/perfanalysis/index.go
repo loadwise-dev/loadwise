@@ -78,7 +78,7 @@ var typeormBaseNames = map[string]bool{"BaseEntity": true}
 
 const maxHeritageDepth = 4
 
-// MAX_ALIAS_HOPS of models/index.ts is maxAliasHops of ts-helpers.ts (both 4; client-imports.ts declares it too).
+// maxAliasHops bounds how many import aliases are followed.
 
 // requiredModule is the `x` in `require('x')`, or nil for any other expression.
 func requiredModule(expression *ast.Node) *ast.Node {

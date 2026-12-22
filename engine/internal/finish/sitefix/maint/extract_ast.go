@@ -15,8 +15,8 @@ const (
 	walkStop
 )
 
-// searchNodes is analysis/walk.ts searchNodes: a preorder walk from root that prunes subtrees and stops at the first
-// visit that asks to; it reports whether one did.
+// searchNodes is a preorder walk from root that prunes subtrees and stops at the first visit that asks to; it reports
+// whether one did.
 func searchNodes(root *ast.Node, visit func(node *ast.Node) walkStep) bool {
 	pending := []*ast.Node{root}
 	var children []*ast.Node

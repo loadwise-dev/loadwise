@@ -158,9 +158,9 @@ func forwardedWrapperBody(factory *ast.Node) *ast.Node {
 	return nil
 }
 
-// ForwardedHandler is forwardedHandler (exported by the TS file, used by cookie-csrf-middleware.ts): inline handlers,
-// zero-arg handler factories, and transparent local wrappers whose returned middleware directly forwards its request
-// to the callback, including Promise.resolve(callback(req, res, next)).catch(next). Nil when undefined.
+// ForwardedHandler recognizes inline handlers, zero-arg handler factories, and transparent local wrappers whose
+// returned middleware directly forwards its request to the callback, including Promise.resolve(callback(req, res,
+// next)).catch(next). Nil when undefined.
 func ForwardedHandler(argument *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	direct := resolveCallback(argument, typeChecker)
 	if direct != nil {

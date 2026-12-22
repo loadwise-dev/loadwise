@@ -7,8 +7,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-// The checks of auth-crypto/mongodb-tls.ts, which this unit owns, run through the entries below; the other checks of
-// the table are registered by the units that own their files.
+// The MongoDB TLS checks, which this unit owns, run through the entries below; the other checks of the table are
+// registered by the units that own their files.
 func init() {
 	const tlsRule = "tls-verification-disabled"
 	registerCheck(sec.HookPropertyAssignment, "auth-crypto/mongodb-tls#checkMongoTlsOption", CheckMongoTlsOption, tlsRule)

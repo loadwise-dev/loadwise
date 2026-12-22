@@ -172,7 +172,6 @@ func indexViewportEdit(fileSystem vfs.FS, entry *sitefix.File) *viewportEdit {
 	return &viewportEdit{offset: offset, edit: edit}
 }
 
-// viewportZoom is accessibility/site-fixes/viewport.ts.
 func viewportZoom(fileSystem vfs.FS) sitefix.Builder {
 	edits := &fileIndex[*viewportEdit]{build: func(entry *sitefix.File) *viewportEdit {
 		return indexViewportEdit(fileSystem, entry)

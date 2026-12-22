@@ -1,6 +1,6 @@
 package source
 
-// Port of lib/performance/site-fixes/collection-existence.ts (filter-for-existence and numeric-sort-for-extreme).
+// Fixes filter-for-existence and numeric-sort-for-extreme.
 
 import (
 	"strconv"

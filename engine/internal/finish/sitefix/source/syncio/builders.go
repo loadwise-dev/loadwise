@@ -1,5 +1,4 @@
-// Package syncio ports performance/site-fixes/sync-calls.ts, sync-imports.ts, streams.ts,
-// backend-mastery-fixes.ts, and shared/fix/import-text-edits.ts (newImportInsertion).
+// Package syncio holds the site-fix builders for synchronous calls and imports, streams and related backend fixes.
 package syncio
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"

@@ -141,7 +141,7 @@ func TestValuesReadAlongManyPathsAreTracedInLinearTime(t *testing.T) {
 	}
 }
 
-// The opt-in fourth caller hop of test/security/taint.test.ts.
+// The opt-in fourth caller hop.
 func TestTheOptInCallerDepthTracesOneMoreLayer(t *testing.T) {
 	helpers := "function inner(text: string) { sink(text); }\n" +
 		"function mid1(value: string) { inner(value); }\nfunction mid2(value: string) { mid1(value); }\n" +

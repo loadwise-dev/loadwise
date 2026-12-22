@@ -4,15 +4,14 @@ package securitybindingsexpress
 
 import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 
-// walkBranch is WalkBranch of route-action-loops.ts.
+// walkBranch is one branch of the walk.
 type walkBranch struct {
 	exits     bool
 	checked   bool
 	callbacks map[*ast.Node]ActionFunction
 }
 
-// loopWalk is LoopWalk of route-action-loops.ts: execution state the loop analysis reads and updates on the
-// surrounding walk.
+// loopWalk is the execution state the loop analysis reads and updates on the surrounding walk.
 type loopWalk interface {
 	visit(node *ast.Node) bool
 	branch(node *ast.Node) walkBranch
@@ -21,7 +20,7 @@ type loopWalk interface {
 	setAuthSeen(value bool)
 }
 
-// routeActionLoops is RouteActionLoops of route-action-loops.ts.
+// routeActionLoops analyzes the loops of a route action.
 type routeActionLoops struct {
 	// A synchronous Boolean predicate can return false while the request continues, so its result
 	// only counts as a guard where the caller proves the rejection.

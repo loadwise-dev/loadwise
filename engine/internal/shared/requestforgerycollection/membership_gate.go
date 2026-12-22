@@ -1,7 +1,6 @@
-// A path built from a request value that a project lookup helper has already matched against a
-// collection the caller does not supply, with an early exit when the lookup found nothing (see
-// `memberOnlyParameters` in lib/shared/analysis/function-summaries.ts). The collection's entries are
-// not checked, so the finding stays visible with a reason.
+// A path built from a request value that a project lookup helper has already matched against a collection the caller
+// does not supply, with an early exit when the lookup found nothing (see `memberOnlyParameters`). The collection's
+// entries are not checked, so the finding stays visible with a reason.
 package requestforgerycollection
 
 import (

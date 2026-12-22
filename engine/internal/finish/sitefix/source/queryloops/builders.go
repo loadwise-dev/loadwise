@@ -1,4 +1,4 @@
-// Package queryloops ports performance/site-fixes/query-loops.ts, query-loop-*.ts, and batch-loops.ts.
+// Package queryloops holds the site-fix builders for queries and batches in loops.
 package queryloops
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"

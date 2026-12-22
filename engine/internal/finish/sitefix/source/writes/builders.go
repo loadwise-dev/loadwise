@@ -1,5 +1,4 @@
-// Package writes ports the performance write-shape site-fix builders: writes.ts, last-insert-id.ts,
-// delete-preflight.ts, guard-queries.ts, and prisma-aggregates.ts.
+// Package writes holds the performance write-shape site-fix builders.
 package writes
 
 import (

@@ -15,8 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// This file ports performance/site-fixes/collection-helpers.ts, collection-lookup-declarations.ts and the helpers.ts
-// functions they use.
+// Helpers shared by the collection lookup fixes, including their lookup declarations.
 
 var lookupTypeScriptFile = regexp.MustCompile(`\.[cm]?tsx?$`)
 
@@ -33,7 +32,7 @@ var iteratingMethods = jskit.NewSet("map", "forEach", "filter", "some", "every",
 const arrayCopyIndent = "  "
 
 // placement is where a lookup is built: the code that then runs after it, that code's indentation, and the edits
-// inserting the lines (types/lookup-placement.ts).
+// inserting the lines.
 type placement struct {
 	region      *ast.Node
 	indentation string
@@ -190,7 +189,7 @@ func boundBefore(source *ast.SourceFile, statement *ast.Node, name string) bool 
 	return false
 }
 
-// iteration is helpers.ts Iteration: a loop statement, or an array-iteration callback (callback set).
+// iteration is a loop statement, or an array-iteration callback (callback set).
 type iteration struct {
 	node     *ast.Node
 	callback *ast.Node
@@ -507,7 +506,7 @@ func mentionsName(node *ast.Node, name string) bool {
 	return found
 }
 
-// identifiersIn is every identifier text of the file (helpers.ts identifiersIn).
+// identifiersIn is every identifier text of the file.
 func identifiersIn(source *ast.SourceFile) map[string]bool {
 	names := map[string]bool{}
 	tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {

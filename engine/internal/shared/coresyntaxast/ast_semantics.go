@@ -28,7 +28,7 @@ type MemberAccessResult struct {
 	Name     string
 }
 
-// ImportBindingOptions is the ImportBindingOptions of ast-semantics.ts. A nil pointer is the omitted field:
+// ImportBindingOptions narrows which bindings count as imports. A nil pointer is the omitted field:
 // IncludeNamespaceImports and AllowRequire only act when they are false.
 type ImportBindingOptions struct {
 	IncludeNamespaceImports *bool
@@ -64,7 +64,7 @@ func bigIntString(digits string) string {
 	return value.String()
 }
 
-// LiteralKey is literalKey of ast-semantics.ts. The second result is false where TypeScript returns undefined.
+// LiteralKey returns the literal text of a key; the second result is false when it has none.
 func LiteralKey(node *ast.Node) (string, bool) {
 	switch {
 	case ast.IsStringLiteralLike(node):
@@ -169,7 +169,7 @@ func IsUnshadowedGlobal(node *ast.Node, name string, typeChecker *checker.Checke
 	return true
 }
 
-// DirectGetterValue is directGetterValue of ast-semantics.ts; nil where TypeScript returns undefined.
+// DirectGetterValue returns nil when the property is no direct getter.
 func DirectGetterValue(property *ast.Node) *ast.Node {
 	if property.Kind != ast.KindGetAccessor {
 		return nil
@@ -187,9 +187,8 @@ func DirectGetterValue(property *ast.Node) *ast.Node {
 
 var identifiersByNameKey = rule.NewKey[map[*ast.Node]*jskit.Map[string, []*ast.Node]]("coresyntaxast.identifiers-by-name")
 
-// fileIdentifiersByName is identifiersByName(file) of ast-const-references.ts with its per-file WeakMap: the cache
-// lives in the checker's program, so each file is walked once. A checker the engine does not track (a test) gets no
-// cache, with the same result.
+// fileIdentifiersByName groups a file's identifiers by name. The cache lives in the checker's program, so each file is
+// walked once. A checker the engine does not track (a test) gets no cache, with the same result.
 func fileIdentifiersByName(typeChecker *checker.Checker, file *ast.Node) (byName *jskit.Map[string, []*ast.Node]) {
 	defer func() {
 		if recover() != nil {
@@ -225,7 +224,6 @@ func ReferencesOf(identifier *ast.Node, scope *ast.Node, typeChecker *checker.Ch
 	return references
 }
 
-// IsImmutableVariable is isImmutableVariable of ast-semantics.ts.
 func IsImmutableVariable(declaration *ast.Node) bool {
 	list := declaration.Parent
 	if list.Kind != ast.KindVariableDeclarationList {
@@ -241,7 +239,7 @@ func moduleNamespaceBinding(specifier string) *model.ModuleBinding {
 	return &model.ModuleBinding{Module: securitybindings.ModuleName(specifier), Exported: &exported}
 }
 
-// ResolveRequiredModule is resolveRequiredModule of ast-semantics.ts; nil where TypeScript returns undefined.
+// ResolveRequiredModule returns nil when the node requires no module.
 func ResolveRequiredModule(node *ast.Node, typeChecker *checker.Checker) *model.ModuleBinding {
 	if node.Kind != ast.KindCallExpression || !IsUnshadowedGlobal(tsx.Unreparse(node.Expression()), "require", typeChecker) {
 		return nil
@@ -382,7 +380,6 @@ func ResolveImportedBinding(identifier *ast.Node, typeChecker *checker.Checker, 
 	return aliasBinding(identifier, typeChecker, jskit.NewSet[*ast.Node](), resolved)
 }
 
-// astSemanticsIsFunctionWithBody is isFunctionWithBody of ast-semantics.ts.
 func astSemanticsIsFunctionWithBody(node *ast.Node) bool {
 	switch node.Kind {
 	case ast.KindFunctionDeclaration, ast.KindFunctionExpression, ast.KindArrowFunction, ast.KindMethodDeclaration,
@@ -677,7 +674,6 @@ func NeverEvaluatesRight(binary *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
-// IsPrimitiveGetter is isPrimitiveGetter of ast-semantics.ts.
 func IsPrimitiveGetter(property *ast.Node) bool {
 	if property.Kind != ast.KindGetAccessor {
 		return false

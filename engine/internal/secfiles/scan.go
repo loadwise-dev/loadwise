@@ -1,7 +1,6 @@
-// Package secfiles ports scanProjectFiles of lib/security/files/index.ts: the file-based security checks `loadwise
-// sec` runs over the project folder next to the TypeScript analysis (env files, Dockerfiles, compose files, CI
-// configuration, web server and hosting configuration, package scripts, Terraform, Jenkinsfiles, Kubernetes manifests
-// and component markup).
+// Package secfiles holds the file-based security checks `loadwise sec` runs over the project folder next to the
+// TypeScript analysis (env files, Dockerfiles, compose files, CI configuration, web server and hosting configuration,
+// package scripts, Terraform, Jenkinsfiles, Kubernetes manifests and component markup).
 package secfiles
 
 import (
@@ -88,7 +87,7 @@ var exampleLanguages = map[string]string{
 	"web-server-version-exposed":                  "nginx",
 }
 
-// examples.json is lib/security/examples/files.ts: rule id -> [code, note], in the file's order.
+// examples.json maps rule id -> [code, note], in the file's order.
 //
 //go:embed examples.json
 var examplesJSON []byte
@@ -111,7 +110,7 @@ var examples = func() map[string]example {
 	return byRule
 }()
 
-// Options are the inputs of scanFiles of lib/security/cli.ts for a project scan: the roots and the ProjectFileScan.
+// Options are the inputs of a project file scan: the roots and the ProjectFileScan.
 type Options struct {
 	// FS reads the files; paths are absolute with `/` separators. CurrentDirectory is process.cwd(), in that form.
 	FS               vfs.FS

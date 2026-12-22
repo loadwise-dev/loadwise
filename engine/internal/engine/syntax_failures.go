@@ -20,10 +20,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of lib/shared/analysis/valid-javascript.ts (remainingSyntaxFailures, syntaxFailureMessage) and of the
-// syntax-failure branch of scanProgram (lib/performance/program-scan.ts). The Flow and test-location classification
-// of lib/shared/reporting/flow-skips.ts stays in Node: the engine sends every failure's code, line and reason, and
-// Node's recordUnparsedFile decides how the file is listed and noted.
+// Finds the syntax failures that remain in a file and words their messages. The Flow and test-location classification
+// stays in Node: the engine sends every failure's code, line and reason, and Node's recordUnparsedFile decides how the
+// file is listed and noted.
 
 // Go's regexp is enough here: the pattern has no class or assertion that differs from JavaScript.
 var javaScriptFile = regexp.MustCompile(`(?i)\.[cm]?jsx?$`)

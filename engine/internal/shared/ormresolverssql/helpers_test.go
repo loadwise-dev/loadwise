@@ -57,7 +57,7 @@ func TestIsPlainColumnText(test *testing.T) {
 	}
 }
 
-// Expected values come from the TypeScript implementation (dist build of row-sources.ts and sql-statement-text.ts).
+// Expected values were recorded from the TypeScript implementation.
 func TestSqlTextMatchesTypeScript(test *testing.T) {
 	cases := []struct {
 		sql, mask, outer, withBackticks, withIdentifiers, main, mainKeepingParentheses string

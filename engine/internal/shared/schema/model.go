@@ -318,7 +318,7 @@ func lowerFirst(name string) string {
 	return jskit.ToLowerCase(jskit.CharAt(name, 0)) + jskit.SliceFrom(name, 1)
 }
 
-// indexName of model.ts.
+// indexName names the index over databaseColumns of a table.
 func indexName(table *model.SchemaTable, databaseColumns []string) string {
 	tableName := table.DbName
 	if dot := strings.LastIndex(tableName, "."); dot >= 0 {

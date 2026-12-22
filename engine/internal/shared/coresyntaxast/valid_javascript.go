@@ -209,7 +209,6 @@ func RemainingSyntaxFailures[Failure any](fileSystem vfs.FS, filename string, fa
 	return remaining
 }
 
-// LocateDiagnostic is locateDiagnostic of valid-javascript.ts.
 func LocateDiagnostic(diagnostic *ast.Diagnostic) LocatedFailure {
 	return LocatedFailure{Code: int(diagnostic.Code()), Position: DiagnosticPosition{Offset: diagnostic.Pos()}}
 }

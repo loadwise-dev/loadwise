@@ -69,7 +69,6 @@ type guardMember struct {
 	name     string
 }
 
-// memberOf of boundary-guards.ts.
 func guardsMemberOf(access *ast.Node, sourceFile *ast.SourceFile) *guardMember {
 	receiver := Normalized(tsx.Text(sourceFile, expressionOf(access)))
 	if ast.IsPropertyAccessExpression(access) {

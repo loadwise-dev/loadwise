@@ -1,5 +1,5 @@
-// Port of lib/performance/site-fixes/template-tracking-fixes.ts and the tracking preview helpers from
-// lib/performance/frontend/template-tracking.ts (which are unexported in rules/perf/frontendfrontend).
+// Template tracking fixes and their preview helpers (the detection helpers are unexported in
+// rules/perf/frontendfrontend).
 package frontend
 
 import (

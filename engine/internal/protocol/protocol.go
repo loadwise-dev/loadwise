@@ -1,10 +1,10 @@
 // Package protocol is the contract between the Node CLI and the Go engine: one request on stdin, a stream of
-// newline-delimited replies on stdout. Field names and shapes follow lib/performance/parallel (ProgramJob,
-// ProgramOutcome, ProgramReply), so Node merges a Go outcome with the code that merges a worker thread's.
+// newline-delimited replies on stdout. Field names and shapes follow the ProgramJob, ProgramOutcome and ProgramReply
+// that Node uses, so Node merges a Go outcome with the code that merges a worker thread's.
 //
 // The engine leaves to Node everything that depends on Node's own path and collation functions: Node makes file names
 // relative to the working directory, stamps the pillar, sorts with compareFindings and canonicalises scanned names
-// (lib/performance/engine/go-engine.ts finishOutcome).
+// (finishOutcome).
 package protocol
 
 import (
@@ -64,7 +64,7 @@ type Request struct {
 	WatchInputs bool  `json:"watchInputs,omitempty"`
 	Jobs        []Job `json:"jobs"`
 	// Standalone lists source files no program holds, by absolute name, for the reliability entries that read syntax
-	// only (lib/reliability/standalone-sources.ts). The engine answers them in one standalone reply.
+	// only. The engine answers them in one standalone reply.
 	Standalone []string `json:"standalone,omitempty"`
 	// ReadStandaloneSources asks the engine to read every standalone file as checkStandaloneFile does, shortening an
 	// oversized one and decoding invalid UTF-8, and to answer a failed read with Skipped instead of deferring the file.
@@ -94,7 +94,7 @@ type ParsedDocument struct {
 	Document json.RawMessage `json:"document"`
 }
 
-// Policy is PortablePolicy of lib/performance/parallel/worker-policy.ts.
+// Policy is the portable form of a policy.
 type Policy struct {
 	Data      map[string]json.RawMessage `json:"data"`
 	Functions []string                   `json:"functions"`
@@ -130,7 +130,7 @@ type Only struct {
 	Rules []string `json:"rules,omitempty"`
 }
 
-// Job is ProgramJob of lib/performance/parallel/program-job.ts, plus the config file its settings came from.
+// Job is one program job, plus the config file its settings came from.
 type Job struct {
 	Index int `json:"index"`
 	// Config is the tsconfig or jsconfig the planner read the settings from; empty for the config-less sweep. The
@@ -216,7 +216,7 @@ type Reply struct {
 	Result json.RawMessage `json:"result,omitempty"`
 }
 
-// StandaloneFile is what checkStandaloneFile of lib/reliability/standalone-sources.ts found in one file.
+// StandaloneFile is what the standalone sweep found in one file.
 type StandaloneFile struct {
 	File string `json:"file"`
 	// Deferred says the engine did not check the file: it is not a plain readable source within the size limit. Node
@@ -265,14 +265,14 @@ type FindingGroup struct {
 type SkippedFile struct {
 	File   string `json:"file"`
 	Reason string `json:"reason"`
-	// Unparsed is set for a file that does not parse (protocol 2). Node passes it to recordUnparsedFile of
-	// lib/shared/reporting/flow-skips.ts, which lists the file, counts it as Flow-typed or only notes it.
+	// Unparsed is set for a file that does not parse (protocol 2). Node passes it to recordUnparsedFile, which lists
+	// the file, counts it as Flow-typed or only notes it.
 	Unparsed *Unparsed `json:"unparsed,omitempty"`
 }
 
 // Unparsed holds the syntax failures of a file that does not parse.
 type Unparsed struct {
-	// Failures are the diagnostics as flow-skips.ts classifies them.
+	// Failures are the diagnostics to classify.
 	Failures []SyntaxFailure `json:"failures"`
 	// Reasons are the reported reason of each failure, in the same order; Reason of the SkippedFile is the first.
 	Reasons []string `json:"reasons"`
@@ -280,7 +280,7 @@ type Unparsed struct {
 	NoteAt int `json:"noteAt"`
 }
 
-// SyntaxFailure is SyntaxFailure of lib/shared/reporting/flow-skips.ts; Line is zero-based.
+// SyntaxFailure is one diagnostic of an unparsed file; Line is zero-based.
 type SyntaxFailure struct {
 	Code int `json:"code"`
 	Line int `json:"line"`
@@ -301,7 +301,7 @@ type ObservedInputs struct {
 }
 
 // Inputs is everything on disk the job's outcome depended on, so a cache can replay the outcome while none of it
-// changed. Digests use the formulas of lib/shared/analysis/scan-cache-job-inputs.ts, so Node validates them alone.
+// changed. Digests use the formulas Node uses, so Node validates them alone.
 type Inputs struct {
 	// Files are the paths the job read or probed: [path, digest]. The digest is the SHA-256 of the file's bytes in hex
 	// when the job read the file, and "" when it only asked whether the path exists (Node stamps those itself; a

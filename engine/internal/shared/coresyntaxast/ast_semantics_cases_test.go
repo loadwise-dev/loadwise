@@ -15,8 +15,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Cases of test/shared/analysis/ast-semantics.test.ts.
-
 type fixture struct {
 	*testprogram.Project
 	file *ast.SourceFile

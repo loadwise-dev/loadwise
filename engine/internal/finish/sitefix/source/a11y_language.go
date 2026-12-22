@@ -63,7 +63,6 @@ func attributesNamed(element *template.MarkupElement, name string) []*template.M
 	return named
 }
 
-// languageFix is html-language.ts languageFix.
 func languageFix(fileSystem vfs.FS) sitefix.Builder {
 	return func(input sitefix.Input) *sitefix.Result {
 		target, ok := findHtmlLanguageTarget(fileSystem, input)
@@ -100,7 +99,6 @@ func languageFix(fileSystem vfs.FS) sitefix.Builder {
 	}
 }
 
-// languageSeparatorFix is html-language.ts languageSeparatorFix.
 func languageSeparatorFix(fileSystem vfs.FS) sitefix.Builder {
 	return func(input sitefix.Input) *sitefix.Result {
 		target, ok := findHtmlLanguageTarget(fileSystem, input)

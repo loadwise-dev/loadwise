@@ -1,4 +1,4 @@
-// Port of lib/performance/site-fixes/page-counts.ts (and createPairMatcher from lib/performance/orm/page-counts.ts).
+// The page count fix and its pair matcher.
 package smallfixes
 
 import (

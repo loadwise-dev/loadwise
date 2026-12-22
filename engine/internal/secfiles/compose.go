@@ -13,8 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
 )
 
-// Port of lib/security/files/compose.ts: compose-hardcoded-secret, secret-looking keys under `environment:` that
-// carry a literal value.
+// compose-hardcoded-secret: secret-looking keys under `environment:` that carry a literal value.
 
 const (
 	localCredentialsReason = "Default credentials for a local service."

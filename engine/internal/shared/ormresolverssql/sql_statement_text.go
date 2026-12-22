@@ -59,7 +59,6 @@ func MainStatement(code string, keepParentheses bool) (string, bool) {
 	return jskit.Trim(jskit.SliceFrom(selected, cteLength)), true
 }
 
-// SqlCodeWithIdentifiers is sqlCodeWithIdentifiers of sql-statement-text.ts.
 func SqlCodeWithIdentifiers(sql string, mysql bool) string {
 	return requestsql.StripSqlCommentsAndLiterals(sql, mysql, true, mysql)
 }

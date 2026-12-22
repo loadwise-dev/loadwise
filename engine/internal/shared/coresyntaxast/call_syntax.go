@@ -9,7 +9,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// SkipParentheses is skipParentheses of call-syntax.ts.
 func SkipParentheses(node *ast.Node) *ast.Node {
 	current := node
 	for current.Kind == ast.KindParenthesizedExpression {
@@ -55,7 +54,6 @@ func IsFunctionWithBody(node *ast.Node) bool {
 	return node != nil && ast.IsFunctionLike(node) && node.Body() != nil
 }
 
-// OuterParentheses is outerParentheses of call-syntax.ts.
 func OuterParentheses(node *ast.Node) *ast.Node {
 	value := node
 	for tsx.Parent(value).Kind == ast.KindParenthesizedExpression {

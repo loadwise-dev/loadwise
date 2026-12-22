@@ -1,7 +1,6 @@
 package source
 
-// Port of lib/performance/site-fixes/literal-awaits.ts, hoisting.ts, and the AST helpers of async/literal-awaits.ts
-// (serial-awaits-in-literal and looksLikeWrite).
+// Fixes serial-awaits-in-literal, with the hoisting it needs and the AST helpers (looksLikeWrite).
 
 import (
 	"slices"

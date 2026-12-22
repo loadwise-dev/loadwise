@@ -9,10 +9,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// DumpDocument is the canonical JSON of a parsed document for the differential test against npm yaml
-// (scripts/go-engine/yaml-tree-parity.mjs): every node with its kind, range, scalar type, source, tag, anchor and
-// comments, and the errors and warnings with codes, positions and messages. Keys appear in a fixed order and a
-// property that is unset (null, undefined, "" or false) is left out.
+// DumpDocument is the canonical JSON of a parsed document for the differential test against npm yaml: every node with
+// its kind, range, scalar type, source, tag, anchor and comments, and the errors and warnings with codes, positions and
+// messages. Keys appear in a fixed order and a property that is unset (null, undefined, "" or false) is left out.
 func DumpDocument(doc *Document) string {
 	var out strings.Builder
 	out.WriteString(`{"range":`)

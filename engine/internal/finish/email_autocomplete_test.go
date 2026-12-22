@@ -13,8 +13,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source"
 )
 
-// Cases of test/accessibility/email-autocomplete.test.ts.
-
 const emailField = `<input type="email" id="email" name="email" aria-label="Email"`
 
 func stringified(value jsv.Value) string {

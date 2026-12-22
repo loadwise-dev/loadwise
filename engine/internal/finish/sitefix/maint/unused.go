@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// unused-bindings.ts: removals for unused-import, unused-local-function and unused-local-variable.
+// Removals for unused-import, unused-local-function and unused-local-variable.
 
 const sharedLineNote = "Not applied: the statement shares its line with a comment or another statement that removing it would orphan."
 

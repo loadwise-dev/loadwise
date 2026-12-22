@@ -1,5 +1,5 @@
-// Package model holds the type-only TypeScript files of Loadwise (lib/*/types/*.ts and parts of lib/shared/types.ts)
-// and the types hoisted out of other units so that unit packages never import each other cyclically.
+// Package model holds the plain data types of Loadwise, among them parts of lib/shared/types.ts and the types hoisted
+// out of other units so that unit packages never import each other cyclically.
 //
 // Mapping conventions: a TypeScript interface becomes a struct with the exported TypeScript field names; a string
 // literal union becomes a string type with constants; an optional number is a pointer, an optional string or boolean

@@ -50,8 +50,7 @@ func ForEachDescendant(node *ast.Node, visit func(node *ast.Node)) {
 	node.ForEachChild(walk)
 }
 
-// Preorder lists the nodes below a source file in source order, the file itself first
-// (lib/reliability/walk.ts walkNodes over a whole file).
+// Preorder lists the nodes below a source file in source order, the file itself first.
 func Preorder(file *ast.SourceFile) []*ast.Node {
 	nodes := make([]*ast.Node, 0, 1024)
 	ForEachDescendant(file.AsNode(), func(node *ast.Node) { nodes = append(nodes, node) })

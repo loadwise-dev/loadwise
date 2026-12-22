@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 )
 
-// keyShapes are record-cases/write.mjs keyShapes: text a secret scanner would take for a real key.
+// keyShapes is text a secret scanner would take for a real key.
 var keyShapes = regexp.MustCompile(strings.Join([]string{
 	`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`,
 	`(?:sk|rk|pk)_(?:live|test)_[0-9a-zA-Z]{8,}`,

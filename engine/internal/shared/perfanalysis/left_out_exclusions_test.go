@@ -6,8 +6,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// test/performance/go-config-directory.test.ts: JavaScript left out of a program uses the exclusions its config
-// inherits, also for a file TypeScript drops beside a same-stem sibling.
+// JavaScript left out of a program uses the exclusions its config inherits, also for a file TypeScript drops beside a
+// same-stem sibling.
 func TestLeftOutJavaScriptUsesTheInheritedExclusions(t *testing.T) {
 	fileSystem := vfstest.FromMap(map[string]string{
 		"/project/app/tsconfig.json":       `{"extends":"../base.json","include":["src/**/*.ts"]}`,

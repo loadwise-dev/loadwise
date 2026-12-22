@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The syntax helpers of lib/maintainability/site-fixes/helpers.ts. Offsets are byte offsets into the source text;
-// only lengths a reader sees (line widths) are counted in UTF-16 units.
+// Syntax helpers of the maintainability fixes. Offsets are byte offsets into the source text; only lengths a reader
+// sees (line widths) are counted in UTF-16 units.
 
 // innermostNodeAt is fix-hunks innermostNodeAt over the tree TypeScript has (without typescript-go's JSDoc nodes).
 func innermostNodeAt(source *ast.SourceFile, offset int) *ast.Node {
@@ -298,7 +298,7 @@ func dedentLines(lines string, step string) (string, bool) {
 	return strings.Join(parts, "\n"), true
 }
 
-// blockBodyLines is helpers.ts BlockBody.
+// blockBodyLines is the text of a block body with what is needed to move it.
 type blockBodyLines struct {
 	lines          string
 	step           string
@@ -550,7 +550,7 @@ func readableCondition(line string, clauses int) bool {
 	return jskit.Length(line) <= maxConditionLineLength && clauses <= maxConditionClauses
 }
 
-// negationText is helpers.ts Negation.
+// negationText is the text of a negated condition and the operator at its top level.
 type negationText struct {
 	text     string
 	operator string

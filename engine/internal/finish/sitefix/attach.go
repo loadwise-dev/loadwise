@@ -21,7 +21,7 @@ const (
 	maxBuilderWarnings  = 5
 )
 
-// Options are the source site-fix options (site-fix.ts FixOptions).
+// Options are the source site-fix options.
 type Options struct {
 	// NoComments leaves out the why-comment above the fixed statement (`comments: false`).
 	NoComments bool
@@ -29,11 +29,10 @@ type Options struct {
 	Workers int
 }
 
-// AttachSource is performance/site-fix.ts attachSiteFixes: it builds the fix of every finding whose rule has a builder
-// in registry and sets it as the finding's `fix`. Findings are built in parallel and their fixes attached in finding
-// order; findings that already have a fix, and rules without a builder, are left untouched. The loader must return the
-// same *File for every name of one file and be safe for concurrent use. It returns what the JavaScript writes to
-// stderr: one line per rule whose builder failed.
+// AttachSource builds the fix of every finding whose rule has a builder in registry and sets it as the finding's `fix`.
+// Findings are built in parallel and their fixes attached in finding order; findings that already have a fix, and rules
+// without a builder, are left untouched. The loader must return the same *File for every name of one file and be safe
+// for concurrent use. It returns what the JavaScript writes to stderr: one line per rule whose builder failed.
 func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, options Options) string {
 	comments := NewComments()
 	fixes := make([]*jsv.Object, len(findings))
@@ -114,7 +113,7 @@ func buildGuarded(finding *jsv.Object, loader Loader, registry Registry, comment
 	return BuildFix(finding, loader, registry, comments, record), false
 }
 
-// BuildFix is site-fix.ts buildFix: the fix of one finding, or nil. Comment rows go to record.
+// BuildFix returns the fix of one finding, or nil. Comment rows go to record.
 func BuildFix(finding *jsv.Object, loader Loader, registry Registry, comments bool, record *Comments) *jsv.Object {
 	ruleID := finding.Str("ruleId")
 	build := registry[ruleID]
@@ -220,8 +219,8 @@ func editedFileChanges(target Target, finding *jsv.Object, location Location, re
 	return changes, commented.Comment, commented.Row, true
 }
 
-// createdFileChange is site-fix.ts createdFileChange: a new file, kept when it is short, absent or already identical,
-// and parses when it is JavaScript or TypeScript.
+// createdFileChange returns a new file, kept when it is short, absent or already identical, and parses when it is
+// JavaScript or TypeScript.
 func createdFileChange(target Target, loader Loader) (Change, bool) {
 	if jskit.Trim(target.Text) == "" {
 		return Change{}, false

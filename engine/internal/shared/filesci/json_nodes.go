@@ -83,8 +83,7 @@ func stringClose(text string, start int, quote byte) int {
 	return index
 }
 
-// jsonNodesLineEnd is lineEnd of json-nodes.ts: the index of the line break that ends the line comment opening at
-// start.
+// jsonNodesLineEnd returns the index of the line break that ends the line comment opening at start.
 func jsonNodesLineEnd(text string, start int) int {
 	end := start
 	for end < len(text) {

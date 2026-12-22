@@ -1,6 +1,6 @@
-// Port of the parts of the npm `semver` package (7.8.6) that lib/performance/query-loops/service-loop-mongo-entry.ts
-// calls: validRange, subset and intersects, with the default options (not loose, no prereleases included).
-// TODO(F-jskit): a shared semver port belongs in jskit; this copy stays private to the unit until it exists.
+// Port of the parts of the npm `semver` package (7.8.6) that the MongoDB service loop check needs: validRange, subset
+// and intersects, with the default options (not loose, no prereleases included). TODO(F-jskit): a shared semver port
+// belongs in jskit; this copy stays private to the unit until it exists.
 package servicecallsservice
 
 import (

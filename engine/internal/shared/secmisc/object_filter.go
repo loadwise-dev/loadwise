@@ -22,7 +22,7 @@ func scopePolicyOf(scope *rule.Policy) perfanalysis.ScopePolicy {
 	return perfanalysis.ScopePolicy{Field: scope.String("field"), From: scope.String("from"), Export: scope.String("export")}
 }
 
-// plain is `plain` of scope-evidence.ts, which also accepts undefined.
+// plain strips wrappers from an expression and also accepts nil.
 func plain(node *ast.Node) *ast.Node {
 	if node == nil {
 		return nil
@@ -30,7 +30,6 @@ func plain(node *ast.Node) *ast.Node {
 	return perfanalysis.ScopeEvidence().Plain(node)
 }
 
-// trustedValue is `trustedValue` of scope-evidence.ts.
 func trustedValue(expression *ast.Node, scope *rule.Policy, typeChecker *checker.Checker) bool {
 	return perfanalysis.ScopeEvidence().TrustedValue(expression, scopePolicyOf(scope), typeChecker)
 }

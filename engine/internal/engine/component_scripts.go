@@ -13,11 +13,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The engine's side of the Vue and Svelte script blocks (lib/performance/analysis/component-script-findings.ts). Node
-// extracts each component's script into a virtual TypeScript file, names it among the job's roots and sends its text;
-// Node also moves the findings from the virtual file to the component (toComponentFinding).
+// The engine's side of the Vue and Svelte script blocks. Node extracts each component's script into a virtual
+// TypeScript file, names it among the job's roots and sends its text; Node also moves the findings from the virtual
+// file to the component (toComponentFinding).
 
-// componentScriptSuffix is scriptSuffix of lib/shared/analysis/component-scripts.ts.
+// componentScriptSuffix ends the name of the virtual file that holds a component's script.
 const componentScriptSuffix = ".loadwise-script"
 
 var virtualScriptFile = regexp.MustCompile(`(?i)\.(?:vue|svelte)\.loadwise-script\.tsx?$`)

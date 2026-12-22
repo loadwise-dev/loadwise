@@ -12,8 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/pgquery"
 )
 
-// testdata/cli_cases.json records what the JavaScript `loadwise rel migrations` printed for each project; see
-// testdata/generate.mjs.
+// testdata/cli_cases.json records what the JavaScript `loadwise rel migrations` printed for each project.
 func TestOutputMatchesTheJavaScriptCommand(t *testing.T) {
 	if err := pgquery.Load(); err != nil {
 		t.Skip("libpg-query.wasm is not embedded: run node scripts/go-engine/build.mjs first")

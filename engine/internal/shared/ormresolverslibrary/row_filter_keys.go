@@ -11,7 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
-// ModelUniqueKeys is ModelUniqueKeys of row-filter-keys.ts.
+// ModelUniqueKeys are the unique keys of a model.
 type ModelUniqueKeys struct {
 	UniqueSets       [][]string
 	NonUniqueColumns *jskit.Set[string]
@@ -274,10 +274,9 @@ func distinctIntegerKey(groups [][]model.FilterTerm, typeChecker *checker.Checke
 	return "", false
 }
 
-// PinsUniqueKey is pinsUniqueKey of row-filter-keys.ts. True when the filter fixes a key column (or full composite
-// key), false when it visibly does not, and nil (undefined) when the filter cannot be read.
-// A visible branch without a key restriction can return multiple rows. When all alternatives
-// pin keys, a report requires distinct values on the same key in simple readable branches.
+// PinsUniqueKey is true when the filter fixes a key column (or full composite key), false when it visibly does not, and
+// nil (undefined) when the filter cannot be read. A visible branch without a key restriction can return multiple rows.
+// When all alternatives pin keys, a report requires distinct values on the same key in simple readable branches.
 func PinsUniqueKey(source model.RowSource, keysModel ModelUniqueKeys, typeChecker *checker.Checker) *bool {
 	groups := filterGroups(source.Filters)
 	if len(groups) == 0 {
@@ -426,8 +425,8 @@ func termFiltersField(term model.FilterTerm, field string, expectedValue any, ty
 	return true
 }
 
-// FiltersField is filtersField of row-filter-keys.ts. expectedValue is a string, a float64, a bool or nil (undefined).
-// An unseen predicate may already constrain the field. Visible alternatives can be checked in each branch.
+// FiltersField reports whether the filter constrains field. expectedValue is a string, a float64, a bool or nil
+// (undefined). An unseen predicate may already constrain the field. Visible alternatives can be checked in each branch.
 func FiltersField(source model.RowSource, field string, expectedValue any, typeChecker *checker.Checker) bool {
 	groups := filterGroups(source.Filters)
 	mongo := source.Library == model.RowLibraryMongoDB || source.Library == model.RowLibraryMongoose

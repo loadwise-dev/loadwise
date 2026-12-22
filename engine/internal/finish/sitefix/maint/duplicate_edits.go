@@ -15,7 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// duplicate-edits.ts: the edits that make a copy call the kept implementation.
+// The edits that make a copy call the kept implementation.
 
 // duplicateSite is one function a duplicate-implementation finding points at, with the file it was parsed from.
 type duplicateSite struct {

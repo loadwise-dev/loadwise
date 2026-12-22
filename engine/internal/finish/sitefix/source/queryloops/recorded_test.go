@@ -13,7 +13,7 @@ func TestRecordedFixes(t *testing.T) {
 	sourcetest.Run(t, sourcetest.Recorded(t, filepath.Join("testdata", "recorded")), registry).Report(t)
 }
 
-// The cases of testdata/cases/cases.mjs, recorded by queryloops/testdata/record-cases.mjs.
+// The recorded cases of testdata/cases.
 func TestRecordedCases(t *testing.T) {
 	registry := func(string) sitefix.Registry { return Builders() }
 	sourcetest.Run(t, sourcetest.Recorded(t, filepath.Join("testdata", "cases")), registry).Report(t)

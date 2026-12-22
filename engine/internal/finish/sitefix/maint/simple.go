@@ -13,7 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// strayConsole is stray-console.ts: route the call through the logger already in the file.
+// strayConsole routes the call through the logger already in the file.
 func (r *run) strayConsole(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
@@ -74,7 +74,7 @@ func varConflicts(scope *ast.Node, name *ast.Node, declaration *ast.Node) bool {
 	return visit(scope)
 }
 
-// varDeclaration is var-declaration.ts: the first local declaration becomes `let`.
+// varDeclaration turns the first local declaration into `let`.
 func (r *run) varDeclaration(input sitefix.Input) *sitefix.Result {
 	node, file := input.Node, input.File
 	if node == nil || file == nil || file.Source == nil || !typeScriptSourceName.MatchString(file.Source.FileName()) ||
@@ -120,8 +120,8 @@ func (r *run) varDeclaration(input sitefix.Input) *sitefix.Result {
 	}
 }
 
-// hasCommentBetween is performance/site-fixes/helpers.ts hasCommentBetween: whether the text between from and to
-// holds a comment, scanning template substitutions and regular expressions as the parser would.
+// hasCommentBetween reports whether the text between from and to holds a comment, scanning template substitutions and
+// regular expressions as the parser would.
 func hasCommentBetween(text string, from int, to int) bool {
 	scan := scanner.NewScanner()
 	scan.SetSkipTrivia(false)

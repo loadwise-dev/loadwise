@@ -16,7 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// duplicate-methods.ts: identical private methods in classes of different files share one exported function.
+// Identical private methods in classes of different files share one exported function.
 
 const (
 	maximumHelperSearchFiles = 400

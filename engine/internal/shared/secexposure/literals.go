@@ -74,8 +74,7 @@ type FoundProperty struct {
 	Value    *ast.Node
 }
 
-// LiteralsFindProperty is findProperty of literals.ts: { property, value } for the member name of an object literal;
-// nil is TS undefined.
+// LiteralsFindProperty returns { property, value } for the member name of an object literal, or nil.
 func LiteralsFindProperty(literal *ast.Node, name string) *FoundProperty {
 	for _, property := range literal.Properties() {
 		if ast.IsPropertyAssignment(property) {

@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
-// ShouldReportLoopQuery is shouldReportLoopQuery of query-loops.ts. The zero LoopQueryOptions stands for the omitted
-// argument; a nil Owner means the default findRepeatOwner(call, checker).
+// ShouldReportLoopQuery treats the zero LoopQueryOptions as no options; a nil Owner means the default
+// findRepeatOwner(call, checker).
 func ShouldReportLoopQuery(call model.QueryCall, typeChecker *checker.Checker, options model.LoopQueryOptions) bool {
 	family, method, owner, insertRows := options.Family, options.Method, options.Owner, options.InsertRows
 	if owner == nil {

@@ -13,7 +13,7 @@ import (
 )
 
 // ActionFunction is the FunctionDeclaration | FunctionExpression | ArrowFunction | MethodDeclaration |
-// ConstructorDeclaration union of route-action-values.ts.
+// ConstructorDeclaration union.
 type ActionFunction = *ast.Node
 
 var knexFilters = map[string]bool{"where": true, "whereIn": true, "andWhere": true}
@@ -77,7 +77,7 @@ type ForwardedValue struct {
 	Anchor *ast.Node
 }
 
-// RouteActionValuesActionFunction is actionFunction of route-action-values.ts, the type guard of ActionFunction.
+// RouteActionValuesActionFunction is the type guard of ActionFunction.
 func RouteActionValuesActionFunction(node *ast.Node) bool {
 	return node != nil &&
 		(ast.IsFunctionDeclaration(node) ||
@@ -303,8 +303,8 @@ func transparentArgument(wrapper *ast.Node, typeChecker *checker.Checker) (int, 
 	return 0, false
 }
 
-// ResolveRouteValue is resolveRouteValue of route-action-values.ts. The TS defaults followWrappers to true:
-// callers pass it explicitly. onBudgetExhausted is nil when omitted.
+// ResolveRouteValue resolves the value of a route. Callers pass followWrappers explicitly. onBudgetExhausted is nil
+// when omitted.
 func ResolveRouteValue(input *ast.Node, checker *checker.Checker, followWrappers bool, onBudgetExhausted func()) *ast.Node {
 	value := sharedmisc.UnwrapExpression(input)
 	seen := map[*ast.Node]bool{}
@@ -372,7 +372,6 @@ func recordNamedExports(statement *ast.Node, exports *jskit.Map[string, *ast.Nod
 	}
 }
 
-// RouteExports is routeExports of route-action-values.ts.
 func RouteExports(sourceFile *ast.SourceFile) *jskit.Map[string, *ast.Node] {
 	exports := jskit.NewMap[string, *ast.Node]()
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
@@ -391,8 +390,8 @@ func RouteExports(sourceFile *ast.SourceFile) *jskit.Map[string, *ast.Node] {
 	return exports
 }
 
-// ForwardedExport is forwardedExport of route-action-values.ts. active is nil for the omitted default (a new
-// Set); onBudgetExhausted is nil when omitted. A nil result stands for undefined.
+// ForwardedExport follows a forwarded export. active is nil for a new set; onBudgetExhausted is nil when omitted. A nil
+// result means there is none.
 func ForwardedExport(sourceFile *ast.SourceFile, name string, checker *checker.Checker, active *jskit.Set[*ast.SourceFile], onBudgetExhausted func()) *ForwardedValue {
 	if active == nil {
 		active = jskit.NewSet[*ast.SourceFile]()

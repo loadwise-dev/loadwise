@@ -9,8 +9,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// Cases of test/maintainability/patch-context.test.ts.
-
 func patchContext(t *testing.T, lines []string, score int) bool {
 	t.Helper()
 	project := testprogram.New(t, map[string]string{"example.ts": "function patch(entity,input) {" + strings.Join(lines, "\n") + "}"})

@@ -149,7 +149,6 @@ func indexTabIndexEdits(fileSystem vfs.FS, entry *sitefix.File) map[int]span {
 	return edits
 }
 
-// positiveTabIndex is accessibility/site-fixes/positive-tabindex.ts.
 func positiveTabIndex(fileSystem vfs.FS) sitefix.Builder {
 	index := &fileIndex[map[int]span]{build: func(entry *sitefix.File) map[int]span {
 		return indexTabIndexEdits(fileSystem, entry)

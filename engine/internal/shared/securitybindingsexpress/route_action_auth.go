@@ -15,8 +15,7 @@ import (
 const maxHelperDepth = 16
 const maxHelperVisits = 64
 
-// knownArgument is KnownArgument of route-action-auth.ts: Expression | 'unknown' | undefined. The zero value is
-// undefined.
+// knownArgument is an expression, 'unknown' or undefined. The zero value is undefined.
 type knownArgument struct {
 	unknown bool
 	node    *ast.Node
@@ -78,9 +77,8 @@ type HasUnguardedWriteResult struct {
 	BudgetExhausted bool
 }
 
-// HasUnguardedWrite is hasUnguardedWrite of route-action-auth.ts. Walk the executed expressions in order. Auth
-// found solely on an optional path must not carry forward to unrelated writes. A resolved helper is visited where
-// it is called.
+// HasUnguardedWrite walks the executed expressions in order. Auth found solely on an optional path must not carry
+// forward to unrelated writes. A resolved helper is visited where it is called.
 func HasUnguardedWrite(action ActionFunction, typeChecker *checker.Checker) HasUnguardedWriteResult {
 	authSeen := false
 	unguarded := false

@@ -8,7 +8,7 @@ import (
 
 const strictnessRule = "tsconfig-strict-disabled"
 
-// strictTypeChecking is the strictness preview of buildFix in cli/site-fix.ts, for the root tsconfig.json only.
+// strictTypeChecking previews strict type checking, for the root tsconfig.json only.
 func (r *run) strictTypeChecking(input sitefix.Input) *sitefix.Result {
 	if input.File.Name != "tsconfig.json" {
 		return nil

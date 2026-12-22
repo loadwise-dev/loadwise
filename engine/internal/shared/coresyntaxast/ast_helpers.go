@@ -17,7 +17,6 @@ type BitFlags interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
 }
 
-// WithoutParentheses is withoutParentheses of ast-helpers.ts.
 func WithoutParentheses(expression *ast.Node) *ast.Node {
 	current := expression
 	for current.Kind == ast.KindParenthesizedExpression {
@@ -26,8 +25,7 @@ func WithoutParentheses(expression *ast.Node) *ast.Node {
 	return current
 }
 
-// IsLoopStatement is isLoopStatement of ast-helpers.ts.
-// The native compiler does not export ts.isIterationStatement.
+// IsLoopStatement reports whether node is a loop. The native compiler does not export ts.isIterationStatement.
 func IsLoopStatement(node *ast.Node) bool {
 	switch node.Kind {
 	case ast.KindForStatement, ast.KindForInStatement, ast.KindForOfStatement, ast.KindWhileStatement, ast.KindDoStatement:
@@ -41,7 +39,6 @@ func IsMemberCall(node *ast.Node) bool {
 	return node.Kind == ast.KindCallExpression && tsx.Unreparse(node.Expression()).Kind == ast.KindPropertyAccessExpression
 }
 
-// IsAsyncFunction is isAsyncFunction of ast-helpers.ts.
 func IsAsyncFunction(node *ast.Node) bool {
 	if !ast.CanHaveModifiers(node) {
 		return false
@@ -82,13 +79,11 @@ func EnclosingFunction(node *ast.Node) *ast.Node {
 	return tsx.FindAncestor(tsx.Parent(node), ast.IsFunctionLike)
 }
 
-// HasBitFlag is hasBitFlag of ast-helpers.ts.
 func HasBitFlag[Flags BitFlags](flags Flags, flag Flags) bool {
 	masked := flags & flag
 	return masked != 0
 }
 
-// HasBitMask is hasBitMask of ast-helpers.ts.
 func HasBitMask[Flags BitFlags](flags Flags, mask Flags, expected Flags) bool {
 	masked := flags & mask
 	return masked == expected

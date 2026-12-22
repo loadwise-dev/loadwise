@@ -8,7 +8,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 )
 
-// Cases of test/reliability/crlf-line-split-fix.test.ts.
 func crlfFixOnLineTwo(t *testing.T, source string, column float64) *sitefix.Result {
 	t.Helper()
 	project := sourcetest.NewProject(t, Builders(), map[string]string{"read.ts": source})

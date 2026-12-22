@@ -1,13 +1,12 @@
-// Package callsyntax ports lib/performance/analysis/call-syntax.ts: small helpers for reading calls.
+// Package callsyntax holds small helpers for reading calls.
 package callsyntax
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// CalleeName is calleeName(call, unwrap) of call-syntax.ts. A nil unwrap stands for the omitted argument, which
-// steps over parentheses, assertions and non-null operators. The second result is false where TypeScript returns
-// undefined.
+// CalleeName returns the name a call invokes. A nil unwrap stands for the omitted argument, which steps over
+// parentheses, assertions and non-null operators. The second result is false where there is no name.
 func CalleeName(call *ast.Node, unwrap func(node *ast.Node) *ast.Node) (string, bool) {
 	var callee *ast.Node
 	if unwrap != nil {
@@ -24,8 +23,7 @@ func CalleeName(call *ast.Node, unwrap func(node *ast.Node) *ast.Node) (string, 
 	return "", false
 }
 
-// SkipOuterExpressions is ts.skipOuterExpressions(node) of call-syntax.ts: it steps over parentheses, assertions and
-// non-null operators.
+// SkipOuterExpressions steps over parentheses, assertions and non-null operators.
 func SkipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(node, ast.OEKAll)
 }

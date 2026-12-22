@@ -15,7 +15,7 @@ type BuilderModule struct {
 // Tables is the "sitefix" section of the generated finish data.
 type Tables struct {
 	BuilderModules []BuilderModule `json:"builderModules"`
-	// JavaScriptRules is every rule id with a builder in performance/site-fix.ts, in registry order.
+	// JavaScriptRules is the recorded list of rule ids with a builder, in registry order.
 	JavaScriptRules []string `json:"javaScriptRules"`
 	// WhyComments is fix-presentation whyComment for every rule that has one.
 	WhyComments      map[string]string `json:"whyComments"`

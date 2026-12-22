@@ -39,7 +39,7 @@ var beginSql = jsre.MustCompile(`^\s*(?:begin|start\s+transaction)\b`, "i")
 var commitSql = jsre.MustCompile(`^\s*(?:commit|end)\b`, "i")
 var rollbackSql = jsre.MustCompile(`^\s*(?:abort|rollback(?!\s+(?:work\s+|transaction\s+)?to\b))\b`, "i")
 
-// queryRunnerSpans is the module-level WeakMap of transaction-spans.ts, kept per checker.
+// queryRunnerSpanCache keeps the query runner spans per checker.
 type queryRunnerSpanCache struct {
 	spans map[*ast.Node][]TransactionSpan
 }
@@ -224,8 +224,7 @@ type transactionStartRecord struct {
 	ended      bool
 }
 
-// TransactionSpans is transactionSpans of transaction-spans.ts: source ranges between the start and the commit of a
-// transaction in one function body.
+// TransactionSpans returns the source ranges between the start and the commit of a transaction in one function body.
 func TransactionSpans(owner model.FunctionWithBody, typeChecker *checker.Checker) []TransactionSpan {
 	cache := queryRunnerSpansKey.InChecker(typeChecker, func() *queryRunnerSpanCache {
 		return &queryRunnerSpanCache{spans: map[*ast.Node][]TransactionSpan{}}

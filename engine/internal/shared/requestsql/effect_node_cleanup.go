@@ -314,7 +314,7 @@ func isMemberAccess(expression *ast.Node) bool {
 	return ast.IsPropertyAccessExpression(expression) || ast.IsElementAccessExpression(expression)
 }
 
-// staticMemberName of effect-node-cleanup.ts (not the ast-semantics one): "" and false for undefined.
+// staticMemberName returns "" and false when the member name is not static (not the ast-semantics one).
 func staticMemberName(expression *ast.Node) (string, bool) {
 	if ast.IsPropertyAccessExpression(expression) {
 		return expression.Name().Text(), true

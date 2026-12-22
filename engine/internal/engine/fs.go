@@ -289,9 +289,8 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 	return listing
 }
 
-// listingDigest follows listingDigest of lib/shared/analysis/scan-cache-job-inputs.ts.
-// observedListing is listingOf for a caller that uses the whole listing: the check's record is told of that, or
-// that no directory was there.
+// observedListing is listingOf for a caller that uses the whole listing: the check's record is told of that, or that no
+// directory was there.
 func (fileSystem *scanFS) observedListing(directory string) *directoryListing {
 	listing := fileSystem.listingOf(directory)
 	if listing.exists {

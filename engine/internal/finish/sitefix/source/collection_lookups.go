@@ -1,7 +1,6 @@
 package source
 
-// Port of lib/performance/site-fixes/collection-lookups.ts (rebuild-lookup-in-loop, promise-combinator-serial-await,
-// known-reads-awaited-serially).
+// Fixes rebuild-lookup-in-loop, promise-combinator-serial-await and known-reads-awaited-serially.
 
 import (
 	"slices"

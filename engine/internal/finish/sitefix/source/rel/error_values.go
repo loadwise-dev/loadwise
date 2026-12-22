@@ -11,10 +11,9 @@ const (
 	throwStringNote = "The caught value becomes an Error object. Review callers that compare the thrown value or check its type."
 )
 
-// errorCauseFix registers error-rethrown-without-cause in rel.Builders().
-// Mirrors lib/reliability/site-fixes/error-values.ts addCause: uses the engine-attached
-// errorCausePlan symbol (present only when supportsErrorOptions proved true for the file
-// and the checker produced an edit) and checks that the source snapshot matches verbatim.
+// errorCauseFix registers error-rethrown-without-cause in rel.Builders(). It uses the engine-attached errorCausePlan
+// symbol (present only when supportsErrorOptions proved true for the file and the checker produced an edit) and checks
+// that the source snapshot matches verbatim.
 func errorCauseFix(input sitefix.Input) *sitefix.Result {
 	if input.Finding == nil || input.File == nil {
 		return nil
@@ -53,7 +52,7 @@ func errorCauseFix(input sitefix.Input) *sitefix.Result {
 	}
 }
 
-// ThrowStringFix is error-values.ts wrapThrownString. The checker attaches its plan only when the run asks for review
+// ThrowStringFix wraps a thrown string in an Error. The checker attaches its plan only when the run asks for review
 // fixes (--fix, or any output format but text). relative is path.relative(process.cwd(), file).
 func ThrowStringFix(relative func(file string) string) sitefix.Builder {
 	return func(input sitefix.Input) *sitefix.Result {

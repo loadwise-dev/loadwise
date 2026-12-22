@@ -380,8 +380,8 @@ func NamedFunction(fn *ast.Node) *NamedFunctionResult {
 	return nil
 }
 
-// A method, or a function held by a class property, with the class or object literal it belongs to.
-// MemberOf ports memberOf of parse-failure-paths.ts; nil when undefined.
+// A method, or a function held by a class property, with the class or object literal it belongs to. MemberOf returns
+// nil when there is none.
 func MemberOf(fn *ast.Node) *MemberOfResult {
 	member := fn
 	if ast.IsArrowFunction(fn) || ast.IsFunctionExpression(fn) {

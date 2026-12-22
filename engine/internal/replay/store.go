@@ -19,7 +19,7 @@ const (
 	maxEntryBytes = 64 << 20
 	// maxStoreBytes is the most the stored results take together.
 	maxStoreBytes = 256 << 20
-	// The entry count follows the scan cache's rule (maxCacheEntries of lib/shared/analysis/scan-cache.ts).
+	// The entry count follows the scan cache's rule (maxCacheEntries).
 	defaultMaxEntries  = 20
 	maximumMaxEntries  = 1000
 	maxEntriesVariable = "LOADWISE_SCAN_CACHE_MAX_ENTRIES"

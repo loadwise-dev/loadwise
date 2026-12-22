@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-// testdata/quote_expected.json is what the compiled lib/security/files/ci-shared.ts quoteStates and isUnquoted answer for
-// the lines of testdata/quote_cases.json (UTF-16 units, as the TS strings are).
+// testdata/quote_expected.json is what the TypeScript quoteStates and isUnquoted answered for the lines of
+// testdata/quote_cases.json (UTF-16 units, as the TS strings are).
 func TestQuoteStatesMatchTypeScript(t *testing.T) {
 	var cases []string
 	var expected []struct {

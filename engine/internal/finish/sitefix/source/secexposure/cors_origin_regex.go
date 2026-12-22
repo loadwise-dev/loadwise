@@ -1,4 +1,4 @@
-// Port of the fix builder from lib/security/exposure/cors-origin-regex.ts.
+// Fix builder for the CORS origin regex rule.
 package secexposure
 
 import (

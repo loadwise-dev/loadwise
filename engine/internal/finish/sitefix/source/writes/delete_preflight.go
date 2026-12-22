@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/delete-preflight.ts and preflightDigest from performance/orm/drizzle-write-preflight.ts.
+// The delete preflight fix and preflightDigest.
 
 var mockReturnMethodRe = jsre.MustCompile(`^mock(?:Resolved|Return)Value(?:Once)?$`, "")
 

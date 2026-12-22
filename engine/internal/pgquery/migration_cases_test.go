@@ -23,9 +23,9 @@ func containsTokens(whole []any, part []any) bool {
 	return false
 }
 
-// TestParseSyncEqualsNodeOnMigrations compares with testdata/migration_cases.json, written by
-// testdata/generate-migrations.mjs from the SQL the checkPostgresUnit goldens record: the trees must match Node's,
-// including the UTF-8 byte locations, and each recorded column default must be a subtree of the Go tree.
+// TestParseSyncEqualsNodeOnMigrations compares with testdata/migration_cases.json, recorded from the SQL of the
+// checkPostgresUnit goldens: the trees must match Node's, including the UTF-8 byte locations, and each recorded column
+// default must be a subtree of the Go tree.
 func TestParseSyncEqualsNodeOnMigrations(t *testing.T) {
 	requireWasm(t)
 	content, err := os.ReadFile("testdata/migration_cases.json")

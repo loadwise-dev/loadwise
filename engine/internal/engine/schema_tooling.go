@@ -12,8 +12,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// startSchemaTooling is what scanJob of program-job.ts does for schema tooling before the analyzers run. It returns the
-// outcome's schemaUses: [file, [[export, programs]]] for each file whose exports the program uses.
+// startSchemaTooling does the schema tooling work that precedes the analyzers. It returns the outcome's schemaUses:
+// [file, [[export, programs]]] for each file whose exports the program uses.
 func startSchemaTooling(job *protocol.Job, program *rule.Program) []json.RawMessage {
 	uses := []json.RawMessage{}
 	if job.RecordsSchemaToolingFiles {
@@ -36,7 +36,7 @@ func startSchemaTooling(job *protocol.Job, program *rule.Program) []json.RawMess
 	return uses
 }
 
-// schemaUseKey is resolveKey of program-job.ts, which the planner's lookups of a finding's file must match.
+// schemaUseKey is the key of a file, which the planner's lookups of a finding's file must match.
 func schemaUseKey(file string) string {
 	if runtime.GOOS == "darwin" {
 		return jskit.ToLowerCase(system.FileKey(file))

@@ -31,8 +31,7 @@ import (
 // The fixture command replays the JavaScript engine's recorded rule tests ("goldens") through the Go engine. It reads
 // one JSON line per golden, {"path": ..., "golden": {...}}, and answers one line per golden:
 // {"path", "status": "ok"|"unsupported"|"error", "reason"?, "findings": [...]}. The findings are the Go engine's, in
-// the order and with the keys the scan would report them; comparing them with the golden is the driver's job
-// (scripts/go-engine/fixtures.mjs).
+// the order and with the keys the scan would report them; comparing them with the golden is the driver's job.
 //
 // What a golden's entry names decides how it is replayed:
 //   - analyzeFile: the analyzer of the golden's checker runs on the target file of an in-memory program.
@@ -47,7 +46,7 @@ import (
 //
 // The scan runs in the recorded working directory (the checkout the goldens were exported from, so that traces name
 // `test/performance/virtual-project/main.ts` as the JavaScript tests saw it), over the golden's own files plus the
-// real-disk files the exporter recorded for its root (disk-inputs.mjs). A policy function (ruleOptions, isRuleEnabled,
+// real-disk files the exporter recorded for its root. A policy function (ruleOptions, isRuleEnabled,
 // performanceRuleEnabled) answers from the calls the test observed (fixture_policy.go). Vue and Svelte script blocks
 // are virtual files of the program, and their findings move to the component as Node's toComponentFinding does.
 //
@@ -535,7 +534,7 @@ func fixtureSourceFile(program *rule.Program, name string) (*ast.SourceFile, err
 	return file, nil
 }
 
-// replayAnalyzeFile is analyzeFile(program, sourceFile, policy) of lib/<checker>/analyze.ts.
+// replayAnalyzeFile runs the analyzer of the golden's checker on its target file.
 func replayAnalyzeFile(golden *fixtureGolden, layout *fixtureLayout, pillar string) ([]*rule.Finding, error) {
 	return replayAnalyzeFileWith(golden, layout, rule.AnalyzerFor(pillar))
 }
@@ -574,7 +573,7 @@ func replayAnalyzeFileWith(golden *fixtureGolden, layout *fixtureLayout, analyze
 		return nil, fmt.Errorf("the %s analyzer failed on %s: %s", pillar, file.FileName(), failure)
 	}
 	if pillar == "performance" {
-		// The sort at the end of analyzeFile of lib/performance/analyze.ts, which the scan leaves to Node.
+		// Sorts the findings of a file, which the scan leaves to Node.
 		sort.SliceStable(findings, func(left, right int) bool { return compareByPosition(findings[left], findings[right]) < 0 })
 	}
 	return findings, nil
@@ -590,7 +589,7 @@ func compareByPosition(left *rule.Finding, right *rule.Finding) int {
 	return jskit.LocaleCompare(left.RuleID(), right.RuleID())
 }
 
-// compareFindings is compareFindings of lib/performance/analysis/source-inputs.ts.
+// compareFindings is the order findings are reported in.
 func compareFindings(left *rule.Finding, right *rule.Finding) int {
 	if byFile := jskit.LocaleCompare(left.File(), right.File()); byFile != 0 {
 		return byFile
@@ -736,8 +735,8 @@ func virtualScripts(layout *fixtureLayout, golden *fixtureGolden) [][2]string {
 // componentScriptFile is a Vue or Svelte script block's file name inside a finding's JSON text.
 var componentScriptFile = regexp.MustCompile(`[^"]*\.(?:vue|svelte)\.loadwise-script\.tsx?`)
 
-// moveToComponents is toComponentFinding of lib/shared/analysis/component-scripts.ts for the findings' JSON: the file
-// of a finding, and of the locations of its trace and related list, is the component the script was extracted from.
+// moveToComponents rewrites the findings' JSON so that the file of a finding, and of the locations of its trace and
+// related list, is the component the script was extracted from.
 func moveToComponents(text string) string {
 	return componentScriptFile.ReplaceAllStringFunc(text, func(name string) string {
 		if component, isScript := componentOfScript(name); isScript {

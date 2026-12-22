@@ -1,6 +1,6 @@
 package source
 
-// Port of performance/site-fixes/query-shapes.ts (index-redundant-prefix).
+// Fixes index-redundant-prefix.
 
 import (
 	"regexp"

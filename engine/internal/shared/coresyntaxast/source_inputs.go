@@ -15,12 +15,10 @@ var (
 	declarationFile    = regexp.MustCompile(`\.[dD]\.[cCmM]?[tT][sS]$`)
 )
 
-// IsSourceInput is isSourceInput of source-inputs.ts.
 func IsSourceInput(filename string) bool {
 	return sourceInputPattern.MatchString(filename) && !declarationFile.MatchString(filename)
 }
 
-// CompareFindings is compareFindings of source-inputs.ts.
 func CompareFindings(left *rule.Finding, right *rule.Finding) int {
 	if byFile := jskit.LocaleCompare(left.File(), right.File()); byFile != 0 {
 		return byFile
@@ -48,7 +46,7 @@ func MergeFinding(byKey *jskit.Map[string, *rule.Finding], key string, finding *
 	}
 }
 
-// IsInScope is isInScope of source-inputs.ts; an empty scope is the missing scope.
+// IsInScope treats an empty scope as the missing scope.
 func IsInScope(scope string, filename string) bool {
 	return scope == "" || system.IsPathInsideOrEqual(scope, filename)
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// parameters.ts: a long parameter list of a local helper becomes one destructured object, named at every direct call.
+// A long parameter list of a local helper becomes one destructured object, named at every direct call.
 
 // defaultPrintWidth is used when the project configures no width; Prettier's own 80 is rarely what a NestJS service
 // is written to.
@@ -426,8 +426,8 @@ func (r *run) applicationFiles() ([]applicationFile, bool) {
 	return files, true
 }
 
-// isPrivateManifest is source-facts.ts isPrivateManifest of the project's package.json: an unreadable or malformed
-// manifest counts as public.
+// isPrivateManifest reports whether the project's package.json is private: an unreadable or malformed manifest counts
+// as public.
 func isPrivateManifest(project Project) bool {
 	text, ok := project.ReadFile("package.json")
 	if !ok {

@@ -1,7 +1,6 @@
-// Package changes implements `--staged`, `--uncommitted`, and `--changed-since <ref>`
-// git diff parsing, path unquoting, range overlap matching, and checker-specific
-// changed-line filtering matching lib/shared/changed-lines.ts,
-// lib/performance/cli/changed-lines.ts, and lib/maintainability/cli/changed-lines.ts.
+// Package changes implements `--staged`, `--uncommitted`, and `--changed-since <ref>` git diff parsing, path unquoting,
+// range overlap matching, and checker-specific changed-line filtering, matching
+// lib/shared/changed-lines.ts.
 package changes
 
 import (

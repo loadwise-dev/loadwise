@@ -11,8 +11,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
-// Cases of test/performance/frontend/effect-cleanup.test.ts and effect-cleanup-branch.test.ts.
-
 func noLibraries(options *core.CompilerOptions) { options.NoLib = core.TSTrue }
 
 // releasesOf answers, for each removal statement after the first acquisition statement, whether it releases it.

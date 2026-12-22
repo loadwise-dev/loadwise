@@ -877,7 +877,6 @@ func reportHandlerListQuery(call *ast.Node, list *ListQuery, handler model.Reque
 	}
 }
 
-// UnboundedListQueriesCheck is check of unbounded-list-queries.ts.
 func UnboundedListQueriesCheck(context *rule.Context, call *ast.Node) {
 	handler := requestsources.EnclosingRequestHandler(call)
 	if handler == nil {

@@ -93,9 +93,9 @@ func (o *Object) Clone() *Object {
 	return NewObject().Assign(o)
 }
 
-// undefinedMarker stands on the wire for a key whose value is undefined. JSON has no undefined, and leaving the key
-// out would lose its position: when Node assigns the key later (contextualReason after the scan), it has to land
-// where the TypeScript rule declared it. lib/performance/engine/go-engine.ts turns the marker back into undefined.
+// undefinedMarker stands on the wire for a key whose value is undefined. JSON has no undefined, and leaving the key out
+// would lose its position: when Node assigns the key later (contextualReason after the scan), it has to land where the
+// TypeScript rule declared it. Node turns the marker back into undefined.
 const undefinedMarker = `{"$undefined":true}`
 
 // MarshalJSON writes the object as JSON.stringify does: keys in order, undefined values left out.

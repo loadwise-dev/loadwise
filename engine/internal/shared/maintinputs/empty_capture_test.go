@@ -43,9 +43,8 @@ func TestResolverEmptyPathCapture(t *testing.T) {
 	}
 }
 
-// Paired with 'TS path aliases keep empty captures, priority, literal stars and nonempty captures'
-// in test/maintainability/cli/inputs.test.ts, which runs on a real file system where a literal
-// 'unusual*.ts' cannot exist on Windows. Substitution decoys must not satisfy an empty capture.
+// A literal 'unusual*.ts' cannot exist on Windows, so this runs on an in-memory file system. Substitution decoys must
+// not satisfy an empty capture.
 func TestResolverEmptyCaptureIgnoresSubstitutionDecoys(t *testing.T) {
 	const config = `{"compilerOptions":{"moduleResolution":"bundler","paths":{
         "@lib*":["./src*"],

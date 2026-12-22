@@ -2,8 +2,7 @@ package loggerconfig
 
 import "testing"
 
-// nextConfigCases are next.config files with the keys the TypeScript nextPublishedEnvKeys returned for them
-// (recorded by running lib/shared/analysis/next-env-config.ts over the same files).
+// nextConfigCases are next.config files with the keys the TypeScript nextPublishedEnvKeys returned for them.
 var nextConfigCases = []struct {
 	name  string
 	files map[string]string

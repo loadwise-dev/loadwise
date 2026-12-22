@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// Port of lib/shared/workspaces.ts workspaceSourceEntry and lib/performance/workspace-sources.ts: an import of a
-// sibling workspace package that standard resolution cannot find falls back to the package's source entry.
+// Port of lib/shared/workspaces.ts workspaceSourceEntry: an import of a sibling workspace package that standard
+// resolution cannot find falls back to the package's source entry.
 
 var sourceExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 

@@ -22,7 +22,7 @@ var (
 	declarationPattern = regexp.MustCompile(`(?i)\.d\.[cm]?ts$`)
 )
 
-// isSourceInput mirrors lib/performance/analysis/source-inputs.ts.
+// isSourceInput reports whether a file is one the scan analyzes.
 func isSourceInput(fileName string) bool {
 	return sourceInputPattern.MatchString(fileName) && !declarationPattern.MatchString(fileName)
 }
@@ -69,8 +69,7 @@ func plannedFlag(job *protocol.Job, name string) bool {
 	return ok && json.Unmarshal(raw, &value) == nil && value
 }
 
-// standaloneOptions are the settings of the planner's config-less sweep (standaloneOptions in
-// lib/performance/projects.ts).
+// standaloneOptions are the settings of the planner's config-less sweep.
 func standaloneOptions(job *protocol.Job) *core.CompilerOptions {
 	options := &core.CompilerOptions{
 		Target:       core.ScriptTargetES2022,

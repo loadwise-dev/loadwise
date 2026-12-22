@@ -16,7 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/last-insert-id.ts and performance/orm/last-insert-id.ts (insertedIdQuery, constDeclaration).
+// The last insert id fix.
 
 const (
 	lastInsertPrintWidth = 120

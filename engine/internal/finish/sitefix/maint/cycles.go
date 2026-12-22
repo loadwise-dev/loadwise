@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// cycles.ts: an import whose names are only used as types becomes `import type`, which is erased at compile time and
-// so removes that edge from the runtime cycle.
+// An import whose names are only used as types becomes `import type`, which is erased at compile time and so removes
+// that edge from the runtime cycle.
 
 func importLiteralAt(entry *sitefix.File, location *jsv.Object) *ast.Node {
 	line, lineOK := location.Number("line")
@@ -111,7 +111,7 @@ func (r *run) typeOnlyUse(entry *sitefix.File, declaration *ast.Node, names []*a
 	return true
 }
 
-// projectOptions is project-options.ts projectOptions: the options of the file's nearest tsconfig, or none.
+// projectOptions returns the options of the file's nearest tsconfig, or none.
 func (r *run) projectOptions(entry *sitefix.File) *core.CompilerOptions {
 	if r.options.Project != nil {
 		if options := r.options.Project.CompilerOptions(entry.Absolute); options != nil {

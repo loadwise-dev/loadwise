@@ -349,7 +349,7 @@ func TestExtractComponentScript(t *testing.T) {
 	}
 }
 
-// test/shared/analysis/caller-name-inventory.test.ts: a long identifier that is never called must not be rescanned.
+// A long identifier that is never called must not be rescanned.
 func TestCallerNamesOfLongIdentifiers(t *testing.T) {
 	identifier := strings.Repeat("item2", 10_000)
 	text := identifier + "; obj.$read2?.(key); _load<T>(); obj.$read2(key);"

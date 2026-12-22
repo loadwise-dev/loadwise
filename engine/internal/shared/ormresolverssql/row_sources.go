@@ -77,7 +77,6 @@ func argumentAt(args []*ast.Node, index int) *ast.Node {
 	return nil
 }
 
-// MaskSqlLiteralsAndComments is maskSqlLiteralsAndComments of row-sources.ts.
 func MaskSqlLiteralsAndComments(sql string) string {
 	// SQLite also quotes identifiers with `[...]` and `` `...` ``, which are not clause keywords.
 	code := SqlCodeWithIdentifiers(sql, false)
@@ -114,7 +113,6 @@ func stripParenthesizedSql(maskedSql string) string {
 	return result.String()
 }
 
-// MaskOuterSql is maskOuterSql of row-sources.ts.
 func MaskOuterSql(sql string) string {
 	return stripParenthesizedSql(MaskSqlLiteralsAndComments(sql))
 }
@@ -173,7 +171,7 @@ func optionsOf(argument *ast.Node, allowed []string) (map[string]*ast.Node, bool
 	return options, true
 }
 
-// OnlyOptionKeys is onlyOptionKeys of row-sources.ts; args are Expression nodes.
+// OnlyOptionKeys takes Expression nodes as args.
 func OnlyOptionKeys(args []*ast.Node, allowed []string) bool {
 	if len(args) > 1 {
 		return false
@@ -194,9 +192,8 @@ func filterTerm(filter *ast.Node, readAlternatives bool) model.FilterTerm {
 	return model.FilterTerm{Kind: model.FilterTermKindOpaque}
 }
 
-// DeclaringType is declaringType of row-sources.ts; name is a MemberName node.
-// The class or interface declaring the called method, such as `EntityManager`.
-// The second result is false where the TypeScript returns undefined.
+// DeclaringType takes a MemberName node. The class or interface declaring the called method, such as `EntityManager`.
+// The second result is false when there is none.
 func DeclaringType(name *ast.Node, typeChecker *checker.Checker) (string, bool) {
 	symbol := typeChecker.GetSymbolAtLocation(name)
 	if symbol == nil || len(symbol.Declarations) == 0 {
@@ -1003,8 +1000,7 @@ func sqliteSource(call *ast.Node, access *ast.Node, context *rule.Context) *mode
 	return source(model.RowLibraryBetterSqlite3, access.Name(), nil)
 }
 
-// RowSource is rowSource of row-sources.ts; call is a CallExpression node.
-// It returns nil where the TypeScript returns undefined.
+// RowSource takes a CallExpression node. It returns nil when the call has no row source.
 func RowSource(call *ast.Node, context *rule.Context, countOnly bool) *model.RowSource {
 	typeChecker := context.Checker
 	access := call.Expression()

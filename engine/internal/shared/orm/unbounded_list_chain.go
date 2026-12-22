@@ -31,14 +31,13 @@ var mongooseChainSteps = map[string]bool{
 
 var idListOperators = map[string]bool{"in": true, "$in": true}
 
-// propertyNameOf is propertyName of schema/ts-helpers.ts with "" for undefined, which every caller treats like a
-// falsy string.
+// propertyNameOf returns "" for a property without a name, which every caller treats like a falsy string.
 func propertyNameOf(property *ast.Node) string {
 	name, _ := perfanalysis.PropertyName(property)
 	return name
 }
 
-// isIdListOperator is isIdListOperator of unbounded-list-chain.ts; property is an ObjectLiteralElementLike.
+// isIdListOperator takes an ObjectLiteralElementLike property.
 func isIdListOperator(context *rule.Context, property *ast.Node) bool {
 	if !ast.IsPropertyAssignment(property) {
 		return false

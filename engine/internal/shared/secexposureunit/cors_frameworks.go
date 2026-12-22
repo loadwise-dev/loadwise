@@ -299,7 +299,6 @@ func checkResponseInit(init *ast.Node, use *ast.Node, context *model.SecurityRul
 	context.Report(allowOrigin, exposurecors.RuleId, exposurecors.Message, "", nil)
 }
 
-// CheckResponseConstruction is checkResponseConstruction of cors-frameworks.ts.
 func CheckResponseConstruction(construction *ast.Node, context *model.SecurityRuleContext) {
 	if coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(construction.Expression()), "Response", context.Checker) {
 		checkResponseInit(astkit.Argument(construction, 1), construction, context)
@@ -317,7 +316,6 @@ func checkResponseJson(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// CorsFrameworksCheckCall is checkCall of cors-frameworks.ts.
 func CorsFrameworksCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	checkFrameworkCorsCall(call, context)
 	checkResponseJson(call, context)

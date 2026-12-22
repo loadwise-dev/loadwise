@@ -8,8 +8,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
-// Runtime cases of test/shared/analysis/execution-context.test.ts.
-
 func runtimes(t *testing.T, files map[string]string, adjust ...func(*core.CompilerOptions)) (*testprogram.Project, func(name string, withProgram bool) sharedmisc.ExecutionRuntime) {
 	t.Helper()
 	project := testprogram.New(t, files, adjust...)
@@ -97,8 +95,7 @@ func TestExecutionContextOfPackagesWithABin(t *testing.T) {
 	}
 }
 
-// test/shared/analysis/package-profile-cache.test.ts: a script that only names an entry in an environment assignment
-// does not run it.
+// A script that only names an entry in an environment assignment does not run it.
 func TestRuntimeScriptAssignmentsExcludeOnlyTheReferencedEntry(t *testing.T) {
 	project := testprogram.New(t, map[string]string{
 		"package.json": `{"scripts":{"build":"node ./scripts/build.ts","seed":"node ./scripts/seed.ts","start":"ENTRY=./scripts/build.ts node app.js"}}`,
@@ -111,7 +108,7 @@ func TestRuntimeScriptAssignmentsExcludeOnlyTheReferencedEntry(t *testing.T) {
 	}
 }
 
-// package-profile-cache.test.ts: each new scan reads the manifests again, so a changed or removed one reclassifies.
+// Each new scan reads the manifests again, so a changed or removed one reclassifies.
 func TestEachScanReadsTheManifestsAgain(t *testing.T) {
 	const entry = "packages/utilities/src/entry.ts"
 	for _, step := range []struct {

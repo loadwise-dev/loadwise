@@ -11,7 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// This file ports performance/site-fixes/collection-find.ts: repeated find() calls by one key become a Map lookup.
+// Repeated find() calls by one key become a Map lookup.
 
 type keyShape struct {
 	parameterName  string
@@ -19,7 +19,7 @@ type keyShape struct {
 	typedParameter bool
 }
 
-// findLookupFacts is the finding's findLookup object (types/find-lookup-facts.ts).
+// findLookupFacts is the finding's findLookup object.
 type findLookupFacts struct {
 	keyType                     string
 	inferKey, numericKey, eager bool
@@ -279,7 +279,6 @@ func findLookupOf(finding *jsv.Object) (findLookupFacts, bool) {
 	}, true
 }
 
-// findFix is collection-find.ts findFix.
 func findFix(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil

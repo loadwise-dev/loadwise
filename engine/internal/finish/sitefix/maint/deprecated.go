@@ -12,8 +12,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// deprecated-apis.ts: `new Buffer(literal)` becomes the explicit factory, and `url.parse(literal).field` becomes
-// `new URL(literal).field` where the WHATWG parser reads the same value.
+// `new Buffer(literal)` becomes the explicit factory, and `url.parse(literal).field` becomes `new URL(literal).field`
+// where the WHATWG parser reads the same value.
 
 var urlModules = []string{"url", "node:url"}
 

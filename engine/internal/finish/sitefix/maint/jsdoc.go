@@ -5,8 +5,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// documentedSignature is parameters.ts documentedSignature: ts.getJSDocCommentsAndTags of the function or of one of
-// its parameters is non-empty.
+// documentedSignature reports whether the function or one of its parameters has JSDoc comments or tags.
 func documentedSignature(fn *ast.Node) bool {
 	if hasJSDocCommentsAndTags(fn) {
 		return true

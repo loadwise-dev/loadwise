@@ -18,8 +18,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// isolatedLibrary is the one library file the isolated program loads (`lib: ['lib.es2022.d.ts']` of
-// lib/maintainability/site-fixes/isolated-program.ts); the files it references come with it.
+// isolatedLibrary is the one library file the isolated program loads (`lib: ['lib.es2022.d.ts']`); the files it
+// references come with it.
 const isolatedLibrary = "lib.es2022.d.ts"
 
 type isolatedEntry struct {
@@ -32,10 +32,9 @@ type libraryEntry struct {
 	file *ast.SourceFile
 }
 
-// IsolatedChecker is originalProgram(sourceFile).getTypeChecker() of isolated-program.ts: the file checked alone
-// against the standard library, imports left unresolved. The program shares the file's syntax tree, so nodes of the
-// file are the checker's own, and is built once per file. The caller owns the checker as it owns the file: one
-// goroutine at a time.
+// IsolatedChecker is the type checker of the file checked alone against the standard library, imports left unresolved.
+// The program shares the file's syntax tree, so nodes of the file are the checker's own, and is built once per file.
+// The caller owns the checker as it owns the file: one goroutine at a time.
 func IsolatedChecker(scan *rule.Scan, file *ast.SourceFile) *checker.Checker {
 	services := Of(scan)
 	loaded, _ := services.isolated.LoadOrStore(file, &isolatedEntry{})

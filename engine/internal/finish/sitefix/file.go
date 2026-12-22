@@ -126,8 +126,8 @@ func OffsetAt(file *File, line int, column int) int {
 	return start + offset
 }
 
-// Location is where a finding sits (site-fix.ts FindingLocation): its file, the byte offset of its position and the
-// innermost node there. A finding without a file has a zero Location with HasFile false.
+// Location is where a finding sits: its file, the byte offset of its position and the innermost node there. A finding
+// without a file has a zero Location with HasFile false.
 type Location struct {
 	HasFile bool
 	File    *File
@@ -135,7 +135,7 @@ type Location struct {
 	Offset  int
 }
 
-// Locate is site-fix.ts locateFinding: false when the finding does not point at a usable position.
+// Locate returns false when the finding does not point at a usable position.
 func Locate(finding *jsv.Object, loader Loader) (Location, bool) {
 	value := finding.Get("file")
 	if jsv.IsUndefined(value) {

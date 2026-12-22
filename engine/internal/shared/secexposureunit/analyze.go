@@ -112,11 +112,10 @@ func DeclaredProtectionReasonOf(context *rule.Context, node *ast.Node, ruleID st
 	return reason
 }
 
-// registerCheck registers one check under the name lib/security/analyze.ts gives it: the module path below
-// lib/security, `#`, and the function the module index registers. The analyzer hands the entry a plain *rule.Context;
-// the context the check receives is rebuilt as createAnalyzer builds it.
-// TODO(F-scan-program): drop this once the security analyzer passes a SecurityRuleContext (fileContext, libraryCall,
-// taint) and installs the report function of this file (ProjectModels, DeclaredProtectionReason).
+// registerCheck registers one check under its name: the module path, `#`, and the function the module index registers.
+// The analyzer hands the entry a plain *rule.Context; the context the check receives is rebuilt as createAnalyzer
+// builds it. TODO(F-scan-program): drop this once the security analyzer passes a SecurityRuleContext (fileContext,
+// libraryCall, taint) and installs the report function of this file (ProjectModels, DeclaredProtectionReason).
 func registerCheck(hook rule.Hook, name string, check model.SecurityCheck, ruleIDs ...string) {
 	rule.Register(rule.Entry{
 		Hook:  hook,

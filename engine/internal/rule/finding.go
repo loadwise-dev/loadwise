@@ -4,8 +4,7 @@ package rule
 // TypeScript rule assigns them in. The conventional first five are file, line, column, ruleId and message.
 type Finding struct {
 	Object
-	// Plans holds the fix plans the TypeScript engine keeps under symbol keys (errorCausePlan, throwStringPlan). They
-	// travel beside the finding, as lib/performance/parallel/finding-plans.ts carries them between threads.
+	// Plans holds the fix plans (errorCause, throwString). They travel beside the finding.
 	Plans *Object
 	// Claim is the key a rule claimed with Program.Claim to report this finding; nil for a finding every file reports.
 	Claim any
@@ -28,7 +27,7 @@ func (f *Finding) File() string   { return f.String("file") }
 func (f *Finding) Line() int      { return f.Int("line") }
 func (f *Finding) Column() int    { return f.Int("column") }
 
-// SetPlan attaches a fix plan under the name finding-plans.ts gives it ("errorCause" or "throwString").
+// SetPlan attaches a fix plan under its name ("errorCause" or "throwString").
 func (f *Finding) SetPlan(name string, plan any) {
 	if f.Plans == nil {
 		f.Plans = NewObject()

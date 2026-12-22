@@ -21,9 +21,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The standalone sweep is checkStandaloneFile of lib/reliability/standalone-sources.ts: the reliability entries that
-// read syntax only, on source files no program of the scan holds. Node lists the files and records what the engine
-// answers for each.
+// The standalone sweep runs the reliability entries that read syntax only, on source files no program of the scan
+// holds. Node lists the files and records what the engine answers for each.
 
 const standalonePillar = "reliability"
 

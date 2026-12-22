@@ -56,7 +56,6 @@ func runDockerfile(args []string) {
 	})
 }
 
-// dockerfileCommand is runSpecializedFiles('dockerfile') of lib/security/cli.ts.
 func dockerfileCommand(cwd string, args []string) commandResult {
 	args, err := lwconfig.Preprocess(args, os.Getenv)
 	if err != nil {

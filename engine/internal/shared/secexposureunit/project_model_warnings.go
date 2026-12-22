@@ -38,11 +38,10 @@ type DeclarationState struct {
 var sourceExtension = jsre.MustCompile(`(?:\.d)?\.[cm]?[jt]sx?$`, "")
 var trailingIndex = jsre.MustCompile(`\/index$`, "")
 
-// recordedUsage is `declarationsByRoot` of project-model-warnings.ts: one table for the whole process, which the
-// exported functions below share. The signatures of the exported functions carry no scan, so the table cannot be a
-// rule.Key.
-// TODO(F-scan-program): per-scan state once RecordModelUsage, TakeModelUsage, AddModelUsage and FlushModelWarnings
-// receive the scan; programs run on parallel goroutines, so the table is guarded by its mutex.
+// recordedUsage is one table for the whole process, which the exported functions below share. The signatures of the
+// exported functions carry no scan, so the table cannot be a rule.Key. TODO(F-scan-program): per-scan state once
+// RecordModelUsage, TakeModelUsage, AddModelUsage and FlushModelWarnings receive the scan; programs run on parallel
+// goroutines, so the table is guarded by its mutex.
 var recordedUsage = struct {
 	sync.Mutex
 	byRoot *jskit.Map[string, *jskit.Map[string, *DeclarationState]]

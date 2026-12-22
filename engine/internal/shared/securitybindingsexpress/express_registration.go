@@ -12,7 +12,7 @@ import (
 
 var expressFactories = map[string]bool{"*": true, "default": true, "Router": true}
 
-// ExpressRouterFactory is expressRouterFactory of express-registration.ts. Nil stands for undefined.
+// ExpressRouterFactory returns nil when the receiver comes from no factory.
 func ExpressRouterFactory(receiver *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	var found *ast.Node
 	injection.CreatedBy(
@@ -34,7 +34,6 @@ func ExpressRouterFactory(receiver *ast.Node, context *model.SecurityRuleContext
 	return found
 }
 
-// IsExpressRegistration is isExpressRegistration of express-registration.ts.
 func IsExpressRegistration(call *ast.Node, context *model.SecurityRuleContext) bool {
 	callee := securitybindings.StripExpression(tsx.Unreparse(call.Expression()))
 	return ast.IsPropertyAccessExpression(callee) && ExpressRouterFactory(tsx.Unreparse(callee.Expression()), context) != nil
@@ -56,7 +55,6 @@ func isPackageType(context *model.SecurityRuleContext, node *ast.Node, packages 
 	return test(node, packages, typeNames)
 }
 
-// IsHttpResponse is isHttpResponse of express-registration.ts.
 func IsHttpResponse(expression *ast.Node, context *model.SecurityRuleContext) bool {
 	receiver := securitybindings.StripExpression(expression)
 	for ast.IsCallExpression(receiver) &&

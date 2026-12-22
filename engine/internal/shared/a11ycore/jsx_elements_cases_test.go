@@ -12,8 +12,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 )
 
-// testdata/jsx_elements_cases.json holds the sources of test/accessibility/jsx-elements.test.ts with the element
-// trees the TypeScript jsxDocument built from them, one line for each element and attribute.
+// testdata/jsx_elements_cases.json holds JSX sources with the element trees the TypeScript jsxDocument built from them,
+// one line for each element and attribute.
 func TestJSXElementsMatchTheTypeScriptTrees(t *testing.T) {
 	data, err := os.ReadFile("testdata/jsx_elements_cases.json")
 	if err != nil {

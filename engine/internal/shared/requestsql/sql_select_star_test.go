@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The expected values were produced by running lib/performance/request/sql-select-star.ts (compiled) in Node.
+// The expected values were recorded from the TypeScript implementation run in Node.
 
 func TestStripSqlCommentsAndLiterals(t *testing.T) {
 	cases := []struct {

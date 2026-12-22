@@ -1,6 +1,6 @@
-// Request handlers of Koa, SvelteKit, Remix / React Router, Nuxt (h3) and AdonisJS. The shared
-// detector in request-handlers.ts asks here after its own shapes. Each framework needs its own
-// evidence: a registration call, a framework file location, or an import.
+// Request handlers of Koa, SvelteKit, Remix / React Router, Nuxt (h3) and AdonisJS. The shared request handler detector
+// asks here after its own shapes. Each framework needs its own evidence: a registration call, a framework file
+// location, or an import.
 package request
 
 import (
@@ -14,8 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// FrameworkHandlerKindValue is the FrameworkHandlerKind type of framework-request-handlers.ts. The empty string stands
-// for the TS `undefined`.
+// FrameworkHandlerKindValue names a framework handler kind. The empty string stands for none.
 type FrameworkHandlerKindValue string
 
 const (
@@ -414,7 +413,6 @@ func koaSlotArgument(fn *ast.Node) *koaSlot {
 	return &koaSlot{call: call, access: call.Expression(), position: position}
 }
 
-// IsKoaRegistration is isKoaRegistration of framework-request-handlers.ts.
 func IsKoaRegistration(fn *ast.Node) bool {
 	if slot := koaSlotArgument(fn); slot != nil {
 		return isKoaRegistrationSlot(slot.call, slot.access, slot.position)
@@ -593,7 +591,7 @@ func isRemixHandler(fn *ast.Node) bool {
 		(fn.Body() != nil && (isReactRouterData(fn.Body()) || returnsReactRouterData(fn.Body())))
 }
 
-// H3HelperName is h3HelperName of framework-request-handlers.ts; "" is undefined.
+// H3HelperName returns "" when the callee is no h3 helper.
 func H3HelperName(callee *ast.Node, names map[string]bool) string {
 	binding := apiImport(callee)
 	if binding != nil {
@@ -848,8 +846,7 @@ func computeKind(fn *ast.Node) FrameworkHandlerKindValue {
 	return ""
 }
 
-// FrameworkHandlerKind is frameworkHandlerKind of framework-request-handlers.ts: which of these frameworks registers
-// `fn` as a request handler, if any; "" is undefined.
+// FrameworkHandlerKind returns which of these frameworks registers `fn` as a request handler, or "" for none.
 func FrameworkHandlerKind(fn *ast.Node) FrameworkHandlerKindValue {
 	if fn.Body() == nil {
 		return ""
@@ -857,8 +854,7 @@ func FrameworkHandlerKind(fn *ast.Node) FrameworkHandlerKindValue {
 	return handlerKinds.Get(fn, func() FrameworkHandlerKindValue { return computeKind(fn) })
 }
 
-// IsKoaBodyWrite is isKoaBodyWrite of framework-request-handlers.ts: `ctx.body = value` (or logical assignment) in a
-// Koa handler sends `value`.
+// IsKoaBodyWrite reports whether `ctx.body = value` (or logical assignment) in a Koa handler sends `value`.
 func IsKoaBodyWrite(assignment *ast.Node, value *ast.Node, handler *ast.Node) bool {
 	binary := assignment.AsBinaryExpression()
 	if binary.Right != value || !isValueAssignmentOperator(binary.OperatorToken.Kind) {
@@ -871,8 +867,7 @@ func IsKoaBodyWrite(assignment *ast.Node, value *ast.Node, handler *ast.Node) bo
 		tsx.FindAncestor(assignment, ast.IsFunctionLike) == handler
 }
 
-// IsFrameworkResponseCall is isFrameworkResponseCall of framework-request-handlers.ts: `json(rows)` from
-// `@sveltejs/kit` or Remix, or `data(rows)` from React Router.
+// IsFrameworkResponseCall matches `json(rows)` from `@sveltejs/kit` or Remix, or `data(rows)` from React Router.
 func IsFrameworkResponseCall(call *ast.Node) bool {
 	imported := apiImport(skipOuterExpressions(call.Expression()))
 	if imported == nil || imported.TypeOnly {
@@ -887,8 +882,8 @@ func IsFrameworkResponseCall(call *ast.Node) bool {
 	return false
 }
 
-// IsH3SendCall is isH3SendCall of framework-request-handlers.ts: `send(event, rows)` from h3 answers the request with
-// `rows`, so it is a response sink.
+// IsH3SendCall reports calls where `send(event, rows)` from h3 answers the request with `rows`, so it is a response
+// sink.
 func IsH3SendCall(call *ast.Node, value *ast.Node) bool {
 	arguments := tsx.Arguments(call)
 	if len(arguments) < 2 || arguments[1] != value {
@@ -932,8 +927,8 @@ func isDirectParameter(identifier *ast.Node, handler *ast.Node) bool {
 	return false
 }
 
-// IsAdonisResponseCall is isAdonisResponseCall of framework-request-handlers.ts: `response.ok(rows)` in an Adonis
-// controller, or the same sender reached as `ctx.response.ok(rows)`.
+// IsAdonisResponseCall matches `response.ok(rows)` in an Adonis controller, or the same sender reached as
+// `ctx.response.ok(rows)`.
 func IsAdonisResponseCall(call *ast.Node, handler *ast.Node) bool {
 	if FrameworkHandlerKind(handler) != FrameworkHandlerKindAdonis {
 		return false

@@ -18,7 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// duplicate-bindings.ts: where each name a copy reads comes from, through a checker over the copies' own files.
+// Where each name a copy reads comes from, through a checker over the copies' own files.
 
 var (
 	sourceExtension = jsre.MustCompile(`\.[cm]?[jt]sx?$`, "i")

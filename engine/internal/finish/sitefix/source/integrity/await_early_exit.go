@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/await-before-early-exit.ts and guardAfterAwait from async/await-before-early-exit.ts.
+// The await-before-early-exit fix and guardAfterAwait.
 
 var (
 	awaitBeforeEarlyExitWrapped = fixkit.RequireReview(

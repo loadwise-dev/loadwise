@@ -18,7 +18,7 @@ var honoRouteMethods = []string{"get", "post", "put", "patch", "delete", "option
 
 var honoRoutePathStart = jsre.MustCompile(`^[/*]`, "")
 
-// unwrap is unwrapExpression of ast-semantics.ts (imported as `unwrap` by the exposure rules): nil stays nil.
+// unwrap removes wrapper expressions: nil stays nil.
 func unwrap(node *ast.Node) *ast.Node {
 	return sharedmisc.UnwrapExpression(tsx.Unreparse(node))
 }

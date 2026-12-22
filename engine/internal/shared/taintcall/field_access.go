@@ -19,8 +19,7 @@ type ResolveNext func(node *ast.Node) *model.TaintResult
 
 type firstOf func(nodes []*ast.Node, resolveNode ResolveNext, keepWhole bool) *model.TaintResult
 
-// Validation kinds (lib/shared/analysis/function-summaries.ts) whose sanitizing helpers leave a clean value
-// for a sink kind.
+// Validation kinds whose sanitizing helpers leave a clean value for a sink kind.
 var sanitizedKinds = map[model.SinkKind][]string{
 	model.SinkKindRedirect: {"url"},
 	model.SinkKindURL:      {"url"},

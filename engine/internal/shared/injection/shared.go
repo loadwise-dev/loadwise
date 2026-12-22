@@ -111,8 +111,7 @@ func CalledExport(found *model.LibraryCall) string {
 	return *found.Exported
 }
 
-// valueDeclaration is valueDeclaration of shared.ts; nil where the TypeScript returns undefined. identifier is a
-// MemberName.
+// valueDeclaration returns nil when the name has no value declaration. identifier is a MemberName.
 func valueDeclaration(identifier *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	var symbol *ast.Symbol
 	parent := tsx.Parent(identifier)

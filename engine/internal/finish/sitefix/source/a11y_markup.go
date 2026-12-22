@@ -19,14 +19,13 @@ var (
 	angularComponentTemplatePattern = jsre.MustCompile(`\.component\.html?$`, "i")
 )
 
-// maxSiblingScriptCount is template-file.ts maxSiblingScriptCount.
 const maxSiblingScriptCount = 50
 
 // maxPreviewCharacters bounds, in UTF-16 units, the lines a markup fix may touch.
 const maxPreviewCharacters = 4096
 
-// offsetOf is source-position.ts offsetOf: lines split at \n only, the column in UTF-16 units. A column past the end of
-// its line keeps counting into the following text, or past the end of the text.
+// offsetOf turns a line and column into an offset: lines split at \n only, the column in UTF-16 units. A column past the
+// end of its line keeps counting into the following text, or past the end of the text.
 func offsetOf(text string, line int, column int) (int, bool) {
 	offset := 0
 	for current := 1; current < line; current++ {
@@ -70,8 +69,8 @@ func textFrom(text string, offset int) string {
 	return text[offset:]
 }
 
-// isAngularTemplate is template-file.ts isAngularTemplate: a `*.component.html` file or a template a sibling script's
-// templateUrl names.
+// isAngularTemplate reports whether a file is a `*.component.html` file or a template a sibling script's templateUrl
+// names.
 func isAngularTemplate(fileSystem vfs.FS, file string) bool {
 	if angularComponentTemplatePattern.Test(file) {
 		return true

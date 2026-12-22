@@ -686,7 +686,7 @@ func declaresPgSource(symbol *ast.Symbol) bool {
 	return false
 }
 
-// importedFrom is `importedFrom(node, checker)` of bindings.ts, nil where TypeScript returns undefined.
+// importedFrom returns nil when the node is not imported.
 func importedFrom(node *ast.Node, typeChecker *checker.Checker) *model.ModuleBinding {
 	return securitybindings.ImportedFrom(node, typeChecker)
 }

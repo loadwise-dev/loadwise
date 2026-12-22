@@ -82,8 +82,8 @@ func wideColumn(name string, columnType string) model.SchemaColumn {
 	return *schema.CreateColumn(schema.ColumnInit{Name: name, Type: columnType})
 }
 
-// declaredInPackage is `declaredInPackage(node, checker, packages)` of ts-helpers.ts. The file system of its package
-// probes is the job's, found through the checker (the TypeScript version receives only the checker).
+// declaredInPackage reports whether node is declared in one of packages. The file system of its package probes is the
+// job's, found through the checker (the TypeScript version receives only the checker).
 func declaredInPackage(node *ast.Node, typeChecker *checker.Checker, packages []string) bool {
 	return perfanalysis.DeclaredInPackage(rule.ProgramOfChecker(typeChecker).FS, node, typeChecker, packages)
 }

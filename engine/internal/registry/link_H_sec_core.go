@@ -9,9 +9,8 @@ import (
 )
 
 // H-sec-core registers no rule; this file hands the security analyzer the part of its report function that lives in
-// that unit (lib/security/core/file-context.ts). The analyzer cannot import the unit itself: H-sec-core sits on top
-// of the performance rules, so every unit build would link all of them. A unit build adds this file with
-// `build.mjs --unit <unit> --with H-sec-core`.
+// that unit. The analyzer cannot import the unit itself: H-sec-core sits on top of the performance rules, so every unit
+// build would link all of them. A unit build adds this file with `build.mjs --unit <unit> --with H-sec-core`.
 
 // securityFileContexts is `fileContext` of analyzeFile: one per source file, so its test-source answer is resolved
 // once.

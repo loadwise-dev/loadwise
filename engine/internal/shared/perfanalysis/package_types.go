@@ -10,7 +10,6 @@ import (
 )
 
 // withinNodeModules is the path below the last `/node_modules/` of the file, and false when it is not under one.
-// (NODE_MODULES_MARKER of this file is nodeModulesMarker of ts-helpers.ts, which declares it too.)
 func withinNodeModules(sourceFile *ast.SourceFile) (string, bool) {
 	filename := system.NormalizeSlashes(sourceFile.FileName())
 	start := strings.LastIndex(filename, nodeModulesMarker)

@@ -218,7 +218,7 @@ func flatMapKeepsSize(call *ast.Node, typeChecker *checker.Checker) bool {
 	return yieldsAtMostOne(skipOuterExpressions(callback.Body()), typeChecker)
 }
 
-// iteratedCollection of query-loop-bounds.ts; the same name in query-loop-batch.ts is iteratedCollection.
+// queryLoopBoundsIteratedCollection finds the collection a repeat owner iterates, for the loop bounds.
 func queryLoopBoundsIteratedCollection(owner model.RepeatOwner) *ast.Node {
 	if ast.IsForOfStatement(owner) {
 		return tsx.Unreparse(owner.AsForInOrOfStatement().Expression)
@@ -233,9 +233,8 @@ func queryLoopBoundsIteratedCollection(owner model.RepeatOwner) *ast.Node {
 	return nil
 }
 
-// IsGrownLater is isGrownLater of query-loop-bounds.ts.
-// A `const` array can still grow, and an empty literal is almost always an accumulator filled
-// later.
+// IsGrownLater reports whether the array grows after its declaration.
+// A `const` array can still grow, and an empty literal is almost always an accumulator filled later.
 func IsGrownLater(declaration *ast.Node, typeChecker *checker.Checker) bool {
 	scope := tsx.FindAncestor(declaration, func(node *ast.Node) bool { return ast.IsBlock(node) || ast.IsSourceFile(node) })
 	if scope == nil {

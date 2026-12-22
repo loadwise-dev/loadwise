@@ -47,8 +47,8 @@ const (
 	maxMigrationBytes = 2 * 1024 * 1024
 )
 
-// TODO(F-scan-program): MYSQL_PACKAGES and POSTGRES_PACKAGES of lib/performance/migrations/driver-packages.ts stay in
-// Node; their values are copied here so the dialect can be read.
+// TODO(F-scan-program): the MySQL and PostgreSQL driver package lists stay in Node too; their values are copied here so
+// the dialect can be read.
 var postgresPackages = []string{
 	"pg",
 	"postgres",

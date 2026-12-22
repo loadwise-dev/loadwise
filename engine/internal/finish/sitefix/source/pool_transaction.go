@@ -1,7 +1,6 @@
 package source
 
-// Port of the pg-transaction-on-pool builder of performance/site-fixes/integrity.ts, with the statement wrapping of
-// integrity-wrap.ts.
+// The pg-transaction-on-pool builder, with the statement wrapping it applies.
 
 import (
 	"slices"
@@ -20,7 +19,7 @@ const (
 	poolTransactionReview = "Queries now share one checked-out connection, so a transaction that never held now " +
 		"commits or rolls back as a unit."
 	formatterNote = " Run your formatter to re-indent the wrapped statements."
-	// maxInlineLines is integrity-wrap.ts maxInlineLines: longer rewrites use the in-place form.
+	// maxInlineLines: longer rewrites use the in-place form.
 	maxInlineLines = 14
 )
 
@@ -280,7 +279,7 @@ func unitFor(indentation string) string {
 	return "  "
 }
 
-// hasMultilineTemplate is helpers.ts hasMultilineTemplate: a template literal spanning lines overlaps start..end.
+// hasMultilineTemplate reports whether a template literal spanning lines overlaps start..end.
 func hasMultilineTemplate(input sitefix.Input, regionStart int, regionEnd int) bool {
 	found := false
 	var visit func(child *ast.Node)
@@ -304,8 +303,8 @@ type wrappedStatements struct {
 	reindented bool
 }
 
-// wrapStatements is integrity-wrap.ts wrapStatements: the statements from first to last wrapped in header and footer
-// lines with replacements applied inside, re-indented when the result stays a readable hunk, else wrapped in place.
+// wrapStatements wraps the statements from first to last in header and footer lines with replacements applied inside,
+// re-indented when the result stays a readable hunk, else wrapped in place.
 func wrapStatements(input sitefix.Input, first, last *ast.Node, header, footer []string,
 	replacements []sitefix.Edit) (wrappedStatements, bool) {
 	text := input.File.Text
@@ -391,7 +390,7 @@ func wrapPoolTransaction(input sitefix.Input, region *transactionRegion, poolTex
 	return finished(wrapped.edits, poolTransactionReview+" "+note)
 }
 
-// transactionOnPool is integrity.ts transactionOnPool behind its requireReview wrapper.
+// transactionOnPool is the builder before its requireReview wrapper.
 func transactionOnPool(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil

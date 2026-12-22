@@ -81,7 +81,7 @@ func installedExpressMajor(fileSystem vfs.FS, fromDirectory string) *int {
 
 var expressDependenciesByProgram = rule.NewKey[map[string]expressDependency]("perfmisc.expressDependenciesByProgram")
 
-// expressDependency is the ExpressDependency interface of express-dependency.ts.
+// expressDependency is a route's dependency on Express.
 type expressDependency struct {
 	Declared bool
 	// Major is nil where TypeScript has undefined.

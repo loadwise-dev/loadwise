@@ -45,7 +45,7 @@ func asField(container *model.TaintContainer) *model.TaintField {
 	return &model.TaintField{TaintContainer: *container}
 }
 
-// sourceContainerSet holds the constants of source-containers.ts, built once.
+// sourceContainerSet holds the source container constants, built once.
 type sourceContainerSet struct {
 	whole              *model.TaintField
 	scalar             *model.TaintField

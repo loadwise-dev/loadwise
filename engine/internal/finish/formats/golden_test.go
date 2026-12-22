@@ -16,8 +16,7 @@ import (
 )
 
 // extraGoldenVariable names a directory of {repo, mode, variant, cwd, entries, outputs} goldens the reference
-// JavaScript rendered in every format from the entries of each recorded printStructuredReport call (the formats
-// worker's gen-goldens.mjs).
+// JavaScript rendered in every format from the entries of each recorded printStructuredReport call.
 const extraGoldenVariable = "LOADWISE_FORMATS_GOLDEN"
 
 func entriesOf(t *testing.T, value jsv.Value) []Entry {

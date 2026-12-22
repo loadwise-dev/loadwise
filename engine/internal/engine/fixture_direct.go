@@ -68,8 +68,8 @@ func directEntries(golden *fixtureGolden, pillar string) ([]directTarget, error)
 	return targets, nil
 }
 
-// The arguments a test of a node entry is recorded with (perf-direct.mjs of the fixture export): the fields of the
-// rule context the test built and what the test changed in its walk.
+// The arguments a test of a node entry is recorded with: the fields of the rule context the test built and what the
+// test changed in its walk.
 const (
 	directStrictNullChecks     = "strictNullChecks"
 	directVerbatimModuleSyntax = "verbatimModuleSyntax"

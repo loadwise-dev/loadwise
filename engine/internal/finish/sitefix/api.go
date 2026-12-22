@@ -1,7 +1,6 @@
-// Package sitefix builds the concrete rewrites ("site fixes") a report shows under a finding, the Go side of the
-// JavaScript performance/site-fix.ts and maintainability/cli/site-fix.ts. Builders read files the scan already parsed:
-// a File carries the text and the *ast.SourceFile the session holds, so building fixes never reads or parses a source
-// file again. Only a rewritten text is parsed, to check that the fix still parses.
+// Package sitefix builds the concrete rewrites ("site fixes") a report shows under a finding. Builders read files the
+// scan already parsed: a File carries the text and the *ast.SourceFile the session holds, so building fixes never reads
+// or parses a source file again. Only a rewritten text is parsed, to check that the fix still parses.
 //
 // Offsets are byte offsets into File.Text (the typescript-go convention); findings' columns are UTF-16 based and are
 // converted where a finding is located.

@@ -14,7 +14,6 @@ func isTagNameCharacter(character byte) bool {
 		character >= '0' && character <= '9' || character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
 }
 
-// buttonTypeFix is accessibility/site-fixes/buttons.ts.
 func buttonTypeFix(input sitefix.Input) *sitefix.Result {
 	line, lineOK := input.Finding.Int("line")
 	column, columnOK := input.Finding.Int("column")

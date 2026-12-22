@@ -22,8 +22,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// isolated-program.ts: the file is checked alone against the standard library, imports left unresolved. The library
-// files are parsed once per process.
+// The file is checked alone against the standard library, imports left unresolved. The library files are parsed once
+// per process.
 
 const isolatedLibrary = "lib.es2022.d.ts"
 

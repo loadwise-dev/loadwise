@@ -342,8 +342,8 @@ func movableRecord(statement *ast.Node, source *ast.SourceFile, text string, mes
 	return name, before, count, true
 }
 
-// largeModule is large-module.ts extractRecord: it moves one private record type into a sibling `<module>.types.ts`.
-// It needs Options.Project, which lists the module's folder.
+// largeModule moves one private record type into a sibling `<module>.types.ts`. It needs Options.Project, which lists
+// the module's folder.
 func (r *run) largeModule(input sitefix.Input) *sitefix.Result {
 	entry := input.File
 	file, ok := input.Finding.Get("file").(string)

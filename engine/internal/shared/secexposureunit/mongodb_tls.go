@@ -85,8 +85,7 @@ func isReplacedByEnclosingObject(property *ast.Node, key string, context *model.
 	}
 }
 
-// CheckMongoTlsOption is checkMongoTlsOption of mongodb-tls.ts. The property is a PropertyAssignment or
-// ShorthandPropertyAssignment.
+// CheckMongoTlsOption takes a PropertyAssignment or ShorthandPropertyAssignment.
 func CheckMongoTlsOption(property *ast.Node, context *model.SecurityRuleContext) {
 	key, hasKey := coresyntaxast.StaticPropertyName(property.Name(), nil)
 	if !hasKey {
@@ -115,9 +114,8 @@ func CheckMongoTlsOption(property *ast.Node, context *model.SecurityRuleContext)
 	authcryptosecrets.ReportTlsOverride(property, context, &message)
 }
 
-// CheckMongoTlsAssignment is checkMongoTlsAssignment of mongodb-tls.ts: `options.tlsInsecure = true` or
-// `options.sslValidate = false`, in a file that uses MongoDB: a member assignment has no object literal to tell the
-// driver apart.
+// CheckMongoTlsAssignment reports `options.tlsInsecure = true` or `options.sslValidate = false`, in a file that uses
+// MongoDB: a member assignment has no object literal to tell the driver apart.
 func CheckMongoTlsAssignment(assignment *ast.Node, context *model.SecurityRuleContext) {
 	binary := assignment.AsBinaryExpression()
 	if binary.OperatorToken.Kind != ast.KindEqualsToken {
@@ -209,9 +207,9 @@ func substitutionText(expression *ast.Node) string {
 	return mongoSubstitution
 }
 
-// CheckMongoTlsUri is checkMongoTlsUri of mongodb-tls.ts: `mongodb://host/db?tls=true&tlsInsecure=true`, also as a
-// template literal starting with the scheme, which is read once from its head. The scheme itself is the MongoDB
-// evidence. The literal is a StringLiteral, NoSubstitutionTemplateLiteral or template text part.
+// CheckMongoTlsUri reports `mongodb://host/db?tls=true&tlsInsecure=true`, also as a template literal starting with the
+// scheme, which is read once from its head. The scheme itself is the MongoDB evidence. The literal is a StringLiteral,
+// NoSubstitutionTemplateLiteral or template text part.
 func CheckMongoTlsUri(literal *ast.Node, context *model.SecurityRuleContext) {
 	if ast.IsTemplateMiddle(literal) || ast.IsTemplateTail(literal) {
 		return

@@ -105,9 +105,8 @@ func storesInto(statement *ast.Node, cache *ast.Node) bool {
 	return visit(statement)
 }
 
-// IsMemoised is isMemoised of query-loop-memo.ts. A nil owner stands for the omitted argument.
-// `cache ??= await load()` and a lookup that loads only on a miss and stores the result run once
-// per distinct key.
+// IsMemoised accepts a nil owner for none. `cache ??= await load()` and a lookup that loads only on a miss and stores
+// the result run once per distinct key.
 func IsMemoised(call model.QueryCall, typeChecker *checker.Checker, owner model.RepeatOwner) bool {
 	expression := sharedmisc.OutermostExpression(call)
 	if ast.IsAwaitExpression(parentOf(expression)) {

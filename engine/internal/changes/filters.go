@@ -27,7 +27,7 @@ var sourcePathspecs = func() []string {
 	return out
 }()
 
-// nonJsMaintExtensions mirrors Object.keys(nonJsLanguages) from polyglot/maintainability/rules.ts.
+// nonJsMaintExtensions lists the source extensions of the non-JavaScript languages maintainability reads.
 var nonJsMaintExtensions = []string{
 	".py", ".go", ".java", ".cs", ".rs", ".php", ".rb",
 	".kt", ".kts",
@@ -57,7 +57,7 @@ var maintFileLevelRules = map[string]bool{
 	"file-placement": true,
 }
 
-// SourceChangeOptions matches ChangeOptions in lib/performance/cli/changed-lines.ts.
+// SourceChangeOptions selects which changed lines a source scan reports.
 type SourceChangeOptions struct {
 	Staged      bool
 	Ref         string
@@ -69,7 +69,7 @@ func isSourceInput(filename string) bool {
 	return sourceInputPattern.MatchString(filename) && !declarationFilePattern.MatchString(filename)
 }
 
-// CollectChangedLines matches collectChangedLines in lib/performance/cli/changed-lines.ts.
+// CollectChangedLines returns the changed line ranges under directory.
 // Returned map keys are system.FileKey(filepath.Join(directory, file)).
 func CollectChangedLines(opts SourceChangeOptions, directory string) (map[string][]LineRange, []string, error) {
 	pathspecs := sourcePathspecs
@@ -97,7 +97,6 @@ func CollectChangedLines(opts SourceChangeOptions, directory string) (map[string
 	return changed, notices, nil
 }
 
-// CollectProjectChangedLines matches collectProjectChangedLines in lib/performance/cli/changed-lines.ts.
 func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd string) (map[string][]LineRange, []string, error) {
 	if project == "" {
 		return CollectChangedLines(opts, cwd)
@@ -126,7 +125,6 @@ func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd st
 	return CollectChangedLines(opts, repository)
 }
 
-// KeepChangedFindings matches keepChangedFindings in lib/performance/cli/changed-lines.ts.
 func KeepChangedFindings(findings []*jsv.Object, changed map[string][]LineRange, directory string, flavor nodepath.Flavor) []*jsv.Object {
 	kept := make([]*jsv.Object, 0, len(findings))
 	for _, finding := range findings {
@@ -152,7 +150,6 @@ func KeepChangedFindings(findings []*jsv.Object, changed map[string][]LineRange,
 	return kept
 }
 
-// ReadMaintChangedRanges matches readChangedRanges in lib/maintainability/cli/changed-lines.ts.
 func ReadMaintChangedRanges(root string, sel Selection, noticed map[string]bool) (Changes, []string, error) {
 	changes, notices, err := ReadChangedRanges(root, sel, ReadOptions{
 		Pathspecs:            maintPathspecs,
@@ -197,7 +194,6 @@ func maintFindingLines(finding *jsv.Object) (int, int) {
 	return firstLine, lastLine
 }
 
-// FilterMaintToChangedLines matches filterToChangedLines in lib/maintainability/cli/changed-lines.ts.
 func FilterMaintToChangedLines(findings []*jsv.Object, changes Changes) []*jsv.Object {
 	kept := make([]*jsv.Object, 0, len(findings))
 	for _, finding := range findings {

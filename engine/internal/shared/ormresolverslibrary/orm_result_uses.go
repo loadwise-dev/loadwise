@@ -98,8 +98,8 @@ func usedOnlyInNextCondition(declaration *ast.Node) bool {
 	return counts[condition.Text()] == 2 && !hasEval
 }
 
-// ExistenceUse is existenceUse of orm-result-uses.ts. call is a CallExpression, awaited an AwaitExpression (nil when
-// undefined). The result is "exists", "existsBy", or "" for undefined.
+// ExistenceUse reads how a result is used to test existence. call is a CallExpression, awaited an AwaitExpression (nil
+// when undefined). The result is "exists", "existsBy", or "" for undefined.
 func ExistenceUse(call *ast.Node, awaited *ast.Node, method string) string {
 	if awaited == nil || (method != "findOne" && method != "findOneBy") || len(tsx.Arguments(call)) != 1 {
 		return ""
@@ -148,7 +148,7 @@ func ExistenceUse(call *ast.Node, awaited *ast.Node, method string) string {
 	return ""
 }
 
-// LengthRead is lengthRead of orm-result-uses.ts. awaited is an AwaitExpression (nil when undefined); the result is a
+// LengthRead finds a length read of the result. awaited is an AwaitExpression (nil when undefined); the result is a
 // MemberName node, nil when undefined.
 func LengthRead(awaited *ast.Node) *ast.Node {
 	if awaited == nil {

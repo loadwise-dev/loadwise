@@ -12,8 +12,8 @@ import (
 )
 
 // TestDifferentialSourceFixes compares the ported builders with the JavaScript ones on synthetic findings at every token
-// start of the fixtures in testdata/differential, for rules the recorded scans never exercise (generate.mjs records the
-// JavaScript side).
+// start of the fixtures in testdata/differential, for rules the recorded scans never exercise, against
+// the recorded JavaScript side.
 func TestDifferentialSourceFixes(t *testing.T) {
 	folder, err := filepath.Abs(filepath.Join("testdata", "differential"))
 	if err != nil {

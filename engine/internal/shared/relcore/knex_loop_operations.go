@@ -75,7 +75,6 @@ func importedType(expression *ast.Node, checkerInstance *checker.Checker) *model
 }
 
 func isKnexConnection(expression *ast.Node, context *rule.Context) bool {
-	// context.isPackageType of lib/performance/analyze.ts is createPackageTypeChecker(checker).
 	if perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)(expression, []string{"knex"}, KnexDatabaseTypes) {
 		return true
 	}

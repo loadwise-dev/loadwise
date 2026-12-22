@@ -12,7 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/workbook-decodes.ts and awaitedCall from collections/workbook-decodes.ts.
+// The workbook decode fix and awaitedCall.
 
 const cacheType = "{ workbook?: import('exceljs').Workbook }"
 

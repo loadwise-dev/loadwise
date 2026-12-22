@@ -110,7 +110,6 @@ func TestMemberAliasMatcher(test *testing.T) {
 	}
 }
 
-// Cases of test/shared/analysis/member-alias.test.ts.
 func TestMemberAliasMatcherStopsAtTheNextSemicolon(test *testing.T) {
 	for _, scenario := range []struct {
 		text, name string

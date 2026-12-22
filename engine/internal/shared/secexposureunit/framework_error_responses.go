@@ -416,7 +416,6 @@ func checkImportedHelper(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// FrameworkErrorResponsesCheckCall is checkCall of framework-error-responses.ts.
 func FrameworkErrorResponsesCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
 	if ast.IsPropertyAccessExpression(callee) &&
@@ -466,7 +465,7 @@ func checkReturnedValue(value *ast.Node, handler *ast.Node, context *model.Secur
 	checkResponse(body, nil, exposurecors.LocalResponseContext(body, returned, context))
 }
 
-// FrameworkErrorResponsesCheckReturn is checkReturn of framework-error-responses.ts. The node is a ReturnStatement.
+// FrameworkErrorResponsesCheckReturn takes a ReturnStatement node.
 func FrameworkErrorResponsesCheckReturn(node *ast.Node, context *model.SecurityRuleContext) {
 	handler := tsx.FindAncestor(tsx.Parent(node), ast.IsFunctionLike)
 	if handler != nil {
@@ -474,7 +473,7 @@ func FrameworkErrorResponsesCheckReturn(node *ast.Node, context *model.SecurityR
 	}
 }
 
-// CheckArrowBody is checkArrowBody of framework-error-responses.ts. The node is an ArrowFunction.
+// CheckArrowBody takes an ArrowFunction node.
 func CheckArrowBody(node *ast.Node, context *model.SecurityRuleContext) {
 	body := tsx.Unreparse(node.Body())
 	if !ast.IsBlock(body) {

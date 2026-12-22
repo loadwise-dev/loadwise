@@ -17,8 +17,8 @@ import (
 // rootPlaceholder stands for the fixture's folder in the cases, which Node wrote for a temporary folder of its own.
 const rootPlaceholder = "<root>"
 
-// policyCases is what the policy functions of a worker thread (worker-policy.ts rebuildPolicy) answer for a config
-// that extends another, with the request policy the engine receives for it.
+// policyCases is what the policy functions of a worker thread (rebuildPolicy) answer for a config that extends another,
+// with the request policy the engine receives for it.
 type policyCases struct {
 	Directories []string        `json:"directories"`
 	Policy      json.RawMessage `json:"policy"`

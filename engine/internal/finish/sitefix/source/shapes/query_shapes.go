@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/query-shapes.ts (orm-cartesian-include, redis-incr-then-expire, retry-without-backoff).
+// Fixes orm-cartesian-include, redis-incr-then-expire and retry-without-backoff.
 
 const (
 	typeormNote       = "`relationLoadStrategy: 'query'` loads each relation in its own query instead of one joined result; check code that relies on the order of the related rows."

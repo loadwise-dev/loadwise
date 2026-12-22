@@ -257,7 +257,7 @@ func LastSegment(node *ast.Node) (segment string, ok bool) {
 	return "", false
 }
 
-// FindProperty is findProperty of shared.ts: the property assignment or shorthand property named name, nil when none.
+// FindProperty returns the property assignment or shorthand property named name, nil when none.
 func FindProperty(objectLiteral *ast.Node, name string) *ast.Node {
 	for _, property := range objectLiteral.Properties() {
 		if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {

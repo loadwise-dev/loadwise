@@ -29,7 +29,7 @@ var (
 	dockerfileNonExec = jskit.NewSet("CMD", "ENTRYPOINT", "LABEL", "EXPOSE", "HEALTHCHECK", "STOPSIGNAL")
 )
 
-// dockerInstruction is one instruction of dockerfile.ts logicalInstructions, without its heredoc body lines.
+// dockerInstruction is one logical instruction of a Dockerfile, without its heredoc body lines.
 type dockerInstruction struct {
 	line int
 	name string
@@ -41,7 +41,7 @@ type heredocDelimiter struct {
 	stripTabs bool
 }
 
-// heredocDelimiters is dockerfile.ts heredocDelimiters: the words that end the heredocs an instruction opens.
+// heredocDelimiters returns the words that end the heredocs an instruction opens.
 func heredocDelimiters(instruction dockerInstruction) []heredocDelimiter {
 	if !strings.Contains(instruction.args, "<<") {
 		return nil
@@ -82,7 +82,7 @@ func heredocDelimiters(instruction dockerInstruction) []heredocDelimiter {
 	return delimiters
 }
 
-// logicalInstructions is dockerfile.ts logicalInstructions.
+// logicalInstructions splits a Dockerfile into logical instructions.
 func logicalInstructions(text string) []dockerInstruction {
 	var instructions []dockerInstruction
 	var delimiters []heredocDelimiter

@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-// replayCreateAnalyzer is createAnalyzer(modules)(program, sourceFile, policy) of lib/security/analyze.ts. The golden
-// names each module's check functions by syntax kind; the replay finds the registered entries those names stand for.
+// replayCreateAnalyzer replays a golden that names each module's check functions by syntax kind; it finds the
+// registered entries those names stand for.
 func replayCreateAnalyzer(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, error) {
 	checks, err := securityModuleEntries(golden.Config.Checks, golden.RuleIDs)
 	if err != nil {

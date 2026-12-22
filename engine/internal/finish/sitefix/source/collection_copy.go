@@ -1,6 +1,6 @@
 package source
 
-// Port of lib/performance/site-fixes/collection-copy.ts (reduce-copy-accumulator and loop-copy-accumulator).
+// Fixes reduce-copy-accumulator and loop-copy-accumulator.
 
 import (
 	"strings"

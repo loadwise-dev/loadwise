@@ -1,7 +1,6 @@
-// Package integrity ports the performance datastore integrity and guard site-fix builders: integrity.ts
-// (pg-unreleased-checkout, pool-created-per-request-or-item, prisma-transaction-client-escape, prisma-scope-unverified),
-// integrity-drizzle.ts (drizzle-scope-unverified, drizzle-unfiltered-write), json-parse.ts,
-// await-before-early-exit.ts, and workbook-decodes.ts.
+// Package integrity holds the performance datastore integrity and guard site-fix builders: pg-unreleased-checkout,
+// pool-created-per-request-or-item, prisma-transaction-client-escape, prisma-scope-unverified,
+// drizzle-scope-unverified, drizzle-unfiltered-write, JSON parsing, await before early exit and workbook decodes.
 package integrity
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"

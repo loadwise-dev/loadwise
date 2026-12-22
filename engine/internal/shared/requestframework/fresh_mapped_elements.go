@@ -8,7 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ITERATION_VIEWS of fresh-mapped-elements.ts: a membership set, never written after initialisation.
+// iterationViews is a membership set, never written after initialisation.
 var iterationViews = map[string]bool{"entries": true, "values": true}
 
 func isConstDeclaration(declaration *ast.Node) bool {

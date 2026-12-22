@@ -1,6 +1,6 @@
 package source
 
-// Port of accessibility/site-fixes/email-autocomplete.ts (a11y-input-missing-autocomplete).
+// Fixes a11y-input-missing-autocomplete on email inputs.
 
 import (
 	"strings"
@@ -151,7 +151,6 @@ func emailInsertionOffset(fileSystem vfs.FS, options Options, entry *sitefix.Fil
 	return insertion
 }
 
-// emailAutocomplete is email-autocomplete.ts emailAutocomplete.
 func emailAutocomplete(fileSystem vfs.FS, options Options) sitefix.Builder {
 	insertions := &fileIndex[*emailInsertion]{build: func(entry *sitefix.File) *emailInsertion {
 		return emailInsertionOffset(fileSystem, options, entry)

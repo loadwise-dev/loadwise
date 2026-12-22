@@ -32,10 +32,9 @@ func columnProperties(column *model.SchemaColumn) []string {
 	return []string{column.Name}
 }
 
-// PinsTypeormKey is pinsTypeormKey of typeorm-row-key.ts, for an ObjectLiteralExpression filter. A primary or
-// unconditional unique key needs one single-value equality for every constituent. A value that can be a list, an
-// object or `undefined` does not pin its column, and a filter this reader cannot follow leaves the whole answer open
-// (nil).
+// PinsTypeormKey takes an ObjectLiteralExpression filter. A primary or unconditional unique key needs one single-value
+// equality for every constituent. A value that can be a list, an object or `undefined` does not pin its column, and a
+// filter this reader cannot follow leaves the whole answer open (nil).
 func PinsTypeormKey(table model.SchemaTable, filter *ast.Node, typeChecker *checker.Checker) *bool {
 	values := jskit.NewMap[string, PredicateValueKind]()
 	for _, property := range filter.Properties() {

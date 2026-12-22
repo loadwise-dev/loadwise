@@ -8,8 +8,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// Port of collectUnresolvedPackages (lib/performance/analysis/missing-packages.ts). The notes built from the
-// packages stay in Node (missingPackageNotes).
+// Collects the packages that imports name and cannot be resolved. The notes built from the packages stay in Node
+// (missingPackageNotes).
 
 // Packages whose rules identify clients through resolved types; unresolved, those rules cannot
 // fire.

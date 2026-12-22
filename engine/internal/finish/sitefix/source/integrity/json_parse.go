@@ -11,7 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/json-parse.ts and scope-names.ts.
+// The JSON parse fix.
 
 const (
 	badRequestStatus   = 400

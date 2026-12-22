@@ -95,13 +95,12 @@ func libraryOfDeclaration(declaration *ast.Node) *TransactionLibrary {
 	return nil
 }
 
-// LibraryOf is libraryOf of library-transactions.ts (nil when undefined): the library that declares what a call or
-// tagged template resolves to.
+// LibraryOf returns, or nil, the library that declares what a call or tagged template resolves to.
 func LibraryOf(node *ast.Node, typeChecker *checker.Checker) *TransactionLibrary {
 	return libraryOfDeclaration(astkit.ResolvedDeclaration(node, typeChecker))
 }
 
-// MethodName is methodName of library-transactions.ts (ok is false when undefined).
+// MethodName returns false when the call has no method name.
 func MethodName(call *ast.Node) (string, bool) {
 	callee := skipOuterExpressions(expressionOf(call))
 	if ast.IsPropertyAccessExpression(callee) {
@@ -142,12 +141,10 @@ func callbackOf(argument *ast.Node, typeChecker *checker.Checker) TransactionCal
 	return nil
 }
 
-// TransactionOpener is transactionOpener of library-transactions.ts (nil when undefined).
-//
-// The library and callback of a transaction opened with a callback: Knex, Objection, Drizzle and
-// Sequelize `transaction(cb)`, Kysely `transaction().execute(cb)`, postgres.js `begin(cb)`, Mongoose
-// `connection.transaction(cb)`, `session.withTransaction(cb)`, MikroORM `transactional(cb)` and
-// Prisma `$transaction(cb)`.
+// TransactionOpener returns, or nil, the library and callback of a transaction opened with a callback: Knex, Objection,
+// Drizzle and Sequelize `transaction(cb)`, Kysely `transaction().execute(cb)`, postgres.js `begin(cb)`, Mongoose
+// `connection.transaction(cb)`, `session.withTransaction(cb)`, MikroORM `transactional(cb)` and Prisma
+// `$transaction(cb)`.
 func TransactionOpener(call *ast.Node, typeChecker *checker.Checker) *TransactionOpenerResult {
 	name, hasName := MethodName(call)
 	if !hasName {
@@ -196,8 +193,7 @@ func containsString(values []string, wanted string) bool {
 	return false
 }
 
-// IsLibraryTransactionCall is isLibraryTransactionCall of library-transactions.ts: whether a call opens one of the
-// library transactions above with a callback.
+// IsLibraryTransactionCall reports whether a call opens one of the library transactions above with a callback.
 func IsLibraryTransactionCall(call *ast.Node, typeChecker *checker.Checker) bool {
 	return TransactionOpener(call, typeChecker) != nil
 }
@@ -228,7 +224,7 @@ func awaitedClientBinding(call *ast.Node) *ast.Node {
 	return nil
 }
 
-// IdentifierReceiver is identifierReceiver of library-transactions.ts (nil when undefined).
+// IdentifierReceiver returns nil when the call has no identifier receiver.
 func IdentifierReceiver(call *ast.Node) *ast.Node {
 	callee := skipOuterExpressions(expressionOf(call))
 	if !ast.IsPropertyAccessExpression(callee) {
@@ -291,11 +287,9 @@ func libraryTransactionEnd(node *ast.Node, typeChecker *checker.Checker) *ast.No
 	return nil
 }
 
-// HandleTexts is handleTexts of library-transactions.ts.
-//
-// What the first call of a chain is invoked on, as written: `db.insert` and `db` for
-// `db.insert(t).values(x)`, `this.knex` and `this` for `this.knex('users').insert(row)`, `sql` for
-// a postgres.js tagged template. Two chains on one handle share at least one entry.
+// HandleTexts returns what the first call of a chain is invoked on, as written: `db.insert` and `db` for
+// `db.insert(t).values(x)`, `this.knex` and `this` for `this.knex('users').insert(row)`, `sql` for a postgres.js tagged
+// template. Two chains on one handle share at least one entry.
 func HandleTexts(expression *ast.Node) []string {
 	var innermostCallee *ast.Node
 	current := skipOuterExpressions(expression)

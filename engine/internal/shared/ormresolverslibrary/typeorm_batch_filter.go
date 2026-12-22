@@ -13,9 +13,9 @@ import (
 
 const maxFilterDepth = 3
 
-// PassesInBatch is passesInBatch of typeorm-batch-filter.ts, for a CallExpression. `In(chunk)` anywhere in a read's
-// options or a write's criteria, including beside a spread or inside a relation filter, handles one chunk of the
-// loop's list per iteration: `count({ where: { id: In(chunk) } })`.
+// PassesInBatch takes a CallExpression. `In(chunk)` anywhere in a read's options or a write's criteria, including
+// beside a spread or inside a relation filter, handles one chunk of the loop's list per iteration: `count({ where: {
+// id: In(chunk) } })`.
 func PassesInBatch(call *ast.Node, typeChecker *checker.Checker) bool {
 	loop := collections.FindRepeatOwner(call, typeChecker)
 	if loop == nil {

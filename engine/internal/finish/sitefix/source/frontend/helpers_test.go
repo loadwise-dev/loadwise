@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The candidates are what the TypeScript angularTrackingCandidate returned (maint/testdata/helpers/record.mjs).
+// The candidates are what the TypeScript angularTrackingCandidate returned.
 func TestAngularTrackingCandidateMatchesTypeScript(t *testing.T) {
 	text, err := os.ReadFile(filepath.Join("testdata", "helpers", "angular-candidates.json"))
 	if err != nil {

@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
-// duplicate-module-style.ts: how a new shared module is named and which file header it repeats.
+// How a new shared module is named and which file header it repeats.
 
 var (
 	scriptFileName    = jsre.MustCompile(`\.[cm]?[jt]sx?$`, "i")

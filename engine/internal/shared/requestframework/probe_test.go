@@ -52,8 +52,7 @@ func probeFiles(t *testing.T) (files map[string]string, sources []string) {
 }
 
 // TestProbeAgainstTypeScript replays the Redis read-modify-write and Nest route-prefix helpers on a project and
-// compares them with what the TypeScript implementation answered (testdata/js-expected.txt, produced by calling
-// lib/performance/request/read-modify-write-redis.ts and nest-route-prefixes.ts through their compiled output).
+// compares them with what the TypeScript implementation answered (testdata/js-expected.txt).
 func TestProbeAgainstTypeScript(t *testing.T) {
 	files, sources := probeFiles(t)
 	fileSystem := bundled.WrapFS(vfstest.FromMap(files, true))

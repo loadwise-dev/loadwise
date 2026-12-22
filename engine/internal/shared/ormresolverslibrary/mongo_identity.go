@@ -95,8 +95,8 @@ func foldedIdentity(key string) string {
 	return jskit.ToLowerCase(builder.String())
 }
 
-// NamesIdentity is namesIdentity of mongo-identity.ts, for an ObjectLiteralExpression filter. True when the filter
-// names the `_id`, so its identity predicate decides the row count.
+// NamesIdentity takes an ObjectLiteralExpression filter. True when the filter names the `_id`, so its identity
+// predicate decides the row count.
 func NamesIdentity(filter *ast.Node) bool {
 	keys, ok := filterKeys(filter)
 	return ok && containsKey(keys, "_id")
@@ -128,9 +128,9 @@ func boolPointer(value bool) *bool {
 	return &value
 }
 
-// SelectsMongoIdentity is selectsMongoIdentity of mongo-identity.ts, for an ObjectLiteralExpression filter. True when
-// the filter fixes the `_id`, false when it visibly does not, nil (undefined) when the filter cannot be read. A
-// membership test pins the identity only while it names one value.
+// SelectsMongoIdentity takes an ObjectLiteralExpression filter. True when the filter fixes the `_id`, false when it
+// visibly does not, nil (undefined) when the filter cannot be read. A membership test pins the identity only while it
+// names one value.
 func SelectsMongoIdentity(filter *ast.Node, checker *checker.Checker, mongoose bool) *bool {
 	keys, ok := filterKeys(filter)
 	if !ok {

@@ -11,8 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
-// The cases of test/shared/fix-coverage-v2.test.ts: what the fix builders offer for one finding at a marked place, and
-// what they refuse.
+// What the fix builders offer for one finding at a marked place, and what they refuse.
 
 type fixCase struct {
 	rule, code, needle string

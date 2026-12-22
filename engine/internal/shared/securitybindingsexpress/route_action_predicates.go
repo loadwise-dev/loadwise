@@ -43,8 +43,7 @@ var whereWriteMethods = map[string]bool{"update": true, "delete": true, "upsert"
 var chainedWriteMethods = map[string]bool{"update": true, "delete": true, "del": true}
 var drizzleChainNext = map[string]bool{"set": true, "where": true, "returning": true}
 
-// localParameters is LocalParameters of route-action-predicates.ts: a set of parameter declarations, nil for
-// undefined. An empty set is not nil (the TypeScript tells `new Set()` from undefined).
+// localParameters is a set of parameter declarations, nil for none. An empty set is not nil.
 type localParameters map[*ast.Node]bool
 
 // nodeText is node.getText().
@@ -52,7 +51,7 @@ func nodeText(node *ast.Node) string {
 	return tsx.Text(ast.GetSourceFileOfNode(node), node)
 }
 
-// callName is callName of route-action-predicates.ts: "" stands for undefined (every caller treats both alike).
+// callName returns "" when the call has no name (every caller treats both alike).
 func callName(call *ast.Node) string {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
 	if ast.IsIdentifier(callee) {
@@ -193,7 +192,7 @@ func nextLocalsAlias(declaration *ast.Node, sawLocalsMember bool) (localsAlias, 
 	return localsAlias{expr: tsx.Unreparse(variable.Initializer()), sawLocalsMember: sawLocalsMember || isLocalsKey}, true
 }
 
-// chainMentionsLocals is chainMentionsLocals of route-action-predicates.ts. noteBudget is nil when omitted.
+// chainMentionsLocals takes a nil noteBudget when there is none.
 func chainMentionsLocals(expression *ast.Node, checker *checker.Checker, trusted localParameters, action ActionFunction, noteBudget func()) bool {
 	seen := map[*ast.Node]bool{}
 	currentExpr := expression
@@ -515,7 +514,7 @@ func isThrowBranch(node *ast.Node) bool {
 
 var booleanAuthName = jsre.MustCompile(`^(?:is|has|can)(?=[A-Z_])`, "")
 
-// doLoopContext is DoLoopContext of route-action-predicates.ts.
+// doLoopContext is the context of a do loop.
 type doLoopContext struct {
 	node                *ast.Node
 	ownLabels           map[string]bool
@@ -655,8 +654,8 @@ var publicRouteWords = map[string]bool{
 var splitSignInUp = jsre.MustCompile(`^sign[-_.](?:in|up)$`, "")
 var publicCompoundRoutes = jsre.MustCompile(`^(?:forgot|reset)[-_.]password$`, "")
 
-// IsPublicRoute is isPublicRoute of route-action-predicates.ts. Route name words for routes that are public by
-// design, or authenticate by a signature or token instead of a session.
+// IsPublicRoute matches route name words for routes that are public by design, or authenticate by a signature or token
+// instead of a session.
 //
 // Ignore public-looking parent directories and flat Remix route parents. Retain the conventional
 // two-part webhook basename, where the suffix identifies the provider.
@@ -767,7 +766,7 @@ func isOptionalCall(call *ast.Node) bool {
 		ast.IsOptionalChain(sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression())))
 }
 
-// invokedCallbackIndexes is invokedCallbackIndexes of route-action-predicates.ts; nil stands for undefined.
+// invokedCallbackIndexes returns nil when unknown.
 func invokedCallbackIndexes(call *ast.Node, typeChecker *checker.Checker) []int {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
 	if ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee) {

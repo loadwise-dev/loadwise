@@ -13,8 +13,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
-// lib/shared/fix/import-text-edits.ts.
-
 type importEdit struct {
 	ModuleSpecifier string   `json:"moduleSpecifier"`
 	Named           []string `json:"named"`

@@ -12,7 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/integrity.ts (excluding pg-transaction-on-pool) and independentSelect from datastores/pg-integrity.ts.
+// The datastore integrity builders, excluding pg-transaction-on-pool, and independentSelect.
 
 var (
 	poolPerRequestWrapped = fixkit.RequireReview(

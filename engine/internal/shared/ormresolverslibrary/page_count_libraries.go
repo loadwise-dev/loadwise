@@ -24,16 +24,14 @@ var mikroOrmPageOptions = map[string]bool{
 }
 var mikroOrmPaging = map[string]bool{"limit": true, "offset": true}
 
-// LibraryPairs is the object createLibraryPairs of page-count-libraries.ts returns. Each pair function returns nil
-// when the TS returns undefined.
+// LibraryPairs holds the pair functions of the query libraries. Each returns nil when there is no pair.
 type LibraryPairs struct {
 	MongoPair    func(first model.CountedCall, second model.CountedCall) *model.PageCountMatch
 	MikroOrmPair func(first model.CountedCall, second model.CountedCall) *model.PageCountMatch
 	HasEffects   func(node *ast.Node) bool
 }
 
-// CreateLibraryPairs is createLibraryPairs of page-count-libraries.ts. The TS `ts` module parameter has no Go
-// counterpart.
+// CreateLibraryPairs builds the LibraryPairs.
 func CreateLibraryPairs(isPlainReference func(node *ast.Node) bool) LibraryPairs {
 	// textOf is `node ? node.getText() : ''`.
 	textOf := func(node *ast.Node) string {

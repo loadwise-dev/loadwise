@@ -190,7 +190,7 @@ type MethodCall struct {
 	Receiver *ast.Node
 }
 
-// RequestTargetHelpersMethodCall is `methodCall` of request-target-helpers.ts. Nil when undefined.
+// RequestTargetHelpersMethodCall returns nil when node is no call of method.
 func RequestTargetHelpersMethodCall(node *ast.Node, method string) *MethodCall {
 	if node == nil || !ast.IsCallExpression(node) || len(tsx.Arguments(node)) != 1 {
 		return nil

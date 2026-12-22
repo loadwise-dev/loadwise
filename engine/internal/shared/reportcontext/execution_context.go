@@ -4,7 +4,7 @@ import (
 	"regexp"
 )
 
-// Patterns of lib/shared/analysis/execution-context.ts. `\s` never appears in them, so the RE2 spelling is the same.
+// Patterns for test and vendored paths. `\s` never appears in them, so the RE2 spelling is the same.
 var (
 	testFilePattern            = regexp.MustCompile(`(?i)[.-](?:i?(?:spec|test)|int-spec|test-d)\.[cm]?[jt]sx?$`)
 	testDirectoryPattern       = regexp.MustCompile(`(?i)(?:^|/)(?:tests?|specs?|__tests__|integration-tests?|test-d|type-tests|dtslint)/`)
@@ -17,7 +17,7 @@ var (
 	vendoredMinified = regexp.MustCompile(`(?i)(?:(?:^|/)vendor/)|(?:[.-]min\.[cm]?js$)`)
 )
 
-// testPathKind is testPathKind of execution-context.ts: the kind of test a path relative to its project names, or "".
+// testPathKind names the kind of test a path relative to its project is, or "".
 func testPathKind(file string) string {
 	normalized := normalizeSlashes(file)
 	name := baseName(normalized)
@@ -36,7 +36,6 @@ func testPathKind(file string) string {
 	return ""
 }
 
-// isVendoredMinified is isVendoredMinified of execution-context.ts.
 func isVendoredMinified(fileName string) bool {
 	return vendoredMinified.MatchString(normalizeSlashes(fileName))
 }

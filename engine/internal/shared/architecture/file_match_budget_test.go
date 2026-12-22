@@ -12,8 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// Cases of test/maintainability/unused/file-match-budget.test.ts.
-
 func contextCallLoad(t *testing.T, pattern string) FileMatchLoadResult {
 	t.Helper()
 	file := parse(t, "require.context('./', true, "+pattern+");")

@@ -25,9 +25,9 @@ var canonicalArrayIndex = regexp.MustCompile(`^(?:0|[1-9][0-9]*)$`)
 // maxSafeInteger is Number.MAX_SAFE_INTEGER.
 const maxSafeInteger = 9007199254740991
 
-// ClientSideQueryResult is the ClientSideQuery interface of query-results.ts, renamed because Go cannot give a type
-// and a function the same exported name. It holds the `receiver.method` name of a chained call that filters or sorts a
-// query result, the field it tests, and for a sort the direction the comparator implies.
+// ClientSideQueryResult is what ClientSideQuery returns (Go cannot give a type and a function the same name). It holds
+// the `receiver.method` name of a chained call that filters or sorts a query result, the field it tests, and for a sort
+// the direction the comparator implies.
 type ClientSideQueryResult struct {
 	// Method is the MemberName node.
 	Method *ast.Node
@@ -38,25 +38,23 @@ type ClientSideQueryResult struct {
 	Direction string
 }
 
-// callbackResultOf is the CallbackResult interface of query-results.ts: a callback `(a, b) => expression` with only
-// plain identifier parameters, and the expression it returns.
+// callbackResultOf is a callback `(a, b) => expression` with only plain identifier parameters, and the expression it
+// returns.
 type callbackResultOf struct {
 	parameters []string
 	result     *ast.Node
 }
 
-// sortedField is the SortedField interface of query-results.ts.
 type sortedField struct {
 	field     string
 	direction string
 }
 
-// outsideWrappers is outermostExpression of ast-semantics.ts, imported there under this name.
+// outsideWrappers returns the outermost expression around expression.
 func outsideWrappers(expression *ast.Node) *ast.Node {
 	return sharedmisc.OutermostExpression(expression)
 }
 
-// IsDiscardedValue is isDiscardedValue of query-results.ts.
 func IsDiscardedValue(value *ast.Node) bool {
 	expression := outsideWrappers(value)
 	for ast.IsBinaryExpression(parentOf(expression)) &&
@@ -69,7 +67,7 @@ func IsDiscardedValue(value *ast.Node) bool {
 	return ast.IsExpressionStatement(parentOf(expression)) || ast.IsVoidExpression(parentOf(expression))
 }
 
-// AwaitedResult is awaitedResult of query-results.ts; nil where TypeScript returns undefined.
+// AwaitedResult returns nil when the call's result is not awaited.
 func AwaitedResult(call *ast.Node) *ast.Node {
 	expression := outsideWrappers(call)
 	awaited := parentOf(expression)
@@ -79,7 +77,7 @@ func AwaitedResult(call *ast.Node) *ast.Node {
 	return nil
 }
 
-// FirstElementRead is firstElementRead of query-results.ts; nil where TypeScript returns undefined.
+// FirstElementRead returns nil when there is no first element read.
 func FirstElementRead(receiver *ast.Node) *ast.Node {
 	expression := outsideWrappers(receiver)
 	access := parentOf(expression)
@@ -131,7 +129,6 @@ func hasAsteriskToken(function *ast.Node) bool {
 	return false
 }
 
-// ConsumesLazyQuery is consumesLazyQuery of query-results.ts.
 func ConsumesLazyQuery(call *ast.Node, typeChecker *checker.Checker) bool {
 	expression := outsideWrappers(call)
 	parent := parentOf(expression)
@@ -173,12 +170,11 @@ func ConsumesLazyQuery(call *ast.Node, typeChecker *checker.Checker) bool {
 	return standardPromiseConsumer(items, typeChecker, false) && collections.IsStandardArrayCall(mapCall, typeChecker)
 }
 
-// isMethodCall of query-results.ts.
 func isMethodCall(call *ast.Node, property *ast.Node) bool {
 	return expressionOf(call) == property
 }
 
-// ChainedMethod is chainedMethod of query-results.ts; nil where TypeScript returns undefined.
+// ChainedMethod returns nil when no method is chained.
 func ChainedMethod(receiver *ast.Node) model.MethodCall {
 	expression := outsideWrappers(receiver)
 	property := parentOf(expression)
@@ -243,7 +239,7 @@ func fieldOn(expression *ast.Node, parameter string) string {
 	return ""
 }
 
-// NumericSortOperand is numericSortOperand of query-results.ts.
+// NumericSortOperand reads the operand of a numeric sort.
 // Subtraction coerces its operands, so database ordering matches JavaScript only for numeric fields.
 func NumericSortOperand(operand *ast.Node, typeChecker *checker.Checker) bool {
 	operandType := typeChecker.GetTypeAtLocation(operand)
@@ -624,8 +620,7 @@ func topKSort(call *ast.Node, typeChecker *checker.Checker) (sorted sortedField,
 	return sortedField{}, false
 }
 
-// ClientSideQuery is clientSideQuery of query-results.ts; nil where TypeScript returns undefined. A nil checker stands
-// for the omitted argument.
+// ClientSideQuery returns nil when the receiver is not filtered or sorted on the client. A nil checker is allowed.
 func ClientSideQuery(receiver *ast.Node, typeChecker *checker.Checker) *ClientSideQueryResult {
 	call := ChainedMethod(receiver)
 	if call == nil || IsDiscardedValue(call) {

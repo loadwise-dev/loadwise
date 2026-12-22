@@ -41,10 +41,9 @@ var pureGlobals = map[string]bool{"Number": true, "String": true, "Boolean": tru
 
 var bundledLibraryName = jsre.MustCompile(`^lib\.[^/]*\.d\.ts$`, "")
 
-// isDefaultLibrary is isDefaultLibrary(checker, sourceFile) of lib/shared/analysis/compiler.ts, which recognizes the
-// bundled lib files by location. The signatures of this file carry no rule.Context, which
-// reportcontextunit.IsDefaultLibrary needs for the program's lib file set.
-// TODO(F-scan-program): a Checker method answering from the program's lib files.
+// isDefaultLibrary recognizes the bundled lib files by location. The signatures of this file carry no rule.Context,
+// which reportcontextunit.IsDefaultLibrary needs for the program's lib file set. TODO(F-scan-program): a Checker method
+// answering from the program's lib files.
 func isDefaultLibrary(_ *checker.Checker, sourceFile *ast.SourceFile) bool {
 	folder := bundled.LibPath() + "/"
 	fileName := sourceFile.FileName()

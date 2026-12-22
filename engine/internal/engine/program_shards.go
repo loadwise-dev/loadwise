@@ -342,9 +342,9 @@ func (r *scanRun) analyzeInput(program *rule.Program, input programInput) (resul
 		return result
 	}
 	if unparsed != nil {
-		// Node classifies a file that does not parse (lib/shared/reporting/flow-skips.ts) and prints its note where the
-		// reply's notes stood when the file was reached. A CLI of protocol 1 has no such step, so for it the file is
-		// listed and noted as one that is neither Flow-typed nor a test file.
+		// Node classifies a file that does not parse and prints its note where the reply's notes stood when the file
+		// was reached. A CLI of protocol 1 has no such step, so for it the file is listed and noted as one that is
+		// neither Flow-typed nor a test file.
 		skipped := protocol.SkippedFile{File: file.FileName(), Reason: unparsed.Reasons[0]}
 		if r.request.Version < unparsedFilesVersion {
 			step(fileStep{skipped: &skipped, note: skipped.Reason + " Skipped that file, which does not parse."})

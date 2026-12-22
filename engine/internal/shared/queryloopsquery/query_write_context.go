@@ -131,8 +131,7 @@ func usesReturnedRow(name *ast.Node, block *ast.Node, statements []*ast.Node, ty
 	return false
 }
 
-// AwaitedWriteConstraint is awaitedWriteConstraint of query-write-context.ts. The second result is false where
-// TypeScript returns undefined.
+// AwaitedWriteConstraint returns false as its second result when there is no constraint.
 func AwaitedWriteConstraint(call *ast.Node, typeChecker *checker.Checker) (string, bool) {
 	expression := sharedmisc.OutermostExpression(call)
 	if !ast.IsAwaitExpression(parentOf(expression)) {

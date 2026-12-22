@@ -1,5 +1,5 @@
-// Package secinput ports the security input-validation and crypto site-fix builders: injection.ts, auth-crypto.ts, and
-// request-forgery.ts.
+// Package secinput holds the security site-fix builders for input validation and crypto: injection, authentication and
+// request forgery fixes.
 package secinput
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"

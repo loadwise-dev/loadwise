@@ -12,8 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// This file ports performance/site-fixes/collection-membership.ts: repeated includes() calls on one array become a
-// Set.
+// Repeated includes() calls on one array become a Set.
 
 var plainChainRest = regexp.MustCompile(`^\.[A-Za-z0-9_$.]+$`)
 
@@ -118,7 +117,6 @@ func chainSetBase(sourceFile *ast.SourceFile, receiver *ast.Node) string {
 	return strings.Join(parts, "")
 }
 
-// membershipFix is collection-membership.ts membershipFix.
 func membershipFix(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil

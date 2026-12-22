@@ -1,6 +1,6 @@
 package source
 
-// Port of security/site-fixes/secret-comparison.ts (secret-compared-non-constant-time).
+// Fixes secret-compared-non-constant-time.
 
 import (
 	"regexp"

@@ -44,8 +44,8 @@ var resultCallbackMethods = map[string]bool{
 	"forEach": true,
 }
 
-// `res.status(201).json(rows)` and `reply.code(200).send(rows)`: response setters that return the
-// response for chaining. CHAINED_RESPONSE_SETTERS of sequelize-raw-output.ts (read-result-uses.ts declares one too).
+// `res.status(201).json(rows)` and `reply.code(200).send(rows)`: response setters that return the response for
+// chaining.
 var sequelizeRawOutputChainedResponseSetters = map[string]bool{"status": true, "code": true, "type": true, "header": true, "set": true}
 
 // Instance members that raw rows lack, so a projection reading them would change its output.

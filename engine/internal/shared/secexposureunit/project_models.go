@@ -124,7 +124,7 @@ func declaredModelsOf(policy *rule.Policy) (declared *model.SecurityModels, raw 
 	return converted, string(security.Models)
 }
 
-// ProjectModels is projectModels of project-models.ts: the declarations of `policy` resolved for `program`; nil when
+// ProjectModels returns the declarations of `policy` resolved for `program`; nil when
 // the config declares none.
 func ProjectModels(program *compiler.Program, policy *rule.Policy) *coreproject.ProjectModels {
 	declared, raw := declaredModelsOf(policy)

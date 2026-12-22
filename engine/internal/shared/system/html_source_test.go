@@ -8,7 +8,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// The cases mirror test/accessibility/html-source.test.ts.
 func TestCompactHTMLDataBlocks(t *testing.T) {
 	image := strings.Repeat("A", 1100)
 	cases := []struct {
