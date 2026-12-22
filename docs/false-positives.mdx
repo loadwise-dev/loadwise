@@ -95,6 +95,8 @@ To show a rule by default, set it to `"warn"` or `"error"` under `rules` in your
 
 To see every hidden finding once, run `npx loadwise check --all-findings`. Coding agents can review them with project context: `npx loadwise agent triage --include-review-first` lists them with a decision checklist, and verdicts the agent saves are remembered. See [Agent triage](/agent-triage).
 
+To fix a hidden finding, use `npx loadwise fix --all-findings`, or name it with `--id` (or its rule with `--rule`). See [Fixes](/commands#fixes).
+
 ## Dismiss one site with a review comment
 
 When the code is intentional, put a comment on its own line directly before the flagged line. Name one rule and give a reason.

@@ -190,7 +190,7 @@ Every finding has an impact level (`critical`, `high`, `medium` or `low`). Filte
 
 ## How fixes work
 
-Review the diff before writing and run your tests afterwards. The combined `fix` command proposes no fix for a [hidden rule](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default); set the rule to `"warn"` or `"error"`, or turn on `"showUnprovenRules"`, first. The following modes apply to the combined `fix` command.
+Review the diff before writing and run your tests afterwards. A plain `fix` proposes no fix for a [hidden rule](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default); add `--all-findings`, or name the finding with `--id` or the rule with `--rule`. The following modes apply to the combined `fix` command.
 
 | Command                                    | Eligible edits                                                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |

@@ -111,6 +111,7 @@ async function scanWithEngine(
   scopeArgs: readonly string[],
   checkers: readonly string[] | undefined,
   fixSelection: string,
+  repeated: boolean,
 ): Promise<FixScan | undefined> {
   if (!options.selected.length) return { runs: [], hasProjectConfig: true };
   const { code, stdout, stderr } = await startEngineCheck([
@@ -127,7 +128,7 @@ async function scanWithEngine(
   if (code !== 0) throw new CliUsageError(stderr.replace(/\r?\n$/, ''));
   const report: EngineRuns = JSON.parse(stdout);
   requireFixCoverage(options, report);
-  printEngineNotes(report);
+  if (!repeated) printEngineNotes(report);
   return {
     runs: options.selected.map(({ name }) => report.runs.find(({ checker }) => checker === name)),
     hasProjectConfig: Boolean(report.facts.projectConfig),
@@ -189,7 +190,7 @@ function projectFindings(pillar: PillarDefinition, report: CheckerReport, direct
 /**
  * Scans for `loadwise fix`: every finding of the selected checkers, with the edits a fix pays for built for
  * `selectedIds` (all of them when undefined). Throws when a checker's scan is not complete, so no fix is applied on
- * a partial report.
+ * a partial report. A `repeated` scan of the same folder prints no notes a second time.
  */
 async function scanForFixes(
   checkers?: readonly string[],
@@ -197,17 +198,19 @@ async function scanForFixes(
   action?: string,
   selectedIds?: ReadonlySet<string>,
   ruleIds?: ReadonlySet<string>,
+  repeated = false,
 ): Promise<Finding[]> {
   const parsed = parseCheckArgs(['--json', ...scopeArgs, ...(checkers ? ['--only', checkers.join(',')] : [])]);
   const narrowed = !checkers && ruleIds ? rulesCheckOptions(parsed, ruleIds) : undefined;
   const options = narrowed ?? parsed;
-  if (action) printScanScope(options, action);
+  if (action && !repeated) printScanScope(options, action);
   const fixSelection = selectedIds ? [...selectedIds].join(',') : 'all';
   const engineCheckers = narrowed ? narrowed.selected.map(({ name }) => name) : checkers;
   const scan =
-    (goEngineSelected() ? await scanWithEngine(options, scopeArgs, engineCheckers, fixSelection) : undefined) ??
-    (await (await import('../check.js')).scanForFixesWithNode(options, fixSelection));
-  for (const run of scan.runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
+    (goEngineSelected()
+      ? await scanWithEngine(options, scopeArgs, engineCheckers, fixSelection, repeated)
+      : undefined) ?? (await (await import('../check.js')).scanForFixesWithNode(options, fixSelection));
+  if (!repeated) for (const run of scan.runs) process.stderr.write(terminalSafe(run?.stderr ?? ''));
   return options.selected.flatMap((pillar, index) => {
     const run = scan.runs[index];
     if (run?.notApplicable) return [];

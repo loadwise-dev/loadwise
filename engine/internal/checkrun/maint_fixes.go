@@ -60,9 +60,20 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 			Boundaries:          scan.Boundaries,
 		})
 		if selection.requested {
-			shareListRemovals(findings, loader, selection.ids)
+			shareListRemovals(sharable(findings, selection), loader, selection.ids)
 		}
 	}
+}
+
+// sharable are the findings whose list edits may share one change. `loadwise fix` applies a contextual finding only
+// by id, so with "all" its export must not ride along on another finding's edit.
+func sharable(findings []*jsv.Object, selection fixSelection) []*jsv.Object {
+	if !selection.all {
+		return findings
+	}
+	return slices.DeleteFunc(slices.Clone(findings), func(finding *jsv.Object) bool {
+		return jsv.Truthy(finding.Get("contextualReason"))
+	})
 }
 
 // fixSelection is the parsed --fix-selection: ids is nil for "all" and for no selection.

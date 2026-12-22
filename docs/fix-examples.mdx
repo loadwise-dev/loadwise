@@ -5,7 +5,7 @@ description: "Six automatic fixes with the diff that Loadwise prints, and what t
 
 Each example below is the output of `loadwise fix` on a small test project. The diffs are pasted as printed. Only the scope header and the long notes are left out. The projects use type stubs in place of installed packages, so the findings match what you see on a real project that has the library installed.
 
-The rules on this page are [hidden by default](/false-positives#rules-hidden-by-default), and `loadwise fix` proposes no fix for a hidden rule. To try an example, first put `{ "showUnprovenRules": true }` in `loadwise.config.json`.
+The rules on this page are [hidden by default](/false-positives#rules-hidden-by-default), so a plain `loadwise fix` proposes no fix for them. To try an example, add `--all-findings`, or put `{ "showUnprovenRules": true }` in `loadwise.config.json`.
 
 `loadwise fix` previews by default. It writes nothing until you apply it. Fixes that Loadwise marks for review need you to name the finding.
 

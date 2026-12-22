@@ -30,7 +30,7 @@ Performance, reliability and security now show only the rules with proven precis
 - A run that failed on such a finding in 0.12 can now pass.
 - To show and gate on these rules as before, set `"showUnprovenRules": true` in `loadwise.config.json`, or set `LOADWISE_SHOW_UNPROVEN_RULES=1`.
 - To keep one rule, set it to `"warn"` or `"error"` under `rules`.
-- `loadwise fix` proposes no fix for a hidden rule. Set the rule or `showUnprovenRules` first.
+- A plain `loadwise fix` proposes no fix for a hidden rule. Use `loadwise fix --all-findings`, name a finding with `--id` or a rule with `--rule`, or set the rule or `showUnprovenRules`.
 
 ## Removed options
 

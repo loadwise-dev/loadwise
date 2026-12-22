@@ -198,7 +198,12 @@ Use Tab after a command or option. For example, `loadwise check --cha` suggests 
 
 Every generated fix is classified `safe` (preserves behavior) or `unsafe` (may change behavior, for example by reordering awaits, adding a row limit or changing the schema). JSON output carries `fix.safety` (`"safe"` or `"unsafe"`), plus `fix.safetyReason` for rules classified in Loadwise; `fix.requiresReview` stays and is `true` exactly when `safety` is `"unsafe"`. A preview that leaves unsafe fixes behind ends with `N more fixes available with --unsafe-fixes`. The per-checker `--fix --yes` applies safe fixes only, and `--fix` asks before each unsafe one.
 
-`loadwise fix` proposes no fix for a [hidden rule](/false-positives#rules-hidden-by-default). Set the rule to `"warn"` or `"error"`, or turn on `"showUnprovenRules"`, to get its fixes.
+A plain `loadwise fix` proposes no fix for a [hidden rule](/false-positives#rules-hidden-by-default). To get one:
+
+- `loadwise fix --all-findings` (alias `--include-contextual`) also offers the fixes of hidden and lower-confidence findings, each listed with its reason. With `--apply`, `--yes` or `--all`, a finding in a test source, on a reviewed line or with a saved verdict is not applied: it stays under "Requires individual review".
+- `loadwise fix --id FINDING_ID` applies any finding you name, hidden or lower-confidence ones too.
+- `loadwise fix --rule RULE_ID` includes the findings of a hidden rule you name, except those in test sources, on reviewed lines or with a saved verdict.
+- Setting the rule to `"warn"` or `"error"`, or turning on `"showUnprovenRules"`, shows it in every run.
 
 `loadwise fix --help` lists examples and flags. The preview prints the diff and an apply command for the same selection. Applying rescans the project and may format the edits, so the final diff can differ from the preview; the preview says when applying will also format. An applied edit keeps each line's own line ending, and when an edit lands on a different line than the scan reported because the file changed, a note names both lines. To narrow a bulk preview to two checkers, run `npx loadwise fix --all performance security --dry-run`.
 

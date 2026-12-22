@@ -34,7 +34,12 @@ function printExplanation(label: string, text: string | undefined, indent: strin
   for (const line of labelledLines(label, text, indent)) printTerminalLine(line);
 }
 
-function printFixes(applied: readonly FixableFinding[]): void {
+// Why a lower-confidence finding is one, as `check --all-findings` says it.
+function printContext(finding: Finding, markContext: boolean | undefined, indent: string): void {
+  if (markContext) printExplanation('Lower confidence', finding.contextualReason, indent);
+}
+
+function printFixes(applied: readonly FixableFinding[], markContext?: boolean): void {
   for (const group of groupByReason(applied, (finding) => [finding.checker, finding.ruleId])) {
     const [first] = group;
     const multiple = group.length > 1;
@@ -46,14 +51,18 @@ function printFixes(applied: readonly FixableFinding[]): void {
     for (const finding of group) {
       if (multiple) printTerminalLine(`    ${finding.file}:${finding.line}  #${finding.id}`);
       printExplanation('Note', finding.fix.note, multiple ? '      ' : '    ');
+      printContext(finding, markContext, multiple ? '      ' : '    ');
     }
   }
 }
 
-function printOutstanding(title: string, findings: readonly Finding[]): void {
+function printOutstanding(title: string, findings: readonly Finding[], markContext: boolean | undefined): void {
   if (!findings.length) return;
   console.log(`\n${title} (${findings.length})`);
-  for (const finding of findings) printTerminalLine('  ' + location(finding));
+  for (const finding of findings) {
+    printTerminalLine('  ' + location(finding));
+    printContext(finding, markContext, '    ');
+  }
 }
 
 function printDryRunDiff(updates: readonly FileUpdate[], directory: string): void {
@@ -70,14 +79,14 @@ function printFixReport(
   result: FixReportResult,
   directory: string,
   instructions: string,
-  { includeReview, dryRun }: { includeReview: boolean; dryRun: boolean },
+  { includeReview, dryRun, markContext }: { includeReview: boolean; dryRun: boolean; markContext?: boolean },
   runNotes: { format: boolean; staged: boolean | undefined },
 ): void {
   const { applied, manual, review, refused, changedFiles, updates } = result;
   const editKind = dryRun ? 'proposed' : includeReview ? 'generated' : 'automatic';
   const summary = `${counted(applied.length, editKind + ' fix', editKind + ' fixes')} in ${counted(changedFiles, 'file')}`;
   console.log(`${dryRun ? 'Preview' : 'Applied'}: ${summary}.`);
-  printFixes(applied);
+  printFixes(applied, markContext);
   if (includeReview && review.length) {
     const reviewedIds = new Set(review.map((finding) => finding.id));
     const reviewCount = applied.filter((finding) => reviewedIds.has(finding.id)).length;
@@ -87,18 +96,19 @@ function printFixReport(
     console.log('\nDiff');
     printDryRunDiff(updates, directory);
   }
-  printOutstanding('Requires individual review', result.pendingReview);
+  printOutstanding('Requires individual review', result.pendingReview, markContext);
   const unsafeFixCount = includeReview
     ? 0
     : result.pendingReview.filter(({ fix }) => !fix.requiresExplicitSelection).length;
   if (unsafeFixCount)
     console.log(`
 ${counted(unsafeFixCount, 'more fix', 'more fixes')} available with --unsafe-fixes (review each change first).`);
-  printOutstanding('Manual changes', manual);
+  printOutstanding('Manual changes', manual, markContext);
   if (refused.length) {
     console.log(`\nRefused fixes (${refused.length})`);
     for (const { finding, reason } of refused) {
       printTerminalLine('  ' + location(finding));
+      printContext(finding, markContext, '    ');
       for (const line of labelledLines('Reason', reason, '    ')) printTerminalLine(line);
     }
   }

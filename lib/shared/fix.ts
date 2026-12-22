@@ -1,4 +1,6 @@
 import { registeredRuleIds } from './reporting/pillar-rules.js';
+import { findingsOfNamedRules, holdDoubtfulFixes } from './fix/fix-hidden.js';
+import { isRuleHiddenByDefault } from './review-first-rules.js';
 import fs from 'node:fs';
 import { fixScopeGuard, type FixScopeGuard } from './fix/fix-scope.js';
 import path from 'node:path';
@@ -25,6 +27,9 @@ import { CliUsageError } from './system/sentry.js';
 
 interface BulkFixOptions {
   reviewReservations?: readonly Finding[];
+  /** Findings whose edits wait for `--id`; they reserve no lines, so listing them changes no other fix. */
+  held?: ReadonlySet<Finding>;
+  markContext?: boolean;
   guard?: FixScopeGuard;
   requireAll?: boolean;
   includeReview?: boolean;
@@ -62,6 +67,8 @@ function parseFixArgs(args: string[]) {
       handoff: { type: 'boolean' },
       review: { type: 'boolean' },
       json: { type: 'boolean' },
+      'all-findings': { type: 'boolean' },
+      'include-contextual': { type: 'boolean' },
       patch: { type: 'boolean' },
       'record-reversal': { type: 'boolean' },
       reverse: { type: 'string' },
@@ -200,7 +207,11 @@ function fixOptions(args: string[], { values, positionals, tokens } = parseFixAr
       .filter((token) => token.kind === 'option' && ['apply', 'yes', 'dry-run'].includes(token.name))
       .map((token) => token.index),
   );
-  const applyArgs = [...(values.all || ids ? [] : ['--apply']), ...args.filter((_, index) => !modeIndexes.has(index))];
+  // The launcher hands `--all-findings` on under its older name; the printed command uses the current one.
+  const applyArgs = [
+    ...(values.all || ids ? [] : ['--apply']),
+    ...args.filter((_, index) => !modeIndexes.has(index)),
+  ].map((argument) => (argument === '--include-contextual' ? '--all-findings' : argument));
   return {
     ...target,
     applyCommand: ['npx', 'loadwise', 'fix', ...applyArgs.map(quoteArgument)].join(' '),
@@ -211,6 +222,7 @@ function fixOptions(args: string[], { values, positionals, tokens } = parseFixAr
     recordReversal: Boolean(values['record-reversal']),
     rules: rules.length ? new Set(rules) : undefined,
     handoff: Boolean(values.handoff),
+    allFindings: Boolean(values['all-findings'] || values['include-contextual']),
     requestReview: Boolean(values.review),
     json: Boolean(values.json),
     patch: Boolean(values.patch),
@@ -242,7 +254,8 @@ function classifyFixes(
     guard,
     reviewReservations = findings,
     selectedById,
-  }: Pick<BulkFixOptions, 'guard' | 'reviewReservations' | 'selectedById'>,
+    held,
+  }: Pick<BulkFixOptions, 'guard' | 'reviewReservations' | 'selectedById' | 'held'>,
 ) {
   const reviewedRanges = new Map<string, [number, number][]>();
   // Selecting an automatic edit does not approve a different, overlapping review edit.
@@ -252,7 +265,7 @@ function classifyFixes(
     return process.platform === 'win32' ? file.toLowerCase() : file;
   };
   for (const finding of reviewReservations) {
-    if (!finding.fix || !needsFixReview(finding.fix)) continue;
+    if (!finding.fix || !needsFixReview(finding.fix) || held?.has(finding)) continue;
     if (selection?.has(finding)) continue;
     for (const change of finding.fix.changes) {
       const file = target(change);
@@ -302,6 +315,7 @@ function applyBulkFixes(
     requireAll = false,
     recordReversal = false,
     guard,
+    held,
     reviewReservations = findings,
   }: BulkFixOptions = {},
 ) {
@@ -309,6 +323,7 @@ function applyBulkFixes(
     guard,
     reviewReservations,
     selectedById,
+    held,
   });
   if (requireAll && outsideScope.length)
     throw new CliUsageError(outsideScope.map(({ finding, reason }) => `#${finding.id}: ${reason}`).join('\n'));
@@ -347,7 +362,7 @@ type FixRunResult = ReturnType<typeof applyBulkFixes>;
 
 function applyInteractive(findings: Finding[], directory: string, options: BulkFixOptions): Promise<FixRunResult> {
   return applyInteractiveFixes(classifyFixes(findings, directory, options), directory, options, (finding) =>
-    printFixes([finding]),
+    printFixes([finding], options.markContext),
   );
 }
 
@@ -373,6 +388,33 @@ async function prepareFixes(
   const missingFix = ids && findings.find((finding) => !finding.fix);
   if (missingFix) throw new Error(`Invalid --id: #${missingFix.id} has no generated fix.`);
   return findings;
+}
+
+/** The findings to fix, and whether lower-confidence ones are among them. */
+async function scanFindings(options: ReturnType<typeof fixOptions>) {
+  const { selected, dryRun, interactive, ids, rules, json, handoff, patch, polyglotPreview, scopeArgs, scope } =
+    options;
+  const action = dryRun ? 'Previewing fixes' : interactive ? 'Reviewing fixes' : 'Applying fixes';
+  const scan = (contextual: boolean, repeated = false) =>
+    scanForFixes(
+      polyglotPreview ? ['maint'] : selected,
+      contextual ? [...scopeArgs, '--include-contextual'] : scopeArgs,
+      json || handoff || patch || polyglotPreview ? undefined : action,
+      // Interactive approval happens after the scan. No sibling removals have been selected yet.
+      interactive ? new Set<string>() : ids,
+      rules,
+      repeated,
+    );
+  const namesHiddenRule = [...(rules ?? [])].some(isRuleHiddenByDefault);
+  let contextual = options.allFindings || namesHiddenRule;
+  let findings = await scan(contextual);
+  // Naming an id is an explicit choice, so look among the hidden findings before calling it absent.
+  if (!contextual && ids && [...ids].some((id) => !findings.some((finding) => finding.id === id))) {
+    contextual = true;
+    findings = await scan(contextual, true);
+  }
+  if (namesHiddenRule && !options.allFindings && !ids) findings = findingsOfNamedRules(findings, scope.directory);
+  return { findings, contextual };
 }
 
 async function reverseFix(parsed: ReturnType<typeof parseFixArgs>, runId: string): Promise<number> {
@@ -411,7 +453,6 @@ async function runFix(args: string[]): Promise<number> {
     rules,
     handoff,
     json,
-    patch,
     recordReversal,
     polyglotPreview,
     format,
@@ -419,15 +460,7 @@ async function runFix(args: string[]): Promise<number> {
     scope,
     scopeArgs,
   } = options;
-  const action = dryRun ? 'Previewing fixes' : interactive ? 'Reviewing fixes' : 'Applying fixes';
-  const scannedAll = await scanForFixes(
-    polyglotPreview ? ['maint'] : selected,
-    scopeArgs,
-    json || handoff || patch || polyglotPreview ? undefined : action,
-    // Interactive approval happens after the scan. No sibling removals have been selected yet.
-    interactive ? new Set<string>() : ids,
-    rules,
-  );
+  const { findings: scannedAll, contextual: markContext } = await scanFindings(options);
   const scanned = selectFindingIds(rules ? scannedAll.filter((finding) => rules.has(finding.ruleId)) : scannedAll, ids);
   if (polyglotPreview) {
     const { previewPythonDebugger } = await import('./fix/fix-polyglot-preview.js');
@@ -440,13 +473,19 @@ async function runFix(args: string[]): Promise<number> {
     return 0;
   }
   if (handoff) {
-    console.log(terminalSafe(formatHandoff(scanned, selected, scopeArgs, rules)));
+    console.log(terminalSafe(formatHandoff(scanned, selected, scopeArgs, rules, options.allFindings)));
     return 0;
   }
-  const findings = await prepareFixes(scanned, options);
+  const prepared = await prepareFixes(scanned, options);
+  // Named ids are explicit, so only a bulk selection holds doubtful findings back.
+  const { findings, held } = holdDoubtfulFixes(prepared, scope.directory);
+  const approved = ids ? prepared : findings;
+  const reservations = ids || (rules && !includeReview) ? holdDoubtfulFixes(scannedAll, scope.directory) : undefined;
   const bulkOptions: BulkFixOptions = {
     // Reserve unselected review edits even when --id approves the selected fixes.
-    reviewReservations: ids || (rules && !includeReview) ? scannedAll : findings,
+    reviewReservations: reservations?.findings ?? findings,
+    held: reservations?.held ?? held,
+    markContext,
     guard: fixScopeGuard(scope),
     requireAll: Boolean(ids) || recordReversal,
     selectedById: Boolean(ids),
@@ -457,9 +496,9 @@ async function runFix(args: string[]): Promise<number> {
     recordReversal,
   };
   const result = interactive
-    ? await applyInteractive(findings, scope.directory, bulkOptions)
-    : applyBulkFixes(findings, scope.directory, bulkOptions);
-  return outputFixResult(args, options, findings, result);
+    ? await applyInteractive(approved, scope.directory, bulkOptions)
+    : applyBulkFixes(approved, scope.directory, bulkOptions);
+  return outputFixResult(args, options, approved, result, markContext);
 }
 
 async function outputFixResult(
@@ -467,6 +506,7 @@ async function outputFixResult(
   options: ReturnType<typeof fixOptions>,
   findings: Finding[],
   result: FixRunResult,
+  markContext: boolean,
 ): Promise<number> {
   const {
     selected,
@@ -499,7 +539,7 @@ async function outputFixResult(
     ? changedFiles
       ? `To apply these fixes, run:\n${applyCommand}`
       : 'No proposed edits to apply.'
-    : fixInstructions(findings.length, selected, manual.length, scopeArgs, rules);
+    : fixInstructions(findings.length, selected, manual.length, scopeArgs, rules, options.allFindings);
   const notApplied = refused.map(({ finding, reason }) => ({
     checker: finding.checker,
     id: finding.id,
@@ -533,7 +573,7 @@ async function outputFixResult(
     result,
     scope.directory,
     instructions,
-    { includeReview: includeReview || interactive, dryRun },
+    { includeReview: includeReview || interactive, dryRun, markContext },
     { format: options.format, staged: scope.staged },
   );
   if (reversalId)
