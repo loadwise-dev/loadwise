@@ -2,6 +2,16 @@
 
 The engine module is `github.com/loadwise-dev/loadwise/engine`. The Node CLI starts the executable for one request at a time. Jobs in a request may run in parallel. Keep separate requests in separate processes because a scan kind can temporarily enable process-wide Git access.
 
+## Layout
+
+- `cmd/loadwise-engine` is the executable.
+- `internal/plan` reads the configuration and projects, `internal/engine` runs the analyzers and `internal/finish` turns findings into reports.
+- `internal/rules/<checker>` holds the rules, one package per topic. `internal/registry` links each package into the binary.
+- `internal/finish/sitefix` holds the builders of the automatic edits.
+- `internal/shared` and `internal/analyzers` hold analysis that the rules share.
+
+The [contributing guide](https://loadwise.mintlify.app/contributing#walkthrough-from-a-rule-to-a-verified-fix) follows one rule through these folders.
+
 ## Local build
 
 Use the repository root, the Node version declared in `package.json`, and Go 1.26 or newer. Match the exact Go version in [go-engine.yml](../.github/workflows/go-engine.yml) to compare release binary hashes. On a fresh checkout run `npm ci --ignore-scripts` first.
@@ -54,4 +64,4 @@ go test -race -count=1 ./internal/engine/... ./internal/rule
 
 The [race detector](https://go.dev/doc/articles/race_detector) needs cgo and a supported C compiler. Release builds disable cgo. Keep a regression test for each observable behavior change and compare complete reports before accepting a speed improvement.
 
-CI checks module consistency and formatting before vet and tests. The filesystem check in `internal/lintcheck` always fails on forbidden calls. Set `LOADWISE_LINT_STRICT=1` to also fail on remaining migration placeholders. Use `go fix -diff` on the packages you changed to review suggested updates against the Go version in `go.mod`.
+CI checks module consistency and formatting before vet and tests. It runs `go vet ./...` and then `go test -vet=off -ldflags=-w ./...`. Some tests need the embedded PostgreSQL parser, so run `npm run build:engine` first. The filesystem check in `internal/lintcheck` always fails on forbidden calls. Set `LOADWISE_LINT_STRICT=1` to also fail on remaining migration placeholders. Use `go fix -diff` on the packages you changed to review suggested updates against the Go version in `go.mod`.

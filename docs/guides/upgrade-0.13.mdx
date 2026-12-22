@@ -2,7 +2,6 @@
 title: "Upgrade to 0.13"
 description: "What changes when you move from Loadwise 0.12 to 0.13, what to do about it, and how to go back."
 # TODO at the freeze: VSIX size for 0.12 and 0.13; confirm that the packaged extension shows diagnostics with its own engine.
-# TODO at the freeze: say what LOADWISE_ENGINE=js does in the released launcher.
 # TODO at the freeze: link the 0.13 accuracy report.
 # TODO at the freeze: download and installed size of the engine package compared with 0.12; minimum operating system versions; speed compared with 0.12.
 ---
@@ -25,7 +24,7 @@ Find the ways you run Loadwise.
 - A run that failed on a finding that is now hidden passes. See [exit codes](#exit-codes).
 - Scripts that pass `--engine js`, `--engine native` or `--native` exit 2.
 - The job must install optional dependencies.
-- Every run scans again, because there is no longer a result cache.
+- Every run scans again, because there is no longer a result cache. The opt-in `LOADWISE_REPLAY=1` is [described below](#what-was-removed).
 
 ### GitHub Action
 

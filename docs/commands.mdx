@@ -72,7 +72,7 @@ Generated paths outside the rule's scope count as excluded. The standalone parse
 
 If watch cannot confirm that a checker tree stopped, it reports an error and exits 2. On Windows, forced tree cleanup requires a running worker and a successful operating-system tree stop.
 
-**No result cache.** Every `loadwise check` scans the project again. `LOADWISE_SCAN_CACHE_ROOT` accepts an absolute directory for the files Loadwise does keep in its cache, such as the record that the installed engine was verified.
+**No result cache by default.** Every `loadwise check` scans the project again, unless you set `LOADWISE_REPLAY=1`. Then a check reuses an earlier result when nothing it read has changed. It stays off in CI and with `LOADWISE_NO_CACHE=1`. `LOADWISE_SCAN_CACHE_ROOT` accepts an absolute directory for the files Loadwise does keep in its cache, such as the record that the installed engine was verified.
 
 ### CI and shareable check reports
 

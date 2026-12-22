@@ -15,7 +15,17 @@ npm ci --include=optional
 npm run build:engine
 ```
 
-`npm run build` compiles TypeScript only, so build the engine again after you change Go code. The [engine README](engine/README.md) covers the Go tests and the compiler pin.
+`npm run build` compiles TypeScript only, so build the engine again after you change Go code. The first engine build runs `scripts/go-engine/pin.mjs`, which fetches the pinned TypeScript Go compiler into `engine/` and applies the Loadwise patches. CI uses the Go version in `.github/workflows/go-engine.yml`. The [engine README](engine/README.md) covers the layout, the Go tests and the compiler pin.
+
+The Go checks that CI runs are below. The build step comes first because the tests need the compiler checkout and the embedded PostgreSQL parser.
+
+```sh
+npm run build:engine
+cd engine
+gofmt -s -l cmd internal
+go vet ./...
+go test -vet=off -ldflags=-w ./...
+```
 
 The install configures Git hooks only when run from the primary checkout and `core.hooksPath` has no effective value there. It sets `core.hooksPath` to `hooks` in the shared local Git config, so linked worktrees inherit the setting unless they have a worktree-specific override. The pre-commit hook formats and lints staged files. If you installed with scripts disabled, run `npm run prepare` from the primary checkout to enable the hook under the same conditions.
 
@@ -74,24 +84,26 @@ File-link tests need a writable temporary directory on a filesystem that support
 
 ## Source conventions
 
-The CLI, checkers and security example tables are TypeScript (`.ts`) compiled by `npm run build` to ES modules (`.js`) under `dist/`. `npm test` builds first and `npm run typecheck` checks without emitting. Import with the runtime extension (`.js` or `.cjs`). The compiler runs in `strict` mode.
+The scan engine and its rules are Go, in `engine/`. The launcher, editor, `fix` command, agent and MCP server, setup commands and GitHub Action are TypeScript (`.ts`). `npm run build` compiles them to ES modules (`.js`) under `dist/`. `npm test` builds first and `npm run typecheck` checks without emitting. Import with the runtime extension (`.js` or `.cjs`). The compiler runs in `strict` mode. Format Go with `gofmt -s` and check it with `go vet`.
 
 Run `npm run test:unit` for the isolated unit suites. To rerun just those tests after a build, use `node dist/scripts/run-tests.js --unit`. The full `npm test` command includes the unit suites and integration tests. Each test file has a 15-minute default timeout so a hung test fails by name; set `LOADWISE_TEST_TIMEOUT_MS` (or pass `--test-timeout`) to change it. Set `LOADWISE_TEST_CONCURRENCY` to choose how many test files run at once (default: CPU count minus 2, between 8 and 16). A test that waits for an event gives up after 2 minutes; on a slow machine, set `LOADWISE_TEST_DEADLINE_SCALE` to a positive multiplier such as `2.5`. A `node_modules` folder above the temporary directory lets test projects resolve packages that CI does not have. The environment check reports it as a skipped test, and `LOADWISE_STRICT_TEST_ENV=1` makes it fail instead.
 
 The `coverage` workflow measures statement coverage nightly at 04:17 UTC, on manual dispatch and on pull requests changing `.github/workflows/coverage.yml` or `scripts/merge-coverage.ts`. Its `coverage total` job reports the merged result and fails below 80%. The separate `CI passed` check excludes this workflow.
 
-- Write ES `import`/`export`, with imports at the top of the file. Oxlint rejects `require()`. Where load order or startup cost forbids a top-level import (the compiler must be chosen before the rules load, and `maint --staged` must not load TypeScript), load lazily in an async function with `await import()`.
+- Write ES `import`/`export`, with imports at the top of the file. Oxlint rejects `require()`. Where startup cost forbids a top-level import, load lazily in an async function with `await import()`. `bin/go-check.ts` imports only `node:` built-ins and small modules, so that a scan starts quickly.
 - No `any` and no `as` assertions (`as const` is fine) in new code. Narrow with type guards, give a function a precise type, or use overloads. A deliberate exception needs a lint-disable comment that says why.
-- Types shared by two or more files live in the `types/` folder of their area (`lib/performance/types/`, `lib/security/types/`, `lib/maintainability/types/`, `lib/shared/types/`, `test/types/`), one topic per file. Cross-pillar types are in `lib/shared/types.ts`. A type used by one file stays in that file.
-- Comments wrap at 100 columns, and Prettier formats everything.
+- Types shared by two or more files live in the `types/` folder of their area (`lib/performance/types/`, `lib/security/types/`, `lib/shared/types/`, `test/types/`), one topic per file. Cross-pillar types are in `lib/shared/types.ts`. A type used by one file stays in that file.
+- TypeScript comments wrap at 100 columns, and Prettier formats the TypeScript and documentation files.
 
 ## Where files belong
 
 The [repository map](docs/repository-map.md) lists where the CLI entry points, each checker, shared analysis, tests, fixtures, benchmarks, integrations and docs live, with the guidance file for each.
 
-- Add checker code to the existing topic under `lib/<checker>/`, such as `lib/performance/request/` or `lib/security/exposure/`. Keep each rule and its implementation helpers in the topic that owns the behavior.
+- Write detection rules in Go. Checkers live in `engine/internal/rules/<perf|rel|maint|sec|a11y>/`, one package per topic, with the Go tests next to the code. Shared analysis is in `engine/internal/shared/` and `engine/internal/analyzers/`. A rule package is linked into the engine by a `unit_*.go` file in `engine/internal/registry/`.
+- Write automatic edits in `engine/internal/finish/sitefix/` (`source/` for performance, reliability, security and accessibility, `maint/` for maintainability).
+- Rule ids, impact levels and descriptions are in `lib/shared/rules/<checker>/`, and editor examples in `lib/editor/`. `scripts/go-engine/finish-data.mjs` and `engine/internal/plan/lwconfig/gen_registry.mjs` turn them into the tables the engine embeds.
 - Keep a helper next to its callers. Use `lib/shared/` when multiple checkers share the same behavior, and place the helper in the existing topic, such as `analysis/`, `fix/`, or `reporting/`. Keep checker-specific policy in the checker.
-- Put tests under `test/<checker>/` in the closest matching topic. If a regular test falls outside the existing patterns, update `scripts/test-files.ts`.
+- Put TypeScript tests under `test/<checker>/` in the closest matching topic. They run the built CLI and engine. If a regular test falls outside the existing patterns, update `scripts/test-files.ts`.
 
 ## Benchmarks
 
@@ -102,14 +114,14 @@ For everyday development, use the focused regression tests above and run `npm ru
 | Did a rule change affect a reviewed upstream location?          | Run `npm run bench:holdout -- --strict` on the cached pinned files. Add `--fetch` when hydrating a new manifest.                                                                                                         |
 | Did the rule miss a known bug or mishandle a specialized input? | Use `npm run bench:recall -- --case <id>` for a known bug, or `npm run bench:evidence` for migrations, API contracts and query plans.                                                                                    |
 | How did accuracy change across projects?                        | Start with `npm run bench:corpus -- --rules <rule-id>`, which scans only the repositories with labels for that rule, with only its checker. Use the full corpus for broad detector changes or a release accuracy review. |
-| Did the scanner slow down?                                      | Use `npm run bench:scan` for the scanner. Add `-- --large` for the 3,200-file workload. The `bench:security` and `bench:traces` commands isolate those subsystems.                                                       |
+| Did the scanner slow down?                                      | Use `npm run bench:scan` for the scanner. Add `-- --large` for the 3,200-file workload. `bench:traces` measures trace analysis on its own.                                                                               |
 | Do automatic fixes keep real projects compiling?                | Run `npm run bench:fix-sweep -- --repos juice-shop` after changing a fix builder. Use the full corpus before a release.                                                                                                  |
 
 The per-rule detection set, which CI runs as `npm run bench:detection -- --expected bench/detection/known-failures.json`, reads `bench/detection/manifest*.json` and `known-failures.json` together with every file in `bench/detection/manifest.d/` and `bench/detection/known-failures.d/`. A pull request that adds a rule, projects or detection cases puts its entries in new fragment files named after the change, such as `manifest.d/cors-framework-coverage.json` (`{ "rules": [...] }`, the shape of a manifest) and `known-failures.d/cors-framework-coverage.json` (`{ "failures": [], "inventory": {...} }`), instead of editing the shared files, so open pull requests do not conflict there. A fragment may also extend a rule another file lists: a manifest entry with the same `ruleId` and `pillar` (and `highImpact`, if given) adds its `projects`, and an inventory entry adds its `expect` and `clean` cases. Files load in sorted name order, and a project, case or known failure listed twice fails the run, so removing or changing an existing case edits the file that holds it.
 
 The pinned checker accuracy workflow measures the full corpus monthly and on manual dispatch. Its artifacts contain candidate reports and a summary for review. It never promotes a snapshot. The OpenSSF Scorecard workflow runs independently.
 
-Use clean pinned checkouts for strict runs and saved reports. Tracked changes and untracked files, including ignored files, invalidate the checkout. Strict replay checks a digest of the compiled checkers, scoring scripts, rule packs, lockfile and installed direct dependency manifests. Build from a clean output directory so stale files do not change the measured runtime.
+Use clean pinned checkouts for strict runs and saved reports. Tracked changes and untracked files, including ignored files, invalidate the checkout. Strict replay checks a digest of the compiled CLI, the engine binary, scoring scripts, rule packs, lockfile and installed direct dependency manifests. Build from a clean output directory so stale files do not change the measured runtime.
 
 Run `npm run bench:audit -- --from ../loadwise-candidate` after building to inspect mismatches without changing labels or scores. For each false positive, `preserveLines` lists detected labelled positives for the same rule in the same file. Check those lines before changing the detector. For misses, the audit shows contextual matches and nearby unassigned findings for manual review. Neither hint earns credit. Check partial coverage and revision warnings before comparing runs.
 
@@ -123,12 +135,13 @@ The corpus expects pinned checkouts from `bench/corpus/manifest.json` under `../
 
 `npm run bench:fix-sweep` copies the tracked files of each pinned checkout to a temporary directory, so the checkout is never edited. It scans the copy with `loadwise check`, applies `loadwise fix --all` and scans again. Each changed file is type-checked against its original text with the nearest `tsconfig.json` or `jsconfig.json`, and files without one are listed as not type-checked. The report lists applied fixes per rule, review-marked and refused fixes, and each new type error with its `file:line` and the rule whose hunk touched that line. A fix whose own finding is still reported afterwards is listed as `still reported after its fix`. It exits 1 when a fix adds a type error or a finding, and 2 when a repository cannot be swept. Each checker is fixed in its own run, so one checker that cannot run leaves the others' fixes in the report. Add `--no-verify-types` to bypass the fix command's own type check and surface edits it would refuse, and `--keep` to inspect the fixed copies. The corpus checkouts have no installed dependencies, so errors that need package types are out of reach.
 
-The **scanner benchmark trends** workflow runs the scanner, security, trace and pattern benchmarks weekly on main and on manual dispatch, and compares each run with the previous successful one on the same branch. Two measurement notes record decisions that are not repeated in CI: [bench/maintainability-syntax.md](bench/maintainability-syntax.md) covers the native syntax pilot for the maintainability scanner, and [bench/ci-apple-silicon.md](bench/ci-apple-silicon.md) covers the macOS jobs in full CI.
+The **scanner benchmark trends** workflow runs the scanner, trace and pattern benchmarks weekly on main and on manual dispatch, and compares each run with the previous successful one on the same branch. One measurement note records a decision that is not repeated in CI: [bench/ci-apple-silicon.md](bench/ci-apple-silicon.md) covers the macOS jobs in full CI.
 
 To repeat the optional six-package ORM declaration integration, run the commands below. The fixture typechecks the application, compares exact diagnostic locations and checks that clean controls stay quiet.
 
 ```sh
 npm run build
+npm run build:engine
 npm --prefix test/performance/integration/orms install --ignore-scripts --omit=optional --no-audit --no-fund
 npm --prefix test/performance/integration/orms run verify
 ```
@@ -184,7 +197,7 @@ npm run bench:recall
 `npm run check` runs Prettier format checks, `oxlint --deny-warnings`, `tsc -p tsconfig.json`, and the full Node test suite.
 
 - Keep rules, autofixes, and `--help` docs in sync. Add a new rule page alongside that checker’s existing canonical pages, such as `docs/rules/performance/<rule-id>.md` for a performance rule. Copy a neighbouring canonical page for the frontmatter and sections, then run `npm run docs:rules` to refresh the rule index in `README.md` and the docs site (`test/shared/docs-sync.test.ts` enforces this).
-- For a new rule, run `npm run build` and then `node dist/scripts/scaffold-rule.js --id example-rule --description "Describe what the rule checks." --impact low --checker maint` from the repository root. `--checker` is one of `perf`, `rel`, `maint`, `sec` or `a11y` (default `maint`); a security rule also needs `--cwe CWE-<number>`, which can be repeated. The scaffold inserts sorted registry and config schema entries, creates a canonical rule page, and adds a failing placeholder test, then prints the manual steps that remain. Implement the detector, fill in the fixtures, and run `npm run docs:rules` to refresh the indexes.
+- For a new rule, run `npm run build` and then `node dist/scripts/scaffold-rule.js --id example-rule --description "Describe what the rule checks." --impact low --checker maint` from the repository root. `--checker` is one of `perf`, `rel`, `maint`, `sec` or `a11y` (default `maint`); a security rule also needs `--cwe CWE-<number>`, which can be repeated. The scaffold inserts sorted registry and config schema entries, creates a canonical rule page, and adds a placeholder test (pending for maintainability, failing for the others), then prints the manual steps that remain, including the Go detector and the generated engine tables. Implement the detector, fill in the fixtures, and run `npm run docs:rules` to refresh the indexes.
 - Cover every well-known library in the rule's domain, not just one. A database rule covers the ORMs, ODMs and drivers (Prisma, TypeORM, Sequelize, Drizzle, MikroORM, Mongoose, Knex, Kysely, and `pg`, `mysql2` and `mongodb` where they apply); an HTTP rule covers the common clients and server frameworks; a frontend rule covers React, Vue, Angular, Svelte and Solid. List the covered libraries on the rule page. Leave a library out only when its API makes the check unsound or the problem cannot occur there (Prisma returns plain objects, so it has no `lean()` equivalent), and say why on the rule page.
 - For each detector or parser change, pair a small buggy example with its closest safe counterpart under `test/<checker>/`. When fixing a real report, reduce the original source to the smallest example that reproduces the mistake. Assert the rule ID and source location for the warning and check that the safe example has no warning from that rule. Keep these tests offline so they run in ordinary CI.
 - For an autofix, use the CLI to apply the edit and rescan the file. Check that the finding clears, compare the original and fixed behavior on representative inputs and edge cases, and verify that a second fix leaves the file byte-for-byte identical.

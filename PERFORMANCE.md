@@ -1,6 +1,6 @@
 # Checker performance
 
-Loadwise 0.13 scans with an engine written in Go. Every measurement on this page was taken with an earlier release, on the JavaScript or native TypeScript engines, and does not describe 0.13. The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements).
+Loadwise 0.13 scans with an engine written in Go. Every measurement on this page was taken with an earlier release, on the JavaScript or native TypeScript engines, and does not describe 0.13. The `--engine` and `--native` options and the `bench:security` script named below no longer exist. The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements).
 
 ## Limiting memory and workers
 
@@ -10,7 +10,7 @@ Loadwise 0.13 scans with an engine written in Go. Every measurement on this page
 
 Build the checkout with `npm run build`, then run `node bench/fix-verification.mjs`. To compare revisions, build a second checkout with the same dependency versions and pass `--baseline <second-checkout>/dist/lib/shared/fix.js`. Each scenario runs in a fresh process against 32 background modules. The clean and formatted batches edit eight files. The third scenario introduces a diagnostic in an earlier staged file and requires the verifier to isolate the responsible fix.
 
-The table compares two Loadwise 0.8.0 revisions from December 2, 2026. The single Windows x64 run used Node 26.13.1 and TypeScript 6.0.3 and loaded both revisions directly from source. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
+The script now reports time and peak RSS only. The table compares two Loadwise 0.8.0 revisions from December 2, 2026. The single Windows x64 run used Node 26.13.1 and TypeScript 6.0.3 and loaded both revisions directly from source. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
 
 | Scenario           | Revision   | Config reads | Programs | Time (ms) | Peak RSS (MiB) |
 | ------------------ | ---------- | -----------: | -------: | --------: | -------------: |
@@ -156,7 +156,7 @@ The multi-project scanner shares parsed copies of the compiler's bundled declara
 | All 3,200 files in one project                 |        2.234 s |       1.071 s |
 | The same files in eight referenced projects    |        2.606 s |       1.270 s |
 
-Both engines returned the 72 exact expected findings on all twelve runs. The workload includes many typed query sites and 72 deliberate per-item queries. `npm run bench:scan -- --large --native` runs the native variant.
+Both engines returned the 72 exact expected findings on all twelve runs. The workload includes many typed query sites and 72 deliberate per-item queries. At the time, `npm run bench:scan -- --large --native` ran the native variant.
 
 To reproduce the corpus, run `npm run bench:scan -- --large` from the source folder. The small `npm run bench:scan` benchmark separates compiler setup and rule analysis. In an initial small workload of 52 app modules they took 91.4 ms and 4.4 ms respectively, excluding Node startup and compiler module loading.
 
