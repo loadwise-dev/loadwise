@@ -1,0 +1,23 @@
+{
+ "files": {
+  "package.json": "{\"name\":\"p1\",\"version\":\"1.0.0\"}\n",
+  "tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"target\":\"es2022\",\"module\":\"esnext\",\"jsx\":\"preserve\"},\"include\":[\"src\"]}\n",
+  "src/a.ts": "import { PrismaClient } from '@prisma/client'\nconst prisma = new PrismaClient()\nexport async function loadAll(ids: string[]) {\n  for (const id of ids) await prisma.user.findMany({ where: { id } })\n  eval(ids[0])\n}\nexport const key = '__DUMMY_STRIPE_LIVE__'\n",
+  "src/v.tsx": "export const V = () => <img src=\"a.png\" />\n",
+  "web/page.html": "<html><body><img src=\"a.png\"></body></html>\n",
+  "maint.json": "{\"boundaries\":[{\"from\":\"src/domain\",\"disallow\":[\"src/infra\"]}]}\n",
+  "graph.json": "{\"files\":[\"src/domain/user.ts\",\"src/infra/store.ts\"],\"edges\":[{\"from\":\"src/domain/user.ts\",\"to\":\"src/infra/store.ts\",\"line\":1,\"column\":1}]}\n"
+ },
+ "committed": null,
+ "args": [
+  "maint",
+  "--graph",
+  "graph.json",
+  "--config",
+  "maint.json",
+  "--json"
+ ],
+ "code": 1,
+ "stdout": "{\n  \"mode\": \"graph\",\n  \"graphFiles\": 2,\n  \"graphEdges\": 1,\n  \"findings\": [\n    {\n      \"file\": \"src/domain/user.ts\",\n      \"line\": 1,\n      \"column\": 1,\n      \"ruleId\": \"folder-boundary\",\n      \"message\": \"Declared folder boundary prohibits this dependency on src/infra/store.ts. Importing across the boundary couples the layers the policy keeps apart. Remove the import and let a layer allowed to use both call them, passing the result in as an argument.\",\n      \"id\": \"129f807a0f6f\",\n      \"impactLevel\": \"medium\",\n      \"example\": {\n        \"before\": [\n          \"// inner/service.ts\",\n          \"import { loadCount } from \\\"../outer/db\\\";\",\n          \"export const run = () => loadCount();\"\n        ],\n        \"after\": [\n          \"// inner/service.ts\",\n          \"export const run = (count: number) => ({ count });\",\n          \"// outer/handler.ts (allowed to use both)\",\n          \"run(await loadCount());\"\n        ]\n      },\n      \"fixable\": false\n    }\n  ],\n  \"contractFindingCount\": 1\n}\n",
+ "stderr": ""
+}

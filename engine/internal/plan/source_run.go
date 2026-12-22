@@ -64,6 +64,15 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		}
 		run.allowNoSources = hasMarkupCoverage(scan.PerformanceMarkup)
 	}
+	// `loadwise a11y` reads its markup, and prints its notes, before it scans the programs.
+	alone := slices.Equal(source.Commands, []string{"a11y"})
+	if alone {
+		scan.AccessibilityMarkup = run.accessibilityMarkup()
+		for _, line := range scan.AccessibilityMarkup.Notes {
+			run.note(line)
+		}
+		scan.AccessibilityMarkup.Notes = nil
+	}
 	if source.SkipProgram {
 		scan.Skipped = true
 	} else {
@@ -80,7 +89,7 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		run.carrier = run.newCarrier()
 		run.scanSources()
 	}
-	if slices.Contains(source.Commands, "a11y") {
+	if !alone && slices.Contains(source.Commands, "a11y") {
 		scan.AccessibilityMarkup = run.accessibilityMarkup()
 	}
 	return scan
@@ -181,7 +190,7 @@ func (run *sourceRun) finishScan() {
 	run.clearEmailContexts(findings)
 	coverage := &model.StandaloneCoverage{}
 	firstStandaloneSkip := len(run.skipped.Entries)
-	if slices.Contains(run.pillars, reliabilityPillar) {
+	if slices.Contains(run.pillars, reliabilityPillar) && len(run.source.NamedFiles) == 0 {
 		findings = append(findings, run.standaloneFindings(coverage)...)
 	}
 	flowskips.NoteFlowSkips(childSink{run}, run.skipped)
@@ -311,6 +320,9 @@ func (run *sourceRun) checkStandalone(files []string) []protocol.StandaloneFile 
 		"standalone":       files,
 		// The engine reads each file as checkStandaloneFile would, so no file is left to Node.
 		"readStandaloneSources": true,
+	}
+	if standalone := run.check.Standalone; standalone != nil && standalone.Snapshot != nil {
+		request["snapshot"] = standalone.Snapshot
 	}
 	units, rules := listed(run.getenv(onlyEngineUnitsVariable)), listed(run.getenv(onlyEngineRulesVariable))
 	if len(units) > 0 || len(rules) > 0 {

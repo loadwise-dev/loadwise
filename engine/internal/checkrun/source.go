@@ -90,7 +90,9 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			project = "."
 		}
 	}
-	if !securityAlone && slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
+	namesFiles := c.check.Standalone != nil && c.check.Standalone.NamedFiles
+	if !securityAlone && !namesFiles &&
+		slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
 		projects := []string{project}
 		if workspace != nil {
 			projects = workspace.Configs
@@ -165,7 +167,11 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 		group.Go(func() {
 			fixCommand := ""
-			if !readOnly {
+			switch {
+			case readOnly:
+			case c.standalone != nil:
+				fixCommand = c.standalone.fixCommand(command, project)
+			default:
 				fixCommand = c.fixAllCommand(command, project, shared, values)
 			}
 			outcomes[index] = c.finishPillar(command, reports[index], project, scan.Source.Directory, fixCommand, values)
@@ -744,12 +750,16 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project, dire
 		projectRoot:    directory,
 		idRoot:         c.Env.FindProjectRoot(c.Env.Resolve(project)),
 		absoluteFileOf: func(file string) string { return c.Env.Resolve(file) },
+		scannedPaths:   c.standalone.namedPaths(),
 		workspaces:     values.workspace,
 		ignoredRules:   ignored,
 		minImpact:      values.minImpact,
 		partial: values.staged || values.changedSince != "" || len(values.workspace) > 0 || len(ignored) > 0 ||
 			values.minImpact != "" || finish.IncompleteDependencyCoverage(report, true) != "",
 	})
+	if c.standalone != nil {
+		c.standalone.adjustSource(&run)
+	}
 	if command == "sec" {
 		return c.finishSecurity(run)
 	}

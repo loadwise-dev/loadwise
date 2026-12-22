@@ -98,7 +98,10 @@ type Source struct {
 	StandaloneFiles    []string
 	StandaloneScope    []string
 	StandaloneExcluded []string
-	Programs           []Program
+	// NamedFiles are the source files named on the command line, which a standalone checker scans instead of a
+	// project.
+	NamedFiles []string
+	Programs   []Program
 	// Markup is the payload of the child's first markup request; nil when it sends none.
 	Markup *MarkupPayload
 	// AccessibilityMarkup is the payload of the a11y markup scan the child's accessibility report runs; nil when it
@@ -311,7 +314,8 @@ func (p *planner) planSource(source *Source) {
 		p.isConfiglessDirectory(source.Project) && p.mayHavePerfMarkup(source.Directory)
 	securityProjectScope := markupOnly && slices.Contains(commands, "sec") && primary == "a11y" &&
 		!p.isConfiglessDirectory(source.Project)
-	source.SkipProgram = markupOnly && !securityProjectScope || source.FilesOnly && source.InferredFiles == nil
+	source.SkipProgram = markupOnly && !securityProjectScope || source.FilesOnly && source.InferredFiles == nil ||
+		slices.Equal(commands, []string{"a11y"}) && p.lacksFrontend(source, workspace)
 	if source.SkipProgram {
 		return
 	}
@@ -332,6 +336,22 @@ func (p *planner) planSource(source *Source) {
 	if len(p.options.Files) == 0 {
 		source.Programs = p.planPrograms(source.Entries, source.StandaloneFiles)
 	}
+}
+
+// lacksFrontend is skipsProgram of cli-scan.ts for `loadwise a11y`: a folder of plain markup, or a project or
+// workspace without frontend sources, has no program to analyze.
+func (p *planner) lacksFrontend(source *Source, workspace *Workspace) bool {
+	switch {
+	case len(p.options.Files) > 0:
+		return false
+	case workspace != nil:
+		return !slices.ContainsFunc(workspace.Packages, func(packaged Directory) bool {
+			return p.hasFrontendSources(resolveFrom(p.cwd, packaged.Directory))
+		})
+	case source.InferredFiles == nil && p.isConfiglessDirectory(source.Project):
+		return true
+	}
+	return !p.hasFrontendSources(source.Directory)
 }
 
 // workspaceSweepRoots is cli-scan.ts workspaceSweepRoots.

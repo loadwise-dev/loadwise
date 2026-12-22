@@ -27,8 +27,8 @@ func SkipsHiddenRules(options *CheckOptions, getenv func(string) string) bool {
 		getenv = os.Getenv
 	}
 	values := options.Values
-	// A scan for fixes runs every rule, as scanForFixes does.
-	return getenv(engineVariable) == "go" && options.FixSelection == nil && !options.Runs &&
+	// A scan for fixes runs every rule, as scanForFixes does; a standalone checker does too.
+	return options.Standalone == nil && getenv(engineVariable) == "go" && options.FixSelection == nil && !options.Runs &&
 		(options.Format == "text" || options.Format == "json") &&
 		!values.IncludeContextual && !values.Confidence && !values.Review && !values.ReportUnusedDismissals &&
 		(values.FailOn == nil || *values.FailOn != "contract") &&
@@ -105,6 +105,10 @@ func SharedArgs(options *CheckOptions) []string {
 // IgnoredRules are the --ignore ids check hands to one checker (ignoreArgs): those of its own rules, and for maint
 // also the project's rule-pack rules.
 func IgnoredRules(options *CheckOptions, checker string) []string {
+	// A standalone checker takes every id, which loading its settings has validated.
+	if options.Standalone != nil {
+		return slices.Clone(options.Values.Ignore)
+	}
 	own := setOf(KnownRules(PillarName(checker)))
 	var ignored []string
 	for _, ruleID := range options.Values.Ignore {
@@ -156,6 +160,8 @@ type SourcePolicyInput struct {
 	// CompleteScan is true without --staged, --changed-since, --workspace or named files.
 	CompleteScan bool
 	Watch        bool
+	// PolicyFile is --policy, which replaces the "performance" section of the config.
+	PolicyFile string
 }
 
 // SourcePolicyInputFor is the policy input of the source child of check that runs the given checkers (the first is
@@ -176,6 +182,10 @@ func SourcePolicyInputFor(options *CheckOptions, checkers []string, directory st
 		filename := options.Settings.Filename
 		input.ExplicitConfig = &filename
 	}
+	if standalone := options.Standalone; standalone != nil {
+		input.PolicyFile = standalone.PolicyFile
+		input.CompleteScan = input.CompleteScan && !standalone.NamedFiles
+	}
 	return input
 }
 
@@ -184,7 +194,13 @@ func SourcePolicyInputFor(options *CheckOptions, checkers []string, directory st
 func SourcePolicy(input SourcePolicyInput) (*rule.Object, error) {
 	settings := input.Settings
 	data := rule.NewObject()
-	if settings.Filename != "" && isTruthy(settings.Performance) {
+	if input.PolicyFile != "" {
+		policy, err := LoadQueryPolicy(input.PolicyFile)
+		if err != nil {
+			return nil, err
+		}
+		data.Assign(policy)
+	} else if settings.Filename != "" && isTruthy(settings.Performance) {
 		policy, err := performanceSection(settings.Filename)
 		if err != nil {
 			return nil, newError(performanceSectionPrefix + settings.Filename + ": " + err.Error())

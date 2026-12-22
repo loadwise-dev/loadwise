@@ -65,6 +65,9 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	if filename := check.Settings.Filename; filename != "" {
 		output.Values.LoadwiseConfig = &filename
 	}
+	if c.standalone != nil {
+		c.standalone.adjustMaint(&output)
+	}
 	registry := maint.Builders()
 	options := &fixOptions{byFile: map[string]*fileOptions{}}
 	maintRun := finish.MaintRun{
@@ -103,7 +106,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		projectRoot:    scan.Root,
 		idRoot:         scan.Root,
 		absoluteFileOf: func(file string) string { return c.Env.Resolve(scan.Root, file) },
-		scannedPaths:   []string{scan.Root},
+		scannedPaths:   c.standalone.maintScannedPaths(scan.Root),
 		workspaces:     values.Workspace,
 		ignoredRules:   scan.Ignore,
 		minImpact:      minImpact,

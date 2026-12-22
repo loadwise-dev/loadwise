@@ -256,6 +256,10 @@ func (p *planner) planChildren(directory string, selected []string) (children []
 		case pillar == "a11y" && !slices.Contains(shared, pillar):
 			children = append(children, p.noFrontend(directory))
 		case pillar == "a11y":
+			// Alone among the source checkers, its child is the one Discover replays.
+			if len(sources) == 1 {
+				sourceCommands = []string{"a11y"}
+			}
 			if !p.hasFrontendSourcesInWorkspaces(directory, p.options.Workspaces) {
 				children = append(children, p.noFrontend(directory))
 				continue

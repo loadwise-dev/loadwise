@@ -219,10 +219,6 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	plan.CheckFolder = func(directory string) (workspace.CheckFolder, error) {
 		return workspace.CheckFolderFacts(cwd, directory, lister)
 	}
-	if source := target.Source; source != nil && len(source.Commands) == 1 && source.Commands[0] == "a11y" {
-		// Its markup request covers every template in "a11y" mode, which discovery does not list.
-		return nil, &UnsupportedError{Reason: "the accessibility checker run alone"}
-	}
 
 	resources := options.machineResources()
 	isMaint := func(child workspace.Child) bool {

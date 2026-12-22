@@ -53,6 +53,8 @@ type CheckOptions struct {
 	FixSelection *string
 	// Runs is the internal --runs, the scan `loadwise fix` reads.
 	Runs bool
+	// Standalone is set for a standalone checker run, nil for a check.
+	Standalone *StandaloneOptions
 }
 
 // recognizedCommands is recognizedCommands of lib/shared/check-options.ts.
@@ -79,16 +81,9 @@ func ParseCommandLine(argv []string, cwd string, getenv func(string) string) (*C
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	args, concurrency, given := takeConcurrencyOption(argv)
-	if !given {
-		concurrency = getenv("LOADWISE_CONCURRENCY")
-	}
-	if concurrency != "" && concurrency != "off" && concurrency != "auto" && !concurrencyValue.MatchString(concurrency) {
-		return nil, &Error{Message: "--concurrency must be off, auto or a positive whole number (got " + concurrency + ").", Plain: true}
-	}
-	args = renameAllFindingsOption(args)
-	if len(args) > 0 && args[0] == "--report-crashes" {
-		args = args[1:]
+	args, err := Preprocess(argv, getenv)
+	if err != nil {
+		return nil, err
 	}
 	if len(args) > 0 && args[0] != "check" && slices.Contains(recognizedCommands, args[0]) {
 		return nil, ErrNotCheck

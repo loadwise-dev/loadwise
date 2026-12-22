@@ -193,6 +193,8 @@ type MarkupPayload struct {
 	// Skipped are the files the listings left out, and Notes the lines their failures print; neither is sent.
 	Skipped []SkippedFile `json:"-"`
 	Notes   []string      `json:"-"`
+	// Explicit marks files named on the command line, which the config's "ignore" does not drop.
+	Explicit bool `json:"-"`
 }
 
 // markupFiles is planMarkupFiles of markup-files.ts for the folders of a markup scan, as absolute native paths.

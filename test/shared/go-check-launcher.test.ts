@@ -90,14 +90,34 @@ test('the Node CLI keeps every other command line', () => {
   assert.equal(decide(['check'], { ...goEnv, LOADWISE_GO_CHECK: '0' }), undefined);
   assert.equal(decide(['check'], { LOADWISE_GO_CHECK: '0' }), undefined);
   assert.equal(decide([], goEnv), undefined);
-  assert.equal(decide(['perf'], goEnv), undefined);
-  assert.equal(decide(['perf'], {}), undefined);
   assert.equal(decide(['--report-crashes', 'check'], goEnv), undefined);
   for (const option of ['--engine', '--engine=js', '--engine=go', '--native', '--help', '-h', '--watch']) {
     assert.equal(decide(['check', option], goEnv), undefined, option);
     assert.equal(decide(['check', option], {}), undefined, option);
   }
   assert.equal(decide(['check'], goEnv, existing()), undefined);
+});
+
+test('a standalone checker starts the engine, except for its other commands and modes', () => {
+  assert.deepEqual(decide(['perf', '-p', 'app', '--help'], {}), {
+    binary: bundled,
+    args: ['checker', 'perf', '-p', 'app', '--help'],
+    env: { LOADWISE_PACKAGE_ROOT: root },
+  });
+  for (const command of ['rel', 'maint', 'sec', 'a11y']) assert.ok(decide([command], goEnv), command);
+  assert.ok(decide(['sec', '--online'], {})?.env.LOADWISE_DEPENDENCY_HELPER);
+  for (const argv of [
+    ['perf', 'db'],
+    ['perf', 'traces', 'spans.json'],
+    ['sec', 'deps'],
+    ['maint', 'agent', 'init'],
+    ['perf', '--fix'],
+    ['a11y', '--watch'],
+  ]) {
+    assert.equal(decide(argv, {}), undefined, argv.join(' '));
+  }
+  assert.equal(decide(['perf'], { LOADWISE_ENGINE: 'js' }), undefined);
+  assert.equal(decide(['perf'], { LOADWISE_GO_CHECK: '0' }), undefined);
 });
 
 test('goEngineSelected defaults to Go when LOADWISE_ENGINE is unset and the binary exists', (context) => {

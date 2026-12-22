@@ -54,6 +54,7 @@ func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob)
 	w.boolean(run.check.Format != "text" && !run.securityAlone())
 	w.key("separatesAnalyzerSkips")
 	w.boolean(run.sharedPillars)
+	writeSnapshot(w, run.check)
 	w.key("sqlParser")
 	w.boolean(true)
 	w.key("packageRoot")
@@ -181,7 +182,7 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 	documents := []document{}
 	// planMarkupFiles keeps only the files isScanned accepts.
 	files := markup.Files
-	if scanned := run.scanFilter(); scanned != nil {
+	if scanned := run.scanFilter(); scanned != nil && !markup.Explicit {
 		files = []string{}
 		for _, file := range markup.Files {
 			if scanned(file) {

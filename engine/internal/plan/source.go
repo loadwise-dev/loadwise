@@ -378,7 +378,7 @@ func (run *sourceRun) scanSources() {
 	case source.Workspace != nil:
 		run.sharesFilesAcrossConfigs = len(source.Workspace.Configs) > 1
 	}
-	run.tracksSchemaTooling = run.onlyFiles == nil && !run.sharesFilesAcrossConfigs && run.analyzesSchemaTooling
+	run.tracksSchemaTooling = run.scansWholeProject() && !run.sharesFilesAcrossConfigs && run.analyzesSchemaTooling
 	if len(source.Entries) > 1 || run.sharesFilesAcrossConfigs {
 		run.sharedLibs = true
 	}
@@ -390,6 +390,10 @@ func (run *sourceRun) scanSources() {
 	}
 	for _, entry := range source.Entries {
 		run.visitConfig(entry)
+	}
+	if len(source.NamedFiles) > 0 {
+		run.scanNamedFiles()
+		return
 	}
 	if run.options.Engine != nil {
 		run.sweepListing = run.startSweepListing()

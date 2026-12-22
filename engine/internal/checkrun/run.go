@@ -103,6 +103,8 @@ type Context struct {
 	earlyFailure chan error
 	// folderFacts is the last checkFolder answer, since fixFacts asks it twice about the checked folder.
 	folderFacts *checkedFolder
+	// standalone is set when the run is a standalone checker's, such as `loadwise perf`.
+	standalone *standaloneRun
 	// report is the structured report, which --review saves.
 	report *jsv.Object
 	// pendingBaselines are the sections --write-baseline holds back until every checker succeeded, by checker.
@@ -222,39 +224,11 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	session := engine.NewSession()
-	session.SetOmitInputs(true)
-	var engineMutex sync.Mutex
-	var maintTime, programTime time.Duration
-	run := func(request []byte) ([]*protocol.Reply, error) {
-		decoded := &protocol.Request{}
-		if err := json.Unmarshal(request, decoded); err != nil {
-			return nil, err
-		}
-		begun := time.Now()
-		replies, err := session.Run(decoded)
-		elapsed := time.Since(begun)
-		engineMutex.Lock()
-		if len(decoded.Scans) == 1 && decoded.Scans[0].Kind == "maint" {
-			maintTime += elapsed
-		} else {
-			programTime += elapsed
-		}
-		engineMutex.Unlock()
-		return replies, err
-	}
-	env := newEnv(options.Cwd, session)
-	verdicts := newVerdictGuard(getenv, env.Path)
-	verdicts.fs = session.FS()
-	verdicts.realpathFn = env.Realpath
-	verdicts.session = session
-	env.Remembered = verdicts.remembered
-	context := &Context{Options: options, Session: session, Env: env, Getenv: getenv,
-		earlyFailure: make(chan error, 1)}
+	setup := newScanContext(options, getenv)
+	context, session, verdicts := setup.context, setup.context.Session, setup.verdicts
 	debugFallback := func(scanned time.Time) {
 		if getenv("LOADWISE_CHECK_DEBUG") == "1" {
-			engineMutex.Lock()
-			defer engineMutex.Unlock()
+			maintTime, programTime := setup.engineTimes()
 			fmt.Fprintf(os.Stderr, "loadwise-engine: scans %v (maint %v, programs %v), finish %v before falling back\n",
 				scanned.Sub(started), maintTime, programTime, time.Since(scanned))
 		}
@@ -265,7 +239,7 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 	}
 	building := make(chan planned, 1)
 	go func() {
-		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: run, FS: session.FS(),
+		built, err := plan.Options{PackageRoot: options.PackageRoot, Engine: setup.engine, FS: session.FS(),
 			Polyglot: polyglotScan(options.PackageRoot), HoldPolyglot: session.HoldPolyglot,
 			Admit: func(check *lwconfig.CheckOptions) error {
 				if adjust != nil {
@@ -332,12 +306,60 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 		debugFallback(scanned)
 		return nil, unsupported("remembered review verdicts")
 	}
+	maintTime, programTime := setup.engineTimes()
 	return &checkScan{context: context, runs: runs, verdicts: verdicts, finished: scanned,
 		maintTime: maintTime, programTime: programTime}, nil
 }
 
 // systemError is the message of a file-system failure Node throws, such as an unreadable project folder.
 var systemError = regexp.MustCompile(`^E[A-Z]+: `)
+
+// scanSetup is what a scan is run with: the context its stages share and the engine session behind it.
+type scanSetup struct {
+	context  *Context
+	engine   plan.Engine
+	verdicts *verdictGuard
+	// engineTimes are the engine time spent in maintainability scans and in programs so far.
+	engineTimes func() (maint, programs time.Duration)
+}
+
+func newScanContext(options Options, getenv func(string) string) scanSetup {
+	session := engine.NewSession()
+	session.SetOmitInputs(true)
+	var engineMutex sync.Mutex
+	var maintTime, programTime time.Duration
+	run := func(request []byte) ([]*protocol.Reply, error) {
+		decoded := &protocol.Request{}
+		if err := json.Unmarshal(request, decoded); err != nil {
+			return nil, err
+		}
+		begun := time.Now()
+		replies, err := session.Run(decoded)
+		elapsed := time.Since(begun)
+		engineMutex.Lock()
+		if len(decoded.Scans) == 1 && decoded.Scans[0].Kind == "maint" {
+			maintTime += elapsed
+		} else {
+			programTime += elapsed
+		}
+		engineMutex.Unlock()
+		return replies, err
+	}
+	env := newEnv(options.Cwd, session)
+	verdicts := newVerdictGuard(getenv, env.Path)
+	verdicts.fs = session.FS()
+	verdicts.realpathFn = env.Realpath
+	verdicts.session = session
+	env.Remembered = verdicts.remembered
+	context := &Context{Options: options, Session: session, Env: env, Getenv: getenv,
+		earlyFailure: make(chan error, 1)}
+	return scanSetup{context: context, engine: run, verdicts: verdicts,
+		engineTimes: func() (time.Duration, time.Duration) {
+			engineMutex.Lock()
+			defer engineMutex.Unlock()
+			return maintTime, programTime
+		}}
+}
 
 // childRuns are the runs of the selected checkers, in report order: what runPillars of pillars.ts resolves to. A nil
 // run is a checker skipped for lack of a source configuration.

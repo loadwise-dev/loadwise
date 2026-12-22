@@ -1,6 +1,7 @@
 package lwconfig
 
 import (
+	"errors"
 	"strings"
 )
 
@@ -12,8 +13,8 @@ type parsedArgs struct {
 	positionals []string
 }
 
-func findOption(name string) (checkOption, bool) {
-	for _, option := range registry().CheckOptions {
+func findOption(options []checkOption, name string) (checkOption, bool) {
+	for _, option := range options {
 		if option.Name == name {
 			return option, true
 		}
@@ -21,8 +22,8 @@ func findOption(name string) (checkOption, bool) {
 	return checkOption{}, false
 }
 
-func findShortOption(short string) (checkOption, bool) {
-	for _, option := range registry().CheckOptions {
+func findShortOption(options []checkOption, short string) (checkOption, bool) {
+	for _, option := range options {
 		if option.Short != "" && option.Short == short {
 			return option, true
 		}
@@ -51,8 +52,37 @@ func optionLabel(option checkOption) string {
 	return "--" + option.Name
 }
 
+// Option is one entry of the options parseArgs takes.
+type Option = checkOption
+
+// ParsedArgs is what parseArgs returns: values by option name and positionals. A parse failure is an *Error with the
+// message parseArgs throws.
+type ParsedArgs struct {
+	Booleans    map[string]bool
+	Strings     map[string]string
+	Multiples   map[string][]string
+	Positionals []string
+}
+
+// ParseArgs is parseArgs({ args, allowPositionals: true, options }) of node:util in its strict mode.
+func ParseArgs(args []string, options []Option) (*ParsedArgs, error) {
+	parsed, err := parseValues(args, options)
+	var failure *parseArgsError
+	if errors.As(err, &failure) {
+		return nil, &Error{Message: failure.message, Usage: failure.code == "ERR_PARSE_ARGS_INVALID_OPTION_VALUE"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ParsedArgs{parsed.booleans, parsed.strings, parsed.multiples, parsed.positionals}, nil
+}
+
 // parseCheckValues is parseArgs({ args, allowPositionals: true, options: checkOptions }) in its strict mode.
 func parseCheckValues(args []string) (*parsedArgs, error) {
+	return parseValues(args, registry().CheckOptions)
+}
+
+func parseValues(args []string, options []Option) (*parsedArgs, error) {
 	result := &parsedArgs{booleans: map[string]bool{}, strings: map[string]string{}, multiples: map[string][]string{}}
 	store := func(option checkOption, value *string) error {
 		if option.Type == "boolean" {
@@ -94,7 +124,7 @@ func parseCheckValues(args []string) (*parsedArgs, error) {
 			return result, nil
 		case strings.HasPrefix(arg, "--"):
 			name, inline, hasInline := strings.Cut(arg[2:], "=")
-			option, known := findOption(name)
+			option, known := findOption(options, name)
 			if !known {
 				return nil, unknownOption("--" + name)
 			}
@@ -114,7 +144,7 @@ func parseCheckValues(args []string) (*parsedArgs, error) {
 		case len(arg) > 1 && arg[0] == '-':
 			for position := 1; position < len(arg); position++ {
 				short := arg[position : position+1]
-				option, known := findShortOption(short)
+				option, known := findShortOption(options, short)
 				if !known {
 					return nil, unknownOption("-" + short)
 				}

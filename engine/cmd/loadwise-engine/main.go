@@ -47,6 +47,8 @@ func main() {
 		if err := engine.Serve(os.Stdin, os.Stdout); err != nil {
 			fail(err)
 		}
+	case "checker":
+		runChecker(os.Args[2:])
 	case "check":
 		runCheck(os.Args[2:])
 	case "migrations":

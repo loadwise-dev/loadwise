@@ -89,6 +89,9 @@ func (c *Context) prismaSchemaFindings(projects []string) ([]*rule.Finding, erro
 	}
 	carrier := &scanCarrier{FS: baseFS}
 	carrier.scan = &rule.Scan{CurrentDirectory: system.NormalizeSlashes(c.Env.Cwd), FS: carrier, SQLParser: true}
+	if standalone := c.check.Standalone; standalone != nil {
+		carrier.scan.Snapshot = standalone.Snapshot
+	}
 	carrier.program = &rule.Program{Scan: carrier.scan, FS: carrier}
 	roots := jskit.NewSet[string]()
 	for _, project := range projects {

@@ -79,7 +79,7 @@ func (run *sourceRun) scan(configRoots []string, options *tsconfig.Object, analy
 			sharesLibs:                run.sharedLibs,
 			recordsSchemaToolingFiles: recordsFiles,
 			enablesSchemaTooling:      enables,
-			recordsEmails:             run.onlyFiles == nil && run.analyzesSchemaTooling,
+			recordsEmails:             run.scansWholeProject() && run.analyzesSchemaTooling,
 			merges:                    run.usesReferences || run.mergesFindings() || len(batches) > 1,
 			skipOffset:                len(run.skipped.Entries),
 		}

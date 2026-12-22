@@ -1,4 +1,5 @@
-// `loadwise check`, `rel contracts`, `rel migrations` and `sec dockerfile` run as one Go process, before the CLI
+// `loadwise check`, the standalone checkers, `rel contracts`, `rel migrations` and `sec dockerfile` run as one Go
+// process, before the CLI
 // loads any checker code. The engine exits with fallbackExitCode, having printed nothing, when the Node CLI must run
 // the command instead. Only node: built-ins, the dependency-free environment filter and the engine lookup are imported
 // here, so deciding loads no checker code.
@@ -15,6 +16,15 @@ const signalExitBase = 128;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // Options that select an engine, or that the Node CLI answers without scanning.
 const nodeOnlyOptions = new Set(['--native', '--help', '-h', '--watch']);
+// What a standalone checker leaves to the Node CLI: its other commands, and the modes the engine does not have.
+const checkerNodeCommands = new Map([
+  ['perf', new Set(['db', 'traces', 'plan', 'polyglot', 'agent', 'editor', 'migrations', 'contracts'])],
+  ['rel', new Set(['migrations', 'contracts', 'polyglot'])],
+  ['maint', new Set(['agent'])],
+  ['sec', new Set(['deps', 'dockerfile', 'polyglot'])],
+  ['a11y', new Set<string>()],
+]);
+const checkerNodeOptions = new Set(['--native', '--watch', '--fix']);
 
 // Commands other than check that the engine runs whole, help and errors included, by their first two arguments.
 const standaloneCommands = new Map([
@@ -50,9 +60,8 @@ function dependencyHelper(binDirectory: string): string {
  * option, or no engine binary where resolveEngineBinary of lib/shared/system/engine-binary.ts looks for it. Throws
  * its EngineInstallError when the engine package npm installed is not the one this release pins.
  *
- * These commands default to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. Other per-checker
- * commands stay in Node because their flags and output formats differ from `check --only`. So does a checker `check`
- * started that reports its findings back over IPC, which the Go process cannot.
+ * These commands default to Go whenever LOADWISE_ENGINE is unset and the engine binary exists. A checker `check`
+ * started that reports its findings back over IPC stays in Node, because the Go process cannot.
  */
 function goCheck(
   argv: readonly string[],
@@ -65,10 +74,12 @@ function goCheck(
 ): GoCheck | undefined {
   const isCheck = argv[0] === 'check';
   const command = isCheck ? 'check' : standaloneCommands.get(argv.slice(0, 2).join(' '));
-  if (!command || env.LOADWISE_GO_CHECK === '0' || env.LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS === '1') return undefined;
+  const isChecker = !command && checkerNodeCommands.get(argv[0] ?? '')?.has(argv[1] ?? '') === false;
+  if (!command && !isChecker) return undefined;
+  if (env.LOADWISE_GO_CHECK === '0' || env.LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS === '1') return undefined;
   const selected = env.LOADWISE_ENGINE;
   if (selected !== undefined && selected !== '' && selected !== 'go') return undefined;
-  const args = argv.slice(isCheck ? 1 : 2);
+  const args = argv.slice(isCheck || isChecker ? 1 : 2);
   const endOfOptions = args.indexOf('--');
   const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
   if (
@@ -76,6 +87,7 @@ function goCheck(
     options.some((option) => nodeOnlyOptions.has(option) || option === '--engine' || option.startsWith('--engine='))
   )
     return undefined;
+  if (isChecker && options.some((option) => checkerNodeOptions.has(option))) return undefined;
   const packageRoot = packageRootAbove(binDirectory, exists);
   if (!packageRoot) return undefined;
   const binary = resolveEngineBinary({ packageRoot, environment: env, cwd, platform, exists });
@@ -84,11 +96,12 @@ function goCheck(
   const astGrep = plugAndPlay ? findAstGrepBinary(packageRoot) : undefined;
   return {
     binary,
-    args: [command, ...args],
+    args: command ? [command, ...args] : ['checker', ...argv],
     env: {
       LOADWISE_PACKAGE_ROOT: packageRoot,
       ...(astGrep && { LOADWISE_AST_GREP_DIR: path.dirname(astGrep) }),
-      ...(isCheck && options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
+      ...((isCheck || isChecker) &&
+        options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
     },
   };
 }

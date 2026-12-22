@@ -62,6 +62,10 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 	if !slices.Contains(run.source.Commands, "sec") {
 		return nil
 	}
+	// Named files are checked alone, without the project files around them.
+	if run.check.Standalone != nil && run.check.Standalone.NamedFiles {
+		return func() (secfiles.Result, error) { return secfiles.Result{}, nil }
+	}
 	ignore := childFlagValues(run.argv, "--ignore")
 	settings := run.check.Settings
 	cwd := run.cwd

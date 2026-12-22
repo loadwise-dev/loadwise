@@ -125,12 +125,21 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if filename := check.Settings.Filename; filename != "" {
 		explicit = &filename
 	}
+	// Under `check` --config names the settings file; under `loadwise maint` it names a policy file.
+	if check.Standalone != nil {
+		explicit = check.Values.Config
+	}
 	settings, err := lwconfig.LoadWith(lwconfig.LoadOptions{Directory: root, Explicit: explicit, Ignore: ignore,
 		Cwd: check.Cwd, Getenv: getenv})
 	if err != nil {
 		return nil, asError(err)
 	}
 	run.notes = append(run.notes, settings.Notes...)
+	if check.Standalone != nil && check.Standalone.PolicyFile != "" {
+		if settings.Maintainability, err = lwconfig.ReadPolicyFile(check.Standalone.PolicyFile); err != nil {
+			return nil, asError(err)
+		}
+	}
 	workspaceFolders, err := workspace.SelectedDirectories(root, check.Values.Workspace)
 	if err != nil {
 		return nil, asError(err)
