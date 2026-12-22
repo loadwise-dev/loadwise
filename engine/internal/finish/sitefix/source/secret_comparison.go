@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptocomparison"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -169,66 +169,58 @@ func matchesJS(pattern *regexp.Regexp, text string) bool {
 	}, text))
 }
 
-// ComparisonProof returns the comparison text the secret-comparison checker proved safe to rewrite: the JavaScript
-// finding's timingSafeStringComparison symbol property. Findings that come from the Go engine never carry it.
-type ComparisonProof func(finding *jsv.Object) (string, bool)
-
-func secretComparisonFix(proofOf ComparisonProof) sitefix.Builder {
-	return func(input sitefix.Input) *sitefix.Result {
-		if proofOf == nil {
-			return nil
-		}
-		proof, ok := proofOf(input.Finding)
-		if !ok || proof == "" || input.Node == nil || input.File == nil || input.File.Source == nil {
-			return nil
-		}
-		text := input.File.Text
-		comparison := ancestor(input.Node, func(candidate *ast.Node) bool {
-			return candidate.Kind == ast.KindBinaryExpression && textOf(input, candidate) == proof
-		})
-		if comparison == nil {
-			return nil
-		}
-		binary := comparison.AsBinaryExpression()
-		if commentStart.MatchString(text[binary.Left.End():start(input, binary.Right)]) {
-			return nil
-		}
-		bindings := comparisonBindings(input.File.Source)
-		if bindings == nil {
-			return nil
-		}
-		comparisonStart := start(input, comparison)
-		indentation := indentationAt(text, comparisonStart)
-		negation := ""
-		if binary.OperatorToken.Kind == ast.KindExclamationEqualsEqualsToken {
-			negation = "!"
-		}
-		typedParams := "(leftValue, rightValue)"
-		if typeScriptFile.MatchString(input.File.Source.FileName()) {
-			typedParams = "(leftValue: unknown, rightValue: unknown)"
-		}
-		replacement := strings.Join([]string{
-			negation + "(" + typedParams + " => {",
-			indentation + "  if (typeof leftValue !== 'string' || typeof rightValue !== 'string') return leftValue === rightValue;",
-			indentation + "  const leftBytes = " + bindings.buffer.name + ".from(leftValue, 'utf16le');",
-			indentation + "  const rightBytes = " + bindings.buffer.name + ".from(rightValue, 'utf16le');",
-			indentation + "  return leftBytes.length === rightBytes.length && " + bindings.compare.name + "(leftBytes, rightBytes);",
-			indentation + "})(" + textOf(input, binary.Left) + ", " + textOf(input, binary.Right) + ")",
-		}, "\n")
-		edits := []sitefix.Edit{{Start: comparisonStart, End: comparison.End(), NewText: replacement}}
-		var imports []string
-		for _, statement := range []string{bindings.buffer.statement, bindings.compare.statement} {
-			if statement != "" {
-				imports = append(imports, statement)
-			}
-		}
-		if len(imports) > 0 {
-			insertion, ok := importEdit(input, bindings.lastImport.End(), comparison, imports)
-			if !ok {
-				return nil
-			}
-			edits = append(edits, insertion)
-		}
-		return &sitefix.Result{Edits: edits, SeparateEdits: true, Note: secretComparisonNote}
+func secretComparisonFix(input sitefix.Input) *sitefix.Result {
+	raw, _ := input.Finding.GetSymbol(authcryptocomparison.TimingSafeProofPlan)
+	proof, _ := raw.(string)
+	if proof == "" || input.Node == nil || input.File == nil || input.File.Source == nil {
+		return nil
 	}
+	text := input.File.Text
+	comparison := ancestor(input.Node, func(candidate *ast.Node) bool {
+		return candidate.Kind == ast.KindBinaryExpression && textOf(input, candidate) == proof
+	})
+	if comparison == nil {
+		return nil
+	}
+	binary := comparison.AsBinaryExpression()
+	if commentStart.MatchString(text[binary.Left.End():start(input, binary.Right)]) {
+		return nil
+	}
+	bindings := comparisonBindings(input.File.Source)
+	if bindings == nil {
+		return nil
+	}
+	comparisonStart := start(input, comparison)
+	indentation := indentationAt(text, comparisonStart)
+	negation := ""
+	if binary.OperatorToken.Kind == ast.KindExclamationEqualsEqualsToken {
+		negation = "!"
+	}
+	typedParams := "(leftValue, rightValue)"
+	if typeScriptFile.MatchString(input.File.Source.FileName()) {
+		typedParams = "(leftValue: unknown, rightValue: unknown)"
+	}
+	replacement := strings.Join([]string{
+		negation + "(" + typedParams + " => {",
+		indentation + "  if (typeof leftValue !== 'string' || typeof rightValue !== 'string') return leftValue === rightValue;",
+		indentation + "  const leftBytes = " + bindings.buffer.name + ".from(leftValue, 'utf16le');",
+		indentation + "  const rightBytes = " + bindings.buffer.name + ".from(rightValue, 'utf16le');",
+		indentation + "  return leftBytes.length === rightBytes.length && " + bindings.compare.name + "(leftBytes, rightBytes);",
+		indentation + "})(" + textOf(input, binary.Left) + ", " + textOf(input, binary.Right) + ")",
+	}, "\n")
+	edits := []sitefix.Edit{{Start: comparisonStart, End: comparison.End(), NewText: replacement}}
+	var imports []string
+	for _, statement := range []string{bindings.buffer.statement, bindings.compare.statement} {
+		if statement != "" {
+			imports = append(imports, statement)
+		}
+	}
+	if len(imports) > 0 {
+		insertion, ok := importEdit(input, bindings.lastImport.End(), comparison, imports)
+		if !ok {
+			return nil
+		}
+		edits = append(edits, insertion)
+	}
+	return &sitefix.Result{Edits: edits, SeparateEdits: true, Note: secretComparisonNote}
 }

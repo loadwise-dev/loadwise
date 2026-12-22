@@ -105,13 +105,9 @@ func isUrlPasswordProperty(node *ast.Node, typeChecker *checker.Checker) bool {
 	return symbol != nil && symbol.Name == "URL"
 }
 
-// recordTimingSafeProof is `[timingSafeStringComparison]: comparison.getText()`: a symbol-keyed detail that never
-// reaches the JSON report. The syntax-only fix builder in Node (site-fixes/secret-comparison.ts) needs the compiler's
-// proof for this exact comparison.
-func recordTimingSafeProof(context *model.SecurityRuleContext, comparison *ast.Node, comparisonText string) {
-	// TODO(F-scan-program): Node must receive that this comparison carries the timing-safe proof (finding position and
-	// text), since a symbol key cannot cross the JSON boundary.
-}
+// TimingSafeProofPlan names `[timingSafeStringComparison]: comparison.getText()`, a symbol-keyed detail that never
+// reaches the JSON report: the fix builder needs the compiler's proof for this exact comparison.
+const TimingSafeProofPlan = "timingSafeStringComparison"
 
 func CheckSecretComparison(comparison *ast.Node, context *model.SecurityRuleContext) {
 	binary := comparison.AsBinaryExpression()
@@ -149,9 +145,7 @@ func CheckSecretComparison(comparison *ast.Node, context *model.SecurityRuleCont
 		if ambiguous {
 			reason = bareTokenReason
 		}
-		if canFix {
-			recordTimingSafeProof(context, comparison, context.NodeText(comparison))
-		}
+		reported := len(context.Findings())
 		context.Report(
 			comparison,
 			"secret-compared-non-constant-time",
@@ -159,6 +153,10 @@ func CheckSecretComparison(comparison *ast.Node, context *model.SecurityRuleCont
 			reason,
 			rule.NewObject().Set("taint", traced),
 		)
+		// The report may drop the finding, for a protection the project declares.
+		if findings := context.Findings(); canFix && len(findings) > reported {
+			findings[reported].SetPlan(TimingSafeProofPlan, context.NodeText(comparison))
+		}
 		return
 	}
 }

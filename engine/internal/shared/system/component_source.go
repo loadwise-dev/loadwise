@@ -52,7 +52,8 @@ func ReadBoundedSourceBytes(fileSystem vfs.FS, file string, description string, 
 	// The bytes as stored: the virtual file system's ReadFile drops a byte order mark and decodes UTF-16.
 	bytes, ok := rule.ReadFileBytes(fileSystem, target)
 	if !ok {
-		return nil, newNodeError("ENOENT", "open", target)
+		_, code := rule.ReadFileOrFailure(fileSystem, target)
+		return nil, newNodeError(code, "open", target)
 	}
 	if size > MaxComponentSourceBytes {
 		if len(bytes) != size {

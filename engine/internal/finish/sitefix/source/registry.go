@@ -25,9 +25,6 @@ import (
 
 // Options are inputs a builder needs beyond the finding object.
 type Options struct {
-	// ComparisonProof supplies the secret-comparison proof; without it that rule builds no fix, as with Go engine
-	// findings in JavaScript.
-	ComparisonProof ComparisonProof
 	// FS reads the sibling scripts that make an HTML file an Angular template, and the workspace an HTML check
 	// consults. Without it the HTML builders that need it are left out of the registry.
 	FS vfs.FS
@@ -64,7 +61,7 @@ func BuildersWith(options Options) sitefix.Registry {
 		"index-redundant-prefix":             redundantPrefixFix,
 		"pg-transaction-on-pool":             transactionOnPool,
 		"unreachable-code":                   unreachableFix,
-		"secret-compared-non-constant-time":  secretComparisonFix(options.ComparisonProof),
+		"secret-compared-non-constant-time":  secretComparisonFix,
 		"a11y-invalid-aria":                  ariaTypo,
 		"a11y-button-missing-type":           buttonTypeFix,
 	}

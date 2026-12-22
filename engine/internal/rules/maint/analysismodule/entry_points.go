@@ -2,13 +2,16 @@
 package analysismodule
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -437,6 +440,9 @@ type folderEntries struct {
 
 func readFolder(fileSystem vfs.FS, folder string) folderEntries {
 	entries := fileSystem.GetAccessibleEntries(folder)
+	if len(entries.Directories) == 0 && len(entries.Files) == 0 {
+		noteUnlistedFolder(fileSystem, folder)
+	}
 	listed := folderEntries{directories: []string{}, files: []string{}}
 	for _, name := range entries.Directories {
 		if _, isLink := entries.Symlinks[name]; !isLink {
@@ -448,10 +454,20 @@ func readFolder(fileSystem vfs.FS, folder string) folderEntries {
 			listed.files = append(listed.files, name)
 		}
 	}
-	// TODO(F-scan-program): Node's noteUnreadable({ error, location: folder, consequence: 'skipped it when looking for
-	// entry points' }) must receive the folders that exist but cannot be listed; the VFS reports a missing and an
-	// unreadable folder alike as an empty listing.
 	return listed
+}
+
+// noteUnlistedFolder says so when an empty listing is a failed one: the folder may hold files that use an export.
+func noteUnlistedFolder(fileSystem vfs.FS, folder string) {
+	program := rule.ProgramOfFS(fileSystem)
+	if program == nil {
+		return
+	}
+	if code := system.ListingFailure(fileSystem, folder); code != "" {
+		coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
+			Code: code, Location: filepath.FromSlash(folder), Consequence: "skipped it when looking for entry points",
+		})
+	}
 }
 
 func sourceFilesBelow(fileSystem vfs.FS, folder string) []string {

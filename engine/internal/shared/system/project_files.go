@@ -2,6 +2,7 @@
 package system
 
 import (
+	"errors"
 	"fmt"
 	pathpkg "path"
 	"slices"
@@ -116,6 +117,11 @@ func listDirectory(fileSystem vfs.FS, directory string) ([]DirEntry, error) {
 // listed. A rule that reads GetAccessibleEntries, which hides the failure, names it in its coverage note.
 func ListingFailure(fileSystem vfs.FS, directory string) string {
 	_, err := listDirectory(fileSystem, directory)
+	// listDirectory makes its own errors for a missing folder, which carry their code.
+	var coded codedError
+	if errors.As(err, &coded) {
+		return coded.Code()
+	}
 	return rule.FailureCode(err)
 }
 
