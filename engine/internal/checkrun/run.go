@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -126,7 +127,11 @@ func (c *Context) startMaint(child plan.Child) {
 		defer close(finishing.done)
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				finishing.err = fmt.Errorf("the maintainability finish panicked: %v", recovered)
+				failure := childFailure{message: fmt.Sprint(recovered), internal: true}
+				var runs map[string]*text.ChildRun
+				if runs, finishing.err = c.failedChild([]string{"maint"}, child.Notes, failure, false); finishing.err == nil {
+					finishing.run = runs["maint"]
+				}
 			}
 			if finishing.err != nil {
 				select {
@@ -291,6 +296,9 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 		if failure != nil && strings.Count(failure.Stderr(), "\n") > 1 && reportsCrashes(options.Argv, getenv) {
 			return nil, unsupported("a crash report of an invalid command line")
 		}
+		if failure != nil && failure.Printed == "" && systemError.MatchString(failure.Message) && !isExpectedCheckerError(failure.Message) {
+			failure.Printed = text.TerminalSafe(failure.Message) + "\n" + unexpectedErrorNote + "\n"
+		}
 		if result.err != nil {
 			return nil, result.err
 		}
@@ -325,15 +333,13 @@ func scanCheck(options Options, adjust func(*lwconfig.CheckOptions) error) (*che
 		maintTime: maintTime, programTime: programTime}, nil
 }
 
+// systemError is the message of a file-system failure Node throws, such as an unreadable project folder.
+var systemError = regexp.MustCompile(`^E[A-Z]+: `)
+
 // childRuns are the runs of the selected checkers, in report order: what runPillars of pillars.ts resolves to. A nil
 // run is a checker skipped for lack of a source configuration.
 // The children finish concurrently; the first that cannot be reproduced ends the check without waiting for the rest.
 func (c *Context) childRuns() ([]*text.ChildRun, error) {
-	for index := range c.Plan.Children {
-		if child := &c.Plan.Children[index]; child.Err != nil {
-			return nil, unsupported("a checker that fails before it scans (%s)", child.Err.Message)
-		}
-	}
 	type finished struct {
 		runs map[string]*text.ChildRun
 		err  error
@@ -344,7 +350,9 @@ func (c *Context) childRuns() ([]*text.ChildRun, error) {
 		go func(index int, child *plan.Child) {
 			defer func() {
 				if recovered := recover(); recovered != nil {
-					done <- finished{err: fmt.Errorf("a checker finish panicked: %v", recovered)}
+					failure := childFailure{message: fmt.Sprint(recovered), internal: true}
+					runs, err := c.failedChild(childCommands(child), child.Notes, failure, false)
+					done <- finished{runs, err}
 				}
 			}()
 			begun := time.Now()
@@ -390,6 +398,8 @@ func (c *Context) childRun(child *plan.Child) (map[string]*text.ChildRun, error)
 	// Nothing is scanned for a change without a file maintainability reads.
 	case child.Argv[0] == "maint" && child.Maint == nil:
 		return map[string]*text.ChildRun{"maint": c.maintWithoutChanges()}, nil
+	case child.Err != nil:
+		return c.failedChild(childCommands(child), child.Notes, childFailure{message: child.Err.Message}, false)
 	case child.Source != nil:
 		return c.sourceRuns(child)
 	case child.Maint != nil:

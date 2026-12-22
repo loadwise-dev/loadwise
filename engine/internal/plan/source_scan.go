@@ -44,6 +44,8 @@ type SourceScan struct {
 	SecurityFiles SecurityFiles
 	// SchemaFindings takes the schema file checks Options.StartSchemaScan started; nil without that option.
 	SchemaFindings SchemaFindings
+	// ExitNotes are the lines the child writes to stderr as it exits, after those of its reports.
+	ExitNotes []string
 	// NoteKeys are the noteOnce keys the child has printed, for the notes its reports print after the scan.
 	NoteKeys map[string]bool
 }

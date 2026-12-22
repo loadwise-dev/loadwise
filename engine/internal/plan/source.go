@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,11 +64,13 @@ type sourceRun struct {
 	// directories are the check's shared directory reads.
 	directories *files.Directories
 
-	pillars        []string
-	sharedPillars  bool
-	host           tsconfig.Host
-	fileSystem     vfs.FS
-	components     *sharedmisc.ComponentScripts
+	pillars       []string
+	sharedPillars bool
+	host          tsconfig.Host
+	fileSystem    vfs.FS
+	components    *sharedmisc.ComponentScripts
+	// modelUsage is what the programs recorded about `security.models` declarations, in the order they merged.
+	modelUsage     []json.RawMessage
 	parsed         map[string]parsedConfig
 	analyzesRoot   AnalyzesRoot
 	onlyFiles      func(string) bool

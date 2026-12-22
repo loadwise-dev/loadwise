@@ -1,7 +1,6 @@
 package checkrun
 
-// Failures a Node checker reports as an expected error: its message alone, with no crash-report line. Any other
-// failure still hands the check over.
+// Failures a Node checker reports: an expected error by its message alone, any other with a line about crash reports.
 
 import (
 	"regexp"
@@ -11,16 +10,39 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 )
 
-// expectedErrorMessage is EXPECTED_CLI_ERROR_RE of lib/shared/system/sentry.ts, the parts a checker of check can reach.
-var expectedErrorMessage = regexp.MustCompile(`^(?:Expected (?:an existing|a project directory|a project-relative path|a nonempty)|Invalid |Cannot (?:combine|load) |No (?:supported source files)|.* must be an array\.)`)
+// expectedErrorMessage is EXPECTED_CLI_ERROR_RE of lib/shared/system/sentry.ts.
+var expectedErrorMessage = regexp.MustCompile(`^(?:Usage:|Unknown (?:option|.*rule|--)|Choose (?:either |one of )|Option '[^']+' argument|` +
+	`Pass one checker name|Expected (?:an existing|a project directory|a project-relative path|a nonempty)|` +
+	`--[a-z][a-z-]* (?:must be|is only valid|cannot be combined|supports|accepts|is read-only|apply to)|Invalid |` +
+	`Cannot (?:combine|load) |Cannot find (?:tsconfig|jsconfig|config|project|file|directory)\b|` +
+	`No (?:tsconfig|inputs were found|supported source files|package-lock\.json|such project directory:)|` +
+	`Baseline not found:|ENOENT:|error TS\d+:|Option '[^']+' must be|Unsupported |.* must be an array\.|` +
+	`check never changes (?:source )?files\.|--uncommitted requires a Git repository|` +
+	`fix accepts at most one project directory\.|Project directory ".*" (?:does not exist|is not a directory)\.|` +
+	`Workspace packages are missing|Trace file contains invalid JSON|` +
+	`The Sublime package link at .* has a missing target.|Initialize local review history|` +
+	`The (?:Performance|Reliability|Maintainability|Security|Accessibility) scan did not complete|` +
+	`.*\.findings contains a finding)`)
 
-// cliUsageErrors are expected whatever their text, as Node throws them as CliUsageError.
+// unexpectedErrorNote follows an error Node did not expect.
+const unexpectedErrorNote = "Unexpected Loadwise error. Prefix the command with --report-crashes (or set LOADWISE_CRASH_REPORTS=1) " +
+	"to send a crash report with Loadwise diagnostic metadata."
+
+// cliUsageErrors and cliUsageErrorPrefixes are expected whatever their text, as Node throws them as CliUsageError.
 var cliUsageErrors = map[string]bool{
 	"LOADWISE_MAINT_WORKERS must be a positive integer.": true,
+	"No JavaScript or TypeScript source files to check.": true,
+}
+
+var cliUsageErrorPrefixes = []string{
+	"Project config does not exist: ",
+	"Input path exceeds the parser command size limit: ",
+	"--workspace ",
 }
 
 func isExpectedCheckerError(message string) bool {
-	return cliUsageErrors[message] || expectedErrorMessage.MatchString(strings.TrimSpace(message))
+	return cliUsageErrors[message] || expectedErrorMessage.MatchString(strings.TrimSpace(message)) ||
+		slices.ContainsFunc(cliUsageErrorPrefixes, func(prefix string) bool { return strings.HasPrefix(message, prefix) })
 }
 
 // reportsCrashes is crashReportingRequested of bin/loadwise.ts.
@@ -37,5 +59,8 @@ func failedRun(notes []string, message string) *text.ChildRun {
 		stderr.WriteString(note + "\n")
 	}
 	stderr.WriteString(text.TerminalSafe(message) + "\n")
+	if !isExpectedCheckerError(message) {
+		stderr.WriteString(unexpectedErrorNote + "\n")
+	}
 	return &text.ChildRun{Code: invalidInputExitCode, Stderr: stderr.String()}
 }

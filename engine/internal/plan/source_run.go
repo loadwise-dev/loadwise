@@ -33,6 +33,8 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	run.result = scan
 	run.noteKeys = map[string]bool{}
 	scan.NoteKeys = run.noteKeys
+	// Node writes the declaration warnings as the child exits, whether or not its scan ran to its end.
+	defer func() { scan.ExitNotes = modelWarnings(run.modelUsage) }()
 	defer func() {
 		switch recovered := recover().(type) {
 		case nil:

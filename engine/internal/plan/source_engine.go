@@ -142,6 +142,7 @@ type finishedOutcome struct {
 	emailRoutes   []json.RawMessage
 	taintTotals   taintTotals
 	stderr        []string
+	modelUsage    []json.RawMessage
 }
 
 // taintTotals are the taint analysis limits a program reached (lib/security/taint/limits.ts).
@@ -171,14 +172,12 @@ func (run *sourceRun) finishOutcome(reply *protocol.Reply) *finishedOutcome {
 	if len(outcome.SchemaUses) > 0 || len(outcome.ToolingFunctions) > 0 {
 		stopUnsupported("schema tooling uses an engine outcome records")
 	}
-	if len(outcome.ModelUsage) > 0 {
-		stopUnsupported("the security model declarations an engine outcome records")
-	}
 	finished := &finishedOutcome{
 		findings:      []*rule.Finding{},
 		unresolved:    outcome.UnresolvedPackages,
 		analyzerSkips: map[string][]model.SkippedFile{},
 		emailRoutes:   outcome.EmailRoutes,
+		modelUsage:    outcome.ModelUsage,
 	}
 	for _, group := range outcome.Groups {
 		for _, finding := range group.Findings {
@@ -313,6 +312,7 @@ func joinParts(parts []*finishedOutcome) *finishedOutcome {
 		joined.skippedFiles = append(joined.skippedFiles, part.skippedFiles...)
 		joined.flowSkips += part.flowSkips
 		joined.emailRoutes = append(joined.emailRoutes, part.emailRoutes...)
+		joined.modelUsage = append(joined.modelUsage, part.modelUsage...)
 	}
 	slices.SortStableFunc(joined.findings, coresyntaxast.CompareFindings)
 	joined.unresolved = unresolved.Values()
@@ -409,6 +409,7 @@ func (run *sourceRun) mergeOutcome(outcome *finishedOutcome, job *programJob, in
 	}
 	merged.emails.AddRoutes(emailRouteUses(outcome.emailRoutes))
 	merged.taint.add(outcome.taintTotals)
+	run.modelUsage = append(run.modelUsage, outcome.modelUsage...)
 	for _, finding := range outcome.findings {
 		run.addFinding(finding, job.merges)
 	}

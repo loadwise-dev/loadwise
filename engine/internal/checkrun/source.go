@@ -43,17 +43,9 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		return runs, nil
 	}
 	// Node's child then prints no report, and its parent fails every checker of it.
-	if scan.Failure != nil && scan.Failure.Message == plan.NoSourceFiles &&
-		(len(scan.Source.Commands) == 1 || c.check.Baseline.WriteBaseline == nil) {
-		runs := map[string]*text.ChildRun{}
-		for _, command := range scan.Source.Commands {
-			runs[command] = &text.ChildRun{Code: invalidInputExitCode}
-		}
-		runs[scan.Source.Commands[0]] = failedRun(child.Notes, plan.NoSourceFiles)
-		return runs, nil
-	}
-	if scan.Unsupported != "" {
-		return nil, unsupported("%s", scan.Unsupported)
+	if failure := scan.Failure; failure != nil {
+		return c.failedChild(scan.Source.Commands, child.Notes, childFailure{message: failure.Message, internal: failure.Internal},
+			c.check.Baseline.WriteBaseline != nil)
 	}
 	commands := scan.Source.Commands
 	shared := len(commands) > 1
@@ -229,6 +221,9 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	first := runs[commands[0]]
 	// The reports fail in a later turn of Node's event loop, after every report has printed its notes.
 	childStderr.WriteString(failures.String())
+	for _, line := range scan.ExitNotes {
+		childStderr.WriteString(line + "\n")
+	}
 	first.Stderr = childStderr.String()
 	if writingBaseline && shared {
 		// Each checker's own child would print these: the security scan's notes, and the markup notes.

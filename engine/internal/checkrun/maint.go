@@ -1,6 +1,7 @@
 package checkrun
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -13,25 +14,28 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysismodule"
 )
 
 // showUnprovenRulesVariable is the variable createSettings reads (LOADWISE_SHOW_UNPROVEN_RULES).
 const showUnprovenRulesVariable = "LOADWISE_SHOW_UNPROVEN_RULES"
+
+// failedMaint is the run of a maintainability child that failed.
+func (c *Context) failedMaint(notes []string, failure childFailure) (*text.ChildRun, error) {
+	runs, err := c.failedChild([]string{"maint"}, notes, failure, false)
+	return runs["maint"], err
+}
 
 // maintRun is the maint child from its finished scan to what the parent receives: the maintainability report main
 // prints from scanProject's sort on, its stderr and exit status, and the signals reportTextFindings sends.
 func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 	scan := child.Maint.Wait()
 	switch {
-	case scan.Err != nil && isExpectedCheckerError(scan.Err.Message):
-		return failedRun(scan.Stderr, scan.Err.Message), nil
 	case scan.Err != nil:
-		return nil, unsupported("a checker that fails before it scans (%s)", scan.Err.Message)
-	case scan.Failure == analysismodule.NoSupportedSources:
-		return failedRun(scan.Stderr, scan.Failure), nil
+		return c.failedMaint(scan.Stderr, childFailure{message: scan.Err.Message})
 	case scan.Unsupported != "":
-		return nil, unsupported("%s", scan.Unsupported)
+		message := cmp.Or(scan.Failure, scan.Unsupported)
+		// An error Node expects is the project's, such as an invalid tsconfig; anything else is a failure of the engine.
+		return c.failedMaint(scan.Stderr, childFailure{message: message, internal: !isExpectedCheckerError(message)})
 	}
 	check := c.check
 	values := check.Values

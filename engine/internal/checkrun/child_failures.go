@@ -1,0 +1,68 @@
+package checkrun
+
+// A checker that fails prints no report: its child exits with the message, as bin/loadwise.ts prints a thrown error.
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+)
+
+// childFailure is what ended one child.
+type childFailure struct {
+	message string
+	// internal is a failure of Loadwise itself, whose message names the checker.
+	internal bool
+}
+
+// describe is the failure's message for the checkers of a child.
+func (failure childFailure) describe(commands []string) string {
+	if !failure.internal {
+		return failure.message
+	}
+	names := make([]string, len(commands))
+	for index, command := range commands {
+		names[index] = checkerNames[command]
+	}
+	label := "checker"
+	if len(names) > 1 {
+		label = "checkers"
+		names = []string{strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]}
+	}
+	return fmt.Sprintf("The %s %s failed: %s", names[0], label, failure.message)
+}
+
+var checkerNames = map[string]string{
+	"perf": "performance", "rel": "reliability", "maint": "maintainability", "sec": "security", "a11y": "accessibility",
+}
+
+// failedChild is the runs of a child that failed: every checker exits 2, and the first carries the child's stderr,
+// which runSharedSourceCheck of pillars.ts keeps once. eachPrints is a run that starts one child per checker.
+func (c *Context) failedChild(commands []string, notes []string, failure childFailure, eachPrints bool) (map[string]*text.ChildRun, error) {
+	message := failure.describe(commands)
+	// Node reports an unexpected error when asked to, which only it can do.
+	if !isExpectedCheckerError(message) && reportsCrashes(c.Options.Argv, c.Getenv) {
+		return nil, unsupported("a crash report of %s", message)
+	}
+	runs := map[string]*text.ChildRun{}
+	for index, command := range commands {
+		runs[command] = &text.ChildRun{Code: invalidInputExitCode}
+		if index == 0 || eachPrints {
+			runs[command] = failedRun(notes, message)
+		}
+	}
+	return runs, nil
+}
+
+// childCommands are the checkers of a child, the one it runs as first.
+func childCommands(child *plan.Child) []string {
+	commands := []string{child.Argv[0]}
+	for _, pillar := range child.Pillars {
+		if pillar != child.Argv[0] {
+			commands = append(commands, pillar)
+		}
+	}
+	return commands
+}
