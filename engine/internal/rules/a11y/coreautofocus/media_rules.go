@@ -2,6 +2,7 @@
 package coreautofocus
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -175,12 +176,30 @@ func MediaAutoplay(element *template.MarkupElement, context *RuleContext) []*rul
 			).Set("contextualReason", controlledAutoplayReview),
 		}
 	}
-	return []*rule.Finding{
-		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
-			"a11y-media-autoplay",
-			"This <"+element.TagName+"> starts playing on its own with sound, which talks over screen readers and cannot be stopped easily. Remove autoplay, or add muted or visible controls.",
-		),
+	result := template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
+		"a11y-media-autoplay",
+		"This <"+element.TagName+"> starts playing on its own with sound, which talks over screen readers and cannot be stopped easily. Remove autoplay, or add muted or visible controls.",
+	)
+	if isScriptFedVideo(element) {
+		result.Set("contextualReason", "Nothing in the markup gives this video a source; a script attaches one, such as a camera preview.")
 	}
+	return []*rule.Finding{result}
+}
+
+// isScriptFedVideo: a video with no source in the markup that the markup hands to a script.
+func isScriptFedVideo(element *template.MarkupElement) bool {
+	scriptHandle := slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
+		return attribute.Name == "ref" || attribute.Name == "bind:this" || strings.HasPrefix(attribute.Name, "#")
+	})
+	if !scriptHandle || element.TagName != "video" || template.HasAttribute(element, "src") || template.HasAttribute(element, "srcobject") {
+		return false
+	}
+	for _, child := range element.Children {
+		if !child.IsIntrinsic || child.TagName != "track" {
+			return false
+		}
+	}
+	return element.StaticText == nil || jskit.Trim(*element.StaticText) == ""
 }
 
 func maySupplyCaptions(child *template.MarkupElement) bool {

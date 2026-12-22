@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
@@ -31,7 +32,7 @@ var stderrMethods = map[string]bool{"warn": true, "error": true, "trace": true}
 var (
 	// Files that are run once by hand or by a tool, where printing is the point. Matched against the
 	// project-relative path the scan reports, so directories above the project root never count.
-	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
+	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)(?:[\w.-]*[.-])?(?:migrations?|migrate)\.[cm]?[jt]s$|(?:^|\/)(?:[\w.]+-)?migrations?-(?:runner|scripts?)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
 	// Frontend folders hold code that runs in a browser, which this rule leaves alone.
 	frontendPath             = jsre.MustCompile(`(?:^|\/)(?:client|frontend|web|browser|public|static|ui|components|views|hooks|composables)\/`, "i")
 	loggerFileName           = jsre.MustCompile(`^(?:logger|log|logging|[\w-]*[.-]logger)$`, "i")
@@ -464,6 +465,25 @@ func isLastResortReport(node *ast.Node, sourceFile *ast.SourceFile) bool {
 	return isProgramEntryCatch(node, sourceFile)
 }
 
+// A framework's one place for failed requests: `app.onError(handler)`, or `onError(handler)` listed in `interceptors`.
+func isCentralErrorHandler(node *ast.Node) bool {
+	handler := tsx.FindAncestor(node, ast.IsFunctionLike)
+	if handler == nil || !ast.IsCallExpression(tsx.Parent(handler)) {
+		return false
+	}
+	registration := tsx.Parent(handler)
+	callee := tsx.Unreparse(registration.Expression())
+	if ast.IsPropertyAccessExpression(callee) {
+		return callee.Name().Text() == "onError"
+	}
+	list := tsx.Parent(registration)
+	if !ast.IsIdentifier(callee) || callee.Text() != "onError" || !ast.IsArrayLiteralExpression(list) {
+		return false
+	}
+	property := tsx.Parent(list)
+	return ast.IsPropertyAssignment(property) && strings.HasSuffix(jskit.ToLowerCase(property.Name().Text()), "interceptors")
+}
+
 func isServerCode(fileSystem vfs.FS, sourceFile *ast.SourceFile, options *core.CompilerOptions) bool {
 	// TODO(H-shared-misc): the TS passes `{ getCompilerOptions: () => options }` as the program. ClassifyExecutionContext
 	// takes a *compiler.Program and reads only its options, so a DOM-only tsconfig is not seen here until the unit
@@ -797,7 +817,7 @@ func oxlintConsoleExceptions(sourceFile *ast.SourceFile) map[int]bool {
 func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.SourceFile, method string) bool {
 	return !isInDevGuard(hoisted, node, sourceFile) &&
 		!isInsideLoggerImplementationOrBoundary(node) &&
-		!(method == "error" && isLastResortReport(node, sourceFile)) &&
+		!(method == "error" && (isLastResortReport(node, sourceFile) || isCentralErrorHandler(node))) &&
 		!isFailFastReport(node, method)
 }
 

@@ -667,6 +667,7 @@ func (s *scan) recordFileMatches(language *language, file string, matches []*mat
 }
 
 func (s *scan) recordFileMatchesWithRetry(language *language, file string, matches []*match, debuggerEvidenceComplete bool, hasRetried bool, preRetried []*match) error {
+	var bodies []*match
 	for _, parsed := range matches {
 		if !isSyntaxError(parsed) {
 			continue
@@ -702,7 +703,7 @@ func (s *scan) recordFileMatchesWithRetry(language *language, file string, match
 		}
 		if parsed.RuleID == "duplicate-body-candidate" {
 			if parsed.Range.End != nil {
-				s.duplicates.add(language.Name, file, parsed)
+				bodies = append(bodies, parsed)
 			}
 			continue
 		}
@@ -712,7 +713,25 @@ func (s *scan) recordFileMatchesWithRetry(language *language, file string, match
 	if language.Name == "Python" && debuggerEvidenceComplete {
 		s.addPythonDebuggerFindings(file, matches)
 	}
+	if err := s.recordDuplicateBodies(language, file, bodies); err != nil {
+		return err
+	}
 	return s.recordParameterLists(file, matches)
+}
+
+// recordDuplicateBodies leaves generated files out: their repeated bodies are the generator's to change.
+func (s *scan) recordDuplicateBodies(language *language, file string, bodies []*match) error {
+	if len(bodies) == 0 {
+		return nil
+	}
+	generated, err := hasGeneratedHeader(filepath.Join(s.request.Root, filepath.FromSlash(file)), language.Name == "Rust")
+	if err != nil || generated {
+		return err
+	}
+	for _, body := range bodies {
+		s.duplicates.add(language.Name, file, body)
+	}
+	return nil
 }
 
 // extname is path.extname: the last dot of the base name, unless the name starts with it.

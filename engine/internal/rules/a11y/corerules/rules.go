@@ -9,8 +9,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
@@ -85,6 +87,13 @@ var viewportSeparator = jsre.MustCompile(`[,;]`, "")
 var positiveIntegerText = jsre.MustCompile(`^\+?\d+$`, "")
 var personalDataSeparators = jsre.MustCompile(`[_\s-]`, "g")
 var controlSuffix = jsre.MustCompile(`[-_]?control$`, "i")
+var displayingClass = jsre.MustCompile(`(?::|^d-(?:\w+-)?)!?(?:block|flex|inline|inline-block|inline-flex|grid|table|contents)$`, "")
+var emailTemplatePath = jsre.MustCompile(`(?:^|\/)(?:e-?mails?|mails?|mailers?)(?:[-_]templates?)?\/|(?:^|\/)(?:e-?mail|mail)[-_]?templates?\/`, "i")
+var testPageName = jsre.MustCompile(`(?:^|\/)(?:test(?:[-_.][\w.-]+)?|[\w.-]+[-_.]test)\.html?$`, "i")
+var vendoredAssetPath = jsre.MustCompile(`(?:^|\/)assets\/libs?\/`, "i")
+var angularLocalizeOn = jsre.MustCompile(`"localize"\s*:\s*(?:true|\[)`, "")
+var inviteName = jsre.MustCompile(`invit(?:e|ation)`, "i")
+var passwordInput = jsre.MustCompile(`type\s*=\s*\{?["']password["']`, "i")
 var styleOverrides = jsre.MustCompile(`[&\\]|\/\*|(?:^|;)\s*(?:display|all)\s*:`, "i")
 
 // Build-time placeholders (`%lang%`, `%VITE_APP_LANG%`, `__LANG__`, `$LANG`) and template expressions (`${locale}`,
@@ -167,6 +176,26 @@ func isImageWithoutAlt(element *template.MarkupElement) bool {
 func hiddenControl(element *template.MarkupElement, context *RuleContext) bool {
 	hidden := template.AttributeNamed(element, "hidden")
 	return hidden != nil && (!context.HasStylesheet || hidden.Value.Kind == dynamicValueKind)
+}
+
+// isUndisplayedFilePicker: a file input that `hidden` or a utility class takes off the page is opened by another control,
+// and is not in the accessibility tree to be named. A class that shows it again at some breakpoint or state does not count.
+func isUndisplayedFilePicker(element *template.MarkupElement) bool {
+	if typeText, _ := template.StaticAttributeText(element, "type"); element.TagName != "input" || jskit.ToLowerCase(typeText) != "file" {
+		return false
+	}
+	if _, hidden := template.StaticAttributeText(element, "hidden"); hidden {
+		return true
+	}
+	classText, _ := template.StaticAttributeText(element, "class")
+	hidden := false
+	for _, name := range strings.Fields(classText) {
+		if displayingClass.Test(name) {
+			return false
+		}
+		hidden = hidden || name == "hidden" || name == "d-none"
+	}
+	return hidden
 }
 
 func hiddenImageAncestor(element *template.MarkupElement, context *RuleContext) bool {
@@ -404,7 +433,8 @@ func missingFormLabel(element *template.MarkupElement, context *RuleContext) []*
 	if hiddenControl(element, context) ||
 		template.IsHiddenFromAssistiveTechnology(element) ||
 		template.MayBePresentationalControl(element, context.Ancestors) ||
-		isHiddenByOwnMarkup(element, context) {
+		isHiddenByOwnMarkup(element, context) ||
+		isUndisplayedFilePicker(element) {
 		return nil
 	}
 	// An aria-hidden ancestor alone does not take an otherwise tabbable control out of keyboard navigation.
@@ -473,9 +503,42 @@ func markHtmlFixture(fileSystem vfs.FS, document *template.MarkupDocument, resul
 	} else {
 		scopedPath = strings.ReplaceAll(document.File, "\\", "/")
 	}
-	kind := sharedmisc.TestPathKindOf(scopedPath)
-	if kind == sharedmisc.TestPathFixture || kind == sharedmisc.TestPathTestDirectory {
-		result.Set("contextualReason", "HTML fixture for tests; verify whether this document is served to users.")
+	if reason := unservedPageReason(fileSystem, document.File, scopedPath); reason != "" {
+		result.Set("contextualReason", reason)
+	}
+}
+
+// unservedPageReason says why the page is likely not one that visitors open, or "" when nothing does.
+func unservedPageReason(fileSystem vfs.FS, file string, scopedPath string) string {
+	switch kind := sharedmisc.TestPathKindOf(scopedPath); {
+	case kind == sharedmisc.TestPathFixture || kind == sharedmisc.TestPathTestDirectory || testPageName.Test(scopedPath):
+		return "HTML fixture for tests; verify whether this document is served to users."
+	case kind == sharedmisc.TestPathE2E:
+		return "Page for end-to-end tests; verify whether this document is served to users."
+	case maintanalysis.IsVendoredSourcePath(scopedPath) || vendoredAssetPath.Test(scopedPath):
+		return "Third-party page copied into the project; its markup is its authors' to change."
+	case emailTemplatePath.Test(scopedPath):
+		return "Email template; verify how the sent message declares its language."
+	}
+	return ""
+}
+
+// A localized Angular build (`i18n` locales with `localize` on) sets the root page's lang itself.
+func isLocalizedAngularIndex(fileSystem vfs.FS, file string) bool {
+	if fileSystem == nil || !isAbsolutePath(file) {
+		return false
+	}
+	page := tspath.NormalizePath(file)
+	for directory := tspath.GetDirectoryPath(page); ; {
+		if text, ok := fileSystem.ReadFile(tspath.CombinePaths(directory, "angular.json")); ok {
+			indexName := strings.TrimPrefix(page, directory+"/")
+			return strings.Contains(text, `"i18n"`) && angularLocalizeOn.Test(text) && strings.Contains(text, `"`+indexName+`"`)
+		}
+		parent := tspath.GetDirectoryPath(directory)
+		if parent == directory {
+			return false
+		}
+		directory = parent
 	}
 }
 
@@ -496,6 +559,9 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 				"The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang=\"en\".",
 			)
 			markHtmlFixture(fileSystem, document, result)
+			if result.String("contextualReason") == "" && isLocalizedAngularIndex(fileSystem, document.File) {
+				result.Set("contextualReason", "Angular's localize build writes lang into this page for each locale.")
+			}
 			if result.String("contextualReason") == "" && inlineScriptSetsDocumentLanguage(document, element) {
 				result.Set("contextualReason", inlineScriptLanguageReason)
 			}
@@ -840,8 +906,30 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 	)
 	if template.IsMessageAddress(element) {
 		result.Set("contextualReason", "The field appears to address a message. Check whether it asks for the visitor’s own email.")
+	} else if isInvitationAddress(element, context) {
+		result.Set("contextualReason", "The field appears to invite somebody else. Check whether it asks for the visitor’s own email.")
 	}
 	return []*rule.Finding{result}
+}
+
+// isInvitationAddress: an email field that invites says so in its own attributes or file name. A page that also asks for
+// a password is somebody accepting an invitation, so the address there is their own.
+func isInvitationAddress(element *template.MarkupElement, context *RuleContext) bool {
+	if typeText, _ := template.StaticAttributeText(element, "type"); jskit.ToLowerCase(typeText) != "email" {
+		return false
+	}
+	if passwordInput.Test(context.Document.Text) {
+		return false
+	}
+	if inviteName.Test(context.Document.File[strings.LastIndexAny(context.Document.File, `/\`)+1:]) {
+		return true
+	}
+	for _, attribute := range element.Attributes {
+		if inviteName.Test(attribute.Value.Text) || inviteName.Test(attribute.Value.ValueField) {
+			return true
+		}
+	}
+	return false
 }
 
 // newElementRules lists the rules in the order they run for every element.

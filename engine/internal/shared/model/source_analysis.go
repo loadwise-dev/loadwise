@@ -4,6 +4,7 @@ package model
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // DiskFacts is a file's size on disk and whether it was UTF-16, which later steps need to treat it as the disk does.
@@ -52,6 +53,8 @@ type AnalysisOptions struct {
 	CachedFacts *CachedFileFacts
 	// ParseFile, when set, returns a shared syntax tree for standard UTF-8 files.
 	ParseFile func(fileName string, text string) *ast.SourceFile
+	// NeedsReactInScope, when set, reports that Babel builds the file with the classic JSX runtime.
+	NeedsReactInScope func(fileSystem vfs.FS, fileName string) bool
 }
 
 // UnparsedError is one syntax error: `ParseError` reads "file:line:column message" and `Line` is zero-based.

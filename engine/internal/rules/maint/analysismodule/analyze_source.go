@@ -191,10 +191,11 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	findings = append(findings, facts.FunctionFindings...)
 	findings = append(findings, accessFindings...)
 	findings = append(findings, facts.SizeFindings...)
+	bindingOptions := jsxAsBuilt(fileSystem, source, optionsOrEmpty, options.NeedsReactInScope)
 	if cached == nil {
-		findings = append(findings, rootunused.CheckUnusedBindingsOf(source, file, optionsOrEmpty, facts.Generated)...)
+		findings = append(findings, rootunused.CheckUnusedBindingsOf(source, file, bindingOptions, facts.Generated)...)
 	} else {
-		findings = append(findings, rootunused.CheckUnusedBindings(source, file, optionsOrEmpty)...)
+		findings = append(findings, rootunused.CheckUnusedBindings(source, file, bindingOptions)...)
 	}
 	findings = append(findings, quality.CheckStrayConsole(fileSystem, source, file, optionsOrEmpty, allowedConsoleMethods, resolve.Resolve)...)
 	findings = append(findings, facts.HygieneFindings...)
@@ -217,6 +218,18 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 		analyzed.FreshFacts = &model.CachedFileFacts{Key: key, Facts: facts}
 	}
 	return nil, analyzed
+}
+
+// jsxAsBuilt is the options with the classic JSX runtime when Babel, not the compiler, turns the file's JSX into calls
+// that need React in scope.
+func jsxAsBuilt(fileSystem vfs.FS, source *ast.SourceFile, options *core.CompilerOptions, needsReactInScope func(vfs.FS, string) bool) *core.CompilerOptions {
+	automatic := options.Jsx == core.JsxEmitReactJSX || options.Jsx == core.JsxEmitReactJSXDev
+	if !automatic || needsReactInScope == nil || !strings.Contains(source.Text(), "React") || !needsReactInScope(fileSystem, source.FileName()) {
+		return options
+	}
+	classic := options.Clone()
+	classic.Jsx = core.JsxEmitReact
+	return classic
 }
 
 // factsOfSource is `sourceFacts(source, text, disk, options)` as the model's SourceFacts.

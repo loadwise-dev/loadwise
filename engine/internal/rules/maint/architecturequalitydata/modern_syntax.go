@@ -409,6 +409,16 @@ func isQueuedArguments(node *ast.Node) bool {
 		call.Expression().Name().Text() == "push"
 }
 
+// `callback.apply(this, arguments)` hands the whole call on unread, as memoize and debounce wrappers do.
+func isForwardedThroughApply(node *ast.Node) bool {
+	call := tsx.Parent(node)
+	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name().Text() != "apply" {
+		return false
+	}
+	arguments := tsx.Arguments(call)
+	return len(arguments) == 2 && arguments[0].Kind == ast.KindThisKeyword && arguments[1] == node
+}
+
 type fileScope struct {
 	ownScope   bool
 	modernFile bool
@@ -559,7 +569,7 @@ func checkModernSyntaxCandidates(
 		if isFunctionScopedVar(node) && isReportableVar(node, sourceFile, reportableVarScope{fileScope: scope, isTest: isTest(), varDisabled: varDisabled}) {
 			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, varRule, emittedArrowContext(node, sourceFile, file, resolve)))
 		}
-		if isArgumentsReference(node) && isReportableArguments(node, sourceFile, restParamsDisabled) {
+		if isArgumentsReference(node) && !isForwardedThroughApply(node) && isReportableArguments(node, sourceFile, restParamsDisabled) {
 			owner := argumentsOwner(node)
 			if owner != nil && !declaresNamedParameter(owner) && !argumentsOwners.Has(owner) {
 				argumentsOwners.Set(owner, node)

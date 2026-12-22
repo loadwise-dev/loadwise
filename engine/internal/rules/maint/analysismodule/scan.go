@@ -84,6 +84,7 @@ const preparedSourcesPerWorker = 4
 
 func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []string, analysisOptions scanAnalysisOptions) []model.SourceAnalysis {
 	analysisOptions.ParseFile = host.ParseFile
+	analysisOptions.NeedsReactInScope = (&maintanalysis.BabelJsx{}).RequiresReactInScope
 	results := make([]model.SourceAnalysis, len(jsFiles))
 	maxSources := runtime.GOMAXPROCS(0)
 	count := min(host.WorkerLimit, maxSources, len(jsFiles))
@@ -620,6 +621,7 @@ func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.Mai
 	edges := []model.ModuleEdge{}
 	constEnums := jskit.NewMap[string, []string]()
 	groups := architecturequalitydata.CreateSourceGroups()
+	babel := &maintanalysis.BabelJsx{}
 	for index, file := range targets {
 		limits := model.AnalysisLimits{SizeLimits: policy.Limits}
 		if policy.LimitsFor != nil {
@@ -628,6 +630,7 @@ func scanChanged(fileSystem vfs.FS, host ScanHost, root string, policy model.Mai
 		unparsable, analyzed := AnalyzeSource(fileSystem, root, file, entries[index].Text, resolve, model.AnalysisOptions{
 			Disk: &entries[index], Limits: &limits,
 			DataAccess: policy.DataAccess, DeclarativeRules: policy.DeclarativeRules,
+			NeedsReactInScope: babel.RequiresReactInScope,
 		})
 		if unparsable != nil {
 			reportUnparsable(host, root, &skipped, file, unparsable.ParseErrors)
