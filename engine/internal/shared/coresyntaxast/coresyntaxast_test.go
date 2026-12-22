@@ -1,7 +1,9 @@
 package coresyntaxast
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -105,6 +107,41 @@ func TestMemberAliasMatcher(test *testing.T) {
 		if actual := matches(text); actual != expected {
 			test.Errorf("matches(%q) = %v, want %v", text, actual, expected)
 		}
+	}
+}
+
+// Cases of test/shared/analysis/member-alias.test.ts.
+func TestMemberAliasMatcherStopsAtTheNextSemicolon(test *testing.T) {
+	for _, scenario := range []struct {
+		text, name string
+		matches    bool
+	}{
+		{"const g = require('./x').save;", "save", true},
+		{"const g = api['save'];", "save", true},
+		{"const g = api[ \"save\" ]", "save", true},
+		{"let g = client\n  .save\n", "save", true},
+		{"var a = 1, g = api.save;", "save", true},
+		{"const g = api.save();", "save", false},
+		{"const g = api.save ();", "save", false},
+		{"const g = api.saveAll;", "save", false},
+		{"const save = other.save;", "save", false},
+		{"const a = 1; api.save;", "save", false},
+		{"api.save; const a = 2", "save", false},
+		{"const a = 1\nconst b = 2\nexport default api.save\n", "save", true},
+		{"const g = api.$save;", "$save", true},
+		{"const g = api['a.a'];", "a.a", true},
+		{"const g = x.a.a.a", "a.a", true},
+		{"const g = 1; x .a.a", "a.a", false},
+	} {
+		if got := MemberAliasMatcher(scenario.name)(scenario.text); got != scenario.matches {
+			test.Errorf("%s of %q: %v", scenario.name, scenario.text, got)
+		}
+	}
+	// Code without semicolons: each declaration must not rescan the rest of the file.
+	source := strings.Repeat("const value = compute(1)\n", 10_000) + "save(1)\n"
+	started := time.Now()
+	if MemberAliasMatcher("save")(source) || time.Since(started) > 10*time.Second {
+		test.Errorf("a call is not an alias; took %v", time.Since(started))
 	}
 }
 

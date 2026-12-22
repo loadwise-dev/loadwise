@@ -277,9 +277,7 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 		UnresolvedPackages: []string{},
 		SkippedFiles:       []protocol.SkippedFile{},
 		AnalyzerSkips:      map[string][]protocol.SkippedFile{},
-		SchemaUses:         []json.RawMessage{},
 		EmailRoutes:        []json.RawMessage{},
-		ToolingFunctions:   []json.RawMessage{},
 		ModelUsage:         []json.RawMessage{},
 	}
 	if err := checkOptions(program); err != nil {
@@ -291,10 +289,12 @@ func (r *scanRun) scanProgram(loaded *loadedProgram) (*protocol.Outcome, []proto
 			outcome.EmailRoutes = append(outcome.EmailRoutes, pair)
 		})
 	}
+	outcome.SchemaUses = startSchemaTooling(job, program)
 	// Every analyzer on every input, in shards when the program is large (program_shards.go).
 	inputs, missing := programInputs(job, program)
 	results, taintHits := r.analyzeInputs(loaded, inputs)
 	plans := mergeResults(program, results, outcome, len(taintHits))
+	outcome.ToolingFunctions = toolingFunctionEntries(results)
 	if missing != nil {
 		return nil, nil, missing
 	}

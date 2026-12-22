@@ -109,7 +109,8 @@ let reassigned = 1;
 var hoisted = 2;
 function run(param, { destructured }, [first, , second]) {
   const inner = 'b';
-  use(top, reassigned, hoisted, imported, param, destructured, first, second, inner, missing, late);
+  function nested() { var local = 2; return local; }
+  use(top, reassigned, hoisted, imported, param, destructured, first, second, inner, missing, late, local);
   if (true) {
     var late = 3;
   }
@@ -133,6 +134,7 @@ function run(param, { destructured }, [first, , second]) {
 		{"second", LexicalDeclarationKindOther, false},
 		{"inner", LexicalDeclarationKindConst, false},
 		{"missing", "", true},
+		{"local", "", true},
 		{"late", LexicalDeclarationKindOther, false},
 		{"loopConst", LexicalDeclarationKindOther, false},
 		{"caught", LexicalDeclarationKindOther, false},

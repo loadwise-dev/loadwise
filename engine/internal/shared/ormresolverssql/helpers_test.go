@@ -92,3 +92,9 @@ func TestSqlTextMatchesTypeScript(test *testing.T) {
 		}
 	}
 }
+
+func TestMaskSqlLiteralsKeepsSqlAfterAnUnmatchedBracket(test *testing.T) {
+	if got := MaskSqlLiteralsAndComments("[a[b] [`FROM`"); got != `"" [""` {
+		test.Errorf("MaskSqlLiteralsAndComments = %q", got)
+	}
+}

@@ -143,6 +143,9 @@ type finishedOutcome struct {
 	taintTotals   taintTotals
 	stderr        []string
 	modelUsage    []json.RawMessage
+
+	schemaUses       []json.RawMessage
+	toolingFunctions []json.RawMessage
 }
 
 // taintTotals are the taint analysis limits a program reached (lib/security/taint/limits.ts).
@@ -169,15 +172,15 @@ func sourcePillarOf(ruleID, analyzerPillar string) string {
 // finishOutcome is finishOutcome of go-engine.ts.
 func (run *sourceRun) finishOutcome(reply *protocol.Reply) *finishedOutcome {
 	outcome := reply.Outcome
-	if len(outcome.SchemaUses) > 0 || len(outcome.ToolingFunctions) > 0 {
-		stopUnsupported("schema tooling uses an engine outcome records")
-	}
 	finished := &finishedOutcome{
 		findings:      []*rule.Finding{},
 		unresolved:    outcome.UnresolvedPackages,
 		analyzerSkips: map[string][]model.SkippedFile{},
 		emailRoutes:   outcome.EmailRoutes,
 		modelUsage:    outcome.ModelUsage,
+
+		schemaUses:       outcome.SchemaUses,
+		toolingFunctions: outcome.ToolingFunctions,
 	}
 	for _, group := range outcome.Groups {
 		for _, finding := range group.Findings {
@@ -408,6 +411,7 @@ func (run *sourceRun) mergeOutcome(outcome *finishedOutcome, job *programJob, in
 		merged.analyzerSkips[pillar] = list.Entries
 	}
 	merged.emails.AddRoutes(emailRouteUses(outcome.emailRoutes))
+	run.addSchemaTooling(outcome)
 	merged.taint.add(outcome.taintTotals)
 	run.modelUsage = append(run.modelUsage, outcome.modelUsage...)
 	for _, finding := range outcome.findings {

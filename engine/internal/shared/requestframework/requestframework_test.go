@@ -34,6 +34,8 @@ func TestJoinPaths(t *testing.T) {
 		{[]string{"", "webhooks"}, "/webhooks"},
 		{[]string{"/api/", "/v1//", "stripe"}, "/api/v1/stripe"},
 		{[]string{"a//b", "///", "c/"}, "/a//b/c"},
+		{[]string{"///", "/"}, "/"},
+		{[]string{"//api//", "///", "/hooks//event////"}, "/api/hooks//event"},
 	}
 	for _, testCase := range cases {
 		if got := JoinPaths(testCase.segments...); got != testCase.want {

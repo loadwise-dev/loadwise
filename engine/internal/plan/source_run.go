@@ -186,7 +186,7 @@ func (run *sourceRun) finishScan() {
 	}
 	findings := merged.findings
 	findings = append(findings, merged.referenceFindings.Values()...)
-	perfanalysis.SchemaToolingTracker(run.tracksSchemaTooling, run.resolvedKey).Clear(findings, nil)
+	run.clearSharedSchemaToolingReasons(findings)
 	run.clearEmailContexts(findings)
 	coverage := &model.StandaloneCoverage{}
 	firstStandaloneSkip := len(run.skipped.Entries)

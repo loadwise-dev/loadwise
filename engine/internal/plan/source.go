@@ -121,6 +121,7 @@ type mergedScan struct {
 	analyzerSkips     map[string][]model.SkippedFile
 	emails            *perfanalysis.EmailProgramSet
 	taint             taintTotals
+	schemaTooling     schemaToolingRecords
 }
 
 type parsedConfig struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -163,6 +164,8 @@ type fileResult struct {
 	claims []any
 	// scanned is the file's name when it counts as scanned.
 	scanned string
+	// tooling is every schema tooling function the shard's program had proven by the end of this file.
+	tooling []toolingFunction
 }
 
 // shardFS is a job's file system as one shard reads it: reads are recorded for the job, and rule.ProgramOfFS finds the
@@ -199,6 +202,9 @@ func forkProgram(loaded *loadedProgram) (*rule.Program, func()) {
 	}
 	view.program = program
 	untrack := program.Track()
+	if loaded.job.EnablesSchemaTooling {
+		perfanalysis.EnableSchemaTooling(program)
+	}
 	return program, func() {
 		untrack()
 		release()
@@ -300,6 +306,9 @@ func (r *scanRun) analyzeInputs(loaded *loadedProgram, inputs []programInput) ([
 	results := make([]fileResult, len(inputs))
 	hits := inShardsWithin(loaded, inputs, programShardBudget(r.programsAtOnce()), func(program *rule.Program, index int) {
 		results[index] = r.analyzeInput(program, inputs[index])
+		if loaded.job.EnablesSchemaTooling {
+			results[index].tooling = toolingFunctionsOf(program)
+		}
 	})
 	return results, hits
 }

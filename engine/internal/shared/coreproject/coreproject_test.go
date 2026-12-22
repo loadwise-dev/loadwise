@@ -56,14 +56,15 @@ func TestIsSampleCredentialPath(t *testing.T) {
 
 func TestIsPlaceholderBindingName(t *testing.T) {
 	cases := map[string]bool{
-		"keyPlaceholder":  true,
-		"KEY_PLACEHOLDER": true,
-		"stakeholder":     false,
-		"HTTPServer":      false,
-		"dummyKey":        true,
-		"prod-key":        false,
-		"examples":        true,
-		"a":               false,
+		"keyPlaceholder":    true,
+		"KEY_PLACEHOLDER":   true,
+		"stakeholder":       false,
+		"HTTPServer":        false,
+		"dummyKey":          true,
+		"prod-key":          false,
+		"examples":          true,
+		"a":                 false,
+		"RSAPlaceholderKey": true,
 	}
 	for name, expected := range cases {
 		if got := IsPlaceholderBindingName(name); got != expected {
@@ -85,6 +86,11 @@ func TestBindingNameBefore(t *testing.T) {
 		{`"quoted-name" :`, "quoted-name", true},
 		{"a:b = ", "b", true},
 		{"$k =  ", "$k", true},
+		{"const privateKey = \"", "privateKey", true},
+		{"{ first: 1, \"second-key\": `", "second-key", true},
+		{"9-1_key  :", "_key", true},
+		{"privateKey (", "", false},
+		{"123 =", "", false},
 	}
 	for _, testCase := range cases {
 		got := BindingNameBefore(testCase.prefix)
@@ -261,5 +267,11 @@ func TestRuleIDs(t *testing.T) {
 	}
 	if info, _ := namespace.RuleInfo.Get("pg-dynamic-query-text"); info.Group != "moved" {
 		t.Errorf("a moved rule must keep the moved group, got %q", info.Group)
+	}
+}
+
+func TestLongRunsOfNameCharactersStayLinear(t *testing.T) {
+	if BindingNameBefore(strings.Repeat("a", 200_000)) != nil || IsPlaceholderBindingName(strings.Repeat("A", 200_000)) {
+		t.Error("a long run is neither a binding nor a placeholder")
 	}
 }

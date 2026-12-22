@@ -1,8 +1,10 @@
 package sql
 
 import (
+	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,5 +188,23 @@ func TestSplitStatementRangesReadsDelimiterCommands(t *testing.T) {
 	// One long line used to be read to its end for every statement, which took minutes at this size.
 	if count := len(splitStatementRanges(strings.Repeat("a;", 500_000))); count != 500_000 {
 		t.Errorf("got %d statements", count)
+	}
+}
+
+func TestSqliteBracketsKeepOffsetsAndNestedOpeners(t *testing.T) {
+	source := "SELECT '[x]', [a[b], [`FROM`;"
+	rebuilt, identifiers, lastOpener := "", []string{}, -1
+	for _, token := range sqliteTokens(source) {
+		rebuilt += token.text
+		if token.identifier != "" {
+			identifiers = append(identifiers, fmt.Sprintf("%s@%d", token.text, token.offset))
+		}
+		if token.punctuation == "[" {
+			lastOpener = token.offset
+		}
+	}
+	want := []string{fmt.Sprintf("[a[b]@%d", strings.Index(source, "[a")), fmt.Sprintf("`FROM`@%d", strings.Index(source, "`"))}
+	if rebuilt != source || !slices.Equal(identifiers, want) || lastOpener != strings.LastIndex(source, "[") {
+		t.Errorf("text %q, identifiers %q, last opener %d", rebuilt, identifiers, lastOpener)
 	}
 }

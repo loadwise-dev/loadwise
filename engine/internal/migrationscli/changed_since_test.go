@@ -1,0 +1,70 @@
+package migrationscli
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	command := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid"}, args...)...)
+	command.Dir = dir
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, output)
+	}
+}
+
+func TestChangedFilesSinceListsEditsCommitsAndUntrackedFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "migrations/001.sql", "SELECT 1;")
+	writeFile(t, dir, "migrations/002.sql", "SELECT 2;")
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "base")
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	writeFile(t, dir, "migrations/002.sql", "SELECT 22;")
+	writeFile(t, dir, "migrations/003.sql", "SELECT 3;")
+	gitIn(t, dir, "add", "migrations/003.sql")
+	gitIn(t, dir, "commit", "-qm", "feature")
+	writeFile(t, dir, "migrations/004.sql", "SELECT 4;")
+
+	changed, err := changedFilesSince("main", filepath.Join(dir, "migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for file := range changed {
+		names = append(names, filepath.Base(file))
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"002.sql", "003.sql", "004.sql"}) {
+		t.Errorf("changed %v", names)
+	}
+}
+
+func TestChangedFilesSinceErrors(t *testing.T) {
+	repository := t.TempDir()
+	writeFile(t, repository, "a.sql", "SELECT 1;")
+	gitIn(t, repository, "init", "-q", "-b", "main")
+	gitIn(t, repository, "add", ".")
+	gitIn(t, repository, "commit", "-qm", "base")
+	marker := filepath.Join(repository, "injected")
+	for _, test := range []struct{ dir, ref, want string }{
+		{repository, "--output=" + marker, `refs starting with "-" are rejected`},
+		{repository, "", "needs a git ref"},
+		{repository, "origin/main", "fetch full history"},
+		{repository, "main;touch x", "fetch full history"},
+		{t.TempDir(), "main", "needs a git repository"},
+	} {
+		if _, err := changedFilesSince(test.ref, test.dir); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%q: error %v, want %q", test.ref, err, test.want)
+		}
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the option-like ref reached git")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -359,5 +360,18 @@ func TestExtractComponentScript(t *testing.T) {
 	}
 	if !IsInComponentScript("/p/A.vue", text, strings.Index(text, "const")) || IsInComponentScript("/p/A.vue", text, 0) {
 		t.Error("IsInComponentScript disagrees with the script block")
+	}
+}
+
+// test/shared/analysis/caller-name-inventory.test.ts: a long identifier that is never called must not be rescanned.
+func TestCallerNamesOfLongIdentifiers(t *testing.T) {
+	identifier := strings.Repeat("item2", 10_000)
+	text := identifier + "; obj.$read2?.(key); _load<T>(); obj.$read2(key);"
+	if got := CallerNames("inventory.ts", text).Values(); !slices.Equal(got, []string{"$read2", "_load"}) {
+		t.Errorf("caller names %q", got)
+	}
+	started := time.Now()
+	if got := CallerNames("inventory.ts", strings.Repeat("item2", 100_000)).Values(); len(got) != 0 || time.Since(started) > 10*time.Second {
+		t.Errorf("%q after %v", got, time.Since(started))
 	}
 }
