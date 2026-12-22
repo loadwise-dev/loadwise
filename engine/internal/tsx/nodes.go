@@ -8,8 +8,12 @@ import (
 // nodes TypeScript does not have in JavaScript files (flagged Reparsed); they are skipped so both engines see the
 // same children. A synthesized cast wraps a real expression, which is visited in the cast's place.
 func ForEachChild(node *ast.Node, visit func(child *ast.Node)) {
-	ForEachChildUntil(node, func(child *ast.Node) bool {
-		visit(child)
+	node.ForEachChild(func(child *ast.Node) bool {
+		if IsReparsedCast(child) {
+			ForEachChild(child, visit)
+		} else if !IsReparsed(child) {
+			visit(child)
+		}
 		return false
 	})
 }
@@ -33,7 +37,17 @@ func ForEachChildUntil(node *ast.Node, visit func(child *ast.Node) bool) bool {
 // ForEachDescendant visits the node and everything below it in source order, as a recursive ts.forEachChild does.
 func ForEachDescendant(node *ast.Node, visit func(node *ast.Node)) {
 	visit(node)
-	ForEachChild(node, func(child *ast.Node) { ForEachDescendant(child, visit) })
+	var walk ast.Visitor
+	walk = func(child *ast.Node) bool {
+		if IsReparsedCast(child) {
+			child.ForEachChild(walk)
+		} else if !IsReparsed(child) {
+			visit(child)
+			child.ForEachChild(walk)
+		}
+		return false
+	}
+	node.ForEachChild(walk)
 }
 
 // Preorder lists the nodes below a source file in source order, the file itself first

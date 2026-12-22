@@ -31,12 +31,6 @@ var printWidthSources = []struct {
 	{".editorconfig", regexp.MustCompile(`max_line_length\s*=\s*(\d+)`)},
 }
 
-type diskTextEntry struct {
-	once sync.Once
-	text string
-	ok   bool
-}
-
 // parameterState is what one run reads once for this rule.
 type parameterState struct {
 	widthOnce  sync.Once
@@ -45,7 +39,7 @@ type parameterState struct {
 	private    bool
 	files      []applicationFile
 	listed     bool
-	diskTexts  sync.Map // absolute -> *diskTextEntry
+	search     identifierSearch
 }
 
 type applicationFile struct{ file, absolute string }
@@ -389,41 +383,24 @@ func (r *run) usedOutsideFile(absolute string, name string) (used bool, failed b
 		}
 	}
 	state.mutex.Lock()
+	defer state.mutex.Unlock()
 	if !state.listed {
 		files, ok := r.applicationFiles()
-		if ok {
-			state.files, state.listed = files, true
-		}
-	}
-	listed := state.listed
-	files := state.files
-	state.mutex.Unlock()
-	if !listed {
-		return true, false
-	}
-	for _, entry := range files {
-		if entry.absolute == currentFile {
-			continue
-		}
-		if indexed, ok := r.options.IdentifierIndex[entry.file]; ok && canUseIndex(name) {
-			if strings.Contains(indexed, name) {
-				return true, false
-			}
-			continue
-		}
-		loaded, _ := state.diskTexts.LoadOrStore(entry.absolute, &diskTextEntry{})
-		cached := loaded.(*diskTextEntry)
-		cached.once.Do(func() {
-			cached.text, cached.ok = project.ReadFile(entry.file)
-		})
-		if !cached.ok {
-			return false, true
-		}
-		if strings.Contains(cached.text, name) {
+		if !ok {
 			return true, false
 		}
+		state.files, state.listed = files, true
 	}
-	return false, false
+	// name is an identifier's text, which the search needs; anything else cannot be proven absent.
+	if !canUseIndex(name) {
+		return true, false
+	}
+	return state.search.find(state.files, currentFile, name, func(entry applicationFile) (string, bool) {
+		if indexed, ok := r.options.IdentifierIndex[entry.file]; ok {
+			return indexed, true
+		}
+		return project.ReadFile(entry.file)
+	})
 }
 
 var applicationSource = regexp.MustCompile(`(?i)\.[cm]?[jt]sx?$`)
@@ -468,7 +445,7 @@ func isPrivateManifest(project Project) bool {
 	return private == true
 }
 
-// canUseIndex: an index is only exact for plain names; anything else is searched in the full text.
+// canUseIndex: an index is only exact for plain names.
 func canUseIndex(name string) bool {
 	if name == "" {
 		return false
