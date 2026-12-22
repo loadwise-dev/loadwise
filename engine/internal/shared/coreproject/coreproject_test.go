@@ -44,6 +44,15 @@ func TestIsSampleCredentialPath(t *testing.T) {
 		`a\fixtures\b`:          true,
 		"src/sampleService.ts":  false,
 		"pkg/my-mock_data.json": true,
+		"examples/app.ts":       true,
+		"src/__tests__/a.ts":    true,
+		"src/demo-data.ts":      true,
+		"src/a.test.ts":         true,
+		"fixtures/keys.pem":     true,
+		".env.sample":           true,
+		"src/latest.ts":         false,
+		"src/contest/a.ts":      false,
+		"src/demos2.ts":         false,
 	}
 	for path, expected := range cases {
 		if got := IsSampleCredentialPath(path); got != expected {
@@ -252,5 +261,16 @@ func TestCredentialPatterns(t *testing.T) {
 func TestLongRunsOfNameCharactersStayLinear(t *testing.T) {
 	if BindingNameBefore(strings.Repeat("a", 200_000)) != nil || IsPlaceholderBindingName(strings.Repeat("A", 200_000)) {
 		t.Error("a long run is neither a binding nor a placeholder")
+	}
+}
+
+// A case of test/security/private-key-body.test.ts.
+func TestLongRunsOfNameCharactersAreScannedInLinearTime(t *testing.T) {
+	const length = 200_000
+	if name := BindingNameBefore(strings.Repeat("a", length)); name != nil {
+		t.Error("a run without a colon or equals sign has no binding name")
+	}
+	if IsPlaceholderBindingName(strings.Repeat("A", length)) {
+		t.Error("a run of capitals is not a placeholder word")
 	}
 }

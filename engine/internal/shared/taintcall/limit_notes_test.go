@@ -140,3 +140,23 @@ func TestValuesReadAlongManyPathsAreTracedInLinearTime(t *testing.T) {
 		}
 	}
 }
+
+// The opt-in fourth caller hop of test/security/taint.test.ts.
+func TestTheOptInCallerDepthTracesOneMoreLayer(t *testing.T) {
+	helpers := "function inner(text: string) { sink(text); }\n" +
+		"function mid1(value: string) { inner(value); }\nfunction mid2(value: string) { mid1(value); }\n" +
+		"function outer(value: string) { mid2(value); }"
+	for _, test := range []struct {
+		setting string
+		hops    int
+	}{{"3", 0}, {"4", 4}} {
+		t.Setenv("LOADWISE_TAINT_CALL_HOPS", test.setting)
+		hops := 0
+		if trace := traceSink(t, project(t, helpers, "outer(req.query.q);"), "sink"); trace != nil {
+			hops = trace.Hops
+		}
+		if hops != test.hops {
+			t.Errorf("LOADWISE_TAINT_CALL_HOPS=%q: %d hops, want %d", test.setting, hops, test.hops)
+		}
+	}
+}

@@ -227,3 +227,10 @@ func TestTaintLimitsCountEachNodeOnce(test *testing.T) {
 		test.Errorf("totals of two shards = %+v, want %+v", totals, want)
 	}
 }
+
+// A case of test/security/url-concatenation.test.ts.
+func TestOnlyACompleteHostIsAFixedOrigin(test *testing.T) {
+	if !startsWithFixedOrigin("https://app.example#") || startsWithFixedOrigin("https://app.example") {
+		test.Error("a host is fixed only once something ends it")
+	}
+}

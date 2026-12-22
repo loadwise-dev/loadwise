@@ -45,3 +45,27 @@ func TestAHiddenRuleSetByAnyConfigLayerOrOverrideRunsAndSecretRulesAlwaysDo(t *t
 		t.Error("an off rule runs")
 	}
 }
+
+func TestOnlyRulesWithEveryFindingHiddenAreLeftUnrun(t *testing.T) {
+	skipped := UnrunnableHiddenRules(NewSettings(&Env{}, SettingsInput{}).MayShowHiddenRule)
+	if len(skipped) == 0 {
+		t.Fatal("no rule is left unrun")
+	}
+	for _, ruleID := range skipped {
+		if !IsRuleHiddenByDefault(ruleID) || !slices.Contains([]string{"performance", "reliability", "security"}, rules().PillarOf(ruleID)) {
+			t.Errorf("%s is left unrun", ruleID)
+		}
+	}
+	for _, ruleID := range []string{
+		"unused-import", "a11y-img-missing-alt", "migration-index-not-concurrent", "api-removed-field",
+		"pg-transaction-on-pool", "pg-sequential-scan", "team-custom-rule",
+	} {
+		if slices.Contains(skipped, ruleID) {
+			t.Errorf("%s must always run", ruleID)
+		}
+	}
+	shown := NewSettings(&Env{}, SettingsInput{ShowUnprovenRulesVariable: "1"})
+	if unrun := UnrunnableHiddenRules(shown.MayShowHiddenRule); len(unrun) != 0 {
+		t.Errorf("LOADWISE_SHOW_UNPROVEN_RULES leaves %v unrun", unrun)
+	}
+}
