@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
 func TestAgainstOracleCases(t *testing.T) {
@@ -97,7 +97,7 @@ func TestKeepChangedFindings(t *testing.T) {
 		makeFinding("src/a.ts", 13, 15),
 		makeFinding("src/b.ts", 10, 0),
 	}
-	got := KeepChangedFindings(findings, changed, dir, nodepath.Win32)
+	got := KeepChangedFindings(findings, changed, dir, winrecording.HostFlavor())
 	if len(got) != 2 {
 		t.Fatalf("expected 2 kept findings, got %d", len(got))
 	}

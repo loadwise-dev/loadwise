@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
@@ -59,7 +60,7 @@ func withRoot(t *testing.T, golden goldenConfig, slashRoot, root string) goldenC
 	}
 	for index, diagnostic := range restored.Errors {
 		if diagnostic.File != nil && strings.Contains(*golden.Errors[index].File, `<root>\`) {
-			file := strings.ReplaceAll(*golden.Errors[index].File, "<root>", root)
+			file := strings.ReplaceAll(winrecording.Paths(*golden.Errors[index].File, `\`), "<root>", root)
 			restored.Errors[index].File = &file
 		}
 	}

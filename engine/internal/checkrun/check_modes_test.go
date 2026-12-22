@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
 // modeCase is one `loadwise check` of the Node CLI on a small project, recorded from the JavaScript engine with the
@@ -112,11 +113,12 @@ func neutralPaths(text, project string) string {
 	return strings.ReplaceAll(text, filepath.ToSlash(project), "<project>")
 }
 
-// The recordings were made on Windows, whose separators the expected output holds.
+// forThisSystem rewrites the separators of a recorded stream, plain or JSON, for the system the test runs on.
+func forThisSystem(recorded string) string {
+	return winrecording.Paths(winrecording.Paths(recorded, `\\`), `\`)
+}
+
 func TestCheckModesMatchNode(t *testing.T) {
-	if filepath.Separator != '\\' {
-		t.Skip("the recordings are Windows output")
-	}
 	recordings, err := filepath.Glob(filepath.Join("testdata", "modes", "*.json"))
 	if err != nil || len(recordings) == 0 {
 		t.Fatal("no recordings", err)
@@ -139,10 +141,10 @@ func TestCheckModesMatchNode(t *testing.T) {
 			if result.Code != recorded.Code {
 				t.Errorf("exit code %d, want %d", result.Code, recorded.Code)
 			}
-			if difference := firstDifference(neutralPaths(result.Stdout, project), recorded.Stdout); difference != "" {
+			if difference := firstDifference(neutralPaths(result.Stdout, project), forThisSystem(recorded.Stdout)); difference != "" {
 				t.Errorf("stdout %s", difference)
 			}
-			if difference := firstDifference(neutralPaths(result.Stderr, project), recorded.Stderr); difference != "" {
+			if difference := firstDifference(neutralPaths(result.Stderr, project), forThisSystem(recorded.Stderr)); difference != "" {
 				t.Errorf("stderr %s", difference)
 			}
 			if recorded.Baseline == "" {
@@ -152,7 +154,7 @@ func TestCheckModesMatchNode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if difference := firstDifference(string(written), recorded.Baseline); difference != "" {
+			if difference := firstDifference(string(written), forThisSystem(recorded.Baseline)); difference != "" {
 				t.Errorf("baseline %s", difference)
 			}
 		})

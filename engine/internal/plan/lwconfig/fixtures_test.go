@@ -10,6 +10,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
 // fixtureCase is one entry of testdata/cases.json; testdata/expected.json holds what Node did with it.
@@ -71,7 +72,11 @@ func writeFixture(t *testing.T, directory string, files *rule.Object) {
 // testdata/expected.json (regenerate with testdata/gen_fixtures.mjs).
 func TestFixtures(t *testing.T) {
 	expected := readTestJSON(t, "expected.json").(*rule.Object)
-	root := t.TempDir()
+	// macOS reaches its temporary folder through a link, and the outcome is compared by the folder's spelling.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	getenv := func(name string) string {
 		if name == engineVariable {
 			return "go"
@@ -99,7 +104,7 @@ func TestFixtures(t *testing.T) {
 				if code := float64(failure.ExitCode()); code != get(rejected, "exitCode") {
 					t.Errorf("exit code %v, Node %v", code, get(rejected, "exitCode"))
 				}
-				if stderr := strings.ReplaceAll(failure.Stderr(), directory, "<dir>"); stderr != get(rejected, "stderr") {
+				if stderr := strings.ReplaceAll(failure.Stderr(), directory, "<dir>"); stderr != winrecording.Paths(get(rejected, "stderr").(string), `\`) {
 					t.Errorf("stderr differs:\nnode %q\ngo   %q", get(rejected, "stderr"), stderr)
 				}
 				return
@@ -108,7 +113,7 @@ func TestFixtures(t *testing.T) {
 				t.Fatalf("Node accepts the command line; lwconfig: %v", err)
 			}
 			derived := placeholder(jskit.JSONStringify(acceptedOutcome(t, options, fixture.probes)))
-			if node := jskit.JSONStringify(get(want, "accepted")); derived != node {
+			if node := winrecording.Paths(jskit.JSONStringify(get(want, "accepted")), `\\`); derived != node {
 				t.Errorf("outcome differs:\nnode %s\ngo   %s", node, derived)
 			}
 		})

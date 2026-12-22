@@ -14,10 +14,10 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/golden"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
-	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
@@ -32,7 +32,7 @@ type diskLoader struct {
 }
 
 func newDiskLoader(root string) *diskLoader {
-	return &diskLoader{root: nodepath.Win32.Resolve(root, root), files: map[string]*sitefix.File{}}
+	return &diskLoader{root: winrecording.HostFlavor().Resolve(root, root), files: map[string]*sitefix.File{}}
 }
 
 func (l *diskLoader) Load(name string) *sitefix.File {
@@ -42,10 +42,11 @@ func (l *diskLoader) Load(name string) *sitefix.File {
 		return file
 	}
 	var file *sitefix.File
-	absolute := nodepath.Win32.Resolve(l.root, l.root, name)
-	relative := nodepath.Win32.Relative(l.root, l.root, absolute)
+	paths := winrecording.HostFlavor()
+	absolute := paths.Resolve(l.root, l.root, name)
+	relative := paths.Relative(l.root, l.root, absolute)
 	inside := !strings.Contains(name, "\x00") && relative != "" && relative != ".." &&
-		!strings.HasPrefix(relative, `..\`) && !nodepath.Win32.IsAbsolute(relative)
+		!strings.HasPrefix(relative, ".."+paths.Sep()) && !paths.IsAbsolute(relative)
 	if inside {
 		if bytes, err := os.ReadFile(absolute); err == nil && utf8.Valid(bytes) {
 			file = sitefix.NewFile(name, absolute, strings.TrimPrefix(string(bytes), "\uFEFF"), nil)
@@ -110,7 +111,8 @@ func portedBuilders() sitefix.Registry {
 
 // recordedOptions maps the recorded attachSiteFixes options onto Options.
 func recordedOptions(value jsv.Value, root string) Options {
-	options := Options{Project: diskProject{root: root}, Paths: &nodepath.Win32, FS: osvfs.FS()}
+	paths := winrecording.HostFlavor()
+	options := Options{Project: diskProject{root: root}, Paths: &paths, FS: osvfs.FS()}
 	object, ok := value.(*jsv.Object)
 	if !ok {
 		return options

@@ -119,6 +119,8 @@ func TestNativeListingMatchesGit(t *testing.T) {
 			root := t.TempDir()
 			runCommand(t, root, "git", "init", "-q")
 			runCommand(t, root, "git", "config", "core.ignorecase", ignoreCase)
+			// Git turns this on by itself on macOS, and the native walk then leaves every listing to Git.
+			runCommand(t, root, "git", "config", "core.precomposeunicode", "false")
 			write := func(path, text string) {
 				target := filepath.Join(root, filepath.FromSlash(path))
 				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -219,6 +221,7 @@ func TestNativeListingDefers(t *testing.T) {
 		t.Fatal(err)
 	}
 	runCommand(t, filepath.Join(root, "nested"), "git", "init", "-q")
+	runCommand(t, root, "git", "config", "core.precomposeunicode", "false")
 	if _, ok := nativeListing(root, NewWorkingTree()); ok {
 		t.Error("an untracked nested repository was listed natively")
 	}

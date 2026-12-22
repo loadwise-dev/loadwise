@@ -2,11 +2,13 @@ package files
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,7 +69,8 @@ func runCommand(t *testing.T, directory, name string, args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
-// build runs the steps in root and reports false when the platform cannot create a step's link.
+// build runs the steps in root and reports false when the platform cannot create a step's link. Outside Windows a
+// junction is a symbolic link and a denied folder has no permissions; the case is skipped where that lock has no effect.
 func build(t *testing.T, root string, steps []fixtureStep) bool {
 	t.Helper()
 	for _, step := range steps {
@@ -89,15 +92,22 @@ func build(t *testing.T, root string, steps []fixtureStep) bool {
 				t.Fatal(err)
 			}
 		case "git":
-			runCommand(t, filepath.Join(root, filepath.FromSlash(step.Dir)), "git", step.Args...)
-		case "junction":
-			if runtime.GOOS != "windows" {
-				return false
+			folder := filepath.Join(root, filepath.FromSlash(step.Dir))
+			runCommand(t, folder, "git", step.Args...)
+			// The recorded listings match ignore patterns without case, as Git does on Windows.
+			if runtime.GOOS != "windows" && step.Args[0] == "init" {
+				runCommand(t, folder, "git", "config", "core.ignorecase", "true")
 			}
+		case "junction":
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			runCommand(t, root, "cmd", "/c", "mklink", "/J", target, filepath.Join(root, filepath.FromSlash(step.Target)))
+			linked := filepath.Join(root, filepath.FromSlash(step.Target))
+			if runtime.GOOS == "windows" {
+				runCommand(t, root, "cmd", "/c", "mklink", "/J", target, linked)
+			} else if err := os.Symlink(linked, target); err != nil {
+				t.Fatal(err)
+			}
 		case "symlink":
 			if err := os.Symlink(filepath.FromSlash(step.Target), target); err != nil {
 				return false
@@ -106,16 +116,70 @@ func build(t *testing.T, root string, steps []fixtureStep) bool {
 			object := runCommand(t, root, "git", "hash-object", "-w", step.Path)
 			runCommand(t, root, "git", "update-index", "--add", "--cacheinfo", "120000,"+object+","+step.Path)
 		case "deny":
-			if runtime.GOOS != "windows" {
-				return false
+			denyListing(t, target)
+			if _, err := readDir(target); err == nil {
+				t.Skip("this account lists a folder it was denied (an administrator or root)")
 			}
-			runCommand(t, root, "icacls", target, "/deny", "*S-1-1-0:(RD)")
-			t.Cleanup(func() { exec.Command("icacls", target, "/remove:d", "*S-1-1-0").Run() })
 		default:
 			t.Fatalf("unknown step %q", step.Op)
 		}
 	}
 	return true
+}
+
+func denyListing(t *testing.T, folder string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		runCommand(t, folder, "icacls", folder, "/deny", "*S-1-1-0:(RD)")
+		t.Cleanup(func() { exec.Command("icacls", folder, "/remove:d", "*S-1-1-0").Run() })
+		return
+	}
+	if err := os.Chmod(folder, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o755) })
+}
+
+// posixListing is what Node answers on macOS and Linux for a listing recorded on Windows: skipped folders use slashes
+// and are refused with EACCES, and Git lists a linked folder as the link itself, without a trailing slash. Calls are
+// sorted because a walk follows the file system's name order, which differs.
+func posixListing(recorded fixtureResult, steps []fixtureStep) fixtureResult {
+	for index, skipped := range recorded.SkippedFiles {
+		recorded.SkippedFiles[index] = SkippedFile{
+			File:   strings.ReplaceAll(skipped.File, `\`, "/"),
+			Reason: strings.Replace(skipped.Reason, "(EPERM)", "(EACCES)", 1),
+		}
+	}
+	for index, call := range recorded.Calls {
+		for _, step := range steps {
+			if step.Op == "junction" && call[0] == step.Path+"/" {
+				recorded.Calls[index][0] = step.Path
+			}
+		}
+	}
+	sortCalls(recorded.Calls)
+	return recorded
+}
+
+func sortCalls(calls [][2]any) {
+	slices.SortFunc(calls, func(left, right [2]any) int {
+		return strings.Compare(fmt.Sprint(left), fmt.Sprint(right))
+	})
+}
+
+func TestPosixListing(t *testing.T) {
+	recorded := fixtureResult{
+		SkippedFiles: []SkippedFile{{File: `<root>\sub\locked`, Reason: "Could not list directory (EPERM)"}},
+		Calls:        [][2]any{{"b", false}, {"a/junction/", false}},
+	}
+	want := fixtureResult{
+		SkippedFiles: []SkippedFile{{File: "<root>/sub/locked", Reason: "Could not list directory (EACCES)"}},
+		Calls:        [][2]any{{"a/junction", false}, {"b", false}},
+	}
+	got := posixListing(recorded, []fixtureStep{{Op: "junction", Path: "a/junction"}})
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
 }
 
 func normalizeRoot(text, root string) string {
@@ -162,9 +226,6 @@ func listFixture(root string, options fixtureCase, tree *WorkingTree) fixtureRes
 }
 
 func TestFixtures(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("the expected listings were recorded on Windows")
-	}
 	var fixtures []fixture
 	readJSON(t, "fixtures.json", &fixtures)
 	var expected map[string]json.RawMessage
@@ -175,7 +236,11 @@ func TestFixtures(t *testing.T) {
 			if err := json.Unmarshal(expected[fixture.Name], &want); err != nil {
 				t.Skipf("no Node listing: %s", expected[fixture.Name])
 			}
-			root := t.TempDir()
+			// macOS reaches its temporary folder through a link, which would leave half a path beside <root>.
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !build(t, root, fixture.Steps) {
 				t.Skip("this platform cannot create the fixture's links")
 			}
@@ -191,6 +256,10 @@ func TestFixtures(t *testing.T) {
 						continue
 					}
 					want[index].Calls = normalizeCalls(want[index].Calls)
+					if runtime.GOOS != "windows" {
+						want[index] = posixListing(want[index], fixture.Steps)
+						sortCalls(got.Calls)
+					}
 					if !reflect.DeepEqual(got, want[index]) {
 						t.Errorf("case %d (git %v):\n got %+v\nwant %+v", index, gitUntracked, got, want[index])
 					}

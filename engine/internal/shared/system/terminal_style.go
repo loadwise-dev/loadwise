@@ -47,12 +47,6 @@ var (
 	findingSummaryLine   = jsre.MustCompile(`^(?:[A-Za-z]+: )?\d+ (?:(?:source|graph) )?file(?:s|\(s\))?\b.*\b[1-9]\d* finding(?:s|\(s\))?`, "")
 )
 
-// streamIsTTY is `process.stdout.isTTY`.
-func streamIsTTY() bool {
-	info, err := os.Stdout.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
 // isAgentSession is isAgentSession of lib/shared/agent/agent-session.ts, which stays in Node. The same environment
 // markers, read from the process environment.
 // TODO(F-scan-program): Node owns this answer; pass it in the scan request instead of re-reading the environment.
@@ -94,7 +88,7 @@ func supportsColor() bool {
 	if isAgentSession() {
 		return false
 	}
-	return streamIsTTY()
+	return IsTerminal(os.Stdout)
 }
 
 // colorEnabled is the `enabled = supportsColor()` default parameter.

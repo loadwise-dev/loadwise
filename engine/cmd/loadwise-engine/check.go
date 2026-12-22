@@ -12,6 +12,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // unplannedExitCode ends a check the planner does not cover, so a launcher can fall back to the Node CLI.
@@ -45,10 +46,10 @@ func runCheck(args []string) {
 	if err != nil {
 		fail(err)
 	}
-	stdoutTTY := isTerminal(os.Stdout)
+	stdoutTTY := system.IsTerminal(os.Stdout)
 	var stdoutColumns int
 	if stdoutTTY {
-		stdoutColumns = terminalColumns(os.Stdout)
+		stdoutColumns = system.TerminalColumns(os.Stdout)
 	}
 	result, err := checkrun.Run(checkrun.Options{
 		Cwd:           cwd,
@@ -56,7 +57,7 @@ func runCheck(args []string) {
 		PackageRoot:   packageRoot(),
 		StdoutTTY:     stdoutTTY,
 		StdoutColumns: stdoutColumns,
-		StderrTTY:     isTerminal(os.Stderr),
+		StderrTTY:     system.IsTerminal(os.Stderr),
 	})
 	var failure *plan.Error
 	switch {

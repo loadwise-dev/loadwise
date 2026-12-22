@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
 type fixture struct {
@@ -86,6 +88,10 @@ func TestFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			planned := plannedRun(target)
+			for index, program := range want.Programs {
+				// A program names its folder as a path and again inside the JSON of its workspace packages.
+				want.Programs[index] = winrecording.Paths(winrecording.Paths(program, `\\`), `\`)
+			}
 			got := withRootPlaceholder(t, expectedRun{planned.children, planned.markup, planned.programs}, root)
 			if !reflect.DeepEqual(want.Children, got.Children) {
 				t.Errorf("%s", describeDifference("child argv", want.Children, got.Children))

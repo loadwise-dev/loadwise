@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
 // TestFixtureMatchesJavaScript writes testdata/fixture.json's small repository to a temporary directory and renders
@@ -60,7 +61,7 @@ func TestFixtureMatchesJavaScript(t *testing.T) {
 		}
 		got = strings.ReplaceAll(strings.ReplaceAll(got, directory, "<ROOT>"), quoted[1:len(quoted)-1], "<ROOT>")
 		got = strings.ReplaceAll(got, filepath.Dir(directory), "<PARENT>")
-		if want := output.Value.(string); got != want {
+		if want := winrecording.Paths(output.Value.(string), `\`); got != want {
 			t.Errorf("%s: %s", output.Key, firstDifference(got, want))
 		}
 	}
