@@ -753,9 +753,11 @@ func isAnnotated(declaration *ast.Node) bool {
 	return owner.Type() != nil
 }
 
-// skipParenthesesWithoutJSDoc is `ts.skipParentheses(node, true)`: a parenthesized JSDoc type assertion stays.
+// skipParenthesesWithoutJSDoc is `ts.skipParentheses(node, true)`: a parenthesized JSDoc type assertion stays. A JSDoc
+// `@satisfies` tag types nothing, and TypeScript has only parentheses there.
 func skipParenthesesWithoutJSDoc(node *ast.Node) *ast.Node {
-	for node != nil && ast.IsParenthesizedExpression(node) && !ast.IsJSDocTypeAssertion(node) {
+	for node != nil && (ast.IsParenthesizedExpression(node) && !ast.IsJSDocTypeAssertion(node) ||
+		ast.IsSatisfiesExpression(node) && tsx.IsReparsedCast(node)) {
 		node = node.Expression()
 	}
 	return node
