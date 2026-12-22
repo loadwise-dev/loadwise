@@ -12,6 +12,8 @@ fixable: manual
 
 An element such as a `<div>` has a click action without an apparent keyboard equivalent. For `role="button"`, the rule checks for both a Tab stop and a keyboard activation handler.
 
+These findings are only shown with `--all-findings` when the file shows another way to do the same from the keyboard: the element holds a named button without a handler of its own, its handler only follows the link inside it, it serves the links of injected HTML, or it is an empty full-screen backdrop and the file has an Escape handler or another close control.
+
 ## How to review or fix
 
 Review whether a `<button>` or `<a>` can replace the element, or whether it needs a role, `tabIndex` and key handler. Check for delegated handlers before making changes. A JSX click handler that only stops propagation adds no action. A key handler that only stops propagation or calls `preventDefault()` cannot activate the control.

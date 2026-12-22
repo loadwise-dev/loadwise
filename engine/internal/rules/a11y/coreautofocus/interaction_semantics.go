@@ -617,6 +617,8 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 		plain.Set("contextualReason", "The handler runs in the capture phase, which observes clicks on the descendants rather than activating the wrapper itself.")
 	} else if suppressedByLintDirective(document.Text, element.Line) {
 		plain.Set("contextualReason", "A lint directive above this element disables the matching click-without-key rule; confirm the keyboard path it relies on.")
+	} else if reason := otherKeyboardPath(element, context); reason != "" {
+		plain.Set("contextualReason", reason)
 	}
 	return []*rule.Finding{plain}
 }

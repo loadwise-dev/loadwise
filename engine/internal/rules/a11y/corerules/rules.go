@@ -87,6 +87,9 @@ var positiveIntegerText = jsre.MustCompile(`^\+?\d+$`, "")
 var personalDataSeparators = jsre.MustCompile(`[_\s-]`, "g")
 var controlSuffix = jsre.MustCompile(`[-_]?control$`, "i")
 var displayingClass = jsre.MustCompile(`(?::|^d-(?:\w+-)?)!?(?:block|flex|inline|inline-block|inline-flex|grid|table|contents)$`, "")
+
+// The prefix UnoCSS or Tailwind is configured to put on utility classes, ahead of or behind a variant.
+var utilityPrefix = jsre.MustCompile(`(^|:)(?:uno|tw)-`, "g")
 var testPageName = jsre.MustCompile(`(?:^|\/)(?:test(?:[-_.][\w.-]+)?|[\w.-]+[-_.]test)\.html?$`, "i")
 var vendoredAssetPath = jsre.MustCompile(`(?:^|\/)assets\/libs?\/`, "i")
 var angularLocalizeOn = jsre.MustCompile(`"localize"\s*:\s*(?:true|\[)`, "")
@@ -187,7 +190,11 @@ func isUndisplayedFilePicker(element *template.MarkupElement) bool {
 	}
 	classText, _ := template.StaticAttributeText(element, "class")
 	hidden := false
-	for _, name := range strings.Fields(classText) {
+	for _, written := range strings.Fields(classText) {
+		name := utilityPrefix.Replace(written, func(match *jsre.Match) string {
+			variant, _ := match.Group(1)
+			return variant
+		})
 		if displayingClass.Test(name) {
 			return false
 		}
@@ -1031,7 +1038,11 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 			findings = append(findings, coreautofocus.SkippedHeadingFindings(document, root)...)
 		}
 	}
+	bitmapTemplate := len(findings) > 0 && isBitmapTemplate(fileSystem, document.File)
 	for _, result := range findings {
+		if bitmapTemplate {
+			result.Set("contextualReason", "This component is rendered to an image, so its markup never reaches a screen reader.")
+		}
 		if result.String("contextualReason") == "" {
 			markHtmlFixture(fileSystem, document, result)
 		}
