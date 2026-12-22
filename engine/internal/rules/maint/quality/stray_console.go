@@ -154,7 +154,7 @@ func declaresHoistedBinding(hoisted hoistedBindingCache, scope *ast.Node, target
 		parent := tsx.Parent(node)
 		hoistsTarget := ast.IsVariableDeclaration(node) &&
 			ast.IsVariableDeclarationList(parent) &&
-			!coresyntaxast.HasBitFlag(parent.Flags, ast.NodeFlagsBlockScoped) &&
+			!coresyntaxast.HasBitFlag(parent.LoadFlags(), ast.NodeFlagsBlockScoped) &&
 			!(browserGlobals[target] && tsx.HasModifier(tsx.Parent(parent), ast.KindDeclareKeyword)) &&
 			bindingHasName(node.Name(), target)
 		if hoistsTarget {
@@ -293,7 +293,7 @@ func isConstantFalse(hoisted hoistedBindingCache, expression *ast.Node, sourceFi
 					return false
 				}
 				declarationList := statement.AsVariableStatement().DeclarationList
-				if !coresyntaxast.HasBitFlag(declarationList.Flags, ast.NodeFlagsConst) {
+				if !coresyntaxast.HasBitFlag(declarationList.LoadFlags(), ast.NodeFlagsConst) {
 					return false
 				}
 				return slices.ContainsFunc(declarationList.AsVariableDeclarationList().Declarations.Nodes, func(declaration *ast.Node) bool {

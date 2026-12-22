@@ -352,7 +352,7 @@ func isAmbient(node *ast.Node) bool {
 }
 
 func isFunctionScopedVar(node *ast.Node) bool {
-	return ast.IsVariableDeclarationList(node) && node.Flags&ast.NodeFlagsBlockScoped == 0 && !isAmbient(node)
+	return ast.IsVariableDeclarationList(node) && node.LoadFlags()&ast.NodeFlagsBlockScoped == 0 && !isAmbient(node)
 }
 
 func lineLengthAt(sourceFile *ast.SourceFile, line int) int {

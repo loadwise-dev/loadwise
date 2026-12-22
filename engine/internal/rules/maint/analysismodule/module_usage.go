@@ -246,7 +246,7 @@ func privateExportCandidates(sourceFile *ast.SourceFile, file string) *jskit.Map
 		} else if ast.IsFunctionDeclaration(statement) && statement.Body() != nil && statement.AsFunctionDeclaration().AsteriskToken == nil {
 			name = statement.Name()
 			kind = "function"
-		} else if ast.IsVariableStatement(statement) && statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst != 0 {
+		} else if ast.IsVariableStatement(statement) && statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsConst != 0 {
 			declarations := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
 			if len(declarations) != 1 || declarations[0].Initializer() == nil || !architecture.NumericConstant(declarations[0].Initializer()) {
 				continue
@@ -921,7 +921,7 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 	}
 
 	// JavaScript type imports live on attached doc comments, outside the ordinary child walk.
-	checkDocs := sourceFile.AsNode().Flags&ast.NodeFlagsJavaScriptFile != 0 && strings.Contains(sourceFile.Text(), "import")
+	checkDocs := sourceFile.AsNode().LoadFlags()&ast.NodeFlagsJavaScriptFile != 0 && strings.Contains(sourceFile.Text(), "import")
 	// Dynamic loads, workers, and import types can sit anywhere below the top level.
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		if checkDocs {

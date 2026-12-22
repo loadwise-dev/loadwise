@@ -1,0 +1,260 @@
+Let Loadwise's maintainability checker read a syntax tree while the binder completes its flags.
+
+diff --git a/internal/ast/ast.go b/internal/ast/ast.go
+index 6dcd606..9283a92 100644
+--- a/internal/ast/ast.go
++++ b/internal/ast/ast.go
+@@ -190,6 +190,22 @@ type Node struct {
+ // code size costs because we have hundreds of implementations of the NodeData interface.
+ 
+ func (n *Node) AsNode() *Node { return n }
++// Loadwise: its maintainability checker reads a syntax tree while the binder completes the flags of the same nodes. The
++// flags it asks for are the parser's and never change, but both sides must access the word atomically.
++
++// LoadFlags is Flags for a reader that may run at the same time as the binder.
++func (n *Node) LoadFlags() NodeFlags { return NodeFlags(atomic.LoadUint32((*uint32)(&n.Flags))) }
++
++// AddFlags sets flags in the binder, the only writer once a file is parsed.
++func (n *Node) AddFlags(flags NodeFlags) {
++	atomic.StoreUint32((*uint32)(&n.Flags), uint32(n.Flags|flags))
++}
++
++// ClearFlags clears flags in the binder.
++func (n *Node) ClearFlags(flags NodeFlags) {
++	atomic.StoreUint32((*uint32)(&n.Flags), uint32(n.Flags&^flags))
++}
++
+ func (n *Node) Pos() int      { return n.Loc.Pos() }
+ func (n *Node) End() int      { return n.Loc.End() }
+ func (n *Node) IterChildren() iter.Seq[*Node] {
+@@ -1558,7 +1574,7 @@ func (node *FlowNodeBase) FlowNodeData() *FlowNodeBase { return node }
+ 
+ // if you provide nil for file, this code will walk to the root of the tree to find the file
+ func (node *Node) JSDoc(file *SourceFile) []*Node {
+-	if node.Flags&NodeFlagsHasJSDoc == 0 {
++	if node.LoadFlags()&NodeFlagsHasJSDoc == 0 {
+ 		return nil
+ 	}
+ 	if file == nil {
+@@ -1576,7 +1592,7 @@ func (node *Node) JSDoc(file *SourceFile) []*Node {
+ // EagerJSDoc returns JSDoc nodes that have already been parsed and cached,
+ // without triggering lazy JSDoc parsing.
+ func (node *Node) EagerJSDoc(file *SourceFile) []*Node {
+-	if node.Flags&NodeFlagsHasJSDoc == 0 {
++	if node.LoadFlags()&NodeFlagsHasJSDoc == 0 {
+ 		return nil
+ 	}
+ 	if file == nil {
+@@ -2788,7 +2804,7 @@ func (node *SourceFile) GetOrCreateToken(
+ 		}
+ 		return token
+ 	}
+-	if parent.Flags&NodeFlagsReparsed != 0 {
++	if parent.LoadFlags()&NodeFlagsReparsed != 0 {
+ 		panic(fmt.Sprintf("Cannot create token from reparsed node of kind %v", parent.Kind))
+ 	}
+ 	if node.tokenCache == nil {
+diff --git a/internal/ast/utilities.go b/internal/ast/utilities.go
+index 1142bbf..632b685 100644
+--- a/internal/ast/utilities.go
++++ b/internal/ast/utilities.go
+@@ -88,7 +88,7 @@ func PositionIsSynthesized(pos int) bool {
+ 
+ func FindLastVisibleNode(nodes []*Node) *Node {
+ 	fromEnd := 1
+-	for fromEnd <= len(nodes) && nodes[len(nodes)-fromEnd].Flags&NodeFlagsReparsed != 0 {
++	for fromEnd <= len(nodes) && nodes[len(nodes)-fromEnd].LoadFlags()&NodeFlagsReparsed != 0 {
+ 		fromEnd++
+ 	}
+ 	if fromEnd <= len(nodes) {
+@@ -342,7 +342,7 @@ func IsSignedNumericLiteral(node *Node) bool {
+ 
+ // Determines if a node is part of an OptionalChain
+ func IsOptionalChain(node *Node) bool {
+-	if node.Flags&NodeFlagsOptionalChain != 0 {
++	if node.LoadFlags()&NodeFlagsOptionalChain != 0 {
+ 		switch node.Kind {
+ 		case KindPropertyAccessExpression,
+ 			KindElementAccessExpression,
+@@ -761,7 +761,7 @@ func IsJSDocTypeAssertion(node *Node) bool {
+ 		return false
+ 	}
+ 	expr := node.Expression()
+-	return IsAsExpression(expr) && expr.Type() != nil && expr.Type().Flags&NodeFlagsReparsed != 0
++	return IsAsExpression(expr) && expr.Type() != nil && expr.Type().LoadFlags()&NodeFlagsReparsed != 0
+ }
+ 
+ func IsPrologueDirective(node *Node) bool {
+@@ -1183,7 +1183,7 @@ func GetCombinedNodeFlags(node *Node) NodeFlags {
+ }
+ 
+ func getNodeFlags(node *Node) NodeFlags {
+-	return node.Flags
++	return node.LoadFlags()
+ }
+ 
+ // Gets whether a bound `VariableDeclaration` or `VariableDeclarationList` is part of an `await using` declaration.
+@@ -1227,7 +1227,7 @@ func IsDeprecatedDeclarationWithCachedFlags(declaration *Node, combinedFlags Nod
+ 	// Walk up to find the node that directly has the flag, since JSDoc is
+ 	// attached to that node (e.g. VariableStatement, not VariableDeclaration).
+ 	for n := declaration; n != nil; n = n.Parent {
+-		if n.Flags&NodeFlagsPossiblyContainsDeprecatedTag != 0 {
++		if n.LoadFlags()&NodeFlagsPossiblyContainsDeprecatedTag != 0 {
+ 			return GetJSDocDeprecatedTag(n) != nil
+ 		}
+ 	}
+@@ -1273,7 +1273,7 @@ func IsSourceFileJS(file *SourceFile) bool {
+ }
+ 
+ func IsInJSFile(node *Node) bool {
+-	return node != nil && node.Flags&NodeFlagsJavaScriptFile != 0
++	return node != nil && node.LoadFlags()&NodeFlagsJavaScriptFile != 0
+ }
+ 
+ func IsDeclaration(node *Node) bool {
+@@ -1878,7 +1878,7 @@ func IsJsonSourceFile(file *SourceFile) bool {
+ }
+ 
+ func IsInJsonFile(node *Node) bool {
+-	return node.Flags&NodeFlagsJsonFile != 0
++	return node.LoadFlags()&NodeFlagsJsonFile != 0
+ }
+ 
+ func GetExternalModuleName(node *Node) *Expression {
+@@ -2630,7 +2630,7 @@ func IsAliasSymbolDeclaration(node *Node) bool {
+ }
+ 
+ func IsParseTreeNode(node *Node) bool {
+-	return node.Flags&NodeFlagsSynthesized == 0
++	return node.LoadFlags()&NodeFlagsSynthesized == 0
+ }
+ 
+ // Returns a token if position is in [start-of-leading-trivia, end), includes JSDoc only if requested
+@@ -3103,7 +3103,7 @@ func IsJSDocSingleCommentNode(node *Node) bool {
+ }
+ 
+ func IsValidTypeOnlyAliasUseSite(useSite *Node) bool {
+-	return useSite.Flags&(NodeFlagsAmbient|NodeFlagsJSDoc) != 0 ||
++	return useSite.LoadFlags()&(NodeFlagsAmbient|NodeFlagsJSDoc) != 0 ||
+ 		IsPartOfTypeQuery(useSite) ||
+ 		isIdentifierInNonEmittingHeritageClause(useSite) ||
+ 		isPartOfPossiblyValidTypeOrAbstractComputedPropertyName(useSite) ||
+@@ -3995,7 +3995,7 @@ func GetRestIndicatorOfBindingOrAssignmentElement(bindingElement *Node) *Node {
+ }
+ 
+ func IsJSDocNameReferenceContext(node *Node) bool {
+-	return node.Flags&NodeFlagsJSDoc != 0 && FindAncestor(node, func(node *Node) bool {
++	return node.LoadFlags()&NodeFlagsJSDoc != 0 && FindAncestor(node, func(node *Node) bool {
+ 		return IsJSDocNameReference(node) || IsJSDocLinkLike(node)
+ 	}) != nil
+ }
+@@ -4171,7 +4171,7 @@ func IsImplicitlyExportedJSDocDeclaration(node *Node) bool {
+ 	}
+ 	// A reparsed ModuleDeclaration synthesized from a JSDoc @typedef/@callback
+ 	// dotted name should also be treated as implicitly exported in modules.
+-	return IsModuleDeclaration(node) && node.Flags&NodeFlagsReparsed != 0
++	return IsModuleDeclaration(node) && node.LoadFlags()&NodeFlagsReparsed != 0
+ }
+ 
+ func HasContextSensitiveParameters(node *Node) bool {
+@@ -4186,7 +4186,7 @@ func HasContextSensitiveParameters(node *Node) bool {
+ 			// an implicit 'this' parameter which is subject to contextual typing.
+ 			parameter := core.FirstOrNil(node.Parameters())
+ 			if parameter == nil || !IsThisParameter(parameter) {
+-				return node.Flags&NodeFlagsContainsThis != 0
++				return node.LoadFlags()&NodeFlagsContainsThis != 0
+ 			}
+ 		}
+ 	}
+@@ -4485,7 +4485,7 @@ func isArgumentOfElementAccessExpression(node *Node) bool {
+ // If the given node is part of a subtree of JSDoc nodes that have been cloned into a reparsed construct,
+ // return the corresponding reparsed clone in the subtree. Otherwise, just return the node.
+ func GetReparsedNodeForNode(node *Node) *Node {
+-	if node != nil && node.Flags&NodeFlagsJSDoc != 0 && node.Flags&NodeFlagsReparsed == 0 {
++	if node != nil && node.LoadFlags()&NodeFlagsJSDoc != 0 && node.LoadFlags()&NodeFlagsReparsed == 0 {
+ 		if file := GetSourceFileOfNode(node); file != nil && len(file.ReparsedClones) != 0 {
+ 			pos, found := slices.BinarySearchFunc(file.ReparsedClones, node, CompareNodePositions)
+ 			if !found && pos > 0 {
+diff --git a/internal/binder/binder.go b/internal/binder/binder.go
+index c029ef3..82eae15 100644
+--- a/internal/binder/binder.go
++++ b/internal/binder/binder.go
+@@ -743,7 +743,7 @@ func (b *Binder) bind(node *ast.Node) bool {
+ 		b.seenParseError = saveSeenParseError
+ 	}
+ 	if thisNodeOrAnySubnodesHasError {
+-		node.Flags |= ast.NodeFlagsThisNodeOrAnySubNodesHasError
++		node.AddFlags(ast.NodeFlagsThisNodeOrAnySubNodesHasError)
+ 		b.seenParseError = true
+ 	}
+ 	return false
+@@ -886,9 +886,9 @@ func (b *Binder) setExportContextFlag(node *ast.Node) {
+ 	// A declaration source file or ambient module declaration that contains no export declarations (but possibly regular
+ 	// declarations with export modifiers) is an export context in which declarations are implicitly exported.
+ 	if node.Flags&ast.NodeFlagsAmbient != 0 && !b.hasExportDeclarations(node) {
+-		node.Flags |= ast.NodeFlagsExportContext
++		node.AddFlags(ast.NodeFlagsExportContext)
+ 	} else {
+-		node.Flags &^= ast.NodeFlagsExportContext
++		node.ClearFlags(ast.NodeFlagsExportContext)
+ 	}
+ }
+ 
+@@ -1550,22 +1550,22 @@ func (b *Binder) bindContainer(node *ast.Node, containerFlags ContainerFlags) {
+ 		b.seenThisKeyword = false
+ 		b.bindChildren(node)
+ 		// Reset flags (for incremental scenarios)
+-		node.Flags &^= ast.NodeFlagsReachabilityAndEmitFlags | ast.NodeFlagsContainsThis
++		node.ClearFlags(ast.NodeFlagsReachabilityAndEmitFlags | ast.NodeFlagsContainsThis)
+ 		if b.currentFlow.Flags&ast.FlowFlagsUnreachable == 0 && containerFlags&ContainerFlagsIsFunctionLike != 0 {
+ 			bodyData := node.BodyData()
+ 			if bodyData != nil && ast.NodeIsPresent(bodyData.Body) {
+-				node.Flags |= ast.NodeFlagsHasImplicitReturn
++				node.AddFlags(ast.NodeFlagsHasImplicitReturn)
+ 				if b.hasExplicitReturn {
+-					node.Flags |= ast.NodeFlagsHasExplicitReturn
++					node.AddFlags(ast.NodeFlagsHasExplicitReturn)
+ 				}
+ 				bodyData.EndFlowNode = b.currentFlow
+ 			}
+ 		}
+ 		if b.seenThisKeyword {
+-			node.Flags |= ast.NodeFlagsContainsThis
++			node.AddFlags(ast.NodeFlagsContainsThis)
+ 		}
+ 		if node.Kind == ast.KindSourceFile {
+-			node.Flags |= b.emitFlags
++			node.AddFlags(b.emitFlags)
+ 			node.AsSourceFile().EndFlowNode = b.currentFlow
+ 		}
+ 		if b.currentReturnTarget != nil {
+@@ -1595,9 +1595,9 @@ func (b *Binder) bindContainer(node *ast.Node, containerFlags ContainerFlags) {
+ 		b.bindChildren(node)
+ 		// ContainsThis cannot overlap with HasExtendedUnicodeEscape on Identifier
+ 		if b.seenThisKeyword {
+-			node.Flags |= ast.NodeFlagsContainsThis
++			node.AddFlags(ast.NodeFlagsContainsThis)
+ 		} else {
+-			node.Flags &^= ast.NodeFlagsContainsThis
++			node.ClearFlags(ast.NodeFlagsContainsThis)
+ 		}
+ 		b.seenThisKeyword = saveSeenThisKeyword
+ 	} else {
+@@ -1653,7 +1653,7 @@ func (b *Binder) bindChildren(node *ast.Node) {
+ 			flowNodeData.FlowNode = nil
+ 		}
+ 		if ast.IsPotentiallyExecutableNode(node) {
+-			node.Flags |= ast.NodeFlagsUnreachable
++			node.AddFlags(ast.NodeFlagsUnreachable)
+ 		}
+ 		b.bindEachChild(node)
+ 		b.inAssignmentPattern = saveInAssignmentPattern
+@@ -2164,7 +2164,7 @@ func (b *Binder) bindLabeledStatement(node *ast.Node) {
+ 	b.bind(stmt.Statement)
+ 	if !b.activeLabelList.referenced {
+ 		// Mark the label as unused; the checker will decide whether to report it
+-		stmt.Label.Flags |= ast.NodeFlagsUnreachable
++		stmt.Label.AddFlags(ast.NodeFlagsUnreachable)
+ 	}
+ 	b.activeLabelList = b.activeLabelList.next
+ 	b.addAntecedent(postStatementLabel, b.currentFlow)

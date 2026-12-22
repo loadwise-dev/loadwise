@@ -178,7 +178,7 @@ func migrationTableContext(source *ast.SourceFile, file string, lines int, limit
 			continue
 		}
 		declarationList := statement.AsVariableStatement().DeclarationList
-		if !coresyntaxast.HasBitMask(declarationList.Flags, ast.NodeFlagsBlockScoped, ast.NodeFlagsConst) {
+		if !coresyntaxast.HasBitMask(declarationList.LoadFlags(), ast.NodeFlagsBlockScoped, ast.NodeFlagsConst) {
 			continue
 		}
 		for _, declaration := range declarationList.AsVariableDeclarationList().Declarations.Nodes {

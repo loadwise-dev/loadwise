@@ -75,7 +75,7 @@ func moduleUsageConstInitializer(identifier *ast.Node) *ast.Node {
 			if declaration == nil {
 				continue
 			}
-			constant := list.Flags & ast.NodeFlagsConst
+			constant := list.LoadFlags() & ast.NodeFlagsConst
 			if constant == 0 || !ast.IsIdentifier(declaration.Name()) || declaration.Initializer() == nil {
 				return nil
 			}

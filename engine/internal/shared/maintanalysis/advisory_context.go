@@ -160,7 +160,7 @@ func TextChoiceContext(body *ast.Node, score int, threshold int) (string, bool) 
 				return "", false
 			}
 			declarationList := statement.AsVariableStatement().DeclarationList
-			if !coresyntaxast.HasBitFlag(declarationList.Flags, ast.NodeFlagsConst) {
+			if !coresyntaxast.HasBitFlag(declarationList.LoadFlags(), ast.NodeFlagsConst) {
 				return "", false
 			}
 			for _, declaration := range declarationList.AsVariableDeclarationList().Declarations.Nodes {

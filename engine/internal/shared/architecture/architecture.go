@@ -125,7 +125,7 @@ func BindingScope(name *ast.Node) *ast.Node {
 	if variable && ast.IsCatchClause(declaration.Parent) {
 		return declaration.Parent
 	}
-	blockScoped := !variable || declaration.Parent.Flags&ast.NodeFlagsBlockScoped != 0
+	blockScoped := !variable || declaration.Parent.LoadFlags()&ast.NodeFlagsBlockScoped != 0
 	for scope := declaration.Parent; scope != nil; scope = scope.Parent {
 		if ast.IsFunctionLike(scope) ||
 			ast.IsSourceFile(scope) ||
@@ -143,11 +143,11 @@ func BindingScope(name *ast.Node) *ast.Node {
 }
 
 func isCallChain(node *ast.Node) bool {
-	return ast.IsCallExpression(node) && node.Flags&ast.NodeFlagsOptionalChain != 0
+	return ast.IsCallExpression(node) && node.LoadFlags()&ast.NodeFlagsOptionalChain != 0
 }
 
 func isElementAccessChain(node *ast.Node) bool {
-	return ast.IsElementAccessExpression(node) && node.Flags&ast.NodeFlagsOptionalChain != 0
+	return ast.IsElementAccessExpression(node) && node.LoadFlags()&ast.NodeFlagsOptionalChain != 0
 }
 
 func conditionallyExecuted(node *ast.Node) bool {

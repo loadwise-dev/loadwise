@@ -265,7 +265,7 @@ func isDeadFactory(scan *testRunnerScan, factory *ast.Node) bool {
 	if !ast.IsVariableDeclaration(parent) || !ast.IsIdentifier(parent.Name()) {
 		return false
 	}
-	if parent.Parent.Flags&ast.NodeFlagsConst == 0 {
+	if parent.Parent.LoadFlags()&ast.NodeFlagsConst == 0 {
 		return false
 	}
 	if ast.GetCombinedModifierFlags(parent)&ast.ModifierFlagsExport != 0 {
@@ -498,7 +498,7 @@ func RequiredRunnerModuleCall(node *ast.Node, typeChecker *checker.Checker) (mod
 }
 
 func requiredRunnerModule(declaration *ast.Node, typeChecker *checker.Checker) (string, bool) {
-	if !ast.IsVariableDeclarationList(declaration.Parent) || declaration.Parent.Flags&ast.NodeFlagsConst == 0 {
+	if !ast.IsVariableDeclarationList(declaration.Parent) || declaration.Parent.LoadFlags()&ast.NodeFlagsConst == 0 {
 		return "", false
 	}
 	return RequiredRunnerModuleCall(declaration.Initializer(), typeChecker)

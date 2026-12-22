@@ -209,7 +209,7 @@ func hoistedVarNames(facts *fileFacts, body *ast.Node) map[string]bool {
 		if ast.IsFunctionLike(node) || ast.IsClassStaticBlockDeclaration(node) {
 			return model.WalkStepSkipChildren
 		}
-		if ast.IsVariableDeclarationList(node) && node.Flags&ast.NodeFlagsBlockScoped == 0 {
+		if ast.IsVariableDeclarationList(node) && node.LoadFlags()&ast.NodeFlagsBlockScoped == 0 {
 			for _, declaration := range node.AsVariableDeclarationList().Declarations.Nodes {
 				for _, binding := range architecture.BindingNames(declaration.Name()) {
 					names[binding.Text()] = true
@@ -508,7 +508,7 @@ func reportableLocalName(declaration *ast.Node, sourceFile *ast.SourceFile) *ast
 	if !ast.IsIdentifier(name) || strings.HasPrefix(name.Text(), "_") {
 		return nil
 	}
-	if !ast.IsVariableDeclarationList(list) || list.Flags&ast.NodeFlagsUsing != 0 {
+	if !ast.IsVariableDeclarationList(list) || list.LoadFlags()&ast.NodeFlagsUsing != 0 {
 		return nil
 	}
 	statement := tsx.Parent(list)

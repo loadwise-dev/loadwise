@@ -93,7 +93,7 @@ func RequireFactoryNames(source *ast.SourceFile, shadowed func(name *ast.Node) b
 			}
 		}
 		if shadowed == nil || !ast.IsVariableStatement(statement) ||
-			statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 {
+			statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsConst == 0 {
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
@@ -120,7 +120,7 @@ func IsFileRequireBinding(name *ast.Node) bool {
 		return false
 	}
 	list := declaration.Parent
-	if !ast.IsVariableDeclarationList(list) || list.Flags&ast.NodeFlagsConst == 0 || !ast.IsSourceFile(list.Parent.Parent) {
+	if !ast.IsVariableDeclarationList(list) || list.LoadFlags()&ast.NodeFlagsConst == 0 || !ast.IsSourceFile(list.Parent.Parent) {
 		return false
 	}
 	call := declaration.Initializer()

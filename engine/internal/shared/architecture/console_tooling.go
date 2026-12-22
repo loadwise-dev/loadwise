@@ -110,7 +110,7 @@ func ToolingConsoleContext(fileSystem vfs.FS, source *ast.SourceFile) func(node 
 		if ast.IsFunctionDeclaration(statement) && statement.Name() != nil {
 			privateFunctions[statement.Name().Text()] = &privateFunction{owner: statement, name: statement.Name(), callers: []*ast.Node{}}
 		}
-		if !ast.IsVariableStatement(statement) || statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 {
+		if !ast.IsVariableStatement(statement) || statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsConst == 0 {
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {

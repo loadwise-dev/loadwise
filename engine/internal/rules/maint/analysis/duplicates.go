@@ -256,7 +256,7 @@ func isRedundantBlock(node *ast.Node) bool {
 			(ast.IsIterationStatement(parent, false) && parent.Statement() == node))
 	statement := statements[0]
 	scoped := statement.Kind == ast.KindClassDeclaration || statement.Kind == ast.KindFunctionDeclaration ||
-		(statement.Kind == ast.KindVariableStatement && statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsBlockScoped != 0)
+		(statement.Kind == ast.KindVariableStatement && statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsBlockScoped != 0)
 	return controlled && !scoped
 }
 

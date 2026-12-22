@@ -10,8 +10,9 @@ import (
 // list, a declared type or an expression slot in a file that can be JavaScript goes through them.
 
 // IsReparsed reports whether typescript-go synthesized the node from JSDoc.
+// Maintainability reads nodes while the binder completes their flags, hence LoadFlags.
 func IsReparsed(node *ast.Node) bool {
-	return node.Flags&ast.NodeFlagsReparsed != 0
+	return node.LoadFlags()&ast.NodeFlagsReparsed != 0
 }
 
 // IsReparsedCast reports whether the node is a cast synthesized from a JSDoc `@type` or `@satisfies` tag. Its

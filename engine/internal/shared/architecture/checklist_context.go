@@ -186,7 +186,7 @@ func translationFromDeclaration(declaration *ast.Node, hookName string) (string,
 func translationBinding(block *ast.Node, hookName string) *translatorBinding {
 	for _, statement := range tsx.Statements(block) {
 		if !ast.IsVariableStatement(statement) ||
-			statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst != ast.NodeFlagsConst {
+			statement.AsVariableStatement().DeclarationList.LoadFlags()&ast.NodeFlagsConst != ast.NodeFlagsConst {
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
@@ -210,7 +210,7 @@ func enclosingMemoStatement(memo *ast.Node) *ast.Node {
 	declarations := parent.Parent
 	if !ast.IsVariableDeclarationList(declarations) ||
 		len(declarations.AsVariableDeclarationList().Declarations.Nodes) != 1 ||
-		declarations.Flags&ast.NodeFlagsConst != ast.NodeFlagsConst {
+		declarations.LoadFlags()&ast.NodeFlagsConst != ast.NodeFlagsConst {
 		return nil
 	}
 	statement := declarations.Parent
