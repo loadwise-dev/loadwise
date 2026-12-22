@@ -112,6 +112,13 @@ func listDirectory(fileSystem vfs.FS, directory string) ([]DirEntry, error) {
 	return entries, err
 }
 
+// ListingFailure is the code of the error that listing an existing directory throws in Node, empty when it can be
+// listed. A rule that reads GetAccessibleEntries, which hides the failure, names it in its coverage note.
+func ListingFailure(fileSystem vfs.FS, directory string) string {
+	_, err := listDirectory(fileSystem, directory)
+	return rule.FailureCode(err)
+}
+
 // ReadChildDirectory: a child can vanish after its parent was listed. Unreadable subtrees must not hide readable
 // siblings.
 func ReadChildDirectory(fileSystem vfs.FS, directory string, skippedFiles *[]model.SkippedFile) []DirEntry {

@@ -152,6 +152,8 @@ func CheckGitlabCi(file string, text string) []model.FileFinding {
 	if parsed == nil {
 		return nil
 	}
+	// Read once: every job asks for offsets into the same text.
+	source := secmisc.NewUnitText(text)
 	for _, root := range parsed.Roots {
 		reportGitlabIncludes(root.Get("include", true), parsed.Report)
 		for _, job := range gitlabJobLikeMaps(root) {
@@ -159,7 +161,7 @@ func CheckGitlabCi(file string, text string) []model.FileFinding {
 			for _, key := range gitlabScriptKeys {
 				scripts = append(scripts, secmisc.ScriptStrings(job.Get(key, true))...)
 			}
-			secmisc.ReportShellInjections(scripts, text, gitlabUntrustedVar, "gitlab-ci-script-injection", parsed.Report)
+			secmisc.ReportShellInjectionsIn(scripts, source, gitlabUntrustedVar, "gitlab-ci-script-injection", parsed.Report)
 			secmisc.ReportMutableImage(job.Get("image", true), "gitlab-ci-unpinned-image", "Job", parsed.Report)
 		}
 	}

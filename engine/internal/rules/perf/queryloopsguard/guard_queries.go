@@ -2,6 +2,7 @@
 package queryloopsguard
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionslist"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
@@ -184,6 +186,7 @@ func scanProject(root string, context *rule.Context) registrations {
 	for len(pending) > 0 {
 		directory := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
+		noteUnreadable(context.Program, directory, system.ListingFailure(context.FS(), directory))
 		entries := context.FS().GetAccessibleEntries(directory)
 		// Node Dirent.isDirectory() is false for symbolic links.
 		files := entries.Files
@@ -201,10 +204,10 @@ func scanProject(root string, context *rule.Context) registrations {
 			filename := tspath.CombinePaths(directory, name)
 			if source := knownSources[filename]; source != nil {
 				mergeRegistrations(registrations, scanSourceFile(source, context.Program))
-			} else if text, ok := context.FS().ReadFile(filename); ok {
+			} else if text, code := rule.ReadFileOrFailure(context.FS(), filename); code == "" {
 				mergeRegistrations(registrations, scanText(text, nil))
 			} else {
-				noteUnreadable(context.Program, filename)
+				noteUnreadable(context.Program, filename, code)
 			}
 			scanned++
 			if scanned == maxScannedFiles {
@@ -215,9 +218,14 @@ func scanProject(root string, context *rule.Context) registrations {
 	return registrations
 }
 
-// TODO(F-scan-program): send VFS directory and file failures to Node with their error code, location,
-// and consequence "guards registered there were not seen". VFS currently reports only empty entries or false.
-func noteUnreadable(program *rule.Program, location string) {}
+// noteUnreadable says that a file or directory with registrations went unread; an empty code is a successful read.
+func noteUnreadable(program *rule.Program, location string, code string) {
+	if code != "" {
+		coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
+			Code: code, Location: filepath.FromSlash(location), Consequence: "guards registered there were not seen",
+		})
+	}
+}
 
 // The analyzed file's own text comes from the compiler, so virtual sources count.
 func registrationScopeOf(className string, sourceFile *ast.SourceFile, context *rule.Context) registrationScope {

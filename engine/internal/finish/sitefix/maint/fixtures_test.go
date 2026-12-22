@@ -15,11 +15,10 @@ import (
 )
 
 // unionOrderDivergences are the fixture sites where the fix lists an extracted parameter's union in another order than
-// TypeScript did (`1 | 2 | 3` for `2 | 1 | 3`, `Cell | Row` for `Row | Cell`): the source declares no such type to
-// take the order from.
-var unionOrderDivergences = map[string]bool{
-	"extract-block-types src/types.ts:605": true,
-	"extract-block-types src/types.ts:622": true,
+// TypeScript did, each with TypeScript's text and ours. TypeScript 6 listed members in the order its checker happened
+// to create the types, which typescript-go does not keep; we print the order the source wrote, the same type.
+var unionOrderDivergences = map[string]*strings.Replacer{
+	"extract-block-types src/types.ts:605": strings.NewReplacer("v: 2 | 1 | 3", "v: 1 | 2 | 3"),
 }
 
 var compilerVersion = regexp.MustCompile(`TypeScript \d+\.\d+\.\d+`)
@@ -83,7 +82,10 @@ func TestJavaScriptFixtures(t *testing.T) {
 				// The strictness preview names the compiler that typechecked, which is not the same one.
 				got, want = compilerVersion.ReplaceAllString(got, ""), compilerVersion.ReplaceAllString(want, "")
 				site := fmt.Sprintf("%s:%v", finding.Str("file"), finding.Get("line"))
-				if got != want && !unionOrderDivergences[name+" "+site] {
+				if reordered := unionOrderDivergences[name+" "+site]; reordered != nil {
+					want = reordered.Replace(want)
+				}
+				if got != want {
 					t.Errorf("%s %s:%v:%v\n got: %s\nwant: %s", finding.Str("ruleId"), finding.Str("file"),
 						finding.Get("line"), finding.Get("column"), got, want)
 				}

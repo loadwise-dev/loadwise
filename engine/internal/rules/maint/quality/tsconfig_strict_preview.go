@@ -110,6 +110,27 @@ type previewInputs struct {
 	project              string
 	filesLeft, bytesLeft int
 	complete             bool
+	// hidesOuterManifests answers a package.json above the project as absent: the typescript-go program reads it
+	// for every source file, TypeScript 6 only for some module resolutions. hidOuterManifest says that one was there.
+	hidesOuterManifests, hidOuterManifest bool
+}
+
+// hides says whether the file is a package.json above the project that the program must not see.
+func (inputs *previewInputs) hides(filename string) bool {
+	if !inputs.hidesOuterManifests || tspath.GetBaseFileName(filename) != "package.json" {
+		return false
+	}
+	directory := inputs.FS.Realpath(tspath.GetDirectoryPath(filename))
+	if system.IsPathInside(inputs.project, directory) || !system.IsPathInside(directory, inputs.project) ||
+		!inputs.FS.FileExists(filename) {
+		return false
+	}
+	inputs.hidOuterManifest = true
+	return true
+}
+
+func (inputs *previewInputs) FileExists(filename string) bool {
+	return !inputs.hides(filename) && inputs.FS.FileExists(filename)
 }
 
 func newPreviewInputs(disk vfs.FS, root string) *previewInputs {
@@ -118,7 +139,7 @@ func newPreviewInputs(disk vfs.FS, root string) *previewInputs {
 }
 
 func (inputs *previewInputs) ReadFile(filename string) (string, bool) {
-	if !inputs.complete {
+	if !inputs.complete || inputs.hides(filename) {
 		return "", false
 	}
 	info := inputs.FS.Stat(filename)
@@ -224,15 +245,29 @@ func typecheckConfig(file string, text string, inputs *previewInputs) ([]*ast.Di
 		!slices.ContainsFunc(parsed.FileNames(), typescriptSource.Test) {
 		return nil, false
 	}
+	// TypeScript 6 reads the outer package.json under node16 and nodenext, and under resolutions with "exports" when a
+	// bare specifier can name the package itself. Both leave its preview incomplete.
+	resolution := parsed.CompilerOptions().GetModuleResolutionKind()
+	inputs.hidesOuterManifests = resolution < core.ModuleResolutionKindNode16 || resolution > core.ModuleResolutionKindNodeNext
 	// One checker and one thread, so the diagnostics and the reads counted are the same every time.
 	checkers := 1
 	parsed.ParsedConfig.CompilerOptions.Checkers = &checkers
 	host := compiler.NewCompilerHost(directory, inputs, bundled.LibPath(), nil, nil)
 	program := compiler.NewProgram(compiler.ProgramOptions{Config: parsed, Host: host, SingleThreaded: core.TSTrue})
-	if !inputs.complete {
+	if !inputs.complete || (inputs.hidOuterManifest && parsed.CompilerOptions().GetResolvePackageJsonExports() &&
+		importsBareSpecifier(program)) {
 		return nil, false
 	}
 	return PreEmitErrors(program), true
+}
+
+// importsBareSpecifier says whether a source file of the program imports a name rather than a path.
+func importsBareSpecifier(program *compiler.Program) bool {
+	return slices.ContainsFunc(program.SourceFiles(), func(file *ast.SourceFile) bool {
+		return !program.IsSourceFileDefaultLibrary(file.Path()) && slices.ContainsFunc(file.Imports(), func(specifier *ast.Node) bool {
+			return !tspath.PathIsRelative(specifier.Text()) && !isAbsolutePath(specifier.Text())
+		})
+	})
 }
 
 // readsDefaultES5Library says whether TypeScript 6 would read lib.d.ts, which previewInputs refuses: its name is not

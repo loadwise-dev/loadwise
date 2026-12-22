@@ -10,6 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 import { parseArgs } from 'node:util';
+import { writeGenerated } from './generated-file.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..');
 const output = path.join(repositoryRoot, 'engine', 'internal', 'finish', 'data', 'finish-data.json');
@@ -70,18 +71,4 @@ for (const file of fs
   const { default: build } = await import(pathToFileURL(path.join(sectionDirectory, file)).href);
   sections[name] = plain(await build(context), name);
 }
-const text = JSON.stringify(sections, null, 1) + '\n';
-
-if (values.check) {
-  const committed = fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '';
-  if (committed !== text) {
-    console.error(
-      `${path.relative(repositoryRoot, output)} is out of date; run node scripts/go-engine/finish-data.mjs.`,
-    );
-    process.exit(1);
-  }
-} else {
-  fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, text);
-  console.log(`Wrote ${path.relative(repositoryRoot, output)} (${Object.keys(sections).join(', ')}).`);
-}
+await writeGenerated(output, sections, { check: values.check, command: 'node scripts/go-engine/finish-data.mjs' });

@@ -1,15 +1,18 @@
 // Regenerates registry.json, the rule and option tables lwconfig reads, from a built Loadwise dist folder:
 //
-//   node engine/internal/plan/lwconfig/gen_registry.mjs <dist folder>
+//   node engine/internal/plan/lwconfig/gen_registry.mjs [--check] [<dist folder>]
 //
 // The tables are what the Node CLI computes from lib/shared/rule-registry.ts, lib/shared/reporting/pillar-rules.ts,
 // lib/shared/review-first-rules.ts, lib/shared/config-rule-validation.ts, lib/shared/check-options.ts,
 // lib/shared/fix/fix-usage.ts and lib/shared/system/sentry.ts. Arrays keep the insertion order of the Node sets.
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { writeGenerated } from '../../../../scripts/go-engine/generated-file.mjs';
 
-const dist = path.resolve(process.argv[2] ?? 'dist');
+const { values, positionals } = parseArgs({ options: { check: { type: 'boolean' } }, allowPositionals: true });
+const dist = path.resolve(positionals[0] ?? 'dist');
 const load = (relative) => import(pathToFileURL(path.join(dist, 'lib', relative)).href);
 
 const registry = await load('shared/rule-registry.js');
@@ -58,6 +61,8 @@ const data = {
   unrunnableHiddenRules: reviewFirst.unrunnableHiddenRules({ mayShowHiddenRule: () => false }),
 };
 
-const target = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), 'registry.json');
-fs.writeFileSync(target, JSON.stringify(data, null, 1) + '\n');
-console.log('wrote ' + target);
+const target = fileURLToPath(new URL('registry.json', import.meta.url));
+await writeGenerated(target, data, {
+  check: values.check,
+  command: 'node engine/internal/plan/lwconfig/gen_registry.mjs',
+});

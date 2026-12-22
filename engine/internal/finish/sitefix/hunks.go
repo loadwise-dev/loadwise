@@ -168,6 +168,7 @@ func Hunks(file *File, edits []HunkEdit, joinDistance int) []Change {
 		}
 	}
 	slices.SortStableFunc(groups, func(left, right *hunkGroup) int { return left.firstRow - right.firstRow })
+	crlf := strings.Contains(file.Text, "\r\n")
 	changes := make([]Change, 0, len(groups))
 	for _, group := range groups {
 		start := file.LineStarts[group.firstRow]
@@ -185,7 +186,12 @@ func Hunks(file *File, edits []HunkEdit, joinDistance int) []Change {
 		}
 		shifted := make([]Edit, len(ordered))
 		for index, edit := range ordered {
-			shifted[index] = Edit{Start: max(0, edit.Start-codeStart), End: max(0, edit.End-codeStart), NewText: edit.NewText}
+			text := edit.NewText
+			// Builders write "\n"; the rows they insert take the file's line ending.
+			if crlf {
+				text = strings.ReplaceAll(Normalize(text), "\n", "\r\n")
+			}
+			shifted[index] = Edit{Start: max(0, edit.Start-codeStart), End: max(0, edit.End-codeStart), NewText: text}
 		}
 		after := mark + ApplyEdits(before[len(mark):], shifted)
 		changes = append(changes, Change{File: file.Name, Line: group.firstRow + 1, Before: before, After: after})

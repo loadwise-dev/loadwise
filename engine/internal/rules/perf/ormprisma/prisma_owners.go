@@ -2,13 +2,16 @@
 package ormprisma
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -107,12 +110,26 @@ func isRepositoryRoot(fileSystem vfs.FS, directory string) bool {
 	return false
 }
 
-func noteUnreadable(fileSystem vfs.FS, location, consequence string) {
-	// TODO(F-scan-program): Node needs a failed read's error code, location and
-	// consequence for noteUnreadable. The VFS currently reports only success.
+// underInventory is the file system an inventory wraps: the one that knows its program and why a read failed.
+func underInventory(fileSystem vfs.FS) vfs.FS {
+	if inventory, ok := fileSystem.(*prismaOwnerInventory); ok {
+		return inventory.FS
+	}
+	return fileSystem
+}
+
+// noteUnreadable says that Prisma schema models went unread; an empty code is a successful read.
+func noteUnreadable(fileSystem vfs.FS, location string, code string) {
+	program := rule.ProgramOfFS(underInventory(fileSystem))
+	if code != "" && program != nil {
+		coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{
+			Code: code, Location: filepath.FromSlash(location), Consequence: unreadableConsequence,
+		})
+	}
 }
 
 func childDirectories(fileSystem vfs.FS, directory string) []string {
+	noteUnreadable(fileSystem, directory, system.ListingFailure(underInventory(fileSystem), directory))
 	entries := fileSystem.GetAccessibleEntries(directory)
 	var children []string
 	for _, name := range entries.Directories {
@@ -181,11 +198,8 @@ func schemaOwnerDirectories(fileSystem vfs.FS, sourceDirectory string) []string 
 	return result
 }
 func readText(fileSystem vfs.FS, filename string) string {
-	text, ok := fileSystem.ReadFile(filename)
-	if !ok {
-		noteUnreadable(fileSystem, filename, unreadableConsequence)
-		return ""
-	}
+	text, code := rule.ReadFileOrFailure(underInventory(fileSystem), filename)
+	noteUnreadable(fileSystem, filename, code)
 	return text
 }
 

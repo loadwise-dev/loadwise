@@ -65,3 +65,16 @@ func TestNewFixKeyOrderAndSafetyTier(t *testing.T) {
 		t.Fatalf("unsafe tier not applied: %s", jsv.MustStringify(safe, 0))
 	}
 }
+
+func TestHunksWriteInsertedRowsWithTheFilesLineEnding(t *testing.T) {
+	text := "import a from 'a';\r\nuse(a);\r\n"
+	end := len("import a from 'a';")
+	changes := Hunks(NewFile("a.ts", "/a.ts", text, nil), HunkEdits([]Edit{
+		{Start: end, End: end, NewText: "\nimport b from 'b';\r\nimport c from 'c';"},
+	}), 1)
+
+	want := "import a from 'a';\r\nimport b from 'b';\r\nimport c from 'c';"
+	if len(changes) != 1 || changes[0].After != want {
+		t.Errorf("changes %+v, want after %q", changes, want)
+	}
+}
