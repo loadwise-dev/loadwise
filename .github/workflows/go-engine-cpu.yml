@@ -2,7 +2,8 @@ name: go-engine-cpu
 
 # Holds the Go engine to the CPU budget in scripts/go-engine/cpu-budget.json: the engine CPU seconds of a cold
 # `loadwise check --engine go` of the pinned Rallly commit, median of three runs after one warm-up run. Only the engine
-# processes are measured, with GOGC, GOMEMLIMIT and parallelism fixed, so runner load moves the number little. This
+# processes are measured, with GOGC, GOMEMLIMIT and parallelism fixed, so runner load moves the number little. The
+# second job scans two large repositories inside the memory and cores of a small runner or container. This
 # workflow is not part of the release gate (release.yml main-ci-green) and runs only when the engine or the CLI changes.
 on:
   pull_request:
@@ -95,3 +96,66 @@ jobs:
           path: |
             ${{ runner.temp }}/cpu-measurement.json
             ${{ runner.temp }}/cpu-budget.json
+
+  small-machine:
+    name: small machine (${{ matrix.repository }}, ${{ matrix.memory }}, ${{ matrix.cores }} core)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repository: medusa, memory: 2G, cores: 1, seconds: 300 }
+          - { repository: n8n, memory: 7G, cores: 2, seconds: 400 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            engine/go.sum
+            engine/typescript-go.pin.json
+            engine/patches/**
+            engine/_tsgo-additions/**
+      - run: npm ci --prefer-offline --include=optional --ignore-scripts
+      - run: node scripts/go-engine/build.mjs --require
+      - name: Fetch the pinned repository
+        env:
+          GIT_LFS_SKIP_SMUDGE: '1'
+          REPOSITORY: ${{ matrix.repository }}
+        run: |
+          read -r url commit < <(jq -r --arg name "$REPOSITORY" \
+            '.repos[] | select(.name == $name) | "\(.url) \(.commit)"' bench/corpus/manifest.json)
+          git init -q "$RUNNER_TEMP/target"
+          git -C "$RUNNER_TEMP/target" fetch -q --depth 1 "$url" "$commit"
+          git -C "$RUNNER_TEMP/target" checkout -q FETCH_HEAD
+      - name: Scan it without and with the limits
+        env:
+          LOADWISE_NO_CACHE: '1'
+          LOADWISE_PACKAGE_ROOT: ${{ github.workspace }}
+          MEMORY: ${{ matrix.memory }}
+          CORES: ${{ matrix.cores }}
+          SECONDS_ALLOWED: ${{ matrix.seconds }}
+        run: |
+          cd "$RUNNER_TEMP/target"
+          engine="$GITHUB_WORKSPACE/engine/bin/loadwise-engine"
+          free_status=0; limited_status=0
+          "$engine" check --json > "$RUNNER_TEMP/free.json" || free_status=$?
+          started=$SECONDS
+          # Without swap: a scan that needs more memory is killed, as it would be in a container.
+          sudo --preserve-env=HOME,PATH,LOADWISE_NO_CACHE,LOADWISE_PACKAGE_ROOT systemd-run --quiet --scope \
+            --uid="$(id -u)" --gid="$(id -g)" -p MemoryMax="$MEMORY" -p MemorySwapMax=0 \
+            taskset --cpu-list "0-$((CORES - 1))" timeout "$SECONDS_ALLOWED" "$engine" check --json \
+            > "$RUNNER_TEMP/limited.json" || limited_status=$?
+          echo "exit $limited_status (unlimited: $free_status) after $((SECONDS - started)) s in $MEMORY"
+          test "$free_status" -le 1
+          test "$limited_status" -eq "$free_status"
+          cmp "$RUNNER_TEMP/free.json" "$RUNNER_TEMP/limited.json"
