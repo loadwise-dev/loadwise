@@ -46,53 +46,71 @@ func withJSONExtension(options *Object, extensions [][]string) [][]string {
 func (parse *parser) fileNames(specs configFileSpecs, basePath string, options *Object, extraFileExtensions []FileExtension) []string {
 	basePath = tspath.NormalizePath(basePath)
 	keyOf := func(file string) string { return tspath.GetCanonicalFileName(file, parse.caseSensitive) }
-	literalFiles := newOrderedSet()
-	wildcardFiles := newOrderedSet()
-	wildcardJSONFiles := newOrderedSet()
+	found := foundFiles{literal: newOrderedSet(), wildcard: newOrderedSet(), wildcardJSON: newOrderedSet(), keyOf: keyOf}
 	extensions := supportedExtensions(options, extraFileExtensions)
 	extensionsWithJSON := withJSONExtension(options, extensions)
 	for _, fileName := range specs.validatedFiles {
 		file := tspath.GetNormalizedAbsolutePath(fileName, basePath)
-		literalFiles.set(keyOf(file), file)
+		found.literal.set(keyOf(file), file)
 	}
 	if len(specs.validatedIncludes) > 0 {
 		var jsonIncludes []*wildcardSet
 		jsonIncludesCompiled := false
 		for _, file := range readDirectory(parse.host, basePath, slices.Concat(extensionsWithJSON...), specs.validatedExcludes, specs.validatedIncludes) {
-			if tspath.FileExtensionIs(file, ".json") {
-				if !jsonIncludesCompiled {
-					jsonIncludesCompiled = true
-					var includes []string
-					for _, include := range specs.validatedIncludes {
-						if strings.HasSuffix(include, ".json") {
-							includes = append(includes, include)
-						}
-					}
-					jsonIncludes = compileFileWildcards(includes, basePath, parse.caseSensitive)
-				}
-				if slices.ContainsFunc(jsonIncludes, func(include *wildcardSet) bool { return include.matchPath(file) }) {
-					key := keyOf(file)
-					if !literalFiles.has(key) && !wildcardJSONFiles.has(key) {
-						wildcardJSONFiles.set(key, file)
-					}
-				}
+			if !tspath.FileExtensionIs(file, ".json") {
+				found.addWildcard(file, extensions)
 				continue
 			}
-			changedKey := changedExtensionKey(file, keyOf)
-			if hasFileWithHigherPriorityExtension(file, literalFiles, wildcardFiles, extensions, changedKey) {
-				continue
+			if !jsonIncludesCompiled {
+				jsonIncludesCompiled = true
+				jsonIncludes = jsonWildcards(specs.validatedIncludes, basePath, parse.caseSensitive)
 			}
-			removeWildcardFilesWithLowerPriorityExtension(file, wildcardFiles, extensions, changedKey)
-			key := keyOf(file)
-			if !literalFiles.has(key) && !wildcardFiles.has(key) {
-				wildcardFiles.set(key, file)
+			if slices.ContainsFunc(jsonIncludes, func(include *wildcardSet) bool { return include.matchPath(file) }) {
+				found.addWildcardJSON(file)
 			}
 		}
 	}
-	result := make([]string, 0, literalFiles.len()+wildcardFiles.len()+wildcardJSONFiles.len())
-	result = literalFiles.appendValues(result)
-	result = wildcardFiles.appendValues(result)
-	return wildcardJSONFiles.appendValues(result)
+	result := make([]string, 0, found.literal.len()+found.wildcard.len()+found.wildcardJSON.len())
+	result = found.literal.appendValues(result)
+	result = found.wildcard.appendValues(result)
+	return found.wildcardJSON.appendValues(result)
+}
+
+// foundFiles are the files a config selects, apart by how it named them.
+type foundFiles struct {
+	literal, wildcard, wildcardJSON *orderedSet
+	keyOf                           func(string) string
+}
+
+// addWildcard keeps one file per extension group, the one with the highest priority.
+func (found foundFiles) addWildcard(file string, extensions [][]string) {
+	changedKey := changedExtensionKey(file, found.keyOf)
+	if hasFileWithHigherPriorityExtension(file, found.literal, found.wildcard, extensions, changedKey) {
+		return
+	}
+	removeWildcardFilesWithLowerPriorityExtension(file, found.wildcard, extensions, changedKey)
+	key := found.keyOf(file)
+	if !found.literal.has(key) && !found.wildcard.has(key) {
+		found.wildcard.set(key, file)
+	}
+}
+
+func (found foundFiles) addWildcardJSON(file string) {
+	key := found.keyOf(file)
+	if !found.literal.has(key) && !found.wildcardJSON.has(key) {
+		found.wildcardJSON.set(key, file)
+	}
+}
+
+// jsonWildcards compiles the includes that name JSON files explicitly.
+func jsonWildcards(includes []string, basePath string, caseSensitive bool) []*wildcardSet {
+	var named []string
+	for _, include := range includes {
+		if strings.HasSuffix(include, ".json") {
+			named = append(named, include)
+		}
+	}
+	return compileFileWildcards(named, basePath, caseSensitive)
 }
 
 func extensionGroupOf(file string, extensions [][]string) []string {

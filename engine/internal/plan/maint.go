@@ -278,7 +278,8 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		workerLimit = 1
 	}
 	w := &jsonWriter{}
-	scanEnvelope(w, check.Cwd, options.PackageRoot, getenv, "maint", func() {
+	origin := scanOrigin{cwd: check.Cwd, packageRoot: options.PackageRoot, getenv: getenv}
+	scanEnvelope(w, origin, "maint", func() {
 		w.beginObject()
 		w.key("root")
 		w.str(root)

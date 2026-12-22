@@ -2,6 +2,7 @@ package tsconfig
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -82,16 +83,16 @@ func (converter *configConverter) convertConfigFileToObject() *Object {
 		}
 		converter.addError(nodeDiagnostic(converter.file, root, diagnosticRootMustBeObject, name))
 		if root.kind == kindArray {
-			for _, element := range root.elements {
-				if element.kind == kindObject {
-					return converter.convertObject(element, rootOptions)
-				}
+			if index := slices.IndexFunc(root.elements, isObjectNode); index >= 0 {
+				return converter.convertObject(root.elements[index], rootOptions)
 			}
 		}
 		return NewObject()
 	}
 	return converter.convertObject(root, rootOptions)
 }
+
+func isObjectNode(node *jsonNode) bool { return node.kind == kindObject }
 
 // convertConfigFileToObjectWithoutOptions is convertToObject: the raw JSON of a config in an extends cycle.
 func (converter *configConverter) convertConfigFileToObjectWithoutOptions() *Object {
@@ -177,7 +178,7 @@ func (converter *configConverter) convertValue(node *jsonNode, option *optionDec
 
 func (converter *configConverter) onPropertySet(keyText string, value any, property *jsonProperty, parentOption, option *optionDeclaration) {
 	if option != nil && option != extendsDeclaration {
-		value = converter.parse.convertJSONOption(option, value, converter.basePath, property, property.value, converter.file)
+		value = converter.parse.convertJSONOption(option, value, converter.sourceOf(property))
 	}
 	if parentOption != nil && parentOption.Name != "" {
 		if option != nil {
@@ -204,7 +205,7 @@ func (converter *configConverter) onPropertySet(keyText string, value any, prope
 		return
 	}
 	if option == extendsDeclaration {
-		converter.result.extends, converter.result.extendsSet = converter.parse.extendsConfigPaths(value, converter.basePath, converter.configFileName, property, property.value, converter.file)
+		converter.result.extends, converter.result.extendsSet = converter.parse.extendsConfigPaths(value, converter.configFileName, converter.sourceOf(property))
 		return
 	}
 	if option == nil {
@@ -215,6 +216,27 @@ func (converter *configConverter) onPropertySet(keyText string, value any, prope
 			converter.rootCompilerOptions = append(converter.rootCompilerOptions, property.name)
 		}
 	}
+}
+
+// optionSource is where a value being converted was written.
+type optionSource struct {
+	basePath  string
+	property  *jsonProperty
+	valueNode *jsonNode
+	file      *sourceFile
+}
+
+// elementNode is the node of one element of an array value.
+func (source optionSource) elementNode(index int) *jsonNode {
+	if source.valueNode != nil && source.valueNode.kind == kindArray && index < len(source.valueNode.elements) {
+		return source.valueNode.elements[index]
+	}
+	return nil
+}
+
+// sourceOf is the source of a property's own value.
+func (converter *configConverter) sourceOf(property *jsonProperty) optionSource {
+	return optionSource{basePath: converter.basePath, property: property, valueNode: property.value, file: converter.file}
 }
 
 // createUnknownOptionError reports an unknown key of compilerOptions, watchOptions or typeAcquisition.
@@ -235,30 +257,30 @@ func createUnknownOptionError(name string, messages *unknownKeyMessages, node *j
 
 // convertJSONOption is convertJsonOption: it validates a value against its declaration, maps enum names to
 // their values and makes file paths absolute.
-func (parse *parser) convertJSONOption(option *optionDeclaration, value any, basePath string, property *jsonProperty, valueNode *jsonNode, file *sourceFile) any {
+func (parse *parser) convertJSONOption(option *optionDeclaration, value any, source optionSource) any {
 	if option.IsCommandLineOnly {
 		var name *jsonNode
-		if property != nil {
-			name = property.name
+		if source.property != nil {
+			name = source.property.name
 		}
-		parse.errors = append(parse.errors, nodeDiagnostic(file, name, diagnosticCommandLineOnly, option.Name))
+		parse.errors = append(parse.errors, nodeDiagnostic(source.file, name, diagnosticCommandLineOnly, option.Name))
 		return Undefined
 	}
 	if !isCompilerOptionsValue(option, value) {
-		parse.errors = append(parse.errors, nodeDiagnostic(file, valueNode, diagnosticRequiresType, option.Name, option.valueTypeString()))
+		parse.errors = append(parse.errors, nodeDiagnostic(source.file, source.valueNode, diagnosticRequiresType, option.Name, option.valueTypeString()))
 		return Undefined
 	}
 	values, isArray := value.([]any)
 	switch {
 	case option.Type == "list" && isArray:
-		return parse.convertListOption(option, values, basePath, property, valueNode, file)
+		return parse.convertListOption(option, values, source)
 	case option.Type == "listOrElement":
 		if isArray {
-			return parse.convertListOption(option, values, basePath, property, valueNode, file)
+			return parse.convertListOption(option, values, source)
 		}
-		return parse.convertJSONOption(option.Element, value, basePath, property, valueNode, file)
+		return parse.convertJSONOption(option.Element, value, source)
 	case option.Type == "enum":
-		return parse.convertEnumOption(option, value, valueNode, file)
+		return parse.convertEnumOption(option, value, source.valueNode, source.file)
 	}
 	if value == nil || value == Undefined {
 		return Undefined
@@ -266,7 +288,7 @@ func (parse *parser) convertJSONOption(option *optionDeclaration, value any, bas
 	if option.IsFilePath {
 		path := tspath.NormalizeSlashes(value.(string))
 		if !startsWithConfigDirTemplate(path) {
-			path = tspath.GetNormalizedAbsolutePath(path, basePath)
+			path = tspath.GetNormalizedAbsolutePath(path, source.basePath)
 		}
 		if path == "" {
 			path = "."
@@ -276,15 +298,13 @@ func (parse *parser) convertJSONOption(option *optionDeclaration, value any, bas
 	return value
 }
 
-func (parse *parser) convertListOption(option *optionDeclaration, values []any, basePath string, property *jsonProperty, valueNode *jsonNode, file *sourceFile) any {
+func (parse *parser) convertListOption(option *optionDeclaration, values []any, source optionSource) any {
 	result := make([]any, 0, len(values))
 	ignoredBefore := len(parse.ignored)
 	for index, element := range values {
-		var elementNode *jsonNode
-		if valueNode != nil && valueNode.kind == kindArray && index < len(valueNode.elements) {
-			elementNode = valueNode.elements[index]
-		}
-		converted := parse.convertJSONOption(option.Element, element, basePath, property, elementNode, file)
+		elementSource := source
+		elementSource.valueNode = source.elementNode(index)
+		converted := parse.convertJSONOption(option.Element, element, elementSource)
 		if option.ListPreserveFalsyValues || jsTruthy(converted) {
 			result = append(result, converted)
 		}

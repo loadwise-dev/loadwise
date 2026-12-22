@@ -82,96 +82,114 @@ func parseCheckValues(args []string) (*parsedArgs, error) {
 	return parseValues(args, registry().CheckOptions)
 }
 
+// argumentReader is one parse in progress: index is the argument being read.
+type argumentReader struct {
+	args    []string
+	options []Option
+	index   int
+	result  *parsedArgs
+}
+
 func parseValues(args []string, options []Option) (*parsedArgs, error) {
 	result := &parsedArgs{booleans: map[string]bool{}, strings: map[string]string{}, multiples: map[string][]string{}}
-	store := func(option checkOption, value *string) error {
-		if option.Type == "boolean" {
-			if value != nil {
-				return &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + optionLabel(option) + "' does not take an argument"}
-			}
-			result.booleans[option.Name] = true
-			return nil
-		}
-		if value == nil {
-			return &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + optionLabel(option) + " <value>' argument missing"}
-		}
-		if option.Multiple {
-			result.multiples[option.Name] = append(result.multiples[option.Name], *value)
-		} else {
-			result.strings[option.Name] = *value
-		}
-		return nil
-	}
-	// takeValue is the separate argument after a string option, which must not look like another option.
-	takeValue := func(option checkOption, raw string, index *int) (*string, error) {
-		if option.Type != "string" || *index+1 >= len(args) {
-			return nil, nil
-		}
-		next := args[*index+1]
-		*index++
-		if len(next) > 1 && next[0] == '-' {
-			return nil, &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + raw +
-				"' argument is ambiguous.\nDid you forget to specify the option argument for '" + raw +
-				"'?\nTo specify an option argument starting with a dash use '" + raw + "=-XYZ'."}
-		}
-		return &next, nil
-	}
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
+	reader := argumentReader{args: args, options: options, result: result}
+	for ; reader.index < len(args); reader.index++ {
+		arg := args[reader.index]
+		var err error
 		switch {
 		case arg == "--":
-			result.positionals = append(result.positionals, args[index+1:]...)
+			result.positionals = append(result.positionals, args[reader.index+1:]...)
 			return result, nil
 		case strings.HasPrefix(arg, "--"):
-			name, inline, hasInline := strings.Cut(arg[2:], "=")
-			option, known := findOption(options, name)
-			if !known {
-				return nil, unknownOption("--" + name)
-			}
-			if hasInline {
-				if err := store(option, &inline); err != nil {
-					return nil, err
-				}
-				continue
-			}
-			value, err := takeValue(option, arg, &index)
-			if err != nil {
-				return nil, err
-			}
-			if err := store(option, value); err != nil {
-				return nil, err
-			}
+			err = reader.long(arg)
 		case len(arg) > 1 && arg[0] == '-':
-			for position := 1; position < len(arg); position++ {
-				short := arg[position : position+1]
-				option, known := findShortOption(options, short)
-				if !known {
-					return nil, unknownOption("-" + short)
-				}
-				if option.Type == "string" {
-					var value *string
-					if position+1 < len(arg) {
-						rest := arg[position+1:]
-						value = &rest
-					} else {
-						taken, err := takeValue(option, "-"+short, &index)
-						if err != nil {
-							return nil, err
-						}
-						value = taken
-					}
-					if err := store(option, value); err != nil {
-						return nil, err
-					}
-					break
-				}
-				if err := store(option, nil); err != nil {
-					return nil, err
-				}
-			}
+			err = reader.shortGroup(arg)
 		default:
 			result.positionals = append(result.positionals, arg)
 		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
+}
+
+// long reads `--name` or `--name=value`.
+func (reader *argumentReader) long(arg string) error {
+	name, inline, hasInline := strings.Cut(arg[2:], "=")
+	option, known := findOption(reader.options, name)
+	if !known {
+		return unknownOption("--" + name)
+	}
+	if hasInline {
+		return reader.store(option, &inline)
+	}
+	value, err := reader.takeValue(option, arg)
+	if err != nil {
+		return err
+	}
+	return reader.store(option, value)
+}
+
+// shortGroup reads `-abc`; a string option takes the rest of the group, or the next argument, as its value.
+func (reader *argumentReader) shortGroup(arg string) error {
+	for position := 1; position < len(arg); position++ {
+		short := arg[position : position+1]
+		option, known := findShortOption(reader.options, short)
+		if !known {
+			return unknownOption("-" + short)
+		}
+		if option.Type == "string" {
+			return reader.shortValue(option, short, arg[position+1:])
+		}
+		if err := reader.store(option, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (reader *argumentReader) shortValue(option checkOption, short, rest string) error {
+	if rest != "" {
+		return reader.store(option, &rest)
+	}
+	value, err := reader.takeValue(option, "-"+short)
+	if err != nil {
+		return err
+	}
+	return reader.store(option, value)
+}
+
+func (reader *argumentReader) store(option checkOption, value *string) error {
+	if option.Type == "boolean" {
+		if value != nil {
+			return &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + optionLabel(option) + "' does not take an argument"}
+		}
+		reader.result.booleans[option.Name] = true
+		return nil
+	}
+	if value == nil {
+		return &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + optionLabel(option) + " <value>' argument missing"}
+	}
+	if option.Multiple {
+		reader.result.multiples[option.Name] = append(reader.result.multiples[option.Name], *value)
+	} else {
+		reader.result.strings[option.Name] = *value
+	}
+	return nil
+}
+
+// takeValue is the separate argument after a string option, which must not look like another option.
+func (reader *argumentReader) takeValue(option checkOption, raw string) (*string, error) {
+	if option.Type != "string" || reader.index+1 >= len(reader.args) {
+		return nil, nil
+	}
+	next := reader.args[reader.index+1]
+	reader.index++
+	if len(next) > 1 && next[0] == '-' {
+		return nil, &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + raw +
+			"' argument is ambiguous.\nDid you forget to specify the option argument for '" + raw +
+			"'?\nTo specify an option argument starting with a dash use '" + raw + "=-XYZ'."}
+	}
+	return &next, nil
 }

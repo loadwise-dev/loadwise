@@ -428,14 +428,7 @@ func (p *planner) scopedWorkspaceDirectories(
 			}
 		}
 		if !explicitPath {
-			for _, workspace := range namedWorkspaces() {
-				if workspace.Name == selector {
-					matches = append(matches, workspace)
-				}
-			}
-			if len(matches) == 0 {
-				matches = append(matches, matchUnscopedName(namedWorkspaces(), selector)...)
-			}
+			matches = addNamedMatches(matches, namedWorkspaces(), selector)
 		}
 		if len(matches) == 0 {
 			if leavesProject {
@@ -454,6 +447,19 @@ func (p *planner) scopedWorkspaceDirectories(
 		}
 	}
 	return result
+}
+
+// addNamedMatches adds the packages a selector names; an unscoped name counts only when nothing else matched.
+func addNamedMatches(matches, workspaces []Directory, selector string) []Directory {
+	for _, workspace := range workspaces {
+		if workspace.Name == selector {
+			matches = append(matches, workspace)
+		}
+	}
+	if len(matches) == 0 {
+		return append(matches, matchUnscopedName(workspaces, selector)...)
+	}
+	return matches
 }
 
 // matchUnscopedName lets `web` select `@org/web` when it is the only package with that unscoped name.

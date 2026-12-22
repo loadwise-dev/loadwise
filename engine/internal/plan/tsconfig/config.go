@@ -112,33 +112,31 @@ func (parse *parser) extendedConfig(path string, resolutionStack []string) *pars
 
 // extendsConfigPaths is getExtendsConfigPathOrArray. set is false when the value names no base config, which an
 // array never does.
-func (parse *parser) extendsConfigPaths(value any, basePath, configFileName string, property *jsonProperty, valueNode *jsonNode, file *sourceFile) ([]string, bool) {
-	newBase := basePath
+func (parse *parser) extendsConfigPaths(value any, configFileName string, source optionSource) ([]string, bool) {
+	newBase := source.basePath
 	if configFileName != "" {
-		newBase = tspath.GetDirectoryPath(tspath.GetNormalizedAbsolutePath(configFileName, basePath))
+		newBase = tspath.GetDirectoryPath(tspath.GetNormalizedAbsolutePath(configFileName, source.basePath))
 	}
 	switch typed := value.(type) {
 	case string:
-		path := parse.extendsConfigPath(typed, newBase, valueNode, file)
+		path := parse.extendsConfigPath(typed, newBase, source.valueNode, source.file)
 		return []string{path}, path != ""
 	case []any:
 		paths := []string{}
 		for index, element := range typed {
-			var elementNode *jsonNode
-			if valueNode != nil && valueNode.kind == kindArray && index < len(valueNode.elements) {
-				elementNode = valueNode.elements[index]
-			}
+			elementSource := source
+			elementSource.valueNode = source.elementNode(index)
 			if text, isString := element.(string); isString {
-				if path := parse.extendsConfigPath(text, newBase, elementNode, file); path != "" {
+				if path := parse.extendsConfigPath(text, newBase, elementSource.valueNode, source.file); path != "" {
 					paths = append(paths, path)
 				}
 			} else {
-				parse.convertJSONOption(extendsDeclaration.Element, value, basePath, property, elementNode, file)
+				parse.convertJSONOption(extendsDeclaration.Element, value, elementSource)
 			}
 		}
 		return paths, true
 	}
-	parse.convertJSONOption(extendsDeclaration, value, basePath, property, valueNode, file)
+	parse.convertJSONOption(extendsDeclaration, value, source)
 	return nil, false
 }
 

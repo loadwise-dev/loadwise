@@ -148,20 +148,27 @@ func listed(value string) []string {
 	return names
 }
 
+// scanOrigin is what every scan request says about the run that sends it.
+type scanOrigin struct {
+	cwd         string
+	packageRoot string
+	getenv      func(string) string
+}
+
 // scanEnvelope writes the request of runScanKind around a scan's payload.
-func scanEnvelope(w *jsonWriter, cwd, packageRoot string, getenv func(string) string, kind string, payload func()) {
+func scanEnvelope(w *jsonWriter, origin scanOrigin, kind string, payload func()) {
 	w.beginObject()
 	w.key("version")
 	w.integer(engineProtocolVersion)
 	w.key("currentDirectory")
-	w.str(cwd)
+	w.str(origin.cwd)
 	w.key("pillars")
 	w.strings(nil)
 	w.key("omitInputs")
 	w.boolean(true)
 	w.key("packageRoot")
-	w.str(packageRoot)
-	writeOnlyFilter(w, getenv)
+	w.str(origin.packageRoot)
+	writeOnlyFilter(w, origin.getenv)
 	w.key("jobs")
 	w.strings(nil)
 	w.key("scans")
@@ -192,7 +199,8 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 		}
 	}
 	w := &jsonWriter{}
-	scanEnvelope(w, run.cwd, run.options.PackageRoot, run.getenv, "markup", func() {
+	origin := scanOrigin{cwd: run.cwd, packageRoot: run.options.PackageRoot, getenv: run.getenv}
+	scanEnvelope(w, origin, "markup", func() {
 		w.beginObject()
 		w.key("mode")
 		w.str(markup.Mode)

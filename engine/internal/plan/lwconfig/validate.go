@@ -243,15 +243,7 @@ func validateSecurityPolicy(value any, problems *[]string) {
 	for index, item := range bindings {
 		label := "security.trustedBindings[" + strconv.Itoa(index) + "]"
 		binding, isObject := asObject(item)
-		valid := isObject
-		if isObject {
-			for _, key := range ownKeys(binding) {
-				if !slices.Contains(trustedBindingKeys, key) {
-					valid = false
-				}
-			}
-		}
-		if !valid {
+		if !isObject || !hasOnlyKeys(binding, trustedBindingKeys) {
 			*problems = append(*problems, label+" must be an object with module, export and use.")
 			continue
 		}
@@ -271,6 +263,15 @@ func validateSecurityPolicy(value any, problems *[]string) {
 		}
 		seen[string(identity)] = true
 	}
+}
+
+func hasOnlyKeys(object *rule.Object, allowed []string) bool {
+	for _, key := range ownKeys(object) {
+		if !slices.Contains(allowed, key) {
+			return false
+		}
+	}
+	return true
 }
 
 func validateConfiguredCheckers(config *rule.Object, problems *[]string) {

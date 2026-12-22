@@ -210,15 +210,7 @@ func (parse *parser) configFileSpecs(raw *Object, file *sourceFile, options *Obj
 	if hasFiles {
 		hasZeroOrNoReferences := !referencesPresent || hasReferencesArray && len(references) == 0
 		if len(filesSpecs) == 0 && hasZeroOrNoReferences && !hasProperty(raw, "extends") {
-			var node *jsonNode
-			if root := file.rootObject(); root != nil {
-				for _, property := range root.properties {
-					if name, ok := property.propertyName(); ok && name == "files" {
-						node = property.value
-						break
-					}
-				}
-			}
+			node := filesValueNode(file)
 			parse.errors = append(parse.errors, nodeDiagnostic(file, node, diagnosticFilesListEmpty, configFileName))
 		}
 	}
@@ -258,6 +250,20 @@ func (parse *parser) configFileSpecs(raw *Object, file *sourceFile, options *Obj
 		specs.validatedFiles = substituteSpecs(files, basePath)
 	}
 	return specs
+}
+
+// filesValueNode is the value node of the config's own first `files` property, if any.
+func filesValueNode(file *sourceFile) *jsonNode {
+	root := file.rootObject()
+	if root == nil {
+		return nil
+	}
+	for _, property := range root.properties {
+		if name, ok := property.propertyName(); ok && name == "files" {
+			return property.value
+		}
+	}
+	return nil
 }
 
 // isNullish reports a property holding null or undefined, which getPropFromRaw treats as absent.
@@ -377,22 +383,8 @@ func substituteConfigDir(options *Object, basePath string) *Object {
 				set(option.Name, list)
 			}
 		case "object":
-			mapLike, isObject := value.(*Object)
-			if !isObject {
-				continue
-			}
-			var substituted *Object
-			for _, key := range mapLike.Keys() {
-				element, _ := mapLike.Get(key)
-				if list, changed := substituteList(element, basePath); changed {
-					if substituted == nil {
-						substituted = mapLike.Clone()
-					}
-					substituted.Set(key, list)
-				}
-			}
-			if substituted != nil {
-				set(option.Name, substituted)
+			if mapLike, changed := substituteMap(value, basePath); changed {
+				set(option.Name, mapLike)
 			}
 		}
 	}
@@ -416,6 +408,27 @@ func substituteList(value any, basePath string) ([]any, bool) {
 		result[index] = substitutedPath(text, basePath)
 	}
 	return result, result != nil
+}
+
+// substituteMap substitutes in the lists of a map such as paths, cloning it only when one changes.
+func substituteMap(value any, basePath string) (*Object, bool) {
+	mapLike, isObject := value.(*Object)
+	if !isObject {
+		return nil, false
+	}
+	var substituted *Object
+	for _, key := range mapLike.Keys() {
+		element, _ := mapLike.Get(key)
+		list, changed := substituteList(element, basePath)
+		if !changed {
+			continue
+		}
+		if substituted == nil {
+			substituted = mapLike.Clone()
+		}
+		substituted.Set(key, list)
+	}
+	return substituted, substituted != nil
 }
 
 // projectReferences is getProjectReferences.

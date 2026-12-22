@@ -63,16 +63,25 @@ func (p *planner) projectConfigs(input string) []ScanEntry {
 	return entries
 }
 
+// folderEntries are a folder input's configs; the root config leaves out what other packages own.
+func (p *planner) folderEntries(input string, ownership *Ownership) []ScanEntry {
+	entries := p.projectConfigs(input)
+	if ownership == nil {
+		return entries
+	}
+	for index := range entries {
+		if fileKey(entries[index].Config) == ownership.RootConfig {
+			entries[index].ExcludedRoots = ownership.RootExclusions
+		}
+	}
+	return entries
+}
+
 func (p *planner) workspaceEntries(configs []string, ownership *Ownership) []ScanEntry {
 	entries := []ScanEntry{}
 	for _, input := range configs {
 		if p.fs.isDirectory(resolveFrom(p.cwd, input)) {
-			for _, entry := range p.projectConfigs(input) {
-				if ownership != nil && fileKey(entry.Config) == ownership.RootConfig {
-					entry.ExcludedRoots = ownership.RootExclusions
-				}
-				entries = append(entries, entry)
-			}
+			entries = append(entries, p.folderEntries(input, ownership)...)
 			continue
 		}
 		config := p.resolveConfig(input)

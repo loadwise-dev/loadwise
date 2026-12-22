@@ -78,153 +78,12 @@ func dowild(pattern string, p int, text string, t int, flags wildFlags) int {
 				return wildNoMatch
 			}
 		case '*':
-			var matchSlash bool
-			p++
-			if at(pattern, p) == '*' {
-				previous := p - 2
-				for p++; at(pattern, p) == '*'; p++ {
-				}
-				switch {
-				case flags&wildPathname == 0:
-					matchSlash = true
-				case (previous < 0 || pattern[previous] == '/') &&
-					(at(pattern, p) == 0 || at(pattern, p) == '/' || (at(pattern, p) == '\\' && at(pattern, p+1) == '/')):
-					if at(pattern, p) == '/' && dowild(pattern, p+1, text, t, flags) == wildMatch {
-						return wildMatch
-					}
-					matchSlash = true
-				default:
-					matchSlash = false
-				}
-			} else {
-				matchSlash = flags&wildPathname == 0
-			}
-			if at(pattern, p) == 0 {
-				if !matchSlash {
-					for index := t; index < len(text); index++ {
-						if text[index] == '/' {
-							return wildNoMatch
-						}
-					}
-				}
-				return wildMatch
-			} else if !matchSlash && at(pattern, p) == '/' {
-				slash := -1
-				for index := t; index < len(text); index++ {
-					if text[index] == '/' {
-						slash = index
-						break
-					}
-				}
-				if slash < 0 {
-					return wildNoMatch
-				}
-				t = slash
-				// The slash is consumed by the loop.
-				continue
-			}
-			for {
-				if textChar == 0 {
-					break
-				}
-				if matched := dowild(pattern, p, text, t, flags); matched != wildNoMatch {
-					if !matchSlash || matched != wildAbortToStarStar {
-						return matched
-					}
-				} else if !matchSlash && textChar == '/' {
-					return wildAbortToStarStar
-				}
-				t++
-				textChar = at(text, t)
-			}
-			return wildAbortAll
+			return matchStar(pattern, p+1, text, t, flags)
 		case '[':
-			p++
-			patternChar = at(pattern, p)
-			if patternChar == '^' {
-				patternChar = '!'
-			}
-			negated := patternChar == '!'
-			if negated {
-				p++
-				patternChar = at(pattern, p)
-			}
-			var previousChar byte
-			matched := false
-			for {
-				if patternChar == 0 {
-					return wildAbortAll
-				}
-				switch {
-				case patternChar == '\\':
-					p++
-					patternChar = at(pattern, p)
-					if patternChar == 0 {
-						return wildAbortAll
-					}
-					if textChar == patternChar {
-						matched = true
-					}
-				case patternChar == '-' && previousChar != 0 && at(pattern, p+1) != 0 && at(pattern, p+1) != ']':
-					p++
-					patternChar = at(pattern, p)
-					if patternChar == '\\' {
-						p++
-						patternChar = at(pattern, p)
-						if patternChar == 0 {
-							return wildAbortAll
-						}
-					}
-					if textChar <= patternChar && textChar >= previousChar {
-						matched = true
-					} else if flags&wildCasefold != 0 && isLower(textChar) {
-						upper := toUpper(textChar)
-						if upper <= patternChar && upper >= previousChar {
-							matched = true
-						}
-					}
-					patternChar = 0
-				case patternChar == '[' && at(pattern, p+1) == ':':
-					p += 2
-					start := p
-					for ; at(pattern, p) != 0 && at(pattern, p) != ']'; p++ {
-					}
-					patternChar = at(pattern, p)
-					if patternChar == 0 {
-						return wildAbortAll
-					}
-					length := p - start - 1
-					if length < 0 || pattern[p-1] != ':' {
-						// No ":]": a plain '[' in the set.
-						p = start - 2
-						patternChar = '['
-						if textChar == patternChar {
-							matched = true
-						}
-						break
-					}
-					class, ok := characterClass(pattern[start:start+length], textChar, flags)
-					if !ok {
-						return wildAbortAll
-					}
-					if class {
-						matched = true
-					}
-					patternChar = 0
-				default:
-					if textChar == patternChar {
-						matched = true
-					}
-				}
-				previousChar = patternChar
-				p++
-				patternChar = at(pattern, p)
-				if patternChar == ']' {
-					break
-				}
-			}
-			if matched == negated || (flags&wildPathname != 0 && textChar == '/') {
-				return wildNoMatch
+			var set int
+			p, set = matchBracket(pattern, p+1, textChar, flags)
+			if set != wildMatch {
+				return set
 			}
 		}
 	}
@@ -232,6 +91,158 @@ func dowild(pattern string, p int, text string, t int, flags wildFlags) int {
 		return wildNoMatch
 	}
 	return wildMatch
+}
+
+// matchStar matches what follows a `*`; p is just past it. A star decides the whole rest of the match.
+func matchStar(pattern string, p int, text string, t int, flags wildFlags) int {
+	p, matchSlash, matched := starRun(pattern, p, text, t, flags)
+	if matched {
+		return wildMatch
+	}
+	if at(pattern, p) == 0 {
+		if !matchSlash && slashFrom(text, t) >= 0 {
+			return wildNoMatch
+		}
+		return wildMatch
+	}
+	if !matchSlash && at(pattern, p) == '/' {
+		slash := slashFrom(text, t)
+		if slash < 0 {
+			return wildNoMatch
+		}
+		// Both slashes are consumed.
+		return dowild(pattern, p+1, text, slash+1, flags)
+	}
+	return matchAnywhere(pattern, p, text[t:], flags, matchSlash)
+}
+
+// starRun skips the other stars of a run. matched reports a `**/` that already matched by standing for nothing.
+func starRun(pattern string, p int, text string, t int, flags wildFlags) (next int, matchSlash, matched bool) {
+	if at(pattern, p) != '*' {
+		return p, flags&wildPathname == 0, false
+	}
+	previous := p - 2
+	for p++; at(pattern, p) == '*'; p++ {
+	}
+	if flags&wildPathname == 0 {
+		return p, true, false
+	}
+	wholeSegment := (previous < 0 || pattern[previous] == '/') &&
+		(at(pattern, p) == 0 || at(pattern, p) == '/' || (at(pattern, p) == '\\' && at(pattern, p+1) == '/'))
+	if !wholeSegment {
+		return p, false, false
+	}
+	matched = at(pattern, p) == '/' && dowild(pattern, p+1, text, t, flags) == wildMatch
+	return p, true, matched
+}
+
+// slashFrom is the index of the first slash at or after start, or -1.
+func slashFrom(text string, start int) int {
+	for index := start; index < len(text); index++ {
+		if text[index] == '/' {
+			return index
+		}
+	}
+	return -1
+}
+
+// matchAnywhere tries the rest of the pattern at each position a star can reach.
+func matchAnywhere(pattern string, p int, text string, flags wildFlags, matchSlash bool) int {
+	for t := 0; at(text, t) != 0; t++ {
+		if matched := dowild(pattern, p, text, t, flags); matched != wildNoMatch {
+			if !matchSlash || matched != wildAbortToStarStar {
+				return matched
+			}
+		} else if !matchSlash && text[t] == '/' {
+			return wildAbortToStarStar
+		}
+	}
+	return wildAbortAll
+}
+
+// matchBracket matches one byte against a set; p is just past the `[`. It returns where the set closes.
+func matchBracket(pattern string, p int, textChar byte, flags wildFlags) (end, result int) {
+	patternChar := at(pattern, p)
+	negated := patternChar == '!' || patternChar == '^'
+	if negated {
+		p++
+	}
+	var previousChar byte
+	matched := false
+	for {
+		if at(pattern, p) == 0 {
+			return p, wildAbortAll
+		}
+		var member, ok bool
+		p, previousChar, member, ok = bracketItem(pattern, p, previousChar, textChar, flags)
+		if !ok {
+			return p, wildAbortAll
+		}
+		matched = matched || member
+		p++
+		if at(pattern, p) == ']' {
+			break
+		}
+	}
+	if matched == negated || (flags&wildPathname != 0 && textChar == '/') {
+		return p, wildNoMatch
+	}
+	return p, wildMatch
+}
+
+// bracketItem reads the set member at p. It returns the member's last index, the byte a following `-` would
+// start a range from, and whether textChar is in it; ok is false for a set that cannot be read.
+func bracketItem(pattern string, p int, previousChar, textChar byte, flags wildFlags) (end int, last byte, member, ok bool) {
+	patternChar := pattern[p]
+	switch {
+	case patternChar == '\\':
+		p++
+		patternChar = at(pattern, p)
+		return p, patternChar, textChar == patternChar, patternChar != 0
+	case patternChar == '-' && previousChar != 0 && at(pattern, p+1) != 0 && at(pattern, p+1) != ']':
+		p++
+		patternChar = at(pattern, p)
+		if patternChar == '\\' {
+			p++
+			patternChar = at(pattern, p)
+			if patternChar == 0 {
+				return p, 0, false, false
+			}
+		}
+		return p, 0, inRange(textChar, previousChar, patternChar, flags), true
+	case patternChar == '[' && at(pattern, p+1) == ':':
+		return classItem(pattern, p, textChar, flags)
+	default:
+		return p, patternChar, textChar == patternChar, true
+	}
+}
+
+func inRange(textChar, low, high byte, flags wildFlags) bool {
+	if textChar <= high && textChar >= low {
+		return true
+	}
+	if flags&wildCasefold == 0 || !isLower(textChar) {
+		return false
+	}
+	upper := toUpper(textChar)
+	return upper <= high && upper >= low
+}
+
+// classItem is bracketItem for a `[:`, at p.
+func classItem(pattern string, p int, textChar byte, flags wildFlags) (end int, last byte, member, ok bool) {
+	start := p + 2
+	for end = start; at(pattern, end) != 0 && at(pattern, end) != ']'; end++ {
+	}
+	if at(pattern, end) == 0 {
+		return end, 0, false, false
+	}
+	length := end - start - 1
+	if length < 0 || pattern[end-1] != ':' {
+		// No ":]": a plain '[' in the set.
+		return p, '[', textChar == '[', true
+	}
+	member, ok = characterClass(pattern[start:start+length], textChar, flags)
+	return end, 0, member, ok
 }
 
 // characterClass matches a `[:name:]` class; ok is false for an unknown name.
