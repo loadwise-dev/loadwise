@@ -94,18 +94,23 @@ func hasNoMethodOption(options *ast.Node) bool {
 
 var earlyExitPackageType = rule.NewKey[func(*ast.Node, []string, []string) bool]("R-perf-orm-cartesian-2.earlyExitPackageType")
 
+func hasProjectDeclaration(symbol *ast.Symbol) bool {
+	for _, declaration := range symbol.Declarations {
+		if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
+			return true
+		}
+	}
+	return false
+}
+
 // `fetch(url)` and `axios.get(url)`: the plain HTTP reads, never a POST whose effect a guard may
 // depend on.
 func isHttpRead(call *ast.Node, context *rule.Context) bool {
 	callee := coresyntaxast.SkipParentheses(tsx.Unreparse(call.Expression()))
 	if ast.IsIdentifier(callee) && callee.Text() == "fetch" {
 		// The global fetch has no project declaration; a function the project named `fetch` does.
-		if symbol := context.Checker.GetSymbolAtLocation(callee); symbol != nil {
-			for _, declaration := range symbol.Declarations {
-				if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
-					return false
-				}
-			}
+		if symbol := context.Checker.GetSymbolAtLocation(callee); symbol != nil && hasProjectDeclaration(symbol) {
+			return false
 		}
 		arguments := tsx.Arguments(call)
 		return len(arguments) < 2 || hasNoMethodOption(tsx.Unreparse(arguments[1]))

@@ -7,6 +7,7 @@
 package ormcartesian2
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
@@ -127,6 +128,15 @@ func unsafeRelationKey(name string) bool {
 	return false
 }
 
+func unsupportedPopulateElement(element *ast.Node, pathText func(*ast.Node) (string, bool), depth int) bool {
+	path, ok := pathText(tsx.Unreparse(element))
+	if !ok {
+		return true
+	}
+	segments := strings.Split(path, ".")
+	return depth+len(segments) > maxRelationDepth || slices.ContainsFunc(segments, unsafeRelationKey)
+}
+
 // Reject unsupported paths before the shared tree builder runs.
 func unsupportedPopulatePath(populate *ast.Node, pathText func(*ast.Node) (string, bool), depth int) bool {
 	value := includesOuter(populate)
@@ -135,18 +145,8 @@ func unsupportedPopulatePath(populate *ast.Node, pathText func(*ast.Node) (strin
 	}
 	if ast.IsArrayLiteralExpression(value) {
 		for _, element := range value.Elements() {
-			path, ok := pathText(tsx.Unreparse(element))
-			if !ok {
+			if unsupportedPopulateElement(element, pathText, depth) {
 				return true
-			}
-			segments := strings.Split(path, ".")
-			if depth+len(segments) > maxRelationDepth {
-				return true
-			}
-			for _, segment := range segments {
-				if unsafeRelationKey(segment) {
-					return true
-				}
 			}
 		}
 		return false

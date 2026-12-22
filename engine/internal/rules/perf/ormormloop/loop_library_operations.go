@@ -126,6 +126,15 @@ func isArrayType(node *ast.Node, context *rule.Context) bool {
 	return false
 }
 
+func anyClauseHasKeyList(operand *ast.Node, anyArray bool, context *rule.Context, depth int) bool {
+	for _, clause := range logicalClauses(operand) {
+		if hasKeyList(clause, anyArray, context, depth) {
+			return true
+		}
+	}
+	return false
+}
+
 // A filter that already names a list of keys, such as one chunk of ids. `anyArray` is for ORMs that
 // read any array value as `IN` (MikroORM, Sequelize); others spell it `in` or `$in`.
 func hasKeyList(expression *ast.Node, anyArray bool, context *rule.Context, depth int) bool {
@@ -140,10 +149,8 @@ func hasKeyList(expression *ast.Node, anyArray bool, context *rule.Context, dept
 		name := property.Name()
 		initializer := tsx.Unreparse(property.Initializer())
 		if isLogicalOperator(name) {
-			for _, clause := range logicalClauses(initializer) {
-				if hasKeyList(clause, anyArray, context, depth+1) {
-					return true
-				}
+			if anyClauseHasKeyList(initializer, anyArray, context, depth+1) {
+				return true
 			}
 			continue
 		}

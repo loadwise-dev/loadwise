@@ -35,6 +35,15 @@ func mongooseQueryModifier(method string) bool {
 	return false
 }
 
+func requiresMongoose(statement *ast.Node, typeChecker *checker.Checker) bool {
+	for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+		if module, ok := requestnode.RequiredModuleOf(declaration, typeChecker); ok && module == mongooseModule {
+			return true
+		}
+	}
+	return false
+}
+
 // A mongoose import or a top-level const mongoose = require('mongoose').
 func hasMongooseImport(sourceFile *ast.SourceFile, typeChecker *checker.Checker) bool {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
@@ -44,12 +53,8 @@ func hasMongooseImport(sourceFile *ast.SourceFile, typeChecker *checker.Checker)
 				return true
 			}
 		}
-		if ast.IsVariableStatement(statement) {
-			for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-				if module, ok := requestnode.RequiredModuleOf(declaration, typeChecker); ok && module == mongooseModule {
-					return true
-				}
-			}
+		if ast.IsVariableStatement(statement) && requiresMongoose(statement, typeChecker) {
+			return true
 		}
 	}
 	return false

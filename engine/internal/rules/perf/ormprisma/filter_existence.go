@@ -1,6 +1,8 @@
 package ormprisma
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -144,12 +146,8 @@ func simpleTest(expression *ast.Node, context *rule.Context) bool {
 	}
 	if ast.IsPropertyAccessExpression(value) {
 		property := context.Checker.GetSymbolAtLocation(value.Name())
-		if property != nil {
-			for _, declaration := range property.Declarations {
-				if ast.IsGetAccessorDeclaration(declaration) {
-					return false
-				}
-			}
+		if property != nil && slices.ContainsFunc(property.Declarations, ast.IsGetAccessorDeclaration) {
+			return false
 		}
 		return simpleTest(value.Expression(), context)
 	}

@@ -119,6 +119,22 @@ func mikroCountFilter(where *ast.Node, typeChecker *checker.Checker) string {
 	return "where"
 }
 
+// appendSpreadTuple appends the elements of a spread array literal that keeps the arguments within the limit.
+func appendSpreadTuple(resolved []*ast.Node, spread *ast.Node, maximumArguments int) ([]*ast.Node, bool) {
+	tuple := ast.SkipOuterExpressions(spread.Expression(), ast.OEKAll)
+	if !ast.IsArrayLiteralExpression(tuple) || len(resolved)+len(tuple.Elements()) > maximumArguments {
+		return nil, false
+	}
+	for _, element := range tuple.Elements() {
+		element = tsx.Unreparse(element)
+		if ast.IsSpreadElement(element) || ast.IsOmittedExpression(element) {
+			return nil, false
+		}
+		resolved = append(resolved, element)
+	}
+	return resolved, true
+}
+
 func mikroManagerCountArguments(args []*ast.Node) []*ast.Node {
 	// The third position may change which rows the count checks through options such as schema and filters.
 	const maximumArguments = 2
@@ -128,16 +144,9 @@ func mikroManagerCountArguments(args []*ast.Node) []*ast.Node {
 		if !ast.IsSpreadElement(argument) {
 			resolved = append(resolved, argument)
 		} else {
-			tuple := ast.SkipOuterExpressions(argument.Expression(), ast.OEKAll)
-			if !ast.IsArrayLiteralExpression(tuple) || len(resolved)+len(tuple.Elements()) > maximumArguments {
+			var ok bool
+			if resolved, ok = appendSpreadTuple(resolved, argument, maximumArguments); !ok {
 				return nil
-			}
-			for _, element := range tuple.Elements() {
-				element = tsx.Unreparse(element)
-				if ast.IsSpreadElement(element) || ast.IsOmittedExpression(element) {
-					return nil
-				}
-				resolved = append(resolved, element)
 			}
 		}
 		if len(resolved) > maximumArguments {

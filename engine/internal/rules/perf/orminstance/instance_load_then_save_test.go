@@ -49,13 +49,13 @@ func TestSaveKeyAndUndefinedUnions(t *testing.T) {
 func TestSaveCounterAdvice(t *testing.T) {
 	entries := &updateEntryList{counters: []string{"z: -1", "a: 1"}, exactValues: true}
 	want := "`Users.increment({ z: -1, a: 1 }, { where: { [Users.primaryKeyAttribute]: key } })` writes without the read. Check missing rows using a reliable matched-row count"
-	if got := sequelizeRewrite("findByPk", entries, "Users", "key", true, true); got != want {
+	if got := sequelizeRewrite(sequelizeSave{"findByPk", "Users", "key", true, true}, entries); got != want {
 		t.Errorf("counter advice = %q, want %q", got, want)
 	}
-	if got := sequelizeRewrite("findByPk", entries, "Users", "key", true, false); strings.Contains(got, writeConditions) || !strings.Contains(got, "timestamp behavior") {
+	if got := sequelizeRewrite(sequelizeSave{"findByPk", "Users", "key", true, false}, entries); strings.Contains(got, writeConditions) || !strings.Contains(got, "timestamp behavior") {
 		t.Errorf("timestamp advice = %q", got)
 	}
-	if got := sequelizeRewrite("findOne", entries, "Users", "key", true, true); got != "retain the lookup and save. "+preserveFinderPredicates {
+	if got := sequelizeRewrite(sequelizeSave{"findOne", "Users", "key", true, true}, entries); got != "retain the lookup and save. "+preserveFinderPredicates {
 		t.Errorf("finder advice = %q", got)
 	}
 }

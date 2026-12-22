@@ -65,6 +65,49 @@ func performanceContext(context *rule.Context) *model.PerformanceRuleContext {
 	return &model.PerformanceRuleContext{Context: context}
 }
 
+// serializedContractGroups lists the contracts of the serialized module map, or false when the map is malformed.
+func serializedContractGroups(serialized map[string]any) ([]any, bool) {
+	var groups []any
+	modules, _ := serialized["$map"].([]any)
+	for _, module := range modules {
+		pair, _ := module.([]any)
+		if len(pair) != 2 {
+			return nil, false
+		}
+		byName, _ := pair[1].(map[string]any)
+		exports, _ := byName["$map"].([]any)
+		for _, exported := range exports {
+			var complete bool
+			if groups, complete = appendExportContracts(groups, exported); !complete {
+				return nil, false
+			}
+		}
+	}
+	return groups, true
+}
+
+func appendExportContracts(groups []any, exported any) ([]any, bool) {
+	binding, _ := exported.([]any)
+	if len(binding) != 2 {
+		return nil, false
+	}
+	exportName, ok := binding[0].(string)
+	if !ok {
+		return nil, false
+	}
+	contracts, _ := binding[1].(map[string]any)
+	entries, _ := contracts["$set"].([]any)
+	for _, entry := range entries {
+		group, _ := entry.(map[string]any)
+		names, _ := group["exports"].([]any)
+		// The same contract is serialized once per export. Take its first copy.
+		if len(names) > 0 && names[0] == exportName {
+			groups = append(groups, entry)
+		}
+	}
+	return groups, true
+}
+
 // The fixture exporter serializes the validated Map of Maps of Sets. Rebuild the
 // original group list so each pair of exports shares the same group pointer.
 func parallelReadsFromPolicy(raw json.RawMessage) model.ParallelReadGroups {
@@ -73,35 +116,9 @@ func parallelReadsFromPolicy(raw json.RawMessage) model.ParallelReadGroups {
 		return nil
 	}
 	if serialized, ok := policy.(map[string]any); ok {
-		var groups []any
-		modules, _ := serialized["$map"].([]any)
-		for _, module := range modules {
-			pair, _ := module.([]any)
-			if len(pair) != 2 {
-				return nil
-			}
-			byName, _ := pair[1].(map[string]any)
-			exports, _ := byName["$map"].([]any)
-			for _, exported := range exports {
-				binding, _ := exported.([]any)
-				if len(binding) != 2 {
-					return nil
-				}
-				exportName, ok := binding[0].(string)
-				if !ok {
-					return nil
-				}
-				contracts, _ := binding[1].(map[string]any)
-				entries, _ := contracts["$set"].([]any)
-				for _, entry := range entries {
-					group, _ := entry.(map[string]any)
-					names, _ := group["exports"].([]any)
-					// The same contract is serialized once per export. Take its first copy.
-					if len(names) > 0 && names[0] == exportName {
-						groups = append(groups, entry)
-					}
-				}
-			}
+		groups, complete := serializedContractGroups(serialized)
+		if !complete {
+			return nil
 		}
 		policy = groups
 	}

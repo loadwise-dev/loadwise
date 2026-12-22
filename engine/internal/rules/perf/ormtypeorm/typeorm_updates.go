@@ -334,24 +334,31 @@ func withoutNullish(typ *checker.Type) *checker.Type {
 	return typ
 }
 
+func declaresUpdateHook(class *ast.Node) bool {
+	// Decorators that make save() do more than write the assigned columns.
+	updateHookDecorators := []string{"BeforeUpdate", "AfterUpdate", "VersionColumn"}
+	for _, member := range class.Members() {
+		for _, decorator := range decoratorNames(member) {
+			if slices.Contains(updateHookDecorators, decorator) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // False when an update listener, version column or unresolvable ancestry means save() may do more
 // than the assignments.
 func plainEntityClass(entityType *checker.Type, typeChecker *checker.Checker) bool {
 	visited := make(map[*ast.Node]bool)
-	// Decorators that make save() do more than write the assigned columns.
-	updateHookDecorators := []string{"BeforeUpdate", "AfterUpdate", "VersionColumn"}
 	for symbol := entityType.Symbol(); symbol != nil; {
 		current := symbol.ValueDeclaration
 		if current == nil || visited[current] || !ast.IsClassDeclaration(current) {
 			return false
 		}
 		visited[current] = true
-		for _, member := range current.Members() {
-			for _, decorator := range decoratorNames(member) {
-				if slices.Contains(updateHookDecorators, decorator) {
-					return false
-				}
-			}
+		if declaresUpdateHook(current) {
+			return false
 		}
 		inherited := ast.GetHeritageClause(current, ast.KindExtendsKeyword)
 		if inherited == nil {

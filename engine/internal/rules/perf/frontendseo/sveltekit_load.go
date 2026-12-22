@@ -54,18 +54,23 @@ func isExported(node *ast.Node) bool {
 	return ast.GetCombinedModifierFlags(node)&ast.ModifierFlagsExport != 0
 }
 
+func exportsVariable(statement *ast.Node, exportName string) bool {
+	for _, declaration := range variableDeclarations(statement) {
+		if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == exportName && isExported(declaration) {
+			return true
+		}
+	}
+	return false
+}
+
 // SvelteKit calls only the module's exported `load`; a top-level helper of the same name never runs as one.
 func exportedLoadName(sourceFile *ast.SourceFile, includeReexports bool, exportName string) (string, bool) {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if ast.IsFunctionDeclaration(statement) && statement.Name() != nil && statement.Name().Text() == exportName && isExported(statement) {
 			return exportName, true
 		}
-		if ast.IsVariableStatement(statement) {
-			for _, declaration := range variableDeclarations(statement) {
-				if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == exportName && isExported(declaration) {
-					return exportName, true
-				}
-			}
+		if ast.IsVariableStatement(statement) && exportsVariable(statement, exportName) {
+			return exportName, true
 		}
 		if !ast.IsExportDeclaration(statement) {
 			continue

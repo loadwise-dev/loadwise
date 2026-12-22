@@ -25,24 +25,37 @@ func realTarget(fileSystem vfs.FS, file string) string {
 	return fileSystem.Realpath(file)
 }
 
+// judgeManifest reads the directory's package.json. It decides the search when that manifest is unparsable or names a
+// package, and matches when the package is name and declares itself free of side effects.
+func judgeManifest(fileSystem vfs.FS, directory string, name string) (matches bool, decided bool) {
+	text, readable := fileSystem.ReadFile(tspath.CombinePaths(directory, "package.json"))
+	if !readable || text == "" {
+		return false, false
+	}
+	var manifest any
+	if err := json.Unmarshal([]byte(text), &manifest); err != nil {
+		return false, true
+	}
+	record, isRecord := manifest.(map[string]any)
+	if !isRecord {
+		return false, false
+	}
+	manifestName, isString := record["name"].(string)
+	if !isString {
+		return false, false
+	}
+	sideEffects, isBoolean := record["sideEffects"].(bool)
+	return manifestName == name && isBoolean && !sideEffects, true
+}
+
 // packageDirectory returns ok=false where the TS returns undefined.
 func packageDirectory(fileSystem vfs.FS, filename string, name string) (string, bool) {
 	for directory := tspath.GetDirectoryPath(filename); ; directory = tspath.GetDirectoryPath(directory) {
-		text, readable := fileSystem.ReadFile(tspath.CombinePaths(directory, "package.json"))
-		if readable && text != "" {
-			var manifest any
-			if err := json.Unmarshal([]byte(text), &manifest); err != nil {
-				return "", false
+		if matches, decided := judgeManifest(fileSystem, directory, name); decided {
+			if matches {
+				return directory, true
 			}
-			if record, isRecord := manifest.(map[string]any); isRecord {
-				if manifestName, isString := record["name"].(string); isString {
-					sideEffects, isBoolean := record["sideEffects"].(bool)
-					if manifestName == name && isBoolean && !sideEffects {
-						return directory, true
-					}
-					return "", false
-				}
-			}
+			return "", false
 		}
 		if tspath.GetDirectoryPath(directory) == directory {
 			return "", false
@@ -92,6 +105,27 @@ func readSource(context *rule.Context, filename string) *ast.SourceFile {
 	return source
 }
 
+func namedExportsInclude(clause *ast.Node, name string) bool {
+	if clause == nil || !ast.IsNamedExports(clause) {
+		return false
+	}
+	for _, element := range clause.Elements() {
+		if element.Name().Text() == name {
+			return true
+		}
+	}
+	return false
+}
+
+func declaresIdentifier(statement *ast.Node, name string) bool {
+	for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+		if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == name {
+			return true
+		}
+	}
+	return false
+}
+
 func hasExport(source *ast.SourceFile, name string) bool {
 	for _, statement := range tsx.Statements(source.AsNode()) {
 		if ast.IsExportAssignment(statement) {
@@ -101,13 +135,8 @@ func hasExport(source *ast.SourceFile, name string) bool {
 			continue
 		}
 		if ast.IsExportDeclaration(statement) {
-			clause := statement.AsExportDeclaration().ExportClause
-			if clause != nil && ast.IsNamedExports(clause) {
-				for _, element := range clause.Elements() {
-					if element.Name().Text() == name {
-						return true
-					}
-				}
+			if namedExportsInclude(statement.AsExportDeclaration().ExportClause, name) {
+				return true
 			}
 			continue
 		}
@@ -122,10 +151,8 @@ func hasExport(source *ast.SourceFile, name string) bool {
 			continue
 		}
 		if ast.IsVariableStatement(statement) {
-			for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-				if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == name {
-					return true
-				}
+			if declaresIdentifier(statement, name) {
+				return true
 			}
 			continue
 		}

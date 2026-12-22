@@ -371,6 +371,18 @@ func splitTomlPath(pathText string) []string {
 	return parts
 }
 
+// currentArrayEntry is the table of an array of tables that a nested section extends: its last entry, or a new one.
+func currentArrayEntry(parent *rule.Object, key string, array []any) *rule.Object {
+	if len(array) > 0 {
+		if last, ok := array[len(array)-1].(*rule.Object); ok {
+			return last
+		}
+	}
+	next := nullProtoRecord()
+	setOwnProperty(parent, key, append(array, next))
+	return next
+}
+
 func navigateTomlSection(root *rule.Object, sectionParts []string, isArrayTable bool) *rule.Object {
 	if len(sectionParts) == 0 {
 		return nil
@@ -379,15 +391,7 @@ func navigateTomlSection(root *rule.Object, sectionParts []string, isArrayTable 
 	for _, part := range sectionParts[:len(sectionParts)-1] {
 		existing, _ := cursor.Get(part)
 		if array, ok := existing.([]any); ok {
-			if len(array) > 0 {
-				if last, ok := array[len(array)-1].(*rule.Object); ok {
-					cursor = last
-					continue
-				}
-			}
-			next := nullProtoRecord()
-			setOwnProperty(cursor, part, append(array, next))
-			cursor = next
+			cursor = currentArrayEntry(cursor, part, array)
 			continue
 		}
 		cursor = ensureNestedRecord(cursor, part)

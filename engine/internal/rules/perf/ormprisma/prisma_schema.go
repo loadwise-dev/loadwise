@@ -380,6 +380,21 @@ func fieldColumnName(field prismaField) string {
 	return field.name
 }
 
+// relationArguments is the field's first @relation, with the related model filled in from the field type.
+func relationArguments(field prismaField) (map[string]string, bool) {
+	for _, attribute := range field.attributes {
+		if attribute.name != "relation" {
+			continue
+		}
+		relation := readArguments(attribute.args).named
+		if _, ok := relation["type"]; !ok {
+			relation["type"] = field.fieldType
+		}
+		return relation, true
+	}
+	return nil, false
+}
+
 func buildModel(block schemaBlock, schema *model.PrismaSchema) *model.SchemaTable {
 	var fields []prismaField
 	var blockAttributes []logicalLine
@@ -425,15 +440,8 @@ func buildModel(block schemaBlock, schema *model.PrismaSchema) *model.SchemaTabl
 			scalar = true
 		}
 		if !scalar && !schema.Enums.Has(field.fieldType) {
-			for _, attribute := range field.attributes {
-				if attribute.name == "relation" {
-					relation := readArguments(attribute.args).named
-					if _, ok := relation["type"]; !ok {
-						relation["type"] = field.fieldType
-					}
-					relations = append(relations, relation)
-					break
-				}
+			if relation, ok := relationArguments(field); ok {
+				relations = append(relations, relation)
 			}
 			continue
 		}
@@ -498,6 +506,44 @@ func collectBlockIndexes(blockAttributes []logicalLine, block schemaBlock, table
 	}
 }
 
+// readGeneratorBlock records the preview features that the generator's first previewFeatures line turns on.
+func readGeneratorBlock(block schemaBlock, schema *model.PrismaSchema) {
+	for _, entry := range block.entries {
+		features := previewFeaturesPattern.Exec(entry.text)
+		if features == nil {
+			continue
+		}
+		for _, item := range listItems(features.Groups[1]) {
+			feature, _ := unquote(item)
+			switch feature {
+			case "strictUndefinedChecks":
+				schema.StrictUndefinedChecks = true
+			case "nativeDistinct":
+				schema.NativeDistinct = true
+			}
+		}
+		break
+	}
+}
+
+// readDatasourceBlock records the provider of the datasource's first provider line; a later datasource replaces it.
+func readDatasourceBlock(block schemaBlock, schema *model.PrismaSchema, providerDialects map[string]string) {
+	schema.Provider, schema.Dialect = nil, nil
+	for _, entry := range block.entries {
+		provider := providerPattern.Exec(entry.text)
+		if provider == nil {
+			continue
+		}
+		if value, ok := unquote(provider.Groups[1]); ok {
+			schema.Provider = &value
+			if dialect, known := providerDialects[value]; known {
+				schema.Dialect = &dialect
+			}
+		}
+		break
+	}
+}
+
 func parsePrismaSchema(sources []schemaSource) *model.PrismaSchema {
 	var blocks []schemaBlock
 	for _, source := range sources {
@@ -512,37 +558,9 @@ func parsePrismaSchema(sources []schemaSource) *model.PrismaSchema {
 		case "view":
 			schema.Views.Add(block.name)
 		case "generator":
-			for _, entry := range block.entries {
-				features := previewFeaturesPattern.Exec(entry.text)
-				if features == nil {
-					continue
-				}
-				for _, item := range listItems(features.Groups[1]) {
-					feature, _ := unquote(item)
-					switch feature {
-					case "strictUndefinedChecks":
-						schema.StrictUndefinedChecks = true
-					case "nativeDistinct":
-						schema.NativeDistinct = true
-					}
-				}
-				break
-			}
+			readGeneratorBlock(block, schema)
 		case "datasource":
-			schema.Provider, schema.Dialect = nil, nil
-			for _, entry := range block.entries {
-				provider := providerPattern.Exec(entry.text)
-				if provider == nil {
-					continue
-				}
-				if value, ok := unquote(provider.Groups[1]); ok {
-					schema.Provider = &value
-					if dialect, known := providerDialects[value]; known {
-						schema.Dialect = &dialect
-					}
-				}
-				break
-			}
+			readDatasourceBlock(block, schema, providerDialects)
 		}
 	}
 	for _, block := range blocks {

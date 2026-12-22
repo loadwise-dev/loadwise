@@ -170,6 +170,18 @@ func safeMemberCallUse(member *ast.Node, context *rule.Context, visited map[*ast
 	return mapped, true
 }
 
+// memberAccessUse is how a read through a member of the entity uses it, when that read keeps the entity unchanged.
+func memberAccessUse(access *ast.Node, context *rule.Context, visited map[*ast.Node]bool) (readOnlyUse, bool) {
+	if exposesEntity(access) || !requestwebhook.IsSafeMemberUse(access, true, context.Checker, true) {
+		return "", false
+	}
+	end := memberChainEnd(access)
+	if requestwebhook.IsJsonSerializationCall(tsx.Parent(end), end) {
+		return serializeUse, true
+	}
+	return safeMemberCallUse(access, context, visited)
+}
+
 // A variable holding the result may only be read, checked, returned or serialized, never
 // assigned, passed on, or asked to run an entity method.
 func variableUseForDeclaration(declaration *ast.Node, kind string, context *rule.Context, visited map[*ast.Node]bool) readOnlyUse {
@@ -180,30 +192,22 @@ func variableUseForDeclaration(declaration *ast.Node, kind string, context *rule
 		if ast.IsAssignmentTarget(result) {
 			return ""
 		}
+		var rows *ast.Node
 		if kind == "tuple" {
-			if rows := storedRowsBinding(result); rows != nil {
-				rowsUse := variableUseForDeclaration(rows, "rows", context, map[*ast.Node]bool{rows: true})
-				if rowsUse == "" {
-					return ""
-				}
-				if use == "" {
-					use = rowsUse
-				}
-				continue
-			}
+			rows = storedRowsBinding(result)
 		}
-		if (ast.IsPropertyAccessExpression(parent) || ast.IsElementAccessExpression(parent)) && tsx.Unreparse(parent.Expression()) == result {
-			if exposesEntity(parent) || !requestwebhook.IsSafeMemberUse(parent, true, context.Checker, true) {
+		if rows != nil {
+			rowsUse := variableUseForDeclaration(rows, "rows", context, map[*ast.Node]bool{rows: true})
+			if rowsUse == "" {
 				return ""
 			}
-			end := memberChainEnd(parent)
-			if requestwebhook.IsJsonSerializationCall(tsx.Parent(end), end) {
-				if use == "" {
-					use = serializeUse
-				}
-				continue
+			if use == "" {
+				use = rowsUse
 			}
-			memberUse, ok := safeMemberCallUse(parent, context, visited)
+			continue
+		}
+		if (ast.IsPropertyAccessExpression(parent) || ast.IsElementAccessExpression(parent)) && tsx.Unreparse(parent.Expression()) == result {
+			memberUse, ok := memberAccessUse(parent, context, visited)
 			if !ok {
 				return ""
 			}

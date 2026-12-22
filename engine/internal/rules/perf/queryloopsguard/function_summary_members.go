@@ -15,6 +15,19 @@ var requestParameterNames = map[string]bool{"req": true, "request": true, "ctx":
 // Validators are short; a longer function is rarely a pure check and costs more to judge.
 const maxValidatorStatements = 20
 
+func returnsOnlyNullish(statement *ast.Node) bool {
+	var leaves []*ast.Node
+	if statement.Expression() != nil {
+		leaves = valueLeaves(statement.Expression())
+	}
+	for _, leaf := range leaves {
+		if !isNullishValue(leaf) {
+			return false
+		}
+	}
+	return true
+}
+
 func memberOnlyParametersOf(fn model.FunctionWithBody, typeChecker *checker.Checker) []int {
 	body := tsx.Unreparse(fn.Body())
 	if !ast.IsBlock(body) || len(tsx.Statements(body)) > maxValidatorStatements {
@@ -33,18 +46,7 @@ func memberOnlyParametersOf(fn model.FunctionWithBody, typeChecker *checker.Chec
 		valued := 0
 		keyed := true
 		for _, statement := range returns {
-			var leaves []*ast.Node
-			if statement.Expression() != nil {
-				leaves = valueLeaves(statement.Expression())
-			}
-			nullish := true
-			for _, leaf := range leaves {
-				if !isNullishValue(leaf) {
-					nullish = false
-					break
-				}
-			}
-			if nullish {
+			if returnsOnlyNullish(statement) {
 				continue
 			}
 			if !taintpath.IsGuardedByCondition(statement, func(condition *ast.Node, truth bool) bool {

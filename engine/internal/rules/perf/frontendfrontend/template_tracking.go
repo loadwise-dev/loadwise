@@ -276,6 +276,26 @@ func locate(text string, starts []int, firstLine int, offset int) frontendjsx.Li
 	return frontendjsx.LineColumn{Line: line, Column: column}
 }
 
+// vueLoopIdentity is the identity field a plain element's v-for alias offers as a key, if any.
+func vueLoopIdentity(element *template.MarkupElement, attributes []frontendjsx.Attribute, loopValue *string) *identity {
+	var match *jsre.Match
+	if loopValue != nil {
+		match = vueAlias.Exec(*loopValue)
+	}
+	if !element.IsIntrinsic ||
+		element.TagName == "template" ||
+		element.TagName == "component" ||
+		element.HasSpreadAttributes ||
+		match == nil {
+		return nil
+	}
+	alias, hasAlias := match.Group(1)
+	if !hasAlias {
+		alias, _ = match.Group(2)
+	}
+	return explicitIdentity(attributes, vueIdBindings, alias)
+}
+
 func vueLoops(text string, elements []*template.MarkupElement, readAttributes frontendjsx.ReadAttributes, starts []int) []vueLoop {
 	var found []vueLoop
 	for _, element := range elements {
@@ -299,22 +319,7 @@ func vueLoops(text string, elements []*template.MarkupElement, readAttributes fr
 		}
 		if len(loops) == 1 && !hasKey && !mayBindKey {
 			loop := loops[0]
-			var match *jsre.Match
-			if loop.Value != nil {
-				match = vueAlias.Exec(*loop.Value)
-			}
-			var loopIdentity *identity
-			if element.IsIntrinsic &&
-				element.TagName != "template" &&
-				element.TagName != "component" &&
-				!element.HasSpreadAttributes &&
-				match != nil {
-				alias, hasAlias := match.Group(1)
-				if !hasAlias {
-					alias, _ = match.Group(2)
-				}
-				loopIdentity = explicitIdentity(attributes, vueIdBindings, alias)
-			}
+			loopIdentity := vueLoopIdentity(element, attributes, loop.Value)
 			position := locate(text, starts, element.Line, loop.Start)
 			var preview *loopPreview
 			if loopIdentity != nil {

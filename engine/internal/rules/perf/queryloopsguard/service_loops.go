@@ -130,16 +130,18 @@ func taggedQuery(fileSystem vfs.FS, node *ast.Node, typeChecker *checker.Checker
 	if !ast.IsIdentifier(tag) && !ast.IsPropertyAccessExpression(tag) {
 		return nil
 	}
-	if symbol := typeChecker.GetTypeAtLocation(tag).Symbol(); symbol != nil {
-		for _, declaration := range symbol.Declarations {
-			packageName, _ := perfanalysis.PackageOf(declaration)
-			if reportcontextunit.ExecutingTagPackages.Has(packageName) {
-				name := tag
-				if !ast.IsIdentifier(tag) {
-					name = tag.Name()
-				}
-				return &taggedQuerySite{"pg", name.Text(), tag}
+	symbol := typeChecker.GetTypeAtLocation(tag).Symbol()
+	if symbol == nil {
+		return nil
+	}
+	for _, declaration := range symbol.Declarations {
+		packageName, _ := perfanalysis.PackageOf(declaration)
+		if reportcontextunit.ExecutingTagPackages.Has(packageName) {
+			name := tag
+			if !ast.IsIdentifier(tag) {
+				name = tag.Name()
 			}
+			return &taggedQuerySite{"pg", name.Text(), tag}
 		}
 	}
 	return nil
@@ -755,7 +757,7 @@ func ServiceLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
 		kind = "a " + kind
 	}
 	cost := perItemCost(call.owner, typeChecker)
-	reason, payloadAdvice := reviewServiceOperationPath(context.FS(), node, call.declaration, reached.deep, count, typeChecker)
+	reason, payloadAdvice := reviewServiceOperationPath(context.FS(), serviceOperationPath{node: node, declaration: call.declaration, deep: reached.deep, count: count}, typeChecker)
 	coverage := ""
 	if !reached.complete {
 		coverage = " The listed operations may be incomplete."

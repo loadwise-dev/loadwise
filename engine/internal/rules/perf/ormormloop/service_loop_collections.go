@@ -95,6 +95,30 @@ func isTypeormInList(expression *ast.Node, typeChecker *checker.Checker) bool {
 	return imported != nil && *imported == "In" && isArrayValue(astkit.Argument(value, 0), typeChecker)
 }
 
+// forwardsToAppender reports whether the call hands the named value to a project function that appends to it.
+func forwardsToAppender(call *ast.Node, name string, typeChecker *checker.Checker, depth int) bool {
+	index := -1
+	for position, argument := range astkit.Arguments(call) {
+		if ast.IsIdentifier(argument) && argument.Text() == name {
+			index = position
+			break
+		}
+	}
+	var target *ast.Node
+	if index >= 0 {
+		target = SignatureDeclaration(call, typeChecker)
+	}
+	if !IsProjectFunction(target) {
+		return false
+	}
+	parameters := tsx.Parameters(target)
+	if index >= len(parameters) {
+		return false
+	}
+	parameter := parameters[index]
+	return ast.IsIdentifier(parameter.Name()) && appendsTo(target, parameter.Name().Text(), typeChecker, depth+1)
+}
+
 // A list the callee appends to, such as `warnings` or a lookup cache, is an output rather than a
 // key batch.
 func appendsTo(declaration model.FunctionWithBody, name string, typeChecker *checker.Checker, depth int) bool {
@@ -111,26 +135,8 @@ func appendsTo(declaration model.FunctionWithBody, name string, typeChecker *che
 					return true
 				}
 			}
-			callArguments := astkit.Arguments(node)
-			index := -1
-			for position, argument := range callArguments {
-				if ast.IsIdentifier(argument) && argument.Text() == name {
-					index = position
-					break
-				}
-			}
-			var target *ast.Node
-			if index >= 0 {
-				target = SignatureDeclaration(node, typeChecker)
-			}
-			if IsProjectFunction(target) {
-				parameters := tsx.Parameters(target)
-				if index < len(parameters) {
-					parameter := parameters[index]
-					if ast.IsIdentifier(parameter.Name()) && appendsTo(target, parameter.Name().Text(), typeChecker, depth+1) {
-						return true
-					}
-				}
+			if forwardsToAppender(node, name, typeChecker, depth) {
+				return true
 			}
 		}
 		return tsx.ForEachChildUntil(node, visit)
@@ -171,6 +177,41 @@ func declaredInDrizzle(declarations []*ast.Node) bool {
 	return false
 }
 
+// judgeSqlExecute decides the search at a Drizzle execute call: filtered reports whether its raw SQL ends in a WHERE
+// predicate that is the binding.
+func judgeSqlExecute(fileSystem vfs.FS, call *ast.Node, binding *ast.Symbol, typeChecker *checker.Checker) (filtered bool, decided bool) {
+	if method, ok := stepName(call); !ok || method != "execute" || len(astkit.Arguments(call)) != 1 {
+		return false, false
+	}
+	query := astkit.Argument(call, 0)
+	if !ast.IsTaggedTemplateExpression(query) || !ast.IsTemplateExpression(query.AsTaggedTemplateExpression().Template) {
+		return false, true
+	}
+	tagged := query.AsTaggedTemplateExpression()
+	tag := perfanalysis.ResolvedSymbol(tsx.Unreparse(tagged.Tag), typeChecker)
+	execute := SignatureDeclaration(call, typeChecker)
+	family := ""
+	if execute != nil {
+		family, _ = OperationFamilyWithFileSystem(fileSystem, "execute", execute)
+	}
+	if tag == nil || tag.Name != "sql" || execute == nil || family != "drizzle" || !declaredInDrizzle(tag.Declarations) {
+		return false, false
+	}
+	template := tagged.Template.AsTemplateExpression()
+	spans := template.TemplateSpans.Nodes
+	if len(spans) == 0 {
+		return false, true
+	}
+	predicate := spans[len(spans)-1].AsTemplateSpan()
+	precedingSql := template.Head.Text()
+	if len(spans) >= 2 {
+		precedingSql = spans[len(spans)-2].AsTemplateSpan().Literal.Text()
+	}
+	return whereBeforeTail.Test(precedingSql) &&
+		optionalSemicolon.Test(jskit.Trim(predicate.Literal.Text())) &&
+		typeChecker.GetSymbolAtLocation(predicate.Expression) == binding, true
+}
+
 func usesSqlFilter(fileSystem vfs.FS, declaration model.FunctionWithBody, typeChecker *checker.Checker) bool {
 	parameters := tsx.Parameters(declaration)
 	if len(parameters) == 0 {
@@ -190,33 +231,8 @@ func usesSqlFilter(fileSystem vfs.FS, declaration model.FunctionWithBody, typeCh
 			return false
 		}
 		if ast.IsCallExpression(node) {
-			if method, ok := stepName(node); ok && method == "execute" && len(astkit.Arguments(node)) == 1 {
-				query := astkit.Argument(node, 0)
-				if !ast.IsTaggedTemplateExpression(query) || !ast.IsTemplateExpression(query.AsTaggedTemplateExpression().Template) {
-					return false
-				}
-				tagged := query.AsTaggedTemplateExpression()
-				tag := perfanalysis.ResolvedSymbol(tsx.Unreparse(tagged.Tag), typeChecker)
-				execute := SignatureDeclaration(node, typeChecker)
-				family := ""
-				if execute != nil {
-					family, _ = OperationFamilyWithFileSystem(fileSystem, "execute", execute)
-				}
-				if tag != nil && tag.Name == "sql" && execute != nil && family == "drizzle" && declaredInDrizzle(tag.Declarations) {
-					template := tagged.Template.AsTemplateExpression()
-					spans := template.TemplateSpans.Nodes
-					if len(spans) == 0 {
-						return false
-					}
-					predicate := spans[len(spans)-1].AsTemplateSpan()
-					precedingSql := template.Head.Text()
-					if len(spans) >= 2 {
-						precedingSql = spans[len(spans)-2].AsTemplateSpan().Literal.Text()
-					}
-					return whereBeforeTail.Test(precedingSql) &&
-						optionalSemicolon.Test(jskit.Trim(predicate.Literal.Text())) &&
-						typeChecker.GetSymbolAtLocation(predicate.Expression) == binding
-				}
+			if filtered, decided := judgeSqlExecute(fileSystem, node, binding, typeChecker); decided {
+				return filtered
 			}
 		}
 		return tsx.ForEachChildUntil(node, visit)

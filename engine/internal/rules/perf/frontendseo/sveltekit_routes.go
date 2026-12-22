@@ -398,6 +398,19 @@ func stateRune(initializer *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return nil
 }
 
+// startingValue is what a declaration starts with: its initializer, or the argument of the $state call that wraps it.
+func startingValue(declaration *ast.Node, typeChecker *checker.Checker) (initial, stateCall *ast.Node) {
+	initial = tsx.Unreparse(declaration.Initializer())
+	stateCall = stateRune(initial, typeChecker)
+	if stateCall == nil {
+		return initial, nil
+	}
+	if arguments := tsx.Arguments(stateCall); len(arguments) != 0 {
+		return tsx.Unreparse(arguments[0]), stateCall
+	}
+	return nil, stateCall
+}
+
 // Top-level `let` names of the page script that start without content: Svelte's component state. State initialized
 // from `data` or another value already renders its content on the server.
 func stateNames(sourceFile *ast.SourceFile, typeChecker *checker.Checker) (names, arrays *jskit.Set[string], symbols map[string]*ast.Symbol) {
@@ -413,14 +426,7 @@ func stateNames(sourceFile *ast.SourceFile, typeChecker *checker.Checker) (names
 			if !ast.IsIdentifier(name) || evidencefrontendseo.IsCredentialName(name.Text()) {
 				continue
 			}
-			initial := tsx.Unreparse(declaration.Initializer())
-			stateCall := stateRune(initial, typeChecker)
-			if stateCall != nil {
-				initial = nil
-				if arguments := tsx.Arguments(stateCall); len(arguments) != 0 {
-					initial = tsx.Unreparse(arguments[0])
-				}
-			}
+			initial, stateCall := startingValue(declaration, typeChecker)
 			if !startsEmpty(initial) {
 				continue
 			}
@@ -449,6 +455,25 @@ func onMountBody(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return hookCallbackBody(node, typeChecker)
 }
 
+// declaresPageData reports whether the declaration takes the page's data, as `export let data` or out of $props().
+func declaresPageData(statement, declaration *ast.Node, typeChecker *checker.Checker) bool {
+	name := declaration.Name()
+	if ast.IsIdentifier(name) {
+		return name.Text() == "data" && statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsLet != 0 && isExported(declaration)
+	}
+	value := sharedmisc.UnwrapExpression(tsx.Unreparse(declaration.Initializer()))
+	if !ast.IsObjectBindingPattern(name) || value == nil || !ast.IsCallExpression(value) {
+		return false
+	}
+	for _, element := range name.Elements() {
+		if element.PropertyName() == nil && ast.IsIdentifier(element.Name()) && element.Name().Text() == "data" &&
+			coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression())), "$props", typeChecker) {
+			return true
+		}
+	}
+	return false
+}
+
 // SvelteKit passes its load result through a legacy export or a Svelte 5 props binding.
 func receivesPageData(sourceFile *ast.SourceFile, typeChecker *checker.Checker) bool {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
@@ -456,22 +481,8 @@ func receivesPageData(sourceFile *ast.SourceFile, typeChecker *checker.Checker) 
 			continue
 		}
 		for _, declaration := range variableDeclarations(statement) {
-			name := declaration.Name()
-			if ast.IsIdentifier(name) {
-				if name.Text() == "data" && statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsLet != 0 && isExported(declaration) {
-					return true
-				}
-				continue
-			}
-			value := sharedmisc.UnwrapExpression(tsx.Unreparse(declaration.Initializer()))
-			if !ast.IsObjectBindingPattern(name) || value == nil || !ast.IsCallExpression(value) {
-				continue
-			}
-			for _, element := range name.Elements() {
-				if element.PropertyName() == nil && ast.IsIdentifier(element.Name()) && element.Name().Text() == "data" &&
-					coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression())), "$props", typeChecker) {
-					return true
-				}
+			if declaresPageData(statement, declaration, typeChecker) {
+				return true
 			}
 		}
 	}

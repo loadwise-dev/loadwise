@@ -471,20 +471,20 @@ func hasRequestDecorator(parameter *ast.Node) bool {
 
 func argumentProperty(argument *ast.Node, property string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
 	value := ast.SkipOuterExpressions(argument, ast.OEKAll)
-	if ast.IsObjectLiteralExpression(value) {
-		for _, member := range value.Properties() {
-			if ast.IsPropertyAssignment(member) {
-				if name, ok := collectionanalysis.PropertyNameText(member.Name()); ok && name == property {
-					return classify(tsx.Unreparse(member.Initializer()), trace)
-				}
-			}
-			if ast.IsShorthandPropertyAssignment(member) && member.Name().Text() == property {
-				return classify(member.Name(), trace)
+	if !ast.IsObjectLiteralExpression(value) {
+		return classifyProperty(classify(argument, trace), &property)
+	}
+	for _, member := range value.Properties() {
+		if ast.IsPropertyAssignment(member) {
+			if name, ok := collectionanalysis.PropertyNameText(member.Name()); ok && name == property {
+				return classify(tsx.Unreparse(member.Initializer()), trace)
 			}
 		}
-		return collectionanalysis.UNKNOWN
+		if ast.IsShorthandPropertyAssignment(member) && member.Name().Text() == property {
+			return classify(member.Name(), trace)
+		}
 	}
-	return classifyProperty(classify(argument, trace), &property)
+	return collectionanalysis.UNKNOWN
 }
 
 var commonJSExports = jsre.MustCompile(`\b(?:module\.)?exports\b`, "")

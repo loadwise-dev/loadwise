@@ -342,6 +342,16 @@ type updateEntryList struct {
 	exactValues    bool
 }
 
+func signedCounterValue(kind model.UpdateStepKind, value string) string {
+	if kind != model.UpdateStepKindDecrement {
+		return value
+	}
+	if value == "1" {
+		return "-1"
+	}
+	return "-(" + value + ")"
+}
+
 func updateEntries(steps []*model.UpdateStep, typeChecker *checker.Checker) *updateEntryList {
 	fields := make(map[string]bool)
 	entries := &updateEntryList{exactValues: true}
@@ -365,16 +375,8 @@ func updateEntries(steps []*model.UpdateStep, typeChecker *checker.Checker) *upd
 			}
 			entries.sets = append(entries.sets, entry)
 		} else {
-			signed := value
-			if step.Kind == model.UpdateStepKindDecrement {
-				if value == "1" {
-					signed = "-1"
-				} else {
-					signed = "-(" + value + ")"
-				}
-			}
 			if value != "" {
-				entry += ": " + signed
+				entry += ": " + signedCounterValue(step.Kind, value)
 			}
 			entries.counters = append(entries.counters, entry)
 		}
@@ -427,14 +429,22 @@ func rewrite(load *saveShape, entries *updateEntryList, context *rule.Context, s
 		}
 		return update + " is one write. " + missingRow
 	}
-	return sequelizeRewrite(load.method, entries, modelName, input, singlePrimaryKey, timestampsDisabled)
+	save := sequelizeSave{method: load.method, modelName: modelName, input: input, singlePrimaryKey: singlePrimaryKey, timestampsDisabled: timestampsDisabled}
+	return sequelizeRewrite(save, entries)
 }
 
-func sequelizeRewrite(method string, entries *updateEntryList, modelName, input string, singlePrimaryKey, timestampsDisabled bool) string {
-	if method == "findOne" {
+// sequelizeSave is what the advice needs to know about the Sequelize read and save it replaces.
+type sequelizeSave struct {
+	method, modelName, input             string
+	singlePrimaryKey, timestampsDisabled bool
+}
+
+func sequelizeRewrite(save sequelizeSave, entries *updateEntryList) string {
+	modelName, input := save.modelName, save.input
+	if save.method == "findOne" {
 		return "retain the lookup and save. " + preserveFinderPredicates
 	}
-	if input == "" || !singlePrimaryKey {
+	if input == "" || !save.singlePrimaryKey {
 		return "retain the lookup and scope any replacement write to the primary key of the selected row. Use its complete primary key"
 	}
 	const missingRow = "Check missing rows using a reliable matched-row count"
@@ -442,7 +452,7 @@ func sequelizeRewrite(method string, entries *updateEntryList, modelName, input 
 		return "review a single primary-key write using the existing values and preserving their evaluation order. " + missingRow
 	}
 	where := "{ where: { [" + modelName + ".primaryKeyAttribute]: " + input + " } }"
-	if !timestampsDisabled {
+	if !save.timestampsDisabled {
 		advice := "consider a write using " + where + ". To preserve load-time timestamp behavior, retain the lookup and save. " + missingRow
 		if len(entries.sets) > 0 {
 			advice += ". " + writeConditions

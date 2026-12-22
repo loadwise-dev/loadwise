@@ -344,34 +344,41 @@ func (reader *functionSummaries) reachableEffects(summary *model.FunctionSummary
 // Validation
 // ----------------------------------------------------------------------------------------------------
 
-func (reader *functionSummaries) validationsOf(fn model.FunctionWithBody) []model.Validation {
-	if known, found := reader.validations[fn]; found {
-		return known
-	}
-	// A recursive call reads this while the function is being judged: no validation yet.
-	reader.validations[fn] = []model.Validation{}
+// parameterValidations judges which parameters a short function validates, and how.
+func (reader *functionSummaries) parameterValidations(fn model.FunctionWithBody) []model.Validation {
 	found := []model.Validation{}
 	body := tsx.Unreparse(fn.Body())
 	statements := 1
 	if ast.IsBlock(body) {
 		statements = len(tsx.Statements(body))
 	}
-	if statements <= maxValidatorStatements {
-		for parameterIndex, parameter := range tsx.Parameters(fn) {
-			if !ast.IsIdentifier(parameter.Name()) {
-				continue
-			}
-			parameterSubject := reader.createSubject(fn, parameter, parameter.Name())
-			if parameterSubject == nil {
-				continue
-			}
-			for _, kind := range validationKinds {
-				if mode := reader.validationMode(fn, parameterSubject, kind); mode != "" {
-					found = append(found, model.Validation{ParameterIndex: parameterIndex, Kind: kind, Mode: mode})
-				}
+	if statements > maxValidatorStatements {
+		return found
+	}
+	for parameterIndex, parameter := range tsx.Parameters(fn) {
+		if !ast.IsIdentifier(parameter.Name()) {
+			continue
+		}
+		parameterSubject := reader.createSubject(fn, parameter, parameter.Name())
+		if parameterSubject == nil {
+			continue
+		}
+		for _, kind := range validationKinds {
+			if mode := reader.validationMode(fn, parameterSubject, kind); mode != "" {
+				found = append(found, model.Validation{ParameterIndex: parameterIndex, Kind: kind, Mode: mode})
 			}
 		}
 	}
+	return found
+}
+
+func (reader *functionSummaries) validationsOf(fn model.FunctionWithBody) []model.Validation {
+	if known, found := reader.validations[fn]; found {
+		return known
+	}
+	// A recursive call reads this while the function is being judged: no validation yet.
+	reader.validations[fn] = []model.Validation{}
+	found := reader.parameterValidations(fn)
 	reader.validations[fn] = found
 	reader.decideValidations(fn, found)
 	return found

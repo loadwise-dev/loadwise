@@ -363,6 +363,20 @@ func addConfigReference(node *ast.Node, typeChecker *checker.Checker, sources *j
 	}
 }
 
+// addImportedSource adds the module that a dynamic import of a literal specifier loads.
+func addImportedSource(node *ast.Node, typeChecker *checker.Checker, sources *jskit.Set[*ast.SourceFile]) {
+	if !ast.IsCallExpression(node) || tsx.Unreparse(node.Expression()).Kind != ast.KindImportKeyword {
+		return
+	}
+	callArguments := tsx.Arguments(node)
+	if len(callArguments) == 0 || !ast.IsStringLiteralLike(callArguments[0]) {
+		return
+	}
+	if source := moduleSource(callArguments[0], typeChecker); source != nil {
+		sources.Add(source)
+	}
+}
+
 // Shared config and routes modules can describe several apps. Follow only the value used by
 // this bootstrap, even when resolving an imported alias.
 func configSources(config *ast.Node, typeChecker *checker.Checker) []*ast.SourceFile {
@@ -380,14 +394,7 @@ func configSources(config *ast.Node, typeChecker *checker.Checker) []*ast.Source
 			addConfigReference(node, typeChecker, sources, &pending)
 			continue
 		}
-		if ast.IsCallExpression(node) && tsx.Unreparse(node.Expression()).Kind == ast.KindImportKeyword {
-			callArguments := tsx.Arguments(node)
-			if len(callArguments) > 0 && ast.IsStringLiteralLike(callArguments[0]) {
-				if source := moduleSource(callArguments[0], typeChecker); source != nil {
-					sources.Add(source)
-				}
-			}
-		}
+		addImportedSource(node, typeChecker, sources)
 		if ast.IsCallExpression(node) && addFactoryReturns(node, typeChecker, &pending) {
 			continue
 		}

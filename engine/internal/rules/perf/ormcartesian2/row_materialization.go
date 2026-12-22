@@ -256,6 +256,15 @@ func baseEntityClass(entity *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return nil
 }
 
+func isUniqueAlone(uniqueSets [][]string, column string) bool {
+	for _, set := range uniqueSets {
+		if len(set) == 1 && set[0] == column {
+			return true
+		}
+	}
+	return false
+}
+
 func modelUniqueKeys(row *checker.Type, typeChecker *checker.Checker) ormresolverslibrary.ModelUniqueKeys {
 	uniqueSets := [][]string{}
 	primaryKeys := []string{}
@@ -280,14 +289,7 @@ func modelUniqueKeys(row *checker.Type, typeChecker *checker.Checker) ormresolve
 	}
 	if len(primaryKeys) > 1 {
 		for _, key := range primaryKeys {
-			unique := false
-			for _, set := range uniqueSets {
-				if len(set) == 1 && set[0] == key {
-					unique = true
-					break
-				}
-			}
-			if !unique {
+			if !isUniqueAlone(uniqueSets, key) {
 				nonUniqueColumns.Add(key)
 			}
 		}
@@ -370,6 +372,15 @@ func withSchemaKeys(keys ormresolverslibrary.ModelUniqueKeys, source model.RowSo
 	return ormresolverslibrary.ModelUniqueKeys{UniqueSets: uniqueSets, NonUniqueColumns: keys.NonUniqueColumns}
 }
 
+func hasUnreadAlternative(table *model.SchemaTable, alternatives []*ast.Node, typeChecker *checker.Checker) bool {
+	for _, node := range alternatives {
+		if ormresolverslibrary.PinsTypeormKey(*table, node, typeChecker) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // TypeORM: the schema reader knows which columns a composite @JoinColumn or a partial index covers,
 // so the keys an entity declares decide. A term it cannot see leaves the answer open.
 func pinsTypeormFilters(table *model.SchemaTable, filters []model.FilterTerm, typeChecker *checker.Checker) *bool {
@@ -389,11 +400,8 @@ func pinsTypeormFilters(table *model.SchemaTable, filters []model.FilterTerm, ty
 		}
 		if len(alternatives) > 1 {
 			// An OR over two keys can name two rows, so it does not pin one.
-			for _, node := range alternatives {
-				if ormresolverslibrary.PinsTypeormKey(*table, node, typeChecker) == nil {
-					inconclusive = true
-					break
-				}
+			if hasUnreadAlternative(table, alternatives, typeChecker) {
+				inconclusive = true
 			}
 			continue
 		}
@@ -452,6 +460,23 @@ func hasMikroOrmDecorator(entity *ast.Node) bool {
 	return false
 }
 
+// isPersistedProperty reports whether the options of a @Property decorator keep its column in the database.
+func isPersistedProperty(call *ast.Node) bool {
+	options := rowDecoratorArgument(call, ast.KindObjectLiteralExpression)
+	if options == nil {
+		return true
+	}
+	for _, property := range options.Properties() {
+		if (!ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property)) || !ast.IsIdentifier(property.Name()) || property.Name().Text() != "persist" {
+			continue
+		}
+		// A wrapped literal such as `persist: false as const` is the same option value, and a value
+		// that is not a literal true does not prove that the column is stored.
+		return ast.IsPropertyAssignment(property) && ast.SkipOuterExpressions(property.Initializer(), ast.OEKAll).Kind == ast.KindTrueKeyword
+	}
+	return true
+}
+
 func mikroOrmReadableColumn(row *checker.Type, field string, typeChecker *checker.Checker) *bool {
 	if row.Symbol() == nil {
 		return nil
@@ -476,19 +501,7 @@ func mikroOrmReadableColumn(row *checker.Type, field string, typeChecker *checke
 			if name != "Property" {
 				continue
 			}
-			options := rowDecoratorArgument(call, ast.KindObjectLiteralExpression)
-			if options == nil {
-				return new(true)
-			}
-			for _, property := range options.Properties() {
-				if (!ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property)) || !ast.IsIdentifier(property.Name()) || property.Name().Text() != "persist" {
-					continue
-				}
-				// A wrapped literal such as `persist: false as const` is the same option value, and a value
-				// that is not a literal true does not prove that the column is stored.
-				return new(ast.IsPropertyAssignment(property) && ast.SkipOuterExpressions(property.Initializer(), ast.OEKAll).Kind == ast.KindTrueKeyword)
-			}
-			return new(true)
+			return new(isPersistedProperty(call))
 		}
 	}
 	return new(false)

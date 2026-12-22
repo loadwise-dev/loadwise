@@ -429,6 +429,17 @@ func collectInheritedIndexes(table *model.SchemaTable, entityFile, currentDirect
 	}
 }
 
+// collectEntityIndexes collects the inherited indexes of the TypeORM entities that the file declares.
+func collectEntityIndexes(sourceFile *ast.SourceFile, typeChecker *checker.Checker, currentDirectory string, groupOf func(comparableIndex) *inheritedGroup) {
+	for _, declaration := range entityClasses(sourceFile) {
+		table := schemadrizzle.TypeormTable(declaration, typeChecker)
+		if table == nil {
+			continue
+		}
+		collectInheritedIndexes(table, sourceFile.FileName(), currentDirectory, groupOf)
+	}
+}
+
 // A base class's index is copied into every entity that extends it. Groups the copies by the
 // declaration they come from, with the entities that inherit it and those where another index
 // replaces it; only replaced ones are kept.
@@ -453,13 +464,7 @@ func inheritedIndexes(program *rule.Program, typeChecker *checker.Checker) []*in
 		}
 		if program.TS != nil {
 			for _, sourceFile := range program.TS.SourceFiles() {
-				for _, declaration := range entityClasses(sourceFile) {
-					table := schemadrizzle.TypeormTable(declaration, typeChecker)
-					if table == nil {
-						continue
-					}
-					collectInheritedIndexes(table, sourceFile.FileName(), currentDirectory, groupOf)
-				}
+				collectEntityIndexes(sourceFile, typeChecker, currentDirectory, groupOf)
 			}
 		}
 		var redundant []*inheritedGroup
@@ -631,6 +636,19 @@ func groupByTable(declarations []model.LiveIndex, skippedTables *jskit.Set[strin
 	return groups.Values()
 }
 
+// migrationText reads a migration file once for all the findings in it.
+func migrationText(context *rule.Context, texts map[string]string, file string) string {
+	if text, read := texts[file]; read {
+		return text
+	}
+	text, exists := context.FS().ReadFile(file)
+	if !exists {
+		panic("unable to read migration file " + file)
+	}
+	texts[file] = text
+	return text
+}
+
 // schemaTables are reported at their schema.prisma declaration, so the migrations generated from it are skipped.
 func migrationFindings(context *rule.Context, root, dialect string, schemaTables []string) []*rule.Finding {
 	declarations := schema.MigrationDeclarations(context, root)
@@ -643,14 +661,7 @@ func migrationFindings(context *rule.Context, root, dialect string, schemaTables
 	for _, group := range groupByTable(declarations.Indexes, skippedTables) {
 		for _, found := range redundantIndexes(group) {
 			index := found.index
-			text, exists := texts[index.file]
-			if !exists {
-				text, exists = context.FS().ReadFile(index.file)
-				if !exists {
-					panic("unable to read migration file " + index.file)
-				}
-				texts[index.file] = text
-			}
+			text := migrationText(context, texts, index.file)
 			message, details := findingParts(found, tableLabel{name: schema.TableSpelling(index.table)}, dialect)
 			line, column := lineAndColumn(text, index.at)
 			finding := rule.NewFinding(context.Scan.RelativeToWorkingDirectory(index.file), line, column, redundantIndexRuleID, message)

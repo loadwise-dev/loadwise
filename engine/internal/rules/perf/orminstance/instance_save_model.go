@@ -514,37 +514,44 @@ func mongoosePlugin(callee *ast.Node, typeChecker *checker.Checker) bool {
 var globalPlugins = rule.NewKey[bool]("R-perf-orm-instance.globalPlugins")
 var pluginPattern = jsre.MustCompile(`\bplugin\b`, "")
 
+// registersMongoosePlugin reports whether the call is mongoose.plugin, directly, through call or apply, or through an
+// alias or a bound copy of it.
+func registersMongoosePlugin(call *ast.Node, typeChecker *checker.Checker) bool {
+	invocation := sharedmisc.UnwrapExpression(call.Expression())
+	callee := invocation
+	if ast.IsPropertyAccessExpression(invocation) || ast.IsElementAccessExpression(invocation) {
+		if method, _ := coresyntaxast.StaticMemberName(invocation); method == "call" || method == "apply" {
+			callee = sharedmisc.UnwrapExpression(invocation.Expression())
+		}
+	}
+	if mongoosePlugin(callee, typeChecker) {
+		return true
+	}
+	var alias *ast.Node
+	if ast.IsIdentifier(callee) {
+		alias = sharedmisc.ConstInitializer(callee, typeChecker)
+	}
+	if alias != nil && mongoosePlugin(alias, typeChecker) {
+		return true
+	}
+	if alias == nil || !ast.IsCallExpression(alias) {
+		return false
+	}
+	bind := sharedmisc.UnwrapExpression(alias.Expression())
+	if !ast.IsPropertyAccessExpression(bind) && !ast.IsElementAccessExpression(bind) {
+		return false
+	}
+	name, _ := coresyntaxast.StaticMemberName(bind)
+	return name == "bind" && mongoosePlugin(sharedmisc.UnwrapExpression(bind.Expression()), typeChecker)
+}
+
 func hasGlobalMongoosePlugins(context *rule.Context) bool {
 	return globalPlugins.InProgram(context.Program, func() bool {
 		typeChecker := context.Checker
 		var register func(*ast.Node) bool
 		register = func(node *ast.Node) bool {
-			if ast.IsCallExpression(node) {
-				invocation := sharedmisc.UnwrapExpression(node.Expression())
-				callee := invocation
-				if ast.IsPropertyAccessExpression(invocation) || ast.IsElementAccessExpression(invocation) {
-					if method, _ := coresyntaxast.StaticMemberName(invocation); method == "call" || method == "apply" {
-						callee = sharedmisc.UnwrapExpression(invocation.Expression())
-					}
-				}
-				if mongoosePlugin(callee, typeChecker) {
-					return true
-				}
-				var alias *ast.Node
-				if ast.IsIdentifier(callee) {
-					alias = sharedmisc.ConstInitializer(callee, typeChecker)
-				}
-				if alias != nil && mongoosePlugin(alias, typeChecker) {
-					return true
-				}
-				if alias != nil && ast.IsCallExpression(alias) {
-					bind := sharedmisc.UnwrapExpression(alias.Expression())
-					if ast.IsPropertyAccessExpression(bind) || ast.IsElementAccessExpression(bind) {
-						if name, _ := coresyntaxast.StaticMemberName(bind); name == "bind" && mongoosePlugin(sharedmisc.UnwrapExpression(bind.Expression()), typeChecker) {
-							return true
-						}
-					}
-				}
+			if ast.IsCallExpression(node) && registersMongoosePlugin(node, typeChecker) {
+				return true
 			}
 			return tsx.ForEachChildUntil(node, register)
 		}

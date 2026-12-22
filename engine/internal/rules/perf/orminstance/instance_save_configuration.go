@@ -33,16 +33,20 @@ func configurationPropertyValue(owner *ast.Node, typeChecker *checker.Checker) *
 	if ast.IsPropertyAssignment(owner) {
 		return sharedmisc.UnwrapExpression(owner.Initializer())
 	}
-	if ast.IsShorthandPropertyAssignment(owner) {
-		if symbol := typeChecker.GetShorthandAssignmentValueSymbol(owner); symbol != nil {
-			shorthand := symbol.ValueDeclaration
-			if shorthand != nil && ast.IsVariableDeclaration(shorthand) {
-				parent := tsx.Parent(shorthand)
-				if ast.IsVariableDeclarationList(parent) && coresyntaxast.HasBitFlag(parent.Flags, ast.NodeFlagsConst) {
-					return sharedmisc.UnwrapExpression(shorthand.Initializer())
-				}
-			}
-		}
+	if !ast.IsShorthandPropertyAssignment(owner) {
+		return nil
+	}
+	symbol := typeChecker.GetShorthandAssignmentValueSymbol(owner)
+	if symbol == nil {
+		return nil
+	}
+	shorthand := symbol.ValueDeclaration
+	if shorthand == nil || !ast.IsVariableDeclaration(shorthand) {
+		return nil
+	}
+	parent := tsx.Parent(shorthand)
+	if ast.IsVariableDeclarationList(parent) && coresyntaxast.HasBitFlag(parent.Flags, ast.NodeFlagsConst) {
+		return sharedmisc.UnwrapExpression(shorthand.Initializer())
 	}
 	return nil
 }

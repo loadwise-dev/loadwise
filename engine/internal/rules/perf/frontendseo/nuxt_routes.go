@@ -538,6 +538,15 @@ func canWriteTitle(options *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
+// unvisitedLocalFunction is the file's own function that the call names, unless its body was already visited.
+func unvisitedLocalFunction(call *ast.Node, localFunctions map[string]*ast.Node, visitedFunctions map[string]bool) (string, *ast.Node) {
+	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
+	if callee == nil || !ast.IsIdentifier(callee) || visitedFunctions[callee.Text()] {
+		return "", nil
+	}
+	return callee.Text(), localFunctions[callee.Text()]
+}
+
 func executableTitleCalls(sourceFile *ast.SourceFile, matchesHeadCall func(*ast.Node) bool) bool {
 	localFunctions := make(map[string]*ast.Node)
 	statements := tsx.Statements(sourceFile.AsNode())
@@ -571,13 +580,10 @@ func executableTitleCalls(sourceFile *ast.SourceFile, matchesHeadCall func(*ast.
 			if matchesHeadCall(node) {
 				return true
 			}
-			callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-			if callee != nil && ast.IsIdentifier(callee) {
-				if body := localFunctions[callee.Text()]; body != nil && !visitedFunctions[callee.Text()] {
-					visitedFunctions[callee.Text()] = true
-					if visit(body) {
-						return true
-					}
+			if name, body := unvisitedLocalFunction(node, localFunctions, visitedFunctions); body != nil {
+				visitedFunctions[name] = true
+				if visit(body) {
+					return true
 				}
 			}
 		}

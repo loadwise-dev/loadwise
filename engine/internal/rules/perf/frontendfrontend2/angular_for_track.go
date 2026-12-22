@@ -308,6 +308,19 @@ func indexTrackedLoops(template string) []string {
 	return headers
 }
 
+// addIndexAliases adds the names that the assignments of a `let` clause give to $index.
+func addIndexAliases(assignments string, indexAliases *jskit.Set[string]) {
+	for _, alias := range collections.SplitTopLevel(assignments, ",") {
+		aliasMatch := letAlias.Exec(alias)
+		if aliasMatch == nil {
+			continue
+		}
+		if name, _ := aliasMatch.Group(1); name != "" {
+			indexAliases.Add(name)
+		}
+	}
+}
+
 func tracksIndex(header string) bool {
 	parts := collections.SplitTopLevel(header, ";")
 	if len(parts) == 0 {
@@ -328,13 +341,7 @@ func tracksIndex(header string) bool {
 		if !strings.HasPrefix(clause, "let ") {
 			continue
 		}
-		for _, alias := range collections.SplitTopLevel(clause[len("let "):], ",") {
-			if aliasMatch := letAlias.Exec(alias); aliasMatch != nil {
-				if name, _ := aliasMatch.Group(1); name != "" {
-					indexAliases.Add(name)
-				}
-			}
-		}
+		addIndexAliases(clause[len("let "):], indexAliases)
 	}
 	for _, clause := range clauses {
 		name := ""

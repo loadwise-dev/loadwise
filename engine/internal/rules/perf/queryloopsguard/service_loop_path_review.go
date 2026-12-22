@@ -185,6 +185,15 @@ func serviceLoopGenerator(function *ast.Node) bool {
 	return false
 }
 
+func onlyWrapperSetup(statements []*ast.Node) bool {
+	for _, statement := range statements {
+		if !wrapperSetup(statement) {
+			return false
+		}
+	}
+	return true
+}
+
 func forwardsPayloadLookup(fileSystem vfs.FS, entry *ast.Node, typeChecker *checker.Checker) bool {
 	if serviceLoopGenerator(entry) {
 		return false
@@ -200,12 +209,8 @@ func forwardsPayloadLookup(fileSystem vfs.FS, entry *ast.Node, typeChecker *chec
 		if len(statements) == 0 || (depth == 0 && len(statements) != 1) {
 			return false
 		}
-		if depth > 0 {
-			for _, statement := range statements[:len(statements)-1] {
-				if !wrapperSetup(statement) {
-					return false
-				}
-			}
+		if depth > 0 && !onlyWrapperSetup(statements[:len(statements)-1]) {
+			return false
 		}
 		last := statements[len(statements)-1]
 		if !ast.IsReturnStatement(last) {
@@ -283,8 +288,16 @@ func reachesPayloadLookup(fileSystem vfs.FS, declaration *ast.Node, typeChecker 
 	return ok
 }
 
-func reviewServiceOperationPath(fileSystem vfs.FS, node, declaration *ast.Node, deep bool, count int, typeChecker *checker.Checker) (reason, payloadAdvice string) {
-	if !deep {
+// serviceOperationPath is the looped call and the service method it reaches the database through.
+type serviceOperationPath struct {
+	node, declaration *ast.Node
+	deep              bool
+	count             int
+}
+
+func reviewServiceOperationPath(fileSystem vfs.FS, path serviceOperationPath, typeChecker *checker.Checker) (reason, payloadAdvice string) {
+	node, declaration, count := path.node, path.declaration, path.count
+	if !path.deep {
 		return "", ""
 	}
 	payloadLookup := ormormloop.IsSourcePayloadFindByID(fileSystem, declaration)

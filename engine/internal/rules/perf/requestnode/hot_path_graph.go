@@ -624,6 +624,13 @@ func InspectCaller[Result any](call *ast.Node, inspect func(call *ast.Node) Resu
 	return inspect(call)
 }
 
+func requestHotPath(hops int) model.HotPath {
+	if hops == 1 {
+		return result("request", "called from a request handler")
+	}
+	return result("request", "reachable from a request handler in "+jskit.NumberToString(float64(hops))+" calls")
+}
+
 // reachableRank is request when a project function is called, within a few hops, from a request handler; otherwise
 // background when a job calls it.
 func (state *hotPathState) reachableRank(context *rule.Context, functionNode *ast.Node) model.HotPath {
@@ -641,10 +648,7 @@ func (state *hotPathState) reachableRank(context *rule.Context, functionNode *as
 			direct := directRank(call)
 			hasDirect := direct.Rank != ""
 			if direct.Rank == "request" {
-				if hops == 1 {
-					return result("request", "called from a request handler")
-				}
-				return result("request", "reachable from a request handler in "+jskit.NumberToString(float64(hops))+" calls")
+				return requestHotPath(hops)
 			}
 			if hasDirect && best.Rank == "" {
 				best = result("background", "called from a background job")

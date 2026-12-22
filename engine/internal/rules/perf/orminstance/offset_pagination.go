@@ -515,6 +515,20 @@ func hasGlobalQueryTransform(context *rule.Context) bool {
 	})
 }
 
+// decoratorMayRewriteQuery reports whether a method or class decorator may change the query before the handler reads it.
+func decoratorMayRewriteQuery(decorator *ast.Node, typeChecker *checker.Checker) bool {
+	call := tsx.Unreparse(decorator.Expression())
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	callee := tsx.Unreparse(call.Expression())
+	member := coresyntaxast.ImportedMember(callee, typeChecker)
+	if member == nil || member.Module != "@nestjs/common" {
+		return ast.IsIdentifier(callee) && callee.Text() == "UsePipes"
+	}
+	return member.Exported != nil && (*member.Exported == "UsePipes" || (*member.Exported == "UseInterceptors" && slices.ContainsFunc(tsx.Arguments(call), func(value *ast.Node) bool { return writesQuery(tsx.Unreparse(value), typeChecker) })))
+}
+
 func directQueryOffset(argument, value, parameter, handler *ast.Node, typeChecker *checker.Checker) bool {
 	method := tsx.Parent(parameter)
 	if !coresyntaxast.HasFunctionBody(method) || !ast.IsIdentifier(argument) || !ast.IsIdentifier(parameter.Name()) || parameter.Initializer() != nil || parameter.AsParameterDeclaration().DotDotDotToken != nil {
@@ -538,19 +552,7 @@ func directQueryOffset(argument, value, parameter, handler *ast.Node, typeChecke
 	}
 	for _, owner := range []*ast.Node{handler, tsx.Parent(handler)} {
 		for _, decorator := range perfanalysis.DecoratorsOf(owner) {
-			call := tsx.Unreparse(decorator.Expression())
-			if !ast.IsCallExpression(call) {
-				continue
-			}
-			callee := tsx.Unreparse(call.Expression())
-			member := coresyntaxast.ImportedMember(callee, typeChecker)
-			if member == nil || member.Module != "@nestjs/common" {
-				if ast.IsIdentifier(callee) && callee.Text() == "UsePipes" {
-					return false
-				}
-				continue
-			}
-			if member.Exported != nil && (*member.Exported == "UsePipes" || (*member.Exported == "UseInterceptors" && slices.ContainsFunc(tsx.Arguments(call), func(value *ast.Node) bool { return writesQuery(tsx.Unreparse(value), typeChecker) }))) {
+			if decoratorMayRewriteQuery(decorator, typeChecker) {
 				return false
 			}
 		}
@@ -667,11 +669,11 @@ func OffsetPaginationCheck(call *ast.Node, context *rule.Context) {
 				continue
 			}
 			literalSize, ok = literalOffset(size, context)
+			if !ok && handler != nil && literal > 0 {
+				CheckHandlerOffset(access.Name(), offsetLabel(access), []*ast.Node{size}, handler, context)
+				return
+			}
 			if !ok {
-				if handler != nil && literal > 0 {
-					CheckHandlerOffset(access.Name(), offsetLabel(access), []*ast.Node{size}, handler, context)
-					return
-				}
 				continue
 			}
 		}

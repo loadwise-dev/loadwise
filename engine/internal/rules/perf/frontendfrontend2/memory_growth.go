@@ -761,6 +761,44 @@ func reportGrowth(context *rule.Context, write *writeUse, label string, contextu
 	)
 }
 
+// moduleCache is the declaration as a cache candidate, when it starts as an empty collection that something writes to.
+func moduleCache(declaration *ast.Node, identifiers *jskit.Map[string, []*ast.Node], typeChecker *checker.Checker) (cacheCandidate, bool) {
+	name := declaration.Name()
+	if !ast.IsIdentifier(name) {
+		return cacheCandidate{}, false
+	}
+	shape := isEmptyCollection(declaration.Initializer())
+	if shape == "" {
+		return cacheCandidate{}, false
+	}
+	named, _ := identifiers.Get(name.Text())
+	sameName := []*ast.Node{}
+	for _, reference := range named {
+		if reference != name {
+			sameName = append(sameName, reference)
+		}
+	}
+	// Only a write can make the collection grow, so a table nothing writes to skips the symbol queries.
+	if !slices.ContainsFunc(sameName, func(reference *ast.Node) bool { return classifyUse(reference).kind == useWrite }) {
+		return cacheCandidate{}, false
+	}
+	references := []*ast.Node{}
+	for _, reference := range sameName {
+		symbol := requestsql.ValueSymbol(reference, typeChecker)
+		if symbol == nil {
+			continue
+		}
+		target := symbol
+		if coresyntaxast.HasBitFlag(symbol.Flags, ast.SymbolFlagsAlias) {
+			target = typeChecker.GetAliasedSymbol(symbol)
+		}
+		if target != nil && target.ValueDeclaration == declaration {
+			references = append(references, reference)
+		}
+	}
+	return cacheCandidate{name: name.Text(), shape: shape, references: references}, true
+}
+
 func moduleLevelCaches(sourceFile *ast.SourceFile, typeChecker *checker.Checker) []cacheCandidate {
 	caches := []cacheCandidate{}
 	identifiers := sharedmisc.IdentifiersByName(sourceFile.AsNode())
@@ -769,40 +807,9 @@ func moduleLevelCaches(sourceFile *ast.SourceFile, typeChecker *checker.Checker)
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-			name := declaration.Name()
-			if !ast.IsIdentifier(name) {
-				continue
+			if candidate, ok := moduleCache(declaration, identifiers, typeChecker); ok {
+				caches = append(caches, candidate)
 			}
-			shape := isEmptyCollection(declaration.Initializer())
-			if shape == "" {
-				continue
-			}
-			named, _ := identifiers.Get(name.Text())
-			sameName := []*ast.Node{}
-			for _, reference := range named {
-				if reference != name {
-					sameName = append(sameName, reference)
-				}
-			}
-			// Only a write can make the collection grow, so a table nothing writes to skips the symbol queries.
-			if !slices.ContainsFunc(sameName, func(reference *ast.Node) bool { return classifyUse(reference).kind == useWrite }) {
-				continue
-			}
-			references := []*ast.Node{}
-			for _, reference := range sameName {
-				symbol := requestsql.ValueSymbol(reference, typeChecker)
-				if symbol == nil {
-					continue
-				}
-				target := symbol
-				if coresyntaxast.HasBitFlag(symbol.Flags, ast.SymbolFlagsAlias) {
-					target = typeChecker.GetAliasedSymbol(symbol)
-				}
-				if target != nil && target.ValueDeclaration == declaration {
-					references = append(references, reference)
-				}
-			}
-			caches = append(caches, cacheCandidate{name: name.Text(), shape: shape, references: references})
 		}
 	}
 	return caches

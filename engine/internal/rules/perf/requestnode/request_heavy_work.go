@@ -117,6 +117,15 @@ func isSharpCall(callee *ast.Node, context *rule.Context) bool {
 	return perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, sharpPackages) || boundToSharpModule(callee, context.Checker)
 }
 
+func importsAnyModule(source *ast.SourceFile, names []string) bool {
+	for _, name := range names {
+		if requestsql.ImportsModule(source, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func pdfRenderKind(callee *ast.Node, context *rule.Context) string {
 	if !ast.IsPropertyAccessExpression(callee) {
 		return ""
@@ -126,13 +135,8 @@ func pdfRenderKind(callee *ast.Node, context *rule.Context) string {
 		if candidate.method != callee.Name().Text() {
 			continue
 		}
-		for _, name := range candidate.packages {
-			if requestsql.ImportsModule(source, name) {
-				if declaredInPackageOrUntyped(callee, context, candidate.packages) {
-					return candidate.kind
-				}
-				break
-			}
+		if importsAnyModule(source, candidate.packages) && declaredInPackageOrUntyped(callee, context, candidate.packages) {
+			return candidate.kind
 		}
 	}
 	return ""
