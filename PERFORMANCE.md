@@ -1,6 +1,6 @@
 # Checker performance
 
-Loadwise 0.13 scans with an engine written in Go. Every measurement on this page was taken with an earlier release, on the JavaScript or native TypeScript engines, and does not describe 0.13. The `--engine` and `--native` options and the `bench:security` script named below no longer exist. The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements).
+Loadwise 0.13 scans with an engine written in Go. Every measurement on this page was taken with an earlier release, on the JavaScript or native TypeScript engines, and does not describe 0.13. The `--engine js`, `--engine native` and `--native` options and the `bench:security` script named below no longer exist. The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements).
 
 ## Limiting memory and workers
 

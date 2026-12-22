@@ -29,7 +29,7 @@ npx loadwise fix --uncommitted
 
 After reviewing the preview, use `npx loadwise fix --uncommitted --apply` to keep edits within those changes. Run `npx loadwise check --uncommitted` again to verify the result.
 
-For the whole project, `npx loadwise fix --apply` writes automatic fixes and runs a post-edit typecheck for TypeScript projects. [Fix modes](/commands#fixes) explains how to approve review-marked edits. Here is a typical change, from a rule that is hidden by default: `fix` proposes it only when the rule is set to `"warn"` or `"error"`, or `"showUnprovenRules"` is on.
+For the whole project, `npx loadwise fix --apply` writes automatic fixes and runs a post-edit typecheck for TypeScript projects. [Fix modes](/commands#fixes) explains how to approve review-marked edits. Here is a typical change, from a rule that is hidden by default: `fix` proposes it only with `--all-findings`, with `--id` or `--rule`, when the rule is set to `"warn"` or `"error"`, or when `"showUnprovenRules"` is on.
 
 ```diff
 - const names = visible.map((order) => customers.find((c) => c.id === order.customerId)?.name ?? 'Unknown');

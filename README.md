@@ -354,7 +354,7 @@ examples/slow.ts:6:50 [array-repeated-membership #b6e872450d12] medium: Each inc
 
 ## Source checks
 
-Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.json`, or give explicit JS/TS files. `--watch` rescans after saves. The `--engine` and `--native` options of earlier versions were [removed in 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13#what-was-removed). Project discovery and the engine package are described in [Source checks](https://loadwise.mintlify.app/checkers/performance#source-checks).
+Run it where `tsconfig.json` or `jsconfig.json` lives, pass `-p path/to/config.json`, or give explicit JS/TS files. `--watch` rescans after saves. The `--engine js`, `--engine native` and `--native` options of earlier versions were [removed in 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13#what-was-removed). Project discovery and the engine package are described in [Source checks](https://loadwise.mintlify.app/checkers/performance#source-checks).
 
 <!-- loadwise:rules:start checker=performance group=source-checks -->
 
@@ -604,7 +604,7 @@ npx loadwise sec polyglot src/        # ast-grep rules for Python, Go, Java, C#,
 
 Run `loadwise sec deps --help` or `loadwise sec polyglot --help` for the options specific to those checks.
 
-It accepts the source-check flags of `loadwise perf`, including `--format`, `--min-impact`, `--baseline`, `--write-baseline`, `--loadwise-config`, `--workspace`, `--policy`, `--json`, `--all-findings` (older name `--include-contextual`), `--ignore`, `--fail-on`, `--fix` with `--yes` or `--only` and `--no-comments` or `--no-format`, `--staged` and `--changed-since`. `--engine` and `--native` were removed in 0.13. Coverage, contextual files and fix limits are in the [security guide](https://loadwise.mintlify.app/checkers/security).
+It accepts the source-check flags of `loadwise perf`, including `--format`, `--min-impact`, `--baseline`, `--write-baseline`, `--loadwise-config`, `--workspace`, `--policy`, `--json`, `--all-findings` (older name `--include-contextual`), `--ignore`, `--fail-on`, `--fix` with `--yes` or `--only` and `--no-comments` or `--no-format`, `--staged` and `--changed-since`. `--engine js`, `--engine native` and `--native` were removed in 0.13. Coverage, contextual files and fix limits are in the [security guide](https://loadwise.mintlify.app/checkers/security).
 
 ## Rules
 
