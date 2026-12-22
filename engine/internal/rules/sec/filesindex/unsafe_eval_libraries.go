@@ -199,8 +199,7 @@ func parserInput(tree *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	return nil
 }
 
-// CheckUnsafeEvalLibraryCall is checkUnsafeEvalLibraryCall of unsafe-eval-libraries.ts. The node is a CallExpression
-// or NewExpression.
+// CheckUnsafeEvalLibraryCall expects the node to be a CallExpression or NewExpression.
 func CheckUnsafeEvalLibraryCall(call *ast.Node, context *model.SecurityRuleContext) {
 	// Avoid resolving bindings in files that cannot import one of these packages. The answer is cached
 	// per file: scanning the whole text on every call made this check quadratic in large files.

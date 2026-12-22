@@ -17,7 +17,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleId of prisma-operators.ts.
 const prismaOperatorsRuleId = "prisma-operator-injection"
 
 // `findUnique` and `upsert` reject operator objects on their unique fields, so only the methods that
@@ -78,7 +77,6 @@ type whereTraversal struct {
 	active map[*ast.Node]bool
 }
 
-// message of prisma-operators.ts.
 func prismaOperatorsMessage(label string) string {
 	return "`" + label + "` is used as a Prisma `where` value and can be an object such as `{ \"not\": \"\" }`, which Prisma reads as a filter and which changes what the query matches. Pass `String(value)` or wrap it as `{ equals: value }`, or validate the body with a schema."
 }
@@ -143,8 +141,6 @@ func isPrismaDelegateCall(call *ast.Node, context *model.SecurityRuleContext) bo
 }
 
 // `where: req.body` or `where: req.body.filter`: a request object or any request value that can be one.
-//
-// reportWhole of prisma-operators.ts.
 func prismaOperatorsReportWhole(node *ast.Node, context *model.SecurityRuleContext) {
 	trace := WholeObjectTrace(node, context)
 	if trace == nil {
@@ -155,7 +151,6 @@ func prismaOperatorsReportWhole(node *ast.Node, context *model.SecurityRuleConte
 	}
 }
 
-// reportValue of prisma-operators.ts.
 func prismaOperatorsReportValue(node *ast.Node, context *model.SecurityRuleContext) {
 	for _, leaf := range ValueLeaves(node, context.Checker, 0) {
 		// An object or array built here is a filter the code chose, such as `{ contains: term }`.
@@ -374,7 +369,7 @@ func checkWhereProperty(property *ast.Node, call *ast.Node, context *model.Secur
 	}
 }
 
-// PrismaOperatorsCheck is check of prisma-operators.ts (Namespace.check; node is a CallExpression).
+// PrismaOperatorsCheck expects node to be a CallExpression.
 func PrismaOperatorsCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	method := injection.MethodName(call)
 	if method == "" || !filterMethods[method] || len(tsx.Arguments(call)) == 0 {

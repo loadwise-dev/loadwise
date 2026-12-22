@@ -18,7 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ErrorResponsesNamespace is the `import * as` namespace of error-responses.ts (see CorsNamespace for the name).
+// ErrorResponsesNamespace names the error response checks (see CorsNamespace).
 var ErrorResponsesNamespace model.SecurityCheckModule
 
 // The stack of an error, or a whole error object, goes back to the client.
@@ -244,7 +244,6 @@ func CheckBody(body *ast.Node, context *model.SecurityRuleContext) {
 
 const errorhandlerMiddlewareMessage = "The `errorhandler` middleware sends full error stack traces to clients and is registered outside a development-only guard. Wrap it in a `NODE_ENV === 'development'` check or remove it in production."
 
-// checkCall of error-responses.ts.
 func errorResponsesCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
 	if ast.IsIdentifier(callee) {

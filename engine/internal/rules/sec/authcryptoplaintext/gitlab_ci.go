@@ -22,7 +22,6 @@ var (
 	gitlabFloatingComps = map[string]bool{"~latest": true, "main": true, "master": true, "head": true}
 )
 
-// IsGitlabCiFile is isGitlabCiFile of gitlab-ci.ts.
 func IsGitlabCiFile(file string) bool {
 	return gitlabCiPath.Test(system.NormalizeSlashes(file))
 }
@@ -142,7 +141,6 @@ func reportGitlabIncludes(node any, report secmisc.Report) {
 	}
 }
 
-// CheckGitlabCi is checkGitlabCi of gitlab-ci.ts.
 func CheckGitlabCi(file string, text string) []model.FileFinding {
 	if !IsGitlabCiFile(file) {
 		return nil

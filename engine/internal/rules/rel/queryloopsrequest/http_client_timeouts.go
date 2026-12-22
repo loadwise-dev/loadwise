@@ -403,7 +403,7 @@ func message(target *model.HttpCallDescription) string {
 	}
 }
 
-// Check ports check of http-client-timeouts.ts. node is a CallExpression.
+// Check expects node to be a CallExpression.
 func Check(node *ast.Node, context *rule.Context) {
 	target := DescribeTimeoutCall(node, func(identifier *ast.Node) *model.ModuleBinding {
 		return coresyntaxast.ResolveImportedBinding(identifier, context.Checker, nil)

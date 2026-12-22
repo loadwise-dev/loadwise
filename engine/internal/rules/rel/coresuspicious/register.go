@@ -21,8 +21,8 @@ func init() {
 			},
 		})
 	}
-	// standalone-sources.ts runs checkSwallowedErrors, without a checker, on files no program holds. It asks the guard
-	// alone about a file that does not parse, to list the file only when the rule would have read it.
+	// The standalone scan runs this rule, without a checker, on files no program holds. It asks the guard alone about a file
+	// that does not parse, to list the file only when the rule would have read it.
 	rule.Register(rule.Entry{
 		Hook: rel.HookFile, Name: "swallowed-errors#checkSwallowedErrors", Unit: unitID, Rules: []string{"swallowed-error"},
 		Standalone: true,

@@ -243,7 +243,7 @@ func scriptValues(tokens []*tokenShape, quotedScripts bool) []*ast.Node {
 	return tokens[start].values
 }
 
-// CommandTemplateCheckTemplate is checkTemplate of command-template.ts (node is a TaggedTemplateExpression).
+// CommandTemplateCheckTemplate expects node to be a TaggedTemplateExpression.
 func CommandTemplateCheckTemplate(node *ast.Node, context *model.SecurityRuleContext) {
 	tagged := node.AsTaggedTemplateExpression()
 	runner := runnerOf(tsx.Unreparse(tagged.Tag), context, 0)

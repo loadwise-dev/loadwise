@@ -11,8 +11,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// testdata/collection_size_cases.json holds the programs of test/performance/collection-provenance.test.ts with the
-// size the TypeScript trace gave each probed expression.
+// testdata/collection_size_cases.json holds collection provenance programs with the size the TypeScript trace gave each
+// probed expression.
 func TestCollectionSizesMatchTheTypeScriptTrace(t *testing.T) {
 	data, err := os.ReadFile("testdata/collection_size_cases.json")
 	if err != nil {

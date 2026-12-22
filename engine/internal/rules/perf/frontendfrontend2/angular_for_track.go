@@ -42,7 +42,7 @@ func skipWhitespace(text string, index int) int {
 	return index
 }
 
-// closingBracket is closingBracket of list-identity.ts for byte offsets: the ported function counts UTF-16 units.
+// closingBracket works on byte offsets, unlike the UTF-16 units of JavaScript string positions.
 func closingBracket(text string, open int) int {
 	end := collections.ClosingBracket(text, tsx.UTF16Offset(text, open))
 	if end == -1 {

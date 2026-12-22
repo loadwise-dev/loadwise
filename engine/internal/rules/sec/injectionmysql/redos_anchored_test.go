@@ -2,7 +2,7 @@ package injectionmysql
 
 import "testing"
 
-// test/shared/analysis/execution-context.test.ts: an anchored pattern with a trailing dot run is not catastrophic.
+// An anchored pattern with a trailing dot run is not catastrophic.
 func TestAnchoredTrailingDotPatternsAreNotCatastrophic(t *testing.T) {
 	for _, test := range []struct {
 		source, flags string

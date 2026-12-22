@@ -19,9 +19,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// StorageAclLibrariesNamespace is the `import * as` namespace of storage-acl-libraries.ts (its `checks` export). The
-// brief names it Namespace for every file of this package, so it is prefixed with the file stem. Registered in
-// register.go.
+// StorageAclLibrariesNamespace holds the storage ACL library checks. Every file of this package has its own table, so
+// the name carries the file stem. Registered in register.go.
 var StorageAclLibrariesNamespace model.SecurityCheckModule
 
 const storageAclLibrariesRuleId = "storage-object-public-acl"

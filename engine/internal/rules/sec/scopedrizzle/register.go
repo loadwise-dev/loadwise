@@ -39,8 +39,8 @@ func (lazy lazyTaint) UrlControl(expression *ast.Node) *model.UrlControl {
 	return lazy.api().UrlControl(expression)
 }
 
-// currentContext builds the per-file security context the way createSecurityRuleContext does in lib/security/analyze.ts:
-// the file context is read once and the library-call lookups are memoized.
+// currentContext builds the per-file security context: the file context is read once and the library-call lookups are
+// memoized.
 func currentContext(context *rule.Context) *model.SecurityRuleContext {
 	if shared, linked := sec.SecurityContext(context); linked {
 		return shared
@@ -62,7 +62,7 @@ func currentContext(context *rule.Context) *model.SecurityRuleContext {
 	})
 }
 
-// entry registers one check of a policy module under the name the module index gives it in lib/security/analyze.ts.
+// entry registers one check of a policy module under a `module#function` name that order.go lists.
 func entry(hook rule.Hook, name string, ruleID string, check model.SecurityCheck) rule.Entry {
 	return rule.Entry{
 		Hook:  hook,

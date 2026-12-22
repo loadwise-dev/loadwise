@@ -64,8 +64,7 @@ func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
 	})
 }
 
-// entry registers one check of the auth-crypto module under the name the module index gives it in
-// lib/security/analyze.ts.
+// entry registers one check of the auth-crypto module under a `module#function` name that order.go lists.
 func entry(hook rule.Hook, name string, check model.SecurityCheck, ruleIDs ...string) rule.Entry {
 	return rule.Entry{
 		Hook:  hook,

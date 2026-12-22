@@ -20,7 +20,7 @@ var methods = map[string]struct {
 	"getManyAndCount": {[]string{"SelectQueryBuilder"}, "getMany"},
 }
 
-// Check is check of typeorm-unused-count.ts. call is a CallExpression.
+// Check expects call to be a CallExpression.
 func Check(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) || ast.IsOptionalChain(call) {

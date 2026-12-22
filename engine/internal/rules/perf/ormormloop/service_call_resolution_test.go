@@ -89,8 +89,7 @@ func TestSignatureDeclarationMatchesChecker(t *testing.T) {
 	}
 }
 
-// unionOrderCase is shared with test/performance/query-loops/service-union-order.test.ts.
-// js holds what the JS checker reports.
+// unionOrderCase is one union-order program; js holds what the JS checker reports.
 type unionOrderCase struct {
 	Name  string
 	Files map[string]string

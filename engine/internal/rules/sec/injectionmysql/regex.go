@@ -12,14 +12,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleId of regex.ts.
 const regexRuleId = "regex-from-input"
 
-// regexConstructors of regex.ts.
 var regexConstructors = map[string]bool{"RegExp": true}
 var patternMethods = map[string]bool{"match": true, "matchAll": true, "search": true}
 
-// message of regex.ts.
 func regexMessage(label string) string {
 	return "This regular expression is built from `" + label + "`; a crafted pattern can block the event loop (ReDoS) or match more than intended. Escape the input before building the pattern or use a literal comparison."
 }
@@ -94,7 +91,7 @@ func isStringReceiver(receiver *ast.Node, context *model.SecurityRuleContext) bo
 		context.Taint.Trace(receiver, model.SinkKindRegexSubject, nil) != nil
 }
 
-// RegexCheckCall is checkCall of regex.ts (node is a CallExpression or NewExpression).
+// RegexCheckCall expects node to be a CallExpression or NewExpression.
 func RegexCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	callee := skipOuterExpressions(tsx.Unreparse(node.Expression()))
 	if injection.IsGlobalName(callee, regexConstructors, context.Checker) || isGlobalThisRegExp(callee, context) {
@@ -150,7 +147,7 @@ func staticKeyName(name *ast.Node) (text string, ok bool) {
 	return "", false
 }
 
-// CheckRegexOperator is checkRegexOperator of regex.ts (property is a PropertyAssignment or ShorthandPropertyAssignment).
+// CheckRegexOperator expects property to be a PropertyAssignment or ShorthandPropertyAssignment.
 func CheckRegexOperator(property *ast.Node, context *model.SecurityRuleContext) {
 	name, ok := staticKeyName(property.Name())
 	if !ok || name != "$regex" {

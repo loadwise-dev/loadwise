@@ -17,7 +17,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// escapeReplaceRuleId is ruleId of escape-replace.ts.
 const escapeReplaceRuleId = "escape-replace-incomplete"
 
 var REPLACE_METHODS = map[string]bool{"replace": true, "replaceAll": true}
@@ -834,7 +833,7 @@ func backslashEscapedCharacter(pattern *escapePattern, replacement string) (stri
 	return "", false
 }
 
-// CheckEscapeReplace is checkEscapeReplace of escape-replace.ts (node is a CallExpression).
+// CheckEscapeReplace expects node to be a CallExpression.
 func CheckEscapeReplace(call *ast.Node, context *model.SecurityRuleContext) {
 	method := methodName(call)
 	arguments := astkit.Arguments(call)

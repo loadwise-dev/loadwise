@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// Go-only: `URL.canParse(text)` and `new URL(text).host` of the WHATWG URL parser (no base URL), for the text
-// startsWithFixedConstant of open-redirect.ts hands them. The parser follows the spec's basic URL parser for the scheme,
+// Go-only: `URL.canParse(text)` and `new URL(text).host` of the WHATWG URL parser (no base URL), for the text the open
+// redirect check of a fixed prefix hands them. The parser follows the spec's basic URL parser for the scheme,
 // authority, host, port, IPv6 and IPv4 rules. Deviations: a non-ASCII host of a special scheme is accepted without
 // running IDNA (a punycode label is only checked for being non-empty), and the IPv6 text is validated by net/netip.
 

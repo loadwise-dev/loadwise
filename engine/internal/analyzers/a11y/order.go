@@ -2,12 +2,12 @@ package a11y
 
 import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
-// The hooks of the accessibility analyzer. lib/accessibility/analyze.ts has no node walk: it builds markup documents
-// from the file, runs the markup rules over them, then runs two JSX-only passes over the findings. Each hook is one
-// file-level step, in this order.
+// The hooks of the accessibility analyzer. It has no node walk: it builds markup documents from the file, runs the
+// markup rules over them, then runs two JSX-only passes over the findings. Each hook is one file-level step, in this
+// order.
 const (
-	// HookDocuments builds the markup documents of the file. Its entries call AddDocument, in the order analyze.ts
-	// concatenates the documents in: the JSX document, then the inline Angular templates.
+	// HookDocuments builds the markup documents of the file. Its entries call AddDocument, in the order the documents are
+	// concatenated in: the JSX document, then the inline Angular templates.
 	HookDocuments rule.Hook = "a11y.documents"
 	// HookMarkup runs the markup rules over the documents (`documents.flatMap((document) => checkMarkup(document))`).
 	// Its entries read the documents with Documents and emit the findings.
@@ -21,13 +21,13 @@ const (
 	HookFrameSpread rule.Hook = "a11y.frame-spread"
 )
 
-// order lists the entry names of each hook in the order analyze.ts calls them. A name is the module path below
-// lib/accessibility, `#`, and the function analyze.ts imports from it.
+// order lists the entry names of each hook in the order they run. A name is `module#function`: the rule module and the
+// function the entry runs.
 //
-// Guards of analyze.ts: jsxDocument runs only when HasJsx (mayHoldJsx), inlineAngularTemplates only when
-// HasAngularComponent, and the two frame passes only when HasJsx. analyzeFile returns early, before any hook, for
-// declaration files, vendored or minified files and test sources, and when neither guard holds. Entries port these
-// as their Guard, with HasJsx and HasAngularComponent.
+// Guards: jsxDocument runs only when HasJsx, inlineAngularTemplates only when HasAngularComponent, and the two frame
+// passes only when HasJsx. The analyzer returns early, before any hook, for declaration files, vendored or minified
+// files and test sources, and when neither condition holds. Entries express these as their Guard, with HasJsx and
+// HasAngularComponent.
 var order = map[rule.Hook][]string{
 	HookDocuments: {
 		"jsx-elements#jsxDocument",              // guard: HasJsx

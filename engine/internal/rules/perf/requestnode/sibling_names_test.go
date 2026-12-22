@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// test/shared/analysis/sibling-configs.test.ts: a sibling file read as text yields the caller names of its source.
+// A sibling file read as text yields the caller names of its source.
 func TestSiblingFileCallerNames(t *testing.T) {
 	project := testprogram.New(t, map[string]string{"main.ts": "export {};"}, func(options *core.CompilerOptions) {
 		options.ConfigFilePath = "/project/tsconfig.json"

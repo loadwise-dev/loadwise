@@ -73,8 +73,7 @@ func callChecks(check model.SecurityCheck) *jskit.Map[string, []model.SecurityCh
 	return checks
 }
 
-// entry registers one CallExpression check under the name lib/security/analyze.ts gives it: the module path below
-// lib/security, `#`, and the function the module index registers.
+// entry registers one CallExpression check under a `module#function` name that order.go lists.
 func entry(name string, check model.SecurityCheck, ruleIDs ...string) rule.Entry {
 	return rule.Entry{
 		Hook:  sec.HookCall,

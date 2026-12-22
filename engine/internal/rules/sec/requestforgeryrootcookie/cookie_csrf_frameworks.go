@@ -1,6 +1,6 @@
 // express-cookie-auth-missing-csrf for Koa, Hono and NestJS: a state-changing route whose own handler
 // reads the cookie session identity or a credential cookie without a CSRF defence on the route.
-// Express and Fastify middleware chains are followed in cookie-csrf.ts.
+// Express and Fastify middleware chains are followed in cookie_csrf.go.
 package requestforgeryrootcookie
 
 import (
@@ -24,7 +24,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// RULE_ID of cookie-csrf-frameworks.ts.
 const frameworkRuleId = "express-cookie-auth-missing-csrf"
 
 // `del` is Koa Router's alias for `delete`.
@@ -46,7 +45,6 @@ var koaSessionPattern = regexp.MustCompile(`['"](?:koa-session|koa-generic-sessi
 var nestCookieMiddlewarePattern = regexp.MustCompile(`['"](?:cookie-parser|express-session|cookie-session|@fastify\/cookie|@fastify\/session|@fastify\/secure-session)['"]`)
 var frameworkImportPattern = regexp.MustCompile(`['"](?:@koa\/router|koa-router|hono(?:\/tiny|\/quick)?|@nestjs\/common)['"]`)
 
-// MESSAGE of cookie-csrf-frameworks.ts.
 const frameworkMessage = "This state-changing route reads a cookie session or credential cookie without a verified CSRF check. Add CSRF protection or set the cookie to `sameSite: \"strict\"`."
 
 // projectEvidenceFacts is ProjectEvidence of the TypeScript.
@@ -767,7 +765,6 @@ func reportNode(node *ast.Node, context *model.SecurityRuleContext) *reportTarge
 	return nil
 }
 
-// CheckFrameworkCookieAuthCsrf is checkFrameworkCookieAuthCsrf of cookie-csrf-frameworks.ts.
 func CheckFrameworkCookieAuthCsrf(sourceFile *ast.SourceFile, context *model.SecurityRuleContext) {
 	if !frameworkImportPattern.MatchString(sourceFile.Text()) {
 		return

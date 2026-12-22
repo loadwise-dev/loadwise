@@ -1,6 +1,6 @@
-// Package migrations ports the migration rules of lib/performance/migrations: the per-unit annotation of
-// operations.ts and the PostgreSQL, MySQL and SQLite rule modules. Extraction (SQL text, query literals and schema
-// builders to operations) is not ported; a replay starts from the operations the exporter recorded after extraction.
+// Package migrations ports the migration rules: the per-unit annotation of operations and the PostgreSQL, MySQL and
+// SQLite rule modules. Extraction (SQL text, query literals and schema builders to operations) is not ported; a replay
+// starts from the operations the exporter recorded after extraction.
 package migrations
 
 import (

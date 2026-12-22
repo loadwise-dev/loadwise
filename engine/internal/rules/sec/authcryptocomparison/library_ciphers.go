@@ -261,7 +261,7 @@ func isSubtleCrypto(expression *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 // The expression a `name: value` or shorthand `name` property holds; the shorthand name resolves to
-// its variable. This is propertyValue of library-ciphers.ts.
+// its variable.
 func libraryCiphersPropertyValue(property *ast.Node) *ast.Node {
 	if ast.IsPropertyAssignment(property) {
 		return tsx.Unreparse(property.Initializer())

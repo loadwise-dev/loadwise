@@ -19,9 +19,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// WebhookVerificationNamespace is the `import * as` namespace of webhook-verification.ts (its `checks` export). The
-// brief names it Namespace for every file of this package, so it is prefixed with the file stem. Registered in
-// register.go.
+// WebhookVerificationNamespace holds the webhook verification checks. Every file of this package has its own table, so
+// the name carries the file stem. Registered in register.go.
 var WebhookVerificationNamespace model.SecurityCheckModule
 
 const webhookRuleId = "webhook-body-without-verification"

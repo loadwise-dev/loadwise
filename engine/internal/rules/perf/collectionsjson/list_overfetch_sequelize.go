@@ -16,7 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const listOverfetchSequelizeRuleID = "list-query-overfetch" // RULE_ID of list-overfetch-sequelize.ts
+const listOverfetchSequelizeRuleID = "list-query-overfetch"
 
 var (
 	sequelizeListMethods = map[string]bool{"findAll": true, "findAndCountAll": true}

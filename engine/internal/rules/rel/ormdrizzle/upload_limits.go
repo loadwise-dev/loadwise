@@ -263,8 +263,7 @@ func limitStatus(options *ast.Node, typeChecker *checker.Checker) (limited bool)
 	return !isUnsetValue(fileSize.Initializer(), typeChecker)
 }
 
-// UploadLimitsCheck is `check` of upload-limits.ts: MulterModule.register({ limits }) in another file also caps uploads;
-// that is not visible from here.
+// MulterModule.register({ limits }) in another file also caps uploads; that is not visible from here.
 func UploadLimitsCheck(node *ast.Node, context *rule.Context) {
 	checkMultipartReader(node, context)
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))

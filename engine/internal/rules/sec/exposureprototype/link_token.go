@@ -429,7 +429,7 @@ func scopedDownload(use *ast.Node, typeChecker *checker.Checker) bool {
 		})
 }
 
-// hasScopedLinkToken is hasScopedLinkToken of link-token.ts; action is 'redirect' or 'download'.
+// hasScopedLinkToken takes an action of 'redirect' or 'download'.
 func hasScopedLinkToken(node *ast.Node, body *ast.Node, action string, typeChecker *checker.Checker) bool {
 	nodeParent := tsx.Parent(node)
 	if action == "download" && ast.IsDecorator(nodeParent) && ast.IsParameterDeclaration(tsx.Parent(nodeParent)) {

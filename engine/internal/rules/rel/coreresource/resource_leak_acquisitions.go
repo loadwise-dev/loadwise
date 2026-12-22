@@ -76,8 +76,7 @@ type moduleMember struct {
 	members    []string
 }
 
-// noMethods of resource-leak-acquisitions.ts (resource-leak-sessions.ts declares its own `noMethods`); treat as
-// read-only.
+// noMethods is read-only; resource_leak_sessions.go declares its own.
 var noMethods = jskit.NewSet[string]()
 
 type acquisitionMessageParts struct {

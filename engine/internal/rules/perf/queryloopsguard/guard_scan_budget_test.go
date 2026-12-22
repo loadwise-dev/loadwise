@@ -9,7 +9,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// test/performance/guard-query-scan-budget.test.ts.
 func TestGuardRegistrationDiscoveryStopsAtTheFileBudgetWithinADirectory(t *testing.T) {
 	files := map[string]string{
 		"/project/nested/at-limit.ts":    "app.useGlobalGuards(AtLimitGuard);",

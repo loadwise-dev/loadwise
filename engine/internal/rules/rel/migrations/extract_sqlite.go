@@ -11,7 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
 )
 
-// Port of extract-sqlite.ts and sqliteStatementEnd of local-statements.ts.
+// Extraction of SQLite operations, including where each statement ends.
 
 // optional is a string property that may be undefined.
 type optional struct {

@@ -52,8 +52,8 @@ const (
 	localhostCertificateReason = "Private key of a localhost development certificate."
 )
 
-// TokenSearchPattern is tokenSearchPattern of secrets.ts: the shared provider formats as ERE for `git grep`, which
-// only has to find candidate files; the patterns decide.
+// TokenSearchPattern is the shared provider formats as ERE for `git grep`, which only has to find candidate files; the
+// patterns decide.
 var TokenSearchPattern = tokenSearchPattern()
 
 func tokenSearchPattern() string {
@@ -298,12 +298,12 @@ func replayCheckSecrets(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckSecrets(file, text, &samplePath), nil
 }
 
-// CheckSecrets is checkSecrets of secrets.ts. samplePath is nil when undefined, which defaults to `file`.
+// CheckSecrets takes a nil samplePath to mean `file`.
 //
 // Provider-format tokens stay at default level in test and dev files: leaked live credentials are common there. A
 // Firebase Web configuration can identify its client key, whose API restrictions still need review. Env templates
-// only flag provider tokens and strong generic credentials. samplePath is the file's repository-relative path (see
-// sample-credential-path.ts).
+// only flag provider tokens and strong generic credentials. samplePath is the file's repository-relative path, used to
+// recognise sample credential files.
 func CheckSecrets(file string, text string, samplePath *string) []model.FileFinding {
 	sample := file
 	if samplePath != nil {

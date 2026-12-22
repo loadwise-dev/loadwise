@@ -2,8 +2,7 @@ package perf
 
 import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
-// The hooks of the performance analyzer. Each is one place where scanFile of lib/performance/analyze.ts calls rule
-// functions.
+// The hooks of the performance analyzer. Each is one place where the scan of a file calls rule functions.
 const (
 	// HookCall runs on every call expression.
 	HookCall rule.Hook = "perf.call"
@@ -28,15 +27,14 @@ const (
 	HookFileEndFull rule.Hook = "perf.file-end-full"
 )
 
-// order lists the entry names of each hook in the order analyze.ts calls them. A name is the module path below
-// lib/performance, `#`, and the function analyze.ts imports from it. An entry that analyze.ts calls only under a
-// per-file condition (`if (checkDrizzle)`) ports that condition as its Guard.
+// order lists the entry names of each hook in the order they run. A name is `module#function`: the rule module and the
+// function the entry runs. An entry that applies only under a per-file condition has that condition as its Guard.
 //
 // A name with a `:part` suffix is one part of the function before the colon, for a function whose body belongs to
 // more than one porting unit: the parts stand next to each other in the order the function runs them, and the unit
 // that owns the rest of the function registers the plain name.
 //
-// This table is the port of the dispatch in analyze.ts. Change it only together with analyze.ts.
+// This table is the dispatch order of the performance rules.
 var order = map[rule.Hook][]string{
 	HookCall: {
 		"orm/last-insert-id#checkLastInsertId", // guard: hasLastInsertId

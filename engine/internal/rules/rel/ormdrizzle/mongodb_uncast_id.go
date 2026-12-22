@@ -22,7 +22,6 @@ var mongodbPackages = []string{"mongodb"}
 var objectIdPackages = map[string]bool{"mongodb": true, "bson": true}
 var logicalOperators = []string{"$and", "$or", "$nor"}
 
-// mongodbUncastIdComparisonOperators is COMPARISON_OPERATORS of mongodb-uncast-id.ts.
 var mongodbUncastIdComparisonOperators = []string{"$eq", "$ne", "$in", "$nin"}
 
 // Each cache holds what the checker resolved, which can change while the cached file does not.
@@ -240,7 +239,6 @@ func filtersOf(call *ast.Node, method string, context *rule.Context) []*ast.Node
 	return filters
 }
 
-// mongodbUncastIdLogicalFilters is `logicalFilters` of mongodb-uncast-id.ts.
 func mongodbUncastIdLogicalFilters(expression *ast.Node, context *rule.Context) []*ast.Node {
 	if expression == nil {
 		return []*ast.Node{}
@@ -600,7 +598,6 @@ func comparisonMessage(operand uncastOperand) string {
 	return "The MongoDB driver does not cast strings to ObjectId. This string operand cannot match an ObjectId `_id` in the comparison. Convert the string with `new ObjectId(id)`."
 }
 
-// MongodbUncastIdCheck is `check` of mongodb-uncast-id.ts.
 func MongodbUncastIdCheck(call *ast.Node, context *rule.Context) {
 	callee := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(callee) {

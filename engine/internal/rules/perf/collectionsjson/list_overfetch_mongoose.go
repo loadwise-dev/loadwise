@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const listOverfetchMongooseRuleID = "list-query-overfetch" // RULE_ID of list-overfetch-mongoose.ts
+const listOverfetchMongooseRuleID = "list-query-overfetch"
 
 var mongoosePackages = []string{"mongoose"}
 

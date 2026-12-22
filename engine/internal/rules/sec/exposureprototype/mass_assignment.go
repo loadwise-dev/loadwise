@@ -14,8 +14,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// MassAssignmentNamespace is the `import * as` namespace of mass-assignment.ts (its `checks` export). The brief names
-// it Namespace for every file of this package, so it is prefixed with the file stem. Registered in register.go.
+// MassAssignmentNamespace holds the mass assignment checks. Every file of this package has its own table, so the name
+// carries the file stem. Registered in register.go.
 var MassAssignmentNamespace model.SecurityCheckModule
 
 const massAssignmentRuleId = "mass-assignment"

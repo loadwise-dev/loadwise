@@ -22,7 +22,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleId of nosql.ts.
 const nosqlRuleId = "nosql-operator-injection"
 
 var stageAddingMethods = jskit.SetOf("push", "unshift")
@@ -62,7 +61,6 @@ var objectCapableSource = jsre.MustCompile(
 	"",
 )
 
-// message of nosql.ts.
 func nosqlMessage(label string) string {
 	return "`" + label + "` is used as a query filter value and can be an object such as `{ \"$ne\": null }`, changing what the query matches. Pass `String(value)` or wrap it as `{ $eq: value }`, or validate the body with a schema."
 }
@@ -337,10 +335,8 @@ func isObjectCapable(trace *model.Trace) bool {
 	return false
 }
 
-// ValueLeaves is valueLeaves of nosql.ts: the values a filter value can take (depth is 0 on the first call).
-//
 // The values a filter value can take: both branches of `a ? b : c` (also behind a `const`), else
-// the value itself.
+// the value itself. depth is 0 on the first call.
 func ValueLeaves(node *ast.Node, checkerAdapter *checker.Checker, depth int) []*ast.Node {
 	value := skipOuterExpressions(node)
 	if depth >= maxBranchDepth {
@@ -412,10 +408,8 @@ func isStringChecked(leaf *ast.Node, typeChecker *checker.Checker) bool {
 	})
 }
 
-// ObjectValueTrace is objectValueTrace of nosql.ts: the trace of a request value that can still be an object where it is used, or nil.
-//
 // The trace of a request value that can still be an object where it is used: not coerced,
-// string-typed, checked with `typeof` or validated as a string first.
+// string-typed, checked with `typeof` or validated as a string first. Nil when there is none.
 func ObjectValueTrace(leaf *ast.Node, context *model.SecurityRuleContext) *model.Trace {
 	trace := context.Taint.Trace(leaf, model.SinkKindNosql, nil)
 	if trace == nil || !isObjectCapable(trace) {
@@ -651,8 +645,6 @@ func checkWhereOnly(filter *ast.Node, context *model.SecurityRuleContext) {
 }
 
 // The whole request object (`req.body`, `@Query() query`) is the filter or is spread into it.
-//
-// reportWhole of nosql.ts.
 func nosqlReportWhole(node *ast.Node, context *model.SecurityRuleContext, contextualReason *string) {
 	trace := WholeObjectTrace(node, context)
 	if trace != nil {
@@ -660,7 +652,7 @@ func nosqlReportWhole(node *ast.Node, context *model.SecurityRuleContext, contex
 	}
 }
 
-// WholeObjectTrace is wholeObjectTrace of nosql.ts: the trace of a whole request object, or nil.
+// WholeObjectTrace is the trace of a whole request object, or nil.
 func WholeObjectTrace(node *ast.Node, context *model.SecurityRuleContext) *model.Trace {
 	trace := context.Taint.Trace(node, model.SinkKindNosql, nil)
 	if trace != nil && trace.Whole && isObjectCapable(trace) {
@@ -669,7 +661,7 @@ func WholeObjectTrace(node *ast.Node, context *model.SecurityRuleContext) *model
 	return nil
 }
 
-// NosqlCheck is check of nosql.ts (Namespace.check; node is a CallExpression).
+// NosqlCheck expects node to be a CallExpression.
 func NosqlCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	method := injection.MethodName(call)
 	if method == "" {

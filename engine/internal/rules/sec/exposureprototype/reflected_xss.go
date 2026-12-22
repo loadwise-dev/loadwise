@@ -15,8 +15,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ReflectedXssNamespace is the `import * as` namespace of reflected-xss.ts (its `checks` export). The brief names it
-// Namespace for every file of this package, so it is prefixed with the file stem. Registered in register.go.
+// ReflectedXssNamespace holds the reflected XSS checks. Every file of this package has its own table, so the name
+// carries the file stem. Registered in register.go.
 var ReflectedXssNamespace model.SecurityCheckModule
 
 const reflectedXssRuleId = "reflected-xss-response"
@@ -126,7 +126,6 @@ func directRequestValue(value *ast.Node, response *ast.Node, typeChecker *checke
 	return false
 }
 
-// HtmlResponse is HtmlResponse of reflected-xss.ts.
 // Only a known HTML response supplies `isDirect`. A framework can still opt into contextual
 // findings for bare text when the adapter or framework version determines its media type.
 type HtmlResponse struct {
@@ -135,8 +134,8 @@ type HtmlResponse struct {
 	ParameterModel *model.TaintParameterModel
 }
 
-// CheckBody is checkBody of reflected-xss.ts. html is nil when the TS omits it; the TS default `allowContextual = true`
-// is not available in Go, so callers pass true explicitly.
+// CheckBody takes a nil html when there is no known HTML response. Go has no default arguments, so callers pass
+// allowContextual true explicitly.
 func CheckBody(body *ast.Node, context *model.SecurityRuleContext, html *HtmlResponse, allowContextual bool) {
 	parts := collectStringParts(body, context.Checker, nil, nil)
 	if !parts.hasMarkup && !(html != nil && html.MarkupOptional) {

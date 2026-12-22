@@ -1,5 +1,5 @@
-// Package sec is the security analyzer: lib/security/analyze.ts. It owns the walk, the dispatch by syntax kind and
-// the report function; the rules live in internal/rules/sec and register on the hooks in order.go.
+// Package sec is the security analyzer. It owns the walk, the dispatch by syntax kind and the report function; the
+// rules live in internal/rules/sec and register on the hooks in order.go.
 package sec
 
 import (
@@ -22,7 +22,7 @@ func init() {
 	})
 }
 
-// modelUsageOf is takeModelUsage of project-model-warnings.ts, which O-sec-exposure links; nil records nothing.
+// modelUsageOf returns the model usage of the scan and is linked by O-sec-exposure; nil records nothing.
 var modelUsageOf func() []json.RawMessage
 
 func takeModelUsage() []json.RawMessage {
@@ -37,8 +37,8 @@ func LinkModelUsage(take func() []json.RawMessage) {
 	modelUsageOf = take
 }
 
-// movedRuleIDs is `new Set(movedRules)` of lib/security/rule-ids.ts: the moved rules keep the review reasons they had
-// as performance rules (seed, benchmark and tooling sources).
+// movedRuleIDs are the rules that moved from the performance checker: they keep the review reasons they had there
+// (seed, benchmark and tooling sources).
 // TODO(H-sec-core-project): MovedRules, once that unit exports the list.
 var movedRuleIDs = map[string]bool{
 	"drizzle-scope-unverified": true,
@@ -98,8 +98,8 @@ var linkedTestSourceReason bool
 // until LinkSecurityContext is called it is nil.
 var securityContextOf func(context *rule.Context) *model.SecurityRuleContext
 
-// declaredProtectionReason is the `models && declaredProtectionReason(models, ...)` term of report in analyze.ts:
-// the reason for a finding that a function declared under `security.models` covers, "" when none does.
+// declaredProtectionReason is the reason for a finding that a function declared under `security.models` covers, ""
+// when none does.
 var declaredProtectionReason = func(context *rule.Context, node *ast.Node, ruleID string, details *rule.Object) string {
 	panic(rule.NotPorted("O-sec-exposure", "DeclaredProtectionReason"))
 }
@@ -115,9 +115,9 @@ func LinkSecurityContext(
 	declaredProtectionReason = declared
 }
 
-// SecurityContext is the context analyzeFile hands the checks of the file, when a build links it. A rule unit that
+// SecurityContext is the context the analyzer hands the checks of the file, when a build links it. A rule unit that
 // builds its own context uses this one when present, so every check of a file shares one fileContext, one
-// libraryCall cache and one taint, as in analyze.ts.
+// libraryCall cache and one taint.
 func SecurityContext(context *rule.Context) (*model.SecurityRuleContext, bool) {
 	if securityContextOf == nil || context.Program == nil {
 		return nil, false
@@ -277,14 +277,12 @@ func HookOfKindName(name string) (rule.Hook, bool) {
 	return hook, ok
 }
 
-// analyzeFile is analyzeFile of lib/security/analyze.ts. It has no declaration-file, vendored or test-source guard:
-// every file of the program is walked.
+// analyzeFile has no declaration-file, vendored or test-source guard: every file of the program is walked.
 func analyzeFile(context *rule.Context) {
 	analyzeWith(context, context.RunNode)
 }
 
-// AnalyzeWith is createAnalyzer(modules) of lib/security/analyze.ts: analyzeFile with only the entries of `checks`,
-// in their order, on each hook.
+// AnalyzeWith is analyzeFile with only the entries of `checks`, in their order, on each hook.
 func AnalyzeWith(checks map[rule.Hook][]*rule.Entry) func(context *rule.Context) {
 	return func(context *rule.Context) {
 		analyzeWith(context, func(hook rule.Hook, node *ast.Node) {

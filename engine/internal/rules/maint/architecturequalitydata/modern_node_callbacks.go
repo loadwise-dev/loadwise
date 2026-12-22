@@ -204,9 +204,9 @@ func hasWatchedModuleLiteral(text string) bool {
 		strings.Contains(text, "crypto") || strings.Contains(text, "zlib")) && watchedModuleLiteral.Test(text)
 }
 
-// checkNodeCallbackApis takes isolatedChecker for `originalProgram(sourceFile).getTypeChecker()` (isolated-program.ts
-// stays in Node): it is called at most once, on the first candidate, as the TS builds its checker lazily. A nil
-// isolatedChecker, or one that returns nil, skips the rule: ImportedMember needs a checker.
+// checkNodeCallbackApis takes isolatedChecker for the type checker of the original program: it is called at most once,
+// on the first candidate, so the checker is built lazily. A nil isolatedChecker, or one that returns nil, skips the
+// rule: ImportedMember needs a checker.
 func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
 	if !hasWatchedModuleLiteral(sourceFile.Text()) {
 		return []*rule.Finding{}

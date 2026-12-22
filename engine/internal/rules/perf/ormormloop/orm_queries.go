@@ -60,7 +60,7 @@ var knexReads = map[string]bool{
 	"distinct": true, "limit": true, "offset": true, "pluck": true, "count": true, "clone": true,
 }
 
-// kyselyExecutors of orm-queries.ts; loop-library-operations.ts declares a set of the same name and content.
+// The loop library operations declare a set of the same name and content.
 var ormQueriesKyselyExecutors = map[string]bool{"execute": true, "executeTakeFirst": true, "executeTakeFirstOrThrow": true}
 var mikroOrmReads = map[string]bool{
 	"find": true, "findOne": true, "findOneOrFail": true, "findAll": true, "findAndCount": true, "count": true,

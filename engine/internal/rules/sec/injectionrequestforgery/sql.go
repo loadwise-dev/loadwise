@@ -21,8 +21,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// SqlNamespace is the `import * as` namespace of sql.ts (its `checks` export). The brief names it Namespace for sql.ts and xpath.ts;
-// one package cannot hold two, so the file prefix is added. The checks are installed by this package's init.
+// SqlNamespace holds the SQL checks. One package cannot hold two tables named Namespace, so the file prefix is added.
+// The checks are installed by this package's init.
 var SqlNamespace model.SecurityCheckModule
 
 const untracedReason = "No request value was traced into this SQL text; confirm every runtime part is a fixed or allowlisted fragment."

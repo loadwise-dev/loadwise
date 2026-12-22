@@ -78,7 +78,6 @@ func currentParameter(prefix string) string {
 	return prefix[start:]
 }
 
-// ContentDispositionCheck is check of content-disposition.ts (Namespace.check).
 func ContentDispositionCheck(call *ast.Node, context *rule.Context) {
 	callee := securitybindings.StripExpression(call.Expression())
 	arguments := tsx.Arguments(call)

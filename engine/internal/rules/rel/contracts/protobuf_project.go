@@ -1,4 +1,4 @@
-// Port of the Protobuf half of lib/performance/contracts/cli.ts.
+// The Protobuf half of the contract check.
 package contracts
 
 import (

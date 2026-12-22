@@ -37,7 +37,7 @@ const (
 	stringLiteral
 )
 
-// literal is the LiteralValue type of mercurius-batching.ts.
+// literal is a literal value found in the batching options.
 type literal struct {
 	kind    literalKind
 	boolean bool
@@ -729,7 +729,7 @@ func isMercurius(plugin *ast.Node, context *model.SecurityRuleContext) bool {
 	return binding != nil && binding.Module == mercurius
 }
 
-// CheckMercuriusBatching is checkMercuriusBatching of mercurius-batching.ts. The node is a CallExpression.
+// CheckMercuriusBatching expects the node to be a CallExpression.
 func CheckMercuriusBatching(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "register" {

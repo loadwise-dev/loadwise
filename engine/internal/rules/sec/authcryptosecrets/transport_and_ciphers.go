@@ -1,4 +1,4 @@
-// Disabled TLS verification; Node cipher checks live in node-ciphers.ts.
+// Disabled TLS verification; Node cipher checks live in node_ciphers.go in authcryptocomparison.
 package authcryptosecrets
 
 import (
@@ -331,7 +331,7 @@ func isGuardedByUserOption(node *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
-// ReportTlsOverride is reportTlsOverride of transport-and-ciphers.ts. A nil message is the TS default (tlsMessage).
+// ReportTlsOverride uses tlsMessage when message is nil.
 func ReportTlsOverride(node *ast.Node, context *model.SecurityRuleContext, message *string) {
 	text := tlsMessage
 	if message != nil {
@@ -417,8 +417,8 @@ func noteUnreadableMysql2Version(context *model.SecurityRuleContext, err error) 
 	context.Program.Note("Note: could not read the mysql2 version (" + cause + "); skipped its hostname-check rule.")
 }
 
-// SettingValue is settingValue of transport-and-ciphers.ts: the boolean the setting is set to, nil when undefined. The
-// property is a PropertyAssignment or ShorthandPropertyAssignment.
+// SettingValue is the boolean the setting is set to, nil when it is not one. The property is a PropertyAssignment or
+// ShorthandPropertyAssignment.
 func SettingValue(property *ast.Node, typeChecker *checker.Checker) *bool {
 	if ast.IsPropertyAssignment(property) {
 		return booleanLiteral(secexposure.ResolveConstant(property.Initializer(), typeChecker, 0))
@@ -522,7 +522,7 @@ func explicitlyFalse(property *ast.Node) bool {
 		ast.SkipOuterExpressions(property.Initializer(), ast.OEKAll).Kind == ast.KindFalseKeyword
 }
 
-// CheckMysqlTls is checkMysqlTls of transport-and-ciphers.ts. The call is a CallExpression.
+// CheckMysqlTls expects the call to be a CallExpression.
 func CheckMysqlTls(call *ast.Node, context *model.SecurityRuleContext) {
 	arguments := tsx.Arguments(call)
 	if len(arguments) == 0 || !secexposure.FileMentions(context.File, []string{"mysql2"}) {
@@ -580,7 +580,7 @@ func CheckMysqlTls(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// isExported of transport-and-ciphers.ts: a variable declaration whose statement carries `export`.
+// isExported matches a variable declaration whose statement carries `export`.
 func isExported(declaration *ast.Node) bool {
 	statement := declaration.Parent.Parent
 	return ast.IsVariableStatement(statement) && hasExportModifier(statement)
@@ -598,9 +598,8 @@ func overridesSpread(reference *ast.Node, key string, acceptsOverride func(prope
 		(acceptsOverride == nil || acceptsOverride(effective))
 }
 
-// IsOverriddenAtEveryUse is isOverriddenAtEveryUse of transport-and-ciphers.ts. The property is a PropertyAssignment
-// or ShorthandPropertyAssignment; acceptsOverride is nil when the TS omits it and receives the effective property
-// (nil when undefined).
+// IsOverriddenAtEveryUse expects a PropertyAssignment or ShorthandPropertyAssignment; acceptsOverride may be nil and
+// receives the effective property (nil when there is none).
 //
 // `const base = { rejectUnauthorized: false }` whose every use is a spread that sets the option
 // again, so the value never reaches a connection.
@@ -688,8 +687,7 @@ func tlsServerRole(object *ast.Node, context *model.SecurityRuleContext) string 
 	return tlsRoleNone
 }
 
-// CheckTlsProperty is checkTlsProperty of transport-and-ciphers.ts. The property is a PropertyAssignment or
-// ShorthandPropertyAssignment.
+// CheckTlsProperty expects the property to be a PropertyAssignment or ShorthandPropertyAssignment.
 func CheckTlsProperty(property *ast.Node, context *model.SecurityRuleContext) {
 	key, ok := secexposure.PropertyKeyName(property.Name())
 	if !ok || !verificationOptions[key] {
@@ -715,8 +713,7 @@ func CheckTlsProperty(property *ast.Node, context *model.SecurityRuleContext) {
 	ReportTlsOverride(property, context, nil)
 }
 
-// CheckTlsHostnameVerification is checkTlsHostnameVerification of transport-and-ciphers.ts. The agent is a
-// NewExpression.
+// CheckTlsHostnameVerification expects the agent to be a NewExpression.
 func CheckTlsHostnameVerification(agent *ast.Node, context *model.SecurityRuleContext) {
 	agentArguments := tsx.Arguments(agent)
 	if len(agentArguments) == 0 || !secexposure.FileMentions(context.File, []string{"checkServerIdentity"}) {
@@ -819,7 +816,7 @@ func isZero(node *ast.Node) bool {
 	return false
 }
 
-// CheckTlsAssignment is checkTlsAssignment of transport-and-ciphers.ts. The assignment is a BinaryExpression.
+// CheckTlsAssignment expects the assignment to be a BinaryExpression.
 func CheckTlsAssignment(assignment *ast.Node, context *model.SecurityRuleContext) {
 	binary := assignment.AsBinaryExpression()
 	if binary.OperatorToken.Kind != ast.KindEqualsToken {

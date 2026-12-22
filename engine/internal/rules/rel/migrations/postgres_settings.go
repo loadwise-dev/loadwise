@@ -9,7 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
-// Port of postgres-settings.ts: the lock_timeout and search_path effects of SET, RESET and set_config().
+// The lock_timeout and search_path effects of SET, RESET and set_config().
 
 type settings struct {
 	changesSearchPath bool

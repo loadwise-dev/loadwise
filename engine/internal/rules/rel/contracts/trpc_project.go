@@ -1,4 +1,4 @@
-// Port of trpc-moves.ts and of the tRPC half of lib/performance/contracts/cli.ts.
+// Moved tRPC procedures and the tRPC half of the contract check.
 package contracts
 
 import (

@@ -17,9 +17,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// PrototypePollutionNamespace is the `import * as` namespace of prototype-pollution.ts (its `checks` export). The
-// brief names it Namespace for every file of this package, so it is prefixed with the file stem. Registered in
-// register.go.
+// PrototypePollutionNamespace holds the prototype pollution checks. Every file of this package has its own table, so
+// the name carries the file stem. Registered in register.go.
 var PrototypePollutionNamespace model.SecurityCheckModule
 
 const prototypePollutionRuleId = "prototype-pollution"
@@ -548,7 +547,7 @@ func checkParameterPathWrite(node *ast.Node, context *model.SecurityRuleContext)
 	context.Report(node, prototypePollutionRuleId, reportMessage("the key path argument"), parameterPathReason, nil)
 }
 
-// prototypePollutionFunctionName is functionName of prototype-pollution.ts; ok is false where the TS returns undefined.
+// prototypePollutionFunctionName returns ok false when the function has no name.
 func prototypePollutionFunctionName(info *model.LibraryCall) (name string, ok bool) {
 	if info.Method != nil && *info.Method != "" {
 		return *info.Method, true

@@ -9,10 +9,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// XpathNamespace is the `import * as` namespace of xpath.ts (its `checks` export). See SqlNamespace for the name.
+// XpathNamespace holds the XPath checks. See SqlNamespace for the name.
 var XpathNamespace model.SecurityCheckModule
 
-// ruleId of xpath.ts.
 const xpathRuleId = "xpath-injection"
 
 // Exports of `xpath` whose first argument is an XPath expression.
@@ -36,7 +35,6 @@ func isParsedExpression(receiver *ast.Node, context *model.SecurityRuleContext) 
 	return injection.MethodName(value) == "parse"
 }
 
-// xpathCheck is `check` of xpath.ts.
 func xpathCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	expression := astkit.RawArgument(call, 0)
 	if expression == nil || ast.IsStringLiteralLike(expression) || ast.IsSpreadElement(expression) {

@@ -22,8 +22,8 @@ type codeExtractionCase struct {
 	} `json:"units"`
 }
 
-// TestExtractCodeFileEqualsNode compares with testdata/code_extraction_cases.json, written by testdata/generate.mjs
-// from what the JavaScript extractCodeFile returns for the migration modules of the goldens and of code_modules.mjs.
+// TestExtractCodeFileEqualsNode compares with testdata/code_extraction_cases.json, the recorded extraction of migration
+// modules (see testdata/README.md).
 func TestExtractCodeFileEqualsNode(t *testing.T) {
 	if err := pgquery.Load(); err != nil {
 		t.Skip("libpg-query.wasm is not embedded: run node scripts/go-engine/build.mjs first")

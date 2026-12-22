@@ -78,8 +78,7 @@ func (analysisOptions scanAnalysisOptions) forFile(file string) model.AnalysisOp
 	return options
 }
 
-// Limit the number of files analysed at once, even on hosts with many cores. Eight is the Node scan's worker cap
-// (MAXIMUM_WORKERS of lib/maintainability/scan.ts).
+// Limit the number of files analysed at once, even on hosts with many cores.
 const maxPreparedSources = 8
 
 // Each worker keeps up to three more parsed sources waiting, which bounds live syntax trees while the workers run

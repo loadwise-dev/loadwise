@@ -38,7 +38,6 @@ var projectedColumn = jsre.MustCompile(`^[\w]+(?:\.[\w]+)?$`, "")
 // possibleScopeSource is `(table: string | undefined) => boolean`; "" is undefined.
 type possibleScopeSource func(table string) bool
 
-// kyselySimpleProjection is simpleProjection of kysely-policy.ts (drizzle-policy.ts has its own).
 func kyselySimpleProjection(argument *ast.Node) bool {
 	expression := plain(argument)
 	if expression == nil {

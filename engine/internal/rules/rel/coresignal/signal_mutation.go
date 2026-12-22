@@ -765,7 +765,7 @@ func (analysis mutationAnalysis) updaterMutations(call *ast.Node, typeChecker *c
 	return found
 }
 
-// frameworkMarkers of signal-mutation.ts. A bare lit (split, literal) is not a marker, the import specifier is.
+// A bare lit (split, literal) is not a marker, the import specifier is.
 var signalMutationFrameworkMarkers = jsre.MustCompile(`solid-js|@angular\/core|['"](?:lit|lit-element|@lit\/[\w-]+)(?:\/[\w./-]*)?['"]`, "")
 
 func hasMutationFrameworkMarker(text string) bool {

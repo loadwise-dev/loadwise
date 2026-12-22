@@ -15,13 +15,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// DefaultBaselineName is DEFAULT_BASELINE_NAME of enforce.ts.
 const DefaultBaselineName = defaultBaselineName
 
-// MaxHelperWork is MAX_HELPER_WORK of extract-code.ts.
 const MaxHelperWork = maxHelperWork
 
-// migrationRules is MIGRATION_RULES of lib/performance/migrations/operations.ts.
 var migrationRules = []string{
 	"migration-index-not-concurrent",
 	"migration-concurrent-in-transaction",
@@ -63,7 +60,6 @@ type MigrationFile struct {
 	RequireContainedRead bool
 }
 
-// Discovery is MigrationDiscovery of lib/performance/types/migration-files.ts.
 type Discovery struct {
 	Files   []MigrationFile
 	Skipped []string
@@ -199,7 +195,6 @@ func groupFilesCLI(
 	return files, nil
 }
 
-// Discover is discoverMigrations of lib/performance/migrations/discover.ts.
 func Discover(fileSystem vfs.FS, root string, explicitDialect string) (Discovery, error) {
 	allGroups := discoverGroups(fileSystem, root)
 	groups := []migrationGroup{}
@@ -230,7 +225,6 @@ func Discover(fileSystem vfs.FS, root string, explicitDialect string) (Discovery
 	return Discovery{Files: files, Skipped: skipped, Notes: notes}, nil
 }
 
-// CollectPaths is collectPaths of lib/performance/migrations/discover.ts.
 // inputs must be the raw CLI positional arguments (for error messages); resolved maps each input to its normalized absolute path.
 func CollectPaths(fileSystem vfs.FS, inputs []string, resolved []string, explicitDialect string) (Discovery, error) {
 	files := []MigrationFile{}
@@ -322,7 +316,6 @@ func loadMigration(fileSystem vfs.FS, file MigrationFile, root string, allowedRo
 	return &LoadedMigration{MigrationFile: file, Text: text, DisplayPath: migrationDisplayPath(file.Path, root)}, false, nil
 }
 
-// LoadMigrations is readMigrations of lib/performance/migrations/cli.ts.
 func LoadMigrations(fileSystem vfs.FS, files []MigrationFile, root string, selectedPaths []string) ([]LoadedMigration, []SkippedExternal, error) {
 	allowedRoots := []string{}
 	if slices.ContainsFunc(files, requiresContainedRead) {
@@ -385,12 +378,11 @@ func inParallel(count int, work func(index int)) {
 	group.Wait()
 }
 
-// HashMigration is hashMigration of enforce.ts.
 func HashMigration(text string) string {
 	return hashMigration(text)
 }
 
-// ReadBaseline is readBaseline of enforce.ts, returning nil when the file does not exist.
+// ReadBaseline returns nil when the file does not exist.
 func ReadBaseline(fileSystem vfs.FS, baselineFile string) (map[string]string, error) {
 	return readBaseline(fileSystem, baselineFile)
 }

@@ -95,9 +95,8 @@ func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
 	})
 }
 
-// register links one check under the name lib/security/analyze.ts gives it: the module path below lib/security, `#`,
-// and the function the module index registers. It also records the check in the module's `checks` table, which the
-// index of the exposure rules reads.
+// register links one check under a `module#function` name that order.go lists. It also records the check in the
+// module's `checks` table, which the index of the exposure rules reads.
 func register(namespace *model.SecurityCheckModule, hook rule.Hook, kind string, name string, check model.SecurityCheck, rules ...string) {
 	if namespace.Checks == nil {
 		namespace.Checks = jskit.NewMap[string, []model.SecurityCheck]()

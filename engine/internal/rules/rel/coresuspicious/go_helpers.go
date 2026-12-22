@@ -11,8 +11,7 @@ import (
 // The helpers of this file have no TypeScript counterpart: they spell JavaScript array and node idioms the ported
 // functions use.
 
-// walkNodes is `walkNodes(root, visit)` of lib/reliability/walk.ts: the root and every descendant in source order,
-// stopping when the visitor returns true.
+// walkNodes visits the root and every descendant in source order, stopping when the visitor returns true.
 func walkNodes(root *ast.Node, visit func(node *ast.Node) bool) {
 	relmisc.WalkNodes(root, visit, nil)
 }

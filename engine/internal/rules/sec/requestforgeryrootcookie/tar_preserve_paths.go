@@ -10,10 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
-// ruleId of tar-preserve-paths.ts.
 const tarRuleId = "zip-slip-extraction"
 
-// message of tar-preserve-paths.ts.
 const tarMessage = "This tar extraction sets `preservePaths: true`, so entry names keep `..` and absolute paths and a crafted archive can write outside the destination. Remove the option unless the archive is trusted."
 const literalArchiveReason = "The archive is a fixed path in the project, which is usually a trusted archive built on purpose; this matters only if that file can be replaced."
 
@@ -155,12 +153,10 @@ func checkTarOptions(node *ast.Node, names map[string]bool, aliased bool, contex
 	context.Report(node, tarRuleId, tarMessage, reason, nil)
 }
 
-// CheckTarExtract is checkTarExtract of tar-preserve-paths.ts.
 func CheckTarExtract(call *ast.Node, context *model.SecurityRuleContext) {
 	checkTarOptions(call, extractFunctions, true, context)
 }
 
-// CheckTarUnpack is checkTarUnpack of tar-preserve-paths.ts.
 func CheckTarUnpack(expression *ast.Node, context *model.SecurityRuleContext) {
 	checkTarOptions(expression, unpackClasses, false, context)
 }

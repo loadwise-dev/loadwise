@@ -80,7 +80,7 @@ type knexEvidence struct {
 	contextualReason string
 }
 
-// knexMissingEvidence is missingEvidence of knex-policy.ts (drizzle-policy.ts and others have their own); nil is undefined.
+// knexMissingEvidence returns nil when nothing is missing.
 func knexMissingEvidence(query *knexQuery, target tableTarget, scope *scopePolicy, context *model.SecurityRuleContext, insideComposition bool) *knexEvidence {
 	typeChecker := context.Checker
 	if !context.StrictNullChecks() {

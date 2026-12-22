@@ -29,7 +29,7 @@ var appendingMethods = map[string]bool{"push": true, "unshift": true, "splice": 
 var objectReaders = map[string]bool{"keys": true, "values": true, "entries": true}
 var arrayNarrowers = map[string]bool{"filter": true, "slice": true, "map": true}
 
-// listOperators of service-loop-collections.ts; loop-library-operations.ts declares a set of the same name and content.
+// The loop library operations declare a set of the same name and content.
 var serviceLoopCollectionsListOperators = map[string]bool{"in": true, "$in": true}
 
 const literalFlags = checker.TypeFlagsStringLiteral | checker.TypeFlagsNumberLiteral | checker.TypeFlagsBooleanLiteral | checker.TypeFlagsEnumLiteral

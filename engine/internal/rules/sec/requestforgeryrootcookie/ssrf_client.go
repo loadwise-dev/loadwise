@@ -17,8 +17,8 @@ const (
 	clientStyleOptions   clientStyle = "options"
 )
 
-// clientCallRecord is ClientCall of ssrf-client.ts: a call to a known HTTP client. method is "" when the client
-// itself is called (undefined in TypeScript); defaults is nil when undefined.
+// clientCallRecord is a call to a known HTTP client. method is "" when the client itself is called; defaults may be
+// nil.
 type clientCallRecord struct {
 	module   string
 	method   string

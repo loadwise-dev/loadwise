@@ -69,7 +69,7 @@ var (
 	}
 )
 
-// findingAt of modern-syntax.ts; contextualReason "" is undefined.
+// An empty contextualReason means none.
 func modernSyntaxFindingAt(sourceFile *ast.SourceFile, file string, node *ast.Node, modern modernRule, contextualReason string) *rule.Finding {
 	line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
 	return rule.NewFinding(file, line+1, character+1, modern.ruleId, modern.message).

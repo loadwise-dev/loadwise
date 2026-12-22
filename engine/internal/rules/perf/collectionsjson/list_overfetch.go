@@ -23,7 +23,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const listOverfetchRuleID = "list-query-overfetch" // RULE_ID of list-overfetch.ts
+const listOverfetchRuleID = "list-query-overfetch"
 const minNestedRelations = 2
 
 var (
@@ -437,7 +437,6 @@ func reportWideList(list *collectionslist.WideList, context *rule.Context) {
 	)
 }
 
-// ListOverfetchCheck is check of list-overfetch.ts.
 func ListOverfetchCheck(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) {

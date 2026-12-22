@@ -12,7 +12,7 @@ var drizzlePrograms = rule.NewKey[bool]("perf.drizzle-programs")
 var drizzleImport = jsre.MustCompile(`['"]drizzle-orm(?:\/[^'"]*)?['"]`, "")
 
 // IncludesDrizzle shares the program-wide guard of the three Drizzle checks.
-// Without installed types a project import is sufficient, as in analyze.ts.
+// Without installed types a project import is sufficient.
 func IncludesDrizzle(context *rule.Context) bool {
 	return drizzlePrograms.InProgram(context.Program, func() bool {
 		for _, source := range context.Program.TS.GetSourceFiles() {

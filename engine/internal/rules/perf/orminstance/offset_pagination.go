@@ -644,7 +644,7 @@ func checkOneHop(call, handler *ast.Node, context *rule.Context) {
 	}
 }
 
-// OffsetPaginationCheck is check of offset-pagination.ts (orm-deep-offset).
+// OffsetPaginationCheck reports orm-deep-offset.
 func OffsetPaginationCheck(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	values := offsetValues(call, context)

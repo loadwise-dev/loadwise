@@ -60,7 +60,6 @@ type coverageSearch struct {
 	checker *checker.Checker
 }
 
-// CoveredRules is coveredRules of project-model-coverage.ts.
 var CoveredRules = newCoveredRules()
 
 func newCoveredRules() *jskit.Map[string, CoveredRule] {
@@ -216,8 +215,7 @@ func runsOnEveryPath(call *ast.Node, body *ast.Node) bool {
 	return true
 }
 
-// coverageCalleeName is calleeName of project-model-coverage.ts: "" is the TS undefined. The call is a CallExpression
-// or NewExpression.
+// coverageCalleeName returns "" when the callee has no name. The call is a CallExpression or NewExpression.
 func coverageCalleeName(call *ast.Node) string {
 	callee := securitybindings.StripExpression(call.Expression())
 	if ast.IsIdentifier(callee) {
@@ -751,7 +749,7 @@ func mountCovers(mount projectMount, route *ast.Node, typeChecker *checker.Check
 	return mountedOnInFile(routeApp, mountApp, ast.GetSourceFileOfNode(route), typeChecker)
 }
 
-// isExported of project-model-coverage.ts: a function declaration or variable statement that carries `export`.
+// isExported matches a function declaration or variable statement that carries `export`.
 func projectModelCoverageIsExported(statement *ast.Node) bool {
 	modifiers := statement.ModifierNodes()
 	return slices.ContainsFunc(modifiers, func(modifier *ast.Node) bool { return modifier.Kind == ast.KindExportKeyword })
@@ -849,10 +847,10 @@ func projectMounts(program *compiler.Program, search *coverageSearch) []projectM
 	return mounts
 }
 
-// DeclaredCoverage is declaredCoverage of project-model-coverage.ts: the declared protection that applies to the route
-// `node` reports, for a rule that looks for one. A mount for every route counts from anywhere in the project, as it
-// does for the limiters the rules recognise by name, except one that may not run, and in the route's own file one
-// registered after the route or on an app the route is not served by. Nil is the TS undefined.
+// DeclaredCoverage is the declared protection that applies to the route `node` reports, for a rule that looks for one. A
+// mount for every route counts from anywhere in the project, as it does for the limiters the rules recognise by name,
+// except one that may not run, and in the route's own file one registered after the route or on an app the route is not
+// served by. Nil means no protection applies.
 func DeclaredCoverage(node *ast.Node, ruleID string, inputs CoverageInputs) *Coverage {
 	covered, known := CoveredRules.Get(ruleID)
 	if !known || !inputs.Models.Has(covered.Group) {

@@ -12,7 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
 )
 
-// KubernetesRule is kubernetesRule of kubernetes.ts.
 const KubernetesRule = "kubernetes-privileged-container"
 
 // KubernetesResult is the `{ findings, coverageNote? }` result of checkKubernetes.
@@ -50,7 +49,6 @@ var (
 	kindKey          = jsre.MustCompile(`(?:^|[\n{,])[^\S\n]*["']?kind["']?\s*:`, "")
 )
 
-// IsKubernetesCandidate is isKubernetesCandidate of kubernetes.ts.
 func IsKubernetesCandidate(text string) bool {
 	return apiVersionKey.Test(text) && kindKey.Test(text)
 }
@@ -113,9 +111,8 @@ func namesWorkload(document *yamlkit.Document, source string) bool {
 	return isWorkloadKind(kubernetesMapValue(document.Contents, "kind")) || workloadKindLine.Test(source)
 }
 
-// CheckKubernetes is checkKubernetes of kubernetes.ts. Coverage gaps are notes, not skipped files: Helm charts and
-// other templated YAML are common, and an unrendered template must not change the exit code, the baseline or bulk
-// fixes.
+// Coverage gaps are notes, not skipped files: Helm charts and other templated YAML are common, and an unrendered
+// template must not change the exit code, the baseline or bulk fixes.
 func CheckKubernetes(text string) KubernetesResult {
 	if !IsKubernetesCandidate(text) {
 		return KubernetesResult{Findings: []model.FileFinding{}}

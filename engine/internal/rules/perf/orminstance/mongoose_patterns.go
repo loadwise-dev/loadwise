@@ -422,7 +422,7 @@ func checkHydrateForToObject(call *ast.Node, context *rule.Context, referencesOf
 		"This query hydrates Mongoose documents only to convert them to plain objects. Before using `.lean()`, verify that the output preserves field redactions and other schema or plugin transformations.", "", nil)
 }
 
-// MongoosePatternsCheck is check of mongoose-patterns.ts (mongoose-aggregate-uncast-id, mongoose-hydrate-for-to-object).
+// MongoosePatternsCheck reports mongoose-aggregate-uncast-id and mongoose-hydrate-for-to-object.
 func MongoosePatternsCheck(call *ast.Node, context *rule.Context) {
 	checkMongoosePatterns(call, context, resultReferencesOf(context.Checker))
 }

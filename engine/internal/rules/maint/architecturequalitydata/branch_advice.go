@@ -1,7 +1,5 @@
-// Go counterpart of lib/maintainability/cli/branch-advice.ts, which stays in Node: the advice texts and the loop-guard
-// comparison functions.ts attaches to its findings. The text is built from syntax alone, so the Go side computes it
-// rather than receiving it from Node.
-// TODO(F-scan-program): Node keeps branch-advice.ts; the two copies must change together.
+// The advice texts and the loop-guard comparison attached to function findings. The text is built from syntax alone, so
+// the Go side computes it rather than receiving it from Node.
 package architecturequalitydata
 
 import (

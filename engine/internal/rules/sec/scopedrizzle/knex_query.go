@@ -19,7 +19,6 @@ var knexJoins = jsre.MustCompile(`Join$|^join(?:Raw)?$`, "")
 var tableReference = jsre.MustCompile(`^([a-z_]\w*(?:\.[a-z_]\w*)?)(?:\s+as\s+([a-z_$][\w$]*))?$`, "i")
 var tableSteps = jskit.SetOf("from", "table", "into", "fromRaw")
 
-// step is Step of knex-query.ts.
 type step struct {
 	conditional bool
 	name        string
@@ -27,7 +26,7 @@ type step struct {
 	call *ast.Node
 }
 
-// tableTarget is TableTarget of knex-query.ts. hasAlias is false where the TypeScript alias is undefined.
+// tableTarget's hasAlias is false when there is no alias.
 type tableTarget struct {
 	table            string
 	alias            string
@@ -37,7 +36,6 @@ type tableTarget struct {
 	maybeOverridden  bool
 }
 
-// knexQuery is KnexQuery of knex-query.ts.
 type knexQuery struct {
 	tables []tableTarget
 	steps  []step

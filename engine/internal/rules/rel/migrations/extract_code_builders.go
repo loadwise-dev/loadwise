@@ -9,8 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of extract-code-builders.ts: the operations of TypeORM, Sequelize and Knex schema-builder calls, and of raw
-// SQL calls.
+// The operations of TypeORM, Sequelize and Knex schema-builder calls, and of raw SQL calls.
 
 var (
 	queryReceiver     = jsre.MustCompile(`queryrunner|sequelize|manager`, "i")

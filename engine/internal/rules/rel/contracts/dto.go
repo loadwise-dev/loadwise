@@ -1,5 +1,5 @@
-// Port of lib/performance/contracts/dto.ts: breaking changes in the classes a NestJS controller accepts with @Body()
-// or returns. Syntax only: property names, optionality and written type text.
+// Breaking changes in the classes a NestJS controller accepts with @Body() or returns. Syntax only: property names,
+// optionality and written type text.
 package contracts
 
 import (

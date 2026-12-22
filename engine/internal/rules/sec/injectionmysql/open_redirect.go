@@ -21,17 +21,15 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleId of open-redirect.ts.
 const openRedirectRuleId = "open-redirect"
 
-// message of open-redirect.ts.
 func openRedirectMessage(label string) string {
 	return "The redirect target comes from `" + label + "`, so a link to this endpoint can send users to any site. Require relative paths with exactly one leading `/` and no backslashes, tabs, carriage returns, or line feeds anywhere in the target, or allow only hosts from an allowlist."
 }
 
 const refererReason = "The target is the Referer header, which the user's own browser sets; confirm no page lets others choose it."
 
-// Project helpers that check or sanitize a URL (see lib/shared/analysis/function-summaries.ts).
+// Project helpers that check or sanitize a URL.
 var validatedKinds = []string{"url"}
 var refererLabel = jsre.MustCompile(`refer+er`, "i")
 
@@ -60,7 +58,7 @@ var redirectModules = jskit.SetOf(
 )
 var headerSetters = jskit.SetOf("setHeader", "header", "set", "append")
 
-// strip is `stripExpression as strip` of bindings.ts.
+// strip is stripExpression.
 func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(node)
 }
@@ -331,7 +329,7 @@ func startsWithFixedConstant(template *ast.Node, context *model.SecurityRuleCont
 	return strings.ContainsAny(strings.TrimLeft(authorityText, "/"), "/?#")
 }
 
-// returnedExpressions of open-redirect.ts: the TypeScript's `(Expression | undefined)[]`, with nil for a bare `return`.
+// returnedExpressions holds nil for a bare `return`.
 func returnedExpressions(declaration *ast.Node) []*ast.Node {
 	body := declaration.Body()
 	if body == nil {
@@ -797,7 +795,6 @@ func reportTarget(node *ast.Node, target *ast.Node, context *model.SecurityRuleC
 	context.Report(node, openRedirectRuleId, advice, reason, details)
 }
 
-// CheckRedirectCall is checkRedirectCall of open-redirect.ts.
 func CheckRedirectCall(call *ast.Node, context *model.SecurityRuleContext) {
 	target := targetOf(call, context)
 	if target == nil {
@@ -808,7 +805,7 @@ func CheckRedirectCall(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// CheckNestRedirect is checkNestRedirect of open-redirect.ts (statement is a ReturnStatement).
+// CheckNestRedirect expects statement to be a ReturnStatement.
 func CheckNestRedirect(statement *ast.Node, context *model.SecurityRuleContext) {
 	target := nestRedirectTarget(statement, context)
 	if target != nil {

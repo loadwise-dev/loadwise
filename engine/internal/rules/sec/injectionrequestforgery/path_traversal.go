@@ -20,7 +20,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleId of path-traversal.ts.
 const pathTraversalRuleId = "path-traversal"
 
 func pathTraversalMessage(label string) string {
@@ -31,8 +30,7 @@ const uploadNameReason = "The path uses an uploaded file name; multer (busboy) s
 
 var uploadNameLabel = jsre.MustCompile(`\.(?:originalname|originalFilename)\b`, "")
 
-// Project helpers that check a path, or pin an id so that no separator remains (see
-// lib/shared/analysis/function-summaries.ts).
+// Project helpers that check a path, or pin an id so that no separator remains.
 var validatedKinds = []string{"path", "id"}
 var fsModules = stringSet([]string{"fs", "fs/promises", "fs-extra", "graceful-fs"})
 

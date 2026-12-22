@@ -58,13 +58,11 @@ var (
 // Real configurations nest a few levels; deeper braces are not tracked as blocks.
 const maxBlockDepth = 64
 
-// IsWebServerConfig is isWebServerConfig of nginx.ts.
 func IsWebServerConfig(file string) bool {
 	normalized := system.NormalizeSlashes(file)
 	return configName.Test(normalized) || configFolderFile.Test(normalized)
 }
 
-// directive is the Directive of nginx.ts.
 type directive struct {
 	name   string
 	args   []string
@@ -418,7 +416,7 @@ func checkProxyPass(current *directive) model.FileFinding {
 	return finding
 }
 
-// variableName is variableName of nginx.ts; the second result is false where the TypeScript returns undefined.
+// variableName's second result is false when there is no variable name.
 func variableName(word string) (string, bool) {
 	if strings.HasSuffix(word, "\n") {
 		return "", false
@@ -869,7 +867,6 @@ func checkApache(text string) []model.FileFinding {
 	return findings
 }
 
-// CheckWebServerConfig is checkWebServerConfig of nginx.ts.
 func CheckWebServerConfig(text string) []model.FileFinding {
 	findings := append(checkNginx(text), checkApache(text)...)
 	jskit.SortStable(findings, func(first, second model.FileFinding) int { return first.Line() - second.Line() })

@@ -146,7 +146,6 @@ func isInDevelopmentFolder(file string) bool {
 	return false
 }
 
-// IsDockerfile is isDockerfile of dockerfile.ts.
 func IsDockerfile(file string) bool {
 	baseName := baseNameOf(file)
 	return dockerfileName.Test(baseName) && !nonDockerfileExtension.Test(baseName)
@@ -808,8 +807,8 @@ func npmInstallFindings(stage *dockerStage, lockfileBeside bool, inherited bool)
 	return findings, lockfileCopied
 }
 
-// HasLockfileBeside is hasLockfileBeside of dockerfile.ts (reads the file system). Only package-lock.json counts,
-// because the `package*.json` glob does not copy npm-shrinkwrap.json.
+// HasLockfileBeside reads the file system. Only package-lock.json counts, because the `package*.json` glob does not
+// copy npm-shrinkwrap.json.
 func HasLockfileBeside(fileSystem vfs.FS, file string) bool {
 	lockfile := file[:strings.LastIndexAny(file, `/\`)+1] + "package-lock.json"
 	return fileSystem.FileExists(lockfile) || fileSystem.DirectoryExists(lockfile)
@@ -892,8 +891,8 @@ func replayCheckDockerfile(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckDockerfile(call.Scan.FS, file, text, &beside), nil
 }
 
-// CheckDockerfile is checkDockerfile of dockerfile.ts. lockfileBeside is nil when undefined, which defaults to
-// HasLockfileBeside(fileSystem, file) (hence the file system parameter).
+// CheckDockerfile takes a nil lockfileBeside to mean HasLockfileBeside(fileSystem, file) (hence the file system
+// parameter).
 func CheckDockerfile(fileSystem vfs.FS, file string, text string, lockfileBeside *bool) []model.FileFinding {
 	var beside bool
 	if lockfileBeside != nil {

@@ -6,7 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// The limits of lib/maintainability/polyglot-duplicates.ts.
+// Limits of the duplicate function search.
 const (
 	minimumCharacters = 80
 	maximumCharacters = 4096
@@ -21,7 +21,7 @@ type location struct {
 	line, column int
 }
 
-// duplicateIndex is createDuplicateIndex of polyglot-duplicates.ts: identical function bodies across files.
+// duplicateIndex records identical function bodies across files.
 type duplicateIndex struct {
 	groups map[string][]location
 	order  []string

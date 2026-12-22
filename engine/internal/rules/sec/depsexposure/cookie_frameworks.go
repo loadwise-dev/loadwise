@@ -71,7 +71,7 @@ var remixSessionStorages = map[string]bool{
 // Hono forces secure on `__Secure-` and `__Host-` cookies.
 var honoSecurePrefixes = map[string]bool{"secure": true, "host": true}
 
-const cookieFrameworksMaxAliasDepth = 3 // maxAliasDepth of cookie-frameworks.ts
+const cookieFrameworksMaxAliasDepth = 3
 
 func isSvelteKitServerFile(sourceFile *ast.SourceFile) bool {
 	return svelteKitServerFile.Test(sourceFile.FileName())
@@ -340,7 +340,7 @@ func remixWrite(call *ast.Node, callee *ast.Node, exported string, context *rule
 	return &CookieWrite{Node: node, Name: name, Value: nil, Options: options, Defaults: remixDefaults, AlwaysSensitive: true}
 }
 
-// FrameworkCookieWrite is frameworkCookieWrite of cookie-frameworks.ts (nil is undefined).
+// FrameworkCookieWrite returns nil when the call writes no cookie.
 func FrameworkCookieWrite(call *ast.Node, context *rule.Context) *CookieWrite {
 	callee := sharedmisc.UnwrapExpression(call.Expression())
 	if ast.IsPropertyAccessExpression(callee) && ast.IsIdentifier(callee.Name()) &&

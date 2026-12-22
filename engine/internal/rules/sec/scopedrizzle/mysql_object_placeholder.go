@@ -36,7 +36,7 @@ func mysqlObjectPlaceholderMessage(label string) string {
 	return "`" + label + "` is bound to a `?` placeholder and can be an object such as `{ \"password\": 1 }`, which the MySQL client expands into a `password = 1` comparison that changes what the query matches. Pass `String(value)`, or validate the body with a schema."
 }
 
-// propertyValue of mysql-object-placeholder.ts (pino-redaction.ts has its own). nil for undefined.
+// pino_redaction.go has its own propertyValue. This one returns nil when there is no value.
 func mysqlObjectPlaceholderPropertyValue(literal *ast.Node, name string, options *coresyntaxast.EffectivePropertyOptions) *ast.Node {
 	property, unknown := coresyntaxast.EffectiveProperty(literal, name, options, 0)
 	if property == nil || unknown {
@@ -282,7 +282,7 @@ type SqlAndValuesResult struct {
 	Values *ast.Node
 }
 
-// SqlAndValues is sqlAndValues of mysql-object-placeholder.ts. The call is a CallExpression.
+// SqlAndValues expects the call to be a CallExpression.
 func SqlAndValues(call *ast.Node, context *model.SecurityRuleContext) SqlAndValuesResult {
 	return sqlAndValues(call, context)
 }
@@ -307,8 +307,7 @@ func boundList(values *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	return nil
 }
 
-// BoundList is boundList of mysql-object-placeholder.ts: the array literal the values are, or that a local `const`
-// holds; nil for undefined.
+// BoundList is the array literal the values are, or that a local `const` holds; nil when there is none.
 func BoundList(values *ast.Node, context *model.SecurityRuleContext) *ast.Node {
 	return boundList(values, context)
 }
@@ -343,8 +342,7 @@ func listBindings(list *ast.Node, placeholderCount int) []*ast.Node {
 	return bound
 }
 
-// ListBindings is listBindings of mysql-object-placeholder.ts: the result holds placeholderCount entries, nil where
-// TypeScript has undefined.
+// ListBindings returns placeholderCount entries, nil where there is no binding.
 func ListBindings(list *ast.Node, placeholderCount int) []*ast.Node {
 	return listBindings(list, placeholderCount)
 }

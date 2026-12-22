@@ -49,7 +49,7 @@ func argon2SyncFunctions(name string) bool {
 	return name == "hashSync" || name == "hashRawSync" || name == "verifySync"
 }
 
-// node-fs.cjs reports these when they sit directly in async code; this module adds the one-hop
+// The Node fs rule reports these when they sit directly in async code; this module adds the one-hop
 // helper case.
 func cryptoReplacements(name string) string {
 	switch name {
@@ -102,8 +102,7 @@ type syncHashAdvice struct {
 	replacement string
 }
 
-// node-fs.cjs keeps its async-owner walk private; this is the same idea widened to request
-// handlers.
+// The async-owner walk of the Node fs rule, widened to request handlers.
 func isRequestHandler(node *ast.Node) bool {
 	parameters := tsx.Parameters(node)
 	if len(parameters) == 0 || !ast.IsIdentifier(parameters[0].Name()) {
@@ -179,7 +178,6 @@ func isBcryptCall(call *ast.Node, typeChecker *checker.Checker) bool {
 	return isPackageCall(call, typeChecker, []string{"bcrypt", "bcryptjs", nodeRsBcrypt, "@types/bcrypt", "@types/bcryptjs"}, []string{"bcrypt", "bcryptjs", nodeRsBcrypt})
 }
 
-// calledName of password-hashing.ts
 func passwordHashingCalledName(callee *ast.Node) *ast.Node {
 	if ast.IsPropertyAccessExpression(callee) {
 		return callee.Name()
@@ -190,7 +188,6 @@ func passwordHashingCalledName(callee *ast.Node) *ast.Node {
 	return nil
 }
 
-// receiverLabel of password-hashing.ts
 func passwordHashingReceiverLabel(callee *ast.Node, fallback string) string {
 	if ast.IsPropertyAccessExpression(callee) {
 		receiver := ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)

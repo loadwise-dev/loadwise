@@ -36,7 +36,6 @@ func hasLocalPdb(root string, file string) bool {
 	}
 }
 
-// addPythonDebuggerFindings is addPythonDebuggerFindings of polyglot.ts.
 func (s *scan) addPythonDebuggerFindings(file string, matches []*match) {
 	if pythonDebuggerExempt.MatchString(file) {
 		return

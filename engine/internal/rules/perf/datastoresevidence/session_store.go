@@ -311,7 +311,6 @@ func isFastifySessionRegistration(node *ast.Node, context *rule.Context) bool {
 	return len(arguments) > 0 && importedModuleOf(ast.SkipOuterExpressions(tsx.Unreparse(arguments[0]), ast.OEKAll), context) == fastifySession
 }
 
-// SessionStoreCheck is check of session-store.ts.
 func SessionStoreCheck(context *rule.Context, node *ast.Node) {
 	checkFrameworkSessionStore(node, context)
 	express := isExpressSession(node, context)

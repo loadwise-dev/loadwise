@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-// mediaRulesStylesheetToken is stylesheetToken of media-rules.ts (autofocus.go declares the same pattern).
+// autofocus.go declares the same pattern.
 var mediaRulesStylesheetToken = jsre.MustCompile(`(?:^|[\t\n\f\r ])stylesheet(?=$|[\t\n\f\r ])`, "i")
 var inlineEventHandlerText = jsre.MustCompile(`\bon[a-z][a-z0-9]*\s*=`, "i")
 var inlineEventHandlerName = jsre.MustCompile(`^on[a-z][a-z0-9]*$`, "")

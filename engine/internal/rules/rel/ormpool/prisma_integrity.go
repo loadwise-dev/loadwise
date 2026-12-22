@@ -168,7 +168,7 @@ func fieldInitializer(field *ast.Node) *ast.Node {
 	return nil
 }
 
-// rowKeyOf is rowKey(options, checker) of prisma-integrity.ts; nil where TypeScript returns undefined.
+// rowKeyOf returns nil when there is no row key.
 func rowKeyOf(options *ast.Node, typeChecker *checker.Checker) *rowKey {
 	where := fieldInitializer(ObjectField(options, "where"))
 	if where == nil || !ast.IsObjectLiteralExpression(where) || len(where.Properties()) != 1 {

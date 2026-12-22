@@ -9,8 +9,7 @@ import (
 
 const unitID = "R-sec-scope-mongoose"
 
-// callEntry registers one `CallExpression` check of a policy module under the name the module index gives it in
-// lib/security/analyze.ts.
+// callEntry registers one `CallExpression` check of a policy module under a `module#function` name that order.go lists.
 func callEntry(name string, ruleID string, check model.SecurityCheck) rule.Entry {
 	return rule.Entry{
 		Hook:  sec.HookCall,

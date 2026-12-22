@@ -1,5 +1,5 @@
-// Port of lib/performance/contracts/trpc.ts: the router exports of a module, followed through constants and relative
-// imports, and the breaking changes between two versions of them.
+// The router exports of a module, followed through constants and relative imports, and the breaking changes between two
+// versions of them.
 package contracts
 
 import (

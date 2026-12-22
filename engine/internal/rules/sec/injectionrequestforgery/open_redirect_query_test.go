@@ -13,9 +13,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The provider files follow test/security/open-redirect-guards.test.ts ("an unresolved configuration getter leaves the
-// redirect visible for contextual review" and "an ordinary imported getter is not evidence of a configured site
-// origin"); the CommonJS callers are Ghost's `require('../../../shared/url-utils').default`.
+// The provider files cover an unresolved configuration getter, which leaves the redirect visible for contextual review,
+// and an ordinary imported getter, which is not evidence of a configured site origin; the CommonJS callers are Ghost's
+// `require('../../../shared/url-utils').default`.
 var configuredProviderFiles = map[string]string{
 	"/repo/url-provider.ts": `import Urls from 'site-urls';
 import settings from './settings';

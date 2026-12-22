@@ -19,9 +19,7 @@ import (
 )
 
 const (
-	// RULE_ID of sequelize-raw.ts.
-	sequelizeRawRuleID = "sequelize-missing-raw"
-	// MAX_OPTIONS_DEPTH of sequelize-raw.ts.
+	sequelizeRawRuleID          = "sequelize-missing-raw"
 	sequelizeRawMaxOptionsDepth = 8
 	getterOption                = "get"
 	modelBase                   = "Model"

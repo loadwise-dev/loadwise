@@ -1,4 +1,4 @@
-// Port of lib/performance/contracts/openapi-schema.ts: schema types, flattening and compatibility.
+// Schema types, flattening and compatibility.
 package contracts
 
 import (

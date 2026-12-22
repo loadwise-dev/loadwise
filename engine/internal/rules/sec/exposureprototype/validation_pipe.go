@@ -12,8 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ValidationPipeNamespace is the `import * as` namespace of validation-pipe.ts (its `checks` export). Registered in
-// register.go.
+// ValidationPipeNamespace holds the ValidationPipe checks. Registered in register.go.
 var ValidationPipeNamespace model.SecurityCheckModule
 
 const validationPipeRuleId = "nest-validation-without-whitelist"

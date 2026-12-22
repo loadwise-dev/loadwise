@@ -18,8 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// checkProjectMigrations of lib/performance/migrations/cli.ts with enforce.ts: the enforced findings of the SQL
-// migrations under a root, judged by the baseline only.
+// The enforced findings of the SQL migrations under a root, judged by the baseline only.
 
 const (
 	defaultBaselineName = "loadwise.migrations-baseline.json"

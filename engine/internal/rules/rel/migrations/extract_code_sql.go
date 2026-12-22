@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of extract-code-sql.ts: SQL text built from a migration module's expressions, the positions it maps back to,
-// and the helpers the builder extractors share. Offsets kept here are UTF-16, as in the TypeScript.
+// SQL text built from a migration module's expressions, the positions it maps back to, and the helpers the builder
+// extractors share. Offsets kept here are UTF-16, as in JavaScript strings.
 
 var mikroOrmSQLMethods = map[string]bool{"addSql": true, "execute": true}
 

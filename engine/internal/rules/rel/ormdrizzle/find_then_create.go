@@ -48,8 +48,7 @@ const (
 	triTrue
 )
 
-// findThenCreateIsMethodCall is isMethodCall of find-then-create.ts (isMethodCall of find-then-create-models.ts is the
-// same test).
+// isMethodCall of the find-then-create models is the same test.
 func findThenCreateIsMethodCall(call *ast.Node) bool {
 	return ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression()))
 }
@@ -678,7 +677,6 @@ func keyLabel(fieldNames []string) string {
 	return strings.Join(labels, " and ")
 }
 
-// Check is `check` of find-then-create.ts.
 func Check(call *ast.Node, context *rule.Context) {
 	creation := creationOf(call, context)
 	if creation == nil {

@@ -13,10 +13,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// RuleId is ruleId of upload-filename.ts.
 const RuleId = "upload-client-filename"
 
-// UploadFilenameMessage is message of upload-filename.ts.
 const UploadFilenameMessage = "Uploads are saved under the file name the client sent, so an upload with the same name replaces an earlier file and the client picks the extension it is served with. Generate the stored name (for example `randomUUID()` plus an allowlisted extension) and keep the original name as data."
 
 // PreservingMethods: string methods that keep the name recognisable: `file.originalname.replace(/\s/g, '_')` still

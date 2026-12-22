@@ -106,7 +106,6 @@ func packageHandlesSecurityHeaders(call *ast.Node, context *rule.Context) bool {
 	return len(shared) > 0 && registeredHeaderMiddleware(call, context, shared)
 }
 
-// BackendSecurityMasteryCheckCall is checkCall of backend-security-mastery.ts (Namespace.checkCall).
 func BackendSecurityMasteryCheckCall(call *ast.Node, context *rule.Context) {
 	framework := requestsql.StartedServerFramework(context.FS(), call, context.Checker)
 	if framework == nil {

@@ -364,7 +364,6 @@ func transactionBindings(chain []enclosingTransaction, typeChecker *checker.Chec
 	return bindings
 }
 
-// message of library-transaction-escape.ts.
 func libraryTransactionEscapeMessage(write *libraryWrite, transactionLibrary *queryloopstransaction.TransactionLibrary, client *string) string {
 	handle := "the transaction"
 	if client != nil && *client != "" {

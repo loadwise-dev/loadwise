@@ -1,5 +1,4 @@
-// Port of lib/performance/contracts/graphql.ts: breaking changes between two versions of a GraphQL schema written
-// in SDL. Reads only the type-system subset.
+// Breaking changes between two versions of a GraphQL schema written in SDL. Reads only the type-system subset.
 package contracts
 
 import (
@@ -79,8 +78,8 @@ func isNameStart(character byte) bool {
 	return character == '_' || (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z')
 }
 
-// tokenLength is the length of the token tokenPattern in graphql.ts matches at offset, and whether the token is
-// ignored (white space, commas, or a comment without a U+2028 or U+2029 in it).
+// tokenLength is the length of the token at offset, and whether the token is ignored (white space, commas, or a comment
+// without a U+2028 or U+2029 in it).
 func tokenLength(text string, offset int) (int, bool) {
 	rest := text[offset:]
 	if strings.HasPrefix(rest, `"""`) {

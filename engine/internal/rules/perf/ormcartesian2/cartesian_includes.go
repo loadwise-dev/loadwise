@@ -759,7 +759,6 @@ func checkSequelizeInclude(call *ast.Node, context *rule.Context) {
 	context.Report(access.Name(), cartesianIncludesRuleID, sequelizeMessage(), "", nil)
 }
 
-// CartesianIncludesCheck is check of cartesian-includes.ts (rule orm-cartesian-include).
 func CartesianIncludesCheck(context *rule.Context, call *ast.Node) {
 	if !isMethodCall(call) {
 		return

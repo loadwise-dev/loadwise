@@ -13,7 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// Cases of test/shared/analysis/function-summaries.test.ts, with its expected values.
+// Function summary cases with their expected values.
 
 var summaryPackages = map[string]string{
 	"node_modules/@prisma/client/index.d.ts": `export class PrismaClient { user: { findUnique(args: object): Promise<object | null> } }`,

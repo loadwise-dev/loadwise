@@ -2,7 +2,6 @@ package frontendseo
 
 import "testing"
 
-// test/performance/frontend/template-expressions.test.ts.
 func TestMarkupReadsKeepSourceReadsApartFromLocalBindings(t *testing.T) {
 	const svelte = "{#each rows    as   {title: label} (key)}{label}{:else}{empty}{/each}"
 	const vue = `<li v-for="entry    of   entries">{{entry}}</li>`

@@ -20,7 +20,7 @@ var globalObjects = []string{"globalThis", "window", "global", "self"}
 var vmFunctions = map[string]bool{"runInNewContext": true, "runInContext": true, "runInThisContext": true, "compileFunction": true, "Script": true}
 var parameterEvaluators = map[string]bool{"eval": true, "Function": true}
 
-// The rule ids of code.ts.
+// The rule ids of the code checks.
 const (
 	codeInjectionRuleId           = "code-injection"
 	templateInjectionRuleId       = "template-injection"
@@ -244,7 +244,7 @@ func isEvaluatorCall(node *ast.Node, context *model.SecurityRuleContext) bool {
 	return context.LibraryCall(node) != nil
 }
 
-// CheckCode is checkCode of code.ts (node is a CallExpression or NewExpression).
+// CheckCode expects node to be a CallExpression or NewExpression.
 func CheckCode(node *ast.Node, context *model.SecurityRuleContext) {
 	for _, argument := range codeInputs(node, context) {
 		// `new Function(...parts)` evaluates whatever the spread supplies.
@@ -264,7 +264,7 @@ func CheckCode(node *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// CheckTemplate is checkTemplate of code.ts (node is a CallExpression).
+// CheckTemplate expects node to be a CallExpression.
 func CheckTemplate(call *ast.Node, context *model.SecurityRuleContext) {
 	input := templateInput(call, context)
 	if input == nil || ast.IsStringLiteralLike(input) {
@@ -276,7 +276,7 @@ func CheckTemplate(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// CheckDeserialization is checkDeserialization of code.ts (node is a CallExpression).
+// CheckDeserialization expects node to be a CallExpression.
 func CheckDeserialization(call *ast.Node, context *model.SecurityRuleContext) {
 	input := revivedInput(call, context)
 	if input == nil || ast.IsStringLiteralLike(input) || ast.IsSpreadElement(input) {

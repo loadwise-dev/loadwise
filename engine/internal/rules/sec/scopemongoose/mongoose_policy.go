@@ -25,8 +25,7 @@ var scopePreservingReads = jskit.SetOf("exec", "lean", "limit", "maxTimeMS", "po
 
 var mongooseScopes = rule.NewKey[scopeTable]("scopemongoose.mongoose-scopes")
 
-// mongooseModelTarget is ModelTarget of mongoose-policy.ts (renamed: sequelize-policy.ts has its own, and the function
-// modelTarget takes the TypeScript name). compilation is nil when undefined.
+// mongooseModelTarget is a model target (sequelize_policy.go has its own). compilation may be nil.
 type mongooseModelTarget struct {
 	name        string
 	compilation *ast.Node

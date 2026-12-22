@@ -7,7 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// The entry point cases of test/maintainability/precision-p2.test.ts.
+// The entry point cases.
 
 func assertEntryPoints(t *testing.T, root string, contents map[string]string, inventory, sourceFiles, entries, others []string) {
 	t.Helper()

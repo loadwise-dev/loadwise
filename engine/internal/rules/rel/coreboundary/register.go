@@ -35,7 +35,7 @@ func init() {
 		Hook: rel.HookFile, Name: "error-values#checkErrorValues", Unit: unitID,
 		Rules: []string{"throw-non-error", "error-rethrown-without-cause", "error-logged-without-stack"},
 		File: func(context *rule.Context) {
-			// analyze.ts passes the program only when fixes are reviewed.
+			// ReviewFixes says whether fixes are reviewed; only then is the program passed on.
 			emit(context, CheckErrorValues(context, rel.RelativeFile(context), supportsErrorOptions(context.Program), context.Scan.ReviewFixes))
 		},
 		Direct: func(context *rule.Context, arguments map[string]json.RawMessage) {
@@ -49,7 +49,7 @@ func init() {
 	register("client-env-unavailable#checkClientEnvUnavailable", CheckClientEnvUnavailable, "vite-env-missing-prefix", "expo-env-missing-prefix")
 }
 
-// The error-values call site in lib/reliability/analyze.ts checks the target and loaded libraries.
+// The error-values call site checks the target and loaded libraries.
 var (
 	errorOptionsCache   = rule.NewKey[bool]("R-rel-core-boundary.errorOptionsCache")
 	defaultLibrary      = jsre.MustCompile(`(?:^|[/\\])lib\.es(\d{4}|next)\.full\.d\.ts$`, "i")

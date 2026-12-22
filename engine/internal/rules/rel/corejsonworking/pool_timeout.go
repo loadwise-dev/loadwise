@@ -2,7 +2,7 @@
 // connection forever, so a saturated pool or an unreachable database hangs every request instead of failing. Libraries
 // whose defaults already time out (mysql2 and mysql `connectTimeout`, knex `acquireConnectionTimeout`, mongodb,
 // ioredis, mssql, Sequelize, postgres.js) are deliberately left out. The pg pools TypeORM and Drizzle build are checked in
-// pool-timeout-wrappers.ts.
+// pool_timeout_wrappers.go.
 package corejsonworking
 
 import (

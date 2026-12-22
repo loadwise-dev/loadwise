@@ -27,7 +27,6 @@ const wideProjectionRuleID = "prisma-wide-projection"
 const listRuleID = "list-query-overfetch"
 const listRead = "findMany"
 
-// prismaWideProjectionReadMethods is READ_METHODS of prisma-wide-projection.ts (memory-growth.ts has its own).
 var prismaWideProjectionReadMethods = jskit.NewSet("findUnique", "findUniqueOrThrow", "findFirst", "findFirstOrThrow", listRead)
 
 // Additional providers where this rule can inspect Json and Bytes columns directly.
@@ -307,7 +306,6 @@ func takesNoRows(options *ast.Node) bool {
 	return ok && rows == 0
 }
 
-// PrismaWideProjectionCheck is check of prisma-wide-projection.ts.
 func PrismaWideProjectionCheck(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) || !prismaWideProjectionReadMethods.Has(access.Name().Text()) {

@@ -1,5 +1,5 @@
 // storage-object-public-acl: an S3 or Google Cloud Storage upload makes the object readable by
-// everyone. Bucket-level and other library calls live in storage-acl-libraries.ts.
+// everyone. Bucket-level and other library calls live in storage_acl_libraries.go.
 package exposureprototype
 
 import (
@@ -13,8 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// StorageAclNamespace is the `import * as` namespace of storage-acl.ts (its `checks` export). Registered in
-// register.go.
+// StorageAclNamespace holds the storage ACL checks. Registered in register.go.
 var StorageAclNamespace model.SecurityCheckModule
 
 const storageAclRuleId = "storage-object-public-acl"
@@ -42,7 +41,7 @@ var publicGcsAcls = map[string]bool{"publicRead": true, "publicReadWrite": true}
 var publicAssetsPattern = jsre.MustCompile(`(?:^|[^a-z])(?:public|assets?|static|avatars?|thumbnails?)(?:[^a-z]|$)`, "i")
 var storageAclLocationProperties = map[string]bool{"Key": true, "key": true, "Bucket": true, "bucket": true, "destination": true}
 
-// calledName of storage-acl.ts; ok is false where the TS returns undefined.
+// calledName returns ok false when the call has no name.
 func calledName(call *ast.Node) (name string, ok bool) {
 	callee := unwrap(call.Expression())
 	if ast.IsIdentifier(callee) {

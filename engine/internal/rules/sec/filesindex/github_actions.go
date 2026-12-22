@@ -137,7 +137,6 @@ func isWorkflowFile(file string) bool {
 	return ghaWorkflowPath.Test(system.NormalizeSlashes(file))
 }
 
-// IsGithubActionsFile is isGithubActionsFile of github-actions.ts.
 func IsGithubActionsFile(file string) bool {
 	return isWorkflowFile(file) || ghaActionMetadataName.Test(system.NormalizeSlashes(file))
 }
@@ -1025,8 +1024,7 @@ func replayCheckGithubActions(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckGithubActions(file, text, repository), nil
 }
 
-// CheckGithubActions is checkGithubActions of github-actions.ts. repository is nil when undefined, which defaults to
-// the unknown repository.
+// CheckGithubActions takes a nil repository to mean the unknown repository.
 func CheckGithubActions(file string, text string, repository *model.WorkflowRepository) []model.FileFinding {
 	if repository == nil {
 		repository = unknownWorkflowRepository()

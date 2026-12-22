@@ -65,8 +65,7 @@ func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
 	})
 }
 
-// entry registers one check under the name lib/security/analyze.ts gives it: the module path below lib/security, `#`,
-// and the function the module index registers.
+// entry registers one check under a `module#function` name that order.go lists.
 func entry(hook rule.Hook, name string, check model.SecurityCheck, ruleIDs ...string) rule.Entry {
 	return rule.Entry{
 		Hook:  hook,

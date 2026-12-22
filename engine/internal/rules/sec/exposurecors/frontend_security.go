@@ -15,7 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// FrontendSecurityNamespace is the `import * as` namespace of frontend-security.ts (see CorsNamespace for the name).
+// FrontendSecurityNamespace names the frontend security checks (see CorsNamespace).
 var FrontendSecurityNamespace model.SecurityCheckModule
 
 // Frontend security rules covering React, Angular, Vue and vanilla DOM code.
@@ -67,7 +67,6 @@ func isHtmlHolder(target exposurefrontend.StaticMemberRead, context *model.Secur
 		exposurefrontend.IsUnresolvedVueElementRef(receiver, context.Checker)
 }
 
-// checkAssignment of frontend-security.ts
 func frontendSecurityCheckAssignment(node *ast.Node, context *model.SecurityRuleContext) {
 	if context.FileContext.IsTestSource || !assignedText(node) {
 		return
@@ -235,7 +234,6 @@ func checkMessageHandlerProperty(node *ast.Node, target exposurefrontend.StaticM
 	reportMessageListener(node, context, exposurefrontend.AssessMessageListener(tsx.Unreparse(assignment.Right), context.Checker))
 }
 
-// checkCall of frontend-security.ts
 func frontendSecurityCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	if context.FileContext.IsTestSource {
 		return
@@ -408,7 +406,6 @@ func isVueRenderOptions(property *ast.Node, context *model.SecurityRuleContext) 
 	return module != nil && *module == "vue"
 }
 
-// checkProperty of frontend-security.ts
 func frontendSecurityCheckProperty(property *ast.Node, context *model.SecurityRuleContext) {
 	if context.FileContext.IsTestSource || !ast.IsPropertyAssignment(property) {
 		return

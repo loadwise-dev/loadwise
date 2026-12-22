@@ -1,4 +1,4 @@
-// Port of the DTO half of lib/performance/contracts/cli.ts: which classes the controllers use and how to read them.
+// The DTO half of the contract check: which classes the controllers use and how to read them.
 package contracts
 
 import (

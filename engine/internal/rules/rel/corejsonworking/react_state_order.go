@@ -228,7 +228,7 @@ type ExclusiveBranches struct {
 	Second *ast.Node
 }
 
-// ReactStateOrderExclusiveBranches is exclusiveBranches of react-state-order.ts; nil when undefined.
+// ReactStateOrderExclusiveBranches returns nil when the branches are not exclusive.
 func ReactStateOrderExclusiveBranches(node *ast.Node) *ExclusiveBranches {
 	if ast.IsIfStatement(node) {
 		statement := node.AsIfStatement()

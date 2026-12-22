@@ -317,7 +317,6 @@ func schemaOption(call *ast.Node, name string, context *model.SecurityRuleContex
 	return schema, false
 }
 
-// JsYamlCheck is check of js-yaml.ts (Namespace.check).
 func JsYamlCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := securitybindings.StripExpression(call.Expression())
 	if ast.IsPropertyAccessExpression(callee) && !jsYamlLoaders[callee.Name().Text()] {

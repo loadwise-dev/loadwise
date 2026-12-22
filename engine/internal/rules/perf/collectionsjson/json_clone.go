@@ -16,8 +16,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const jsonCloneRuleID = "json-roundtrip-clone"                                                                                                                                                                                                                                                                                                                                   // RULE_ID of json-clone.ts
-const jsonCloneMessage = "`JSON.parse(JSON.stringify(value))` serialises and re-parses the whole value on every call, which costs CPU and memory on a hot path. Use `structuredClone(value)` or copy only the fields you change. Note that the JSON round trip also turns Dates into strings and drops `undefined`, functions, Maps and Sets, so check what the code relies on." // MESSAGE of json-clone.ts
+const jsonCloneRuleID = "json-roundtrip-clone"
+const jsonCloneMessage = "`JSON.parse(JSON.stringify(value))` serialises and re-parses the whole value on every call, which costs CPU and memory on a hot path. Use `structuredClone(value)` or copy only the fields you change. Note that the JSON round trip also turns Dates into strings and drops `undefined`, functions, Maps and Sets, so check what the code relies on."
 
 var (
 	conversionComment       = jsre.MustCompile(`^[ \t]*(?:\/\/|\/\*+|\*)[ \t]*(?:JSON(?:\.parse)?[ \t]+(?:is[ \t]+)?(?:needed|required)|(?:serialize|normalize|convert)[ \t]+(?:the[ \t]+)?(?:BSON|ObjectId))\b`, "im")
@@ -344,7 +344,6 @@ func isModuleInitialization(node *ast.Node, typeChecker *checker.Checker) bool {
 	return tsx.FindAncestor(anchor, ast.IsFunctionLike) == nil
 }
 
-// Check is check of json-clone.ts.
 func Check(node *ast.Node, context *rule.Context) {
 	input := roundTripInput(node, context.Checker)
 	if input == nil {

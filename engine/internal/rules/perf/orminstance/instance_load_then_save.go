@@ -524,7 +524,7 @@ func supportedMongooseWrite(shape *saveShape, context *rule.Context) *writeSuppo
 	return &writeSupport{timestampsDisabled: !definition.timestampsEnabled}
 }
 
-// Check is check of instance-load-then-save.ts (orm-load-then-save).
+// Check reports orm-load-then-save.
 func Check(call *ast.Node, context *rule.Context) {
 	shape := loadThenSave(call, context)
 	if shape == nil || len(shape.steps) == 0 || enclosingIteration(call) {
@@ -602,8 +602,7 @@ func Check(call *ast.Node, context *rule.Context) {
 		"", nil)
 }
 
-// Only the presence of an iteration from site-fixes/helpers.ts matters here.
-// The fix itself stays in Node.
+// Only the presence of an iteration matters here.
 func enclosingIteration(node *ast.Node) bool {
 	for current := tsx.Parent(node); current != nil; current = tsx.Parent(current) {
 		switch current.Kind {

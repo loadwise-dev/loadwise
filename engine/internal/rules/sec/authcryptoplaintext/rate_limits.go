@@ -488,7 +488,6 @@ func controllerPath(classNode *ast.Node) string {
 var bodyLimiterCall = jsre.MustCompilePredicate(`\b\w*(?:rateLimit|throttl)\w*\s*\(`, `\b(?:(?!rateLimit|throttl)\w)*(?:rateLimit|throttl)(?=(\w*))\1\s*\(`, "i")
 var nestPermissionDecorator = jsre.MustCompile(`^@(?:RequirePermissions|Permissions|Roles)\b`, "")
 
-// DirectAuthPath is directAuthPath of rate-limits.ts.
 var DirectAuthPath = jsre.MustCompile(`(?<![a-z])(?:login|sign-?in|register|sign-?up|forgot-?password|reset-?password|password\/reset|verify-otp|otp|2fa|mfa)(?![a-z])`, "i")
 
 func hasPermissionDecorator(node *ast.Node) bool {
@@ -569,7 +568,6 @@ func isRegisteredTestFile(context *model.SecurityRuleContext) bool {
 	return *known
 }
 
-// RateLimitsCheckCall is checkCall of rate-limits.ts (Namespace.checkCall).
 func RateLimitsCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	if isRegisteredTestFile(context) {
 		return

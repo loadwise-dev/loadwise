@@ -668,7 +668,6 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 	context.Report(node, parseRule, parseMessage, reason, details)
 }
 
-// Check is `check` of stream-errors.ts.
 func Check(node *ast.Node, context *rule.Context) {
 	if ast.IsPrefixUnaryExpression(node) {
 		asyncasync.CheckRequestNumber(node, context)

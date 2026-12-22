@@ -24,7 +24,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// RULE_ID of cartesian-joined-graphs.ts.
 const cartesianJoinedGraphsRuleID = "orm-cartesian-include"
 const minSiblingCollections = 2
 const objection = "objection"
@@ -56,7 +55,7 @@ var relationName = jsre.MustCompile(`^[\w$]+$`, "")
 const mikroOrmMessage = "This query populates two collection relations with the joined strategy, so the SQL returns one row per combination of their items and the result grows as the product of the two sizes. Load the second collection in its own query (set `strategy: 'select-in'` or `'balanced'`)."
 const objectionMessage = "This `withGraphJoined` expression joins two collection relations in one SQL statement, so it returns one row per combination of their items and the result grows as the product of the two sizes. Load the second collection in its own query (use `withGraphFetched` for the collections)."
 
-// Relation of cartesian-joined-graphs.ts: whether it holds a list, and the class it points at.
+// Whether a relation holds a list, and the class it points at.
 type cartesianJoinedGraphsRelation struct {
 	isCollection bool
 	targetSymbol *ast.Symbol
@@ -666,7 +665,6 @@ func checkObjectionGraph(call model.MethodCall, context *rule.Context) {
 	context.Report(access.Name(), cartesianJoinedGraphsRuleID, objectionMessage, "", nil)
 }
 
-// CartesianJoinedGraphsCheck is check of cartesian-joined-graphs.ts (rule orm-cartesian-include).
 func CartesianJoinedGraphsCheck(context *rule.Context, call *ast.Node) {
 	if !isMethodCall(call) {
 		return

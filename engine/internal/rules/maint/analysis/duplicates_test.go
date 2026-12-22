@@ -189,8 +189,8 @@ func TestDeclarativeImports(t *testing.T) {
 	}
 }
 
-// The expected positions and key classes (equal number = equal key) are what extractImplementations of duplicates.ts
-// returns for the same text; the digests themselves differ between the engines.
+// The expected positions and key classes (equal number = equal key) are recorded ones for the same text; the digests
+// themselves differ between the engines.
 func TestExtractImplementationsMatchesTypeScript(t *testing.T) {
 	source, err := os.ReadFile("testdata/duplicates_source.ts.txt")
 	if err != nil {

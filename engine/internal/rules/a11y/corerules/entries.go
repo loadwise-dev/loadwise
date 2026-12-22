@@ -6,9 +6,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-// The rule ids checkMarkup can report: the elements rules of rules.ts and table-headers.ts, and the ones of the
-// autofocus unit's modules that rules.ts calls (native-interactive, media-rules, interaction-semantics,
-// document-reference-rules, heading-order).
+// The rule ids checkMarkup can report: those of the element and table-header rules, and of the native-interactive,
+// media, interaction-semantics, document-reference and heading-order rules of the autofocus unit.
 var markupRuleIDs = []string{
 	"a11y-aria-hidden-focus",
 	"a11y-aria-role-missing-checked",
@@ -37,7 +36,7 @@ var markupRuleIDs = []string{
 
 func init() {
 	rule.Register(
-		// `documents.flatMap((document) => checkMarkup(document))` of analyze.ts.
+		// Run the markup rules over every document of the file.
 		rule.Entry{
 			Hook:  a11y.HookMarkup,
 			Name:  "rules#checkMarkup",
@@ -51,7 +50,7 @@ func init() {
 				}
 			},
 		},
-		// `findings.push(...frameSpreadFindings(program, sourceFile))` of analyze.ts.
+		// Report the frames whose title may be missing because of a JSX spread.
 		rule.Entry{
 			Hook:  a11y.HookFrameSpread,
 			Name:  "frame-spread-analysis#frameSpreadFindings",

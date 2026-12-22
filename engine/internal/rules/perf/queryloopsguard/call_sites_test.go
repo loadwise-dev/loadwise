@@ -24,7 +24,6 @@ func callsOfFirstFunction(t *testing.T, project *testprogram.Project, name strin
 	return calls
 }
 
-// Cases of test/security/taint-summaries.test.ts.
 func TestCallSitesFollowTheSpellingsOfAFunction(t *testing.T) {
 	const consume = "export function consume(value: string) { return value; }"
 	for _, test := range []struct {

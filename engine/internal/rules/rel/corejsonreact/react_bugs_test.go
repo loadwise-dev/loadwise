@@ -223,8 +223,8 @@ func TestEnvironmentReadOrderAndGuards(t *testing.T) {
 	}
 }
 
-// The direct-call cases in next-server-env-in-client.test.ts read manifests and
-// Next config files outside the TypeScript program, including a nested package.
+// The direct calls here read manifests and Next config files outside the TypeScript program, including a nested
+// package.
 func TestNextClientEnvironmentInProject(t *testing.T) {
 	const client = "src/client.ts"
 	const nested = "nested/src/client.ts"

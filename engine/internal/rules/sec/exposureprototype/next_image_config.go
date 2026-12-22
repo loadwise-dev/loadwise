@@ -11,8 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// NextImageConfigNamespace is the `import * as` namespace of next-image-config.ts (its `checks` export). Registered in
-// register.go.
+// NextImageConfigNamespace holds the Next.js image config checks. Registered in register.go.
 var NextImageConfigNamespace model.SecurityCheckModule
 
 const nextImageRuleId = "next-image-any-remote-host"
@@ -21,7 +20,7 @@ const nextImageMessage = "`hostname: '**'` in `images.remotePatterns` lets the N
 // `*` matches one host label; `**` matches every host.
 const anyHost = "**"
 
-// nextImagePropertyName is propertyName of next-image-config.ts; ok is false where the TS returns undefined.
+// nextImagePropertyName returns ok false when the property has no usable name.
 func nextImagePropertyName(node *ast.Node) (name string, ok bool) {
 	if node != nil && ast.IsPropertyAssignment(node) {
 		return secexposure.NameText(node.Name())

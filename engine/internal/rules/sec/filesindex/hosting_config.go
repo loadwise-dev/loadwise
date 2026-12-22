@@ -40,7 +40,6 @@ func hostingBaseName(file string) string {
 	return segments[len(segments)-1]
 }
 
-// IsHostingConfigFile is isHostingConfigFile of hosting-config.ts.
 func IsHostingConfigFile(file string) bool {
 	return hostingNames.Has(hostingBaseName(file))
 }
@@ -273,7 +272,6 @@ func replayCheckHostingConfig(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckHostingConfig(file, text), nil
 }
 
-// CheckHostingConfig is checkHostingConfig of hosting-config.ts.
 func CheckHostingConfig(file string, text string) []model.FileFinding {
 	name := hostingBaseName(file)
 	if name == "vercel.json" {

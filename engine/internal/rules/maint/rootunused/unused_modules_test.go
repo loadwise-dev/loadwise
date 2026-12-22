@@ -23,7 +23,7 @@ func readExpected(t *testing.T, name string) string {
 	return compact.String()
 }
 
-// The expected JSON in testdata was produced by dist/lib/maintainability/unused/unused-modules.js on the same input.
+// The expected JSON in testdata was recorded from the TypeScript engine on the same input.
 func TestCheckUnusedModulesMatchesTheTypeScript(t *testing.T) {
 	listBefore := "export { a, b, c };"
 	spans := [][2]int{{9, 10}, {12, 13}, {15, 16}}

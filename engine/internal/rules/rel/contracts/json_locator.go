@@ -24,7 +24,7 @@ type jsonNode struct {
 	array    bool
 }
 
-// child is childNode in openapi-sources.ts: a property by name or an array element by Number(segment).
+// child is a property by name or an array element by Number(segment).
 func (n *jsonNode) child(segment string) *jsonNode {
 	if n.array {
 		number, ok := jskit.ToNumber(segment)

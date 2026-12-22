@@ -16,8 +16,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// discoverMigrations of lib/performance/migrations/discover.ts: the migration files of the Prisma and Drizzle
-// folders, of the Knex and Sequelize configured folders and of the `migrations` folders under a root.
+// The migration files of the Prisma and Drizzle folders, of the Knex and Sequelize configured folders and of the
+// `migrations` folders under a root.
 
 // Migration folders sit near the project root; deeper trees are vendored code or build output.
 const maxMigrationSearchDepth = 6
@@ -37,7 +37,7 @@ var (
 	}
 )
 
-// The driver packages of lib/performance/migrations/driver-packages.ts.
+// The driver packages of each database.
 var (
 	postgresDriverPackages = []string{
 		"pg", "postgres", "pg-promise", "pg-native", "@neondatabase/serverless", "@vercel/postgres",

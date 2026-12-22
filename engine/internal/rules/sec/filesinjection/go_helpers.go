@@ -19,7 +19,7 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(tsx.Unreparse(node), ast.OEKAll)
 }
 
-// unwrap is `unwrapAwaited as unwrap` of exposure/literals.ts, which exposure/frontend-security.ts re-exports.
+// unwrap is unwrapAwaited under the name the callers use.
 func unwrap(expression *ast.Node) *ast.Node {
 	return secexposure.UnwrapAwaited(tsx.Unreparse(expression))
 }

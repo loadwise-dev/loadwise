@@ -53,13 +53,11 @@ var undefinedKeepsDefaultModules = map[string]bool{"cookie-session": true, "koa-
 
 const deploymentReason = "Only secure or sameSite is missing; confirm how the deployment sets them."
 
-// cookieFlagContext is CookieFlagContext of cookies.ts.
 type cookieFlagContext struct {
 	CookieDefaults
 	scriptReadable bool
 }
 
-// cookieAssessment is CookieAssessment of cookies.ts.
 type cookieAssessment struct {
 	missing  []string
 	definite bool
@@ -551,7 +549,6 @@ func stringPieces(expression *ast.Node) []headerPiece {
 	return []headerPiece{{}}
 }
 
-// headerCookieOf is HeaderCookie of cookies.ts.
 type headerCookieOf struct {
 	name       string
 	attributes string
@@ -697,7 +694,6 @@ func checkSetCookieHeader(call *ast.Node, context *rule.Context) {
 	}
 }
 
-// CookiesCheckCall is checkCall of cookies.ts (Namespace.checkCall).
 func CookiesCheckCall(call *ast.Node, context *rule.Context) {
 	checkCookieCall(call, context)
 	checkSessionCall(call, context)

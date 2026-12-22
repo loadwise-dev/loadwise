@@ -20,7 +20,7 @@ type recordedFinding struct {
 	Side    string `json:"side"`
 }
 
-// recordedCase is one run of the Node CLI, written by testdata/generate.mjs.
+// recordedCase is one recorded run of the contract check (see testdata/README.md).
 type recordedCase struct {
 	Name         string            `json:"name"`
 	Directory    string            `json:"directory"`

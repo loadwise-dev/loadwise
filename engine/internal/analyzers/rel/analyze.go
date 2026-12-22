@@ -1,5 +1,5 @@
-// Package rel is the reliability analyzer: lib/reliability/analyze.ts. Its rules are file-level functions that
-// return findings; they register on HookFile in the order analyzeFile spreads their results.
+// Package rel is the reliability analyzer. Its rules are file-level functions that return findings; they register on
+// HookFile, and their results are reported in the order of the hook's entries.
 package rel
 
 import (
@@ -54,7 +54,6 @@ func RelativeFile(context *rule.Context) string {
 	return analyzers.RelativeToProject(context)
 }
 
-// analyzeFile is analyzeFile of lib/reliability/analyze.ts.
 func analyzeFile(context *rule.Context) {
 	if context.File.IsDeclarationFile || reportcontext.IsVendoredMinified(context.FileName()) {
 		return

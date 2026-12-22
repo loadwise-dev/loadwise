@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// The validator and request-data cases of test/shared/analysis/function-summaries.test.ts. The model summary does not
-// carry those two, so they are read where the rules read them.
+// The validator and request-data cases of the function summaries. The model summary does not carry those two, so they
+// are read where the rules read them.
 
 func internalSummaries(t *testing.T, source string) (*functionSummaries, func(name string) *ast.Node) {
 	t.Helper()

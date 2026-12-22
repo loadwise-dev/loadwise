@@ -11,7 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// GraphqlErrorOptionsNamespace is the `import * as` namespace of graphql-error-options.ts (see CorsNamespace for the name).
+// GraphqlErrorOptionsNamespace names the GraphQL error option checks (see CorsNamespace).
 var GraphqlErrorOptionsNamespace model.SecurityCheckModule
 
 // GraphQL options that send error stacks or unmasked error messages to clients.
@@ -184,7 +184,6 @@ func checkShorthand(property *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// checkProperty of graphql-error-options.ts.
 func graphqlErrorOptionsCheckProperty(property *ast.Node, context *model.SecurityRuleContext) {
 	parent := tsx.Parent(property)
 	if !ast.IsIdentifier(property.Name()) || !ast.IsObjectLiteralExpression(parent) {

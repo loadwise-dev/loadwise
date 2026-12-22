@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleID is RULE_ID of queue-retry-config.ts; retry-backoff.ts declares one of the same name and value.
+// retryBackoffRuleID has the same name and value.
 const ruleID = "retry-without-backoff"
 
 var bullPackages = []string{"bullmq", "bull", "@types/bull"}

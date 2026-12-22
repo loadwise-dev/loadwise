@@ -21,8 +21,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// BuilderListQuery is BuilderListQuery: a list query with no row limit, shaped like the list queries of
-// unbounded-list-queries.ts.
+// BuilderListQuery is a list query with no row limit, shaped like the unbounded list queries.
 type BuilderListQuery struct {
 	Label string
 	// Top is a CallExpression.

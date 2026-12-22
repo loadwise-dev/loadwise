@@ -362,9 +362,8 @@ func precededByAssertion(sink *ast.Node, value *ast.Node, kinds []string, contex
 	return false
 }
 
-// IsProjectValidated is isProjectValidated: a project helper accepted the value (see
-// lib/shared/analysis/function-summaries.ts) before the sink, by condition or by throwing. Helpers that return a
-// sanitized copy are handled by the taint engine, which then traces nothing.
+// IsProjectValidated reports that a project helper accepted the value before the sink, by condition or by throwing.
+// Helpers that return a sanitized copy are handled by the taint engine, which then traces nothing.
 func IsProjectValidated(sink *ast.Node, expression *ast.Node, kinds []string, context *model.SecurityRuleContext) bool {
 	sinkKind := model.SinkKindRedirect
 	if slices.Contains(kinds, "path") {

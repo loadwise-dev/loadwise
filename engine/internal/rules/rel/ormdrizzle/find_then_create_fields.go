@@ -14,8 +14,8 @@ import (
 // objectFieldAssignment is `PropertyAssignment | ShorthandPropertyAssignment`.
 type objectFieldAssignment = *ast.Node
 
-// fieldValues is the TS `FieldValues` of find-then-create-fields.ts: field name to the normalized text of the value it
-// is looked up or created with. The names are iterated in insertion order.
+// fieldValues maps a field name to the normalized text of the value it is looked up or created with. The names are
+// iterated in insertion order.
 type fieldValues = *jskit.Map[string, string]
 
 // findCreateLibrary is the library a lookup or insert goes through; it picks the fix the finding suggests.

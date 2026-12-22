@@ -15,7 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// retryBackoffRuleID is RULE_ID of retry-backoff.ts (queue-retry-config.ts declares ruleID, the same value).
+// ruleID in queue_retry_config.go has the same value.
 const retryBackoffRuleID = "retry-without-backoff"
 const backoffAdvice = "Add exponential backoff with jitter (for example `delay = base * 2 ** attempt + random jitter`)"
 
@@ -326,7 +326,6 @@ func checkAxiosRetry(node *ast.Node, context *rule.Context) {
 	)
 }
 
-// RetryBackoffCheck is check of retry-backoff.ts.
 func RetryBackoffCheck(node *ast.Node, context *rule.Context) {
 	checkAxiosRetry(node, context)
 	checkQueueRetryConfig(node, context)

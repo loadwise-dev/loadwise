@@ -30,9 +30,8 @@ func operationFields() map[string]bool {
 	return fields
 }
 
-// TestExtractSQLTextEqualsNode compares with testdata/extraction_cases.json, written by testdata/generate.mjs from the
-// operations the JavaScript extractSqlText returned in the migration goldens. Every recorded property must be one the
-// Go operation holds, and every held value must match.
+// TestExtractSQLTextEqualsNode compares with testdata/extraction_cases.json, the recorded operations of migration SQL
+// (see testdata/README.md). Every recorded property must be one the Go operation holds, and every held value must match.
 func TestExtractSQLTextEqualsNode(t *testing.T) {
 	if err := pgquery.Load(); err != nil {
 		t.Skip("libpg-query.wasm is not embedded: run node scripts/go-engine/build.mjs first")

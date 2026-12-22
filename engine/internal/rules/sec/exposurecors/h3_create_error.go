@@ -16,11 +16,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// serverErrorStatusMinimum of h3-create-error.ts.
 const h3CreateErrorServerErrorStatusMinimum = 500
 const maxCreateErrorStates = 64
 
-// CreateErrorHelpers is CreateErrorHelpers of h3-create-error.ts; every member takes an Expression and returns one.
+// Every member of CreateErrorHelpers takes an Expression and returns one.
 type CreateErrorHelpers struct {
 	LocalConst              func(value *ast.Node, context *model.SecurityRuleContext) *ast.Node
 	LocalPayload            func(value *ast.Node, context *model.SecurityRuleContext) *ast.Node
@@ -784,9 +783,8 @@ func checkCreateErrorOptions(call, options *ast.Node, context *model.SecurityRul
 	}
 }
 
-// CheckCreateError is checkCreateError of h3-create-error.ts: `createError({ statusMessage, data })`: the stack anywhere,
-// and a whole error or, unless the status is a literal 4xx, a database error only in `data`. `call` is a CallExpression;
-// `input` is nil when undefined.
+// CheckCreateError checks `createError({ statusMessage, data })`: the stack anywhere, and a whole error or, unless the
+// status is a literal 4xx, a database error only in `data`. `call` is a CallExpression; `input` may be nil.
 func CheckCreateError(call *ast.Node, input *ast.Node, context *model.SecurityRuleContext, helpers CreateErrorHelpers) {
 	if input == nil || secexposure.UnderNonProductionGuard(call) {
 		return

@@ -15,7 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// trackedLiteral is TrackedLiteral of pool-insert-options.ts: an ObjectLiteralExpression or ArrayLiteralExpression.
+// trackedLiteral is an ObjectLiteralExpression or ArrayLiteralExpression.
 type trackedLiteral = *ast.Node
 
 var readonlyObjectMethods = map[string]bool{

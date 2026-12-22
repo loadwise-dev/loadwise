@@ -13,8 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
-// The expected values were produced by running dist/lib/maintainability/unused/module-usage-named-exports.js on the
-// same source.
+// The expected values were recorded from the TypeScript engine on the same source.
 const namedExportsSource = "const a = 1, b = 2, c = 3; const s = '😀'; export { a, b as bb, c, };\r\nexport {\n x, y };\nlet x = 1, y = 2;\nexport { x, y }; export { a as z }; module.exports = { p: 1, 'q': 2, ...r, [s]: 3, m() {} }; exports.k = 1; module.exports.w = 2;\n"
 
 func TestRecordLocalNamedExportFixesMatchesTheTypeScript(t *testing.T) {

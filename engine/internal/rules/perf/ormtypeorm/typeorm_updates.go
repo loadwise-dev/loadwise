@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Syntax-only predicates used by the analyzer from site-fixes/helpers.ts.
+// Syntax-only predicates used by the analyzer.
 func isPlainReference(node *ast.Node) bool {
 	if ast.IsIdentifier(node) || node.Kind == ast.KindThisKeyword {
 		return true
@@ -46,7 +46,6 @@ func enclosingIteration(node *ast.Node) bool {
 	return false
 }
 
-// scalarFlags of typeorm-updates.ts.
 const typeormUpdatesScalarFlags = checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike |
 	checker.TypeFlagsBooleanLike | checker.TypeFlagsBigIntLike | checker.TypeFlagsNull | checker.TypeFlagsUndefined
 
@@ -442,7 +441,7 @@ func replacementOf(shape *model.LoadThenSaveShape, whereText string) string {
 
 var whereWhitespace = jsre.MustCompile(`\s+`, "g")
 
-// TypeormUpdatesCheck is check of typeorm-updates.ts. node is a CallExpression.
+// TypeormUpdatesCheck expects node to be a CallExpression.
 func TypeormUpdatesCheck(node *ast.Node, context *rule.Context) {
 	callee := tsx.Unreparse(node.Expression())
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "save" {

@@ -1,4 +1,4 @@
-// Port of strictnessPreview of lib/maintainability/quality/tsconfig-strict.ts.
+// Preview of the findings strict mode would add to a tsconfig.
 package quality
 
 import (
@@ -33,7 +33,7 @@ const (
 )
 
 var (
-	// generatedHeader is GENERATED_HEADER of tsconfig-strict.ts; type-escape-hatches.ts has another one of that name.
+	// generatedHeader recognises generated files.
 	generatedHeader  = jsre.MustCompile(`(?:\/\/|\/\*|^[^\S\r\n\u2028\u2029]*\*)\s*(?:@generated\b|(?:(?:this file (?:is|was)|automatically|auto[- ]?)\s*)?generated\b|do not edit\b)`, "im")
 	typescriptSource = jsre.MustCompile(`(?<!\.d)\.[cm]?tsx?$`, "i")
 )

@@ -2,7 +2,7 @@
 // SQLite clients (better-sqlite3, sqlite3, sqlite and node:sqlite), Kysely `sql.raw` and its
 // identifier helpers, MikroORM raw SQL, and Objection `raw`. Each sink needs import or type evidence
 // for its package; tagged templates such as postgres.js `sql\`...\` bind their values and are never
-// sinks. `sql.ts` decides whether the text is dynamic.
+// sinks. The SQL check decides whether the text is dynamic.
 package injectionrequestforgery
 
 import (
@@ -82,7 +82,7 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(node, ast.OEKAll)
 }
 
-// strip is `stripExpression as strip` of bindings.ts. Shared by the files of this package.
+// strip is stripExpression. Shared by the files of this package.
 func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(node)
 }

@@ -62,7 +62,7 @@ const (
 
 var jwtWeakTokens = []string{"secret", "password", "changeme", "123456", "default", "testkey", "qwerty"}
 
-// unwrapExpr is unwrapExpr of phase5-rules.ts: parentheses and `as`, nothing else. A nil expression returns nil.
+// unwrapExpr strips parentheses and `as`, nothing else. A nil expression returns nil.
 func unwrapExpr(expression *ast.Node) *ast.Node {
 	current := tsx.Unreparse(expression)
 	for current != nil && (ast.IsParenthesizedExpression(current) || ast.IsAsExpression(current)) {
@@ -757,7 +757,7 @@ func hasWeakJwtSecret(secretExpr *ast.Node, context *model.SecurityRuleContext) 
 	return ok && isWeakJwtSecret(literal)
 }
 
-// ReportsWeakJwtSecret is reportsWeakJwtSecret of phase5-rules.ts. The call is a CallExpression.
+// ReportsWeakJwtSecret expects a CallExpression.
 // `hardcoded-secret` leaves this key to the more specific `jwt-weak-secret-literal`.
 func ReportsWeakJwtSecret(call *ast.Node, context *model.SecurityRuleContext) bool {
 	site := findJwtSecretSite(call, context)

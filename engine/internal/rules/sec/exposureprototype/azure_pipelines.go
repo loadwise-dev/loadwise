@@ -28,7 +28,6 @@ var (
 	}
 )
 
-// IsAzurePipelinesFile is isAzurePipelinesFile of azure-pipelines.ts.
 func IsAzurePipelinesFile(file string) bool {
 	return azurePipelinesPath.Test(system.NormalizeSlashes(file))
 }
@@ -103,7 +102,6 @@ func reportAzureScript(node any, text *secmisc.UnitText, reportAt secmisc.Report
 	}
 }
 
-// CheckAzurePipelines is checkAzurePipelines of azure-pipelines.ts.
 func CheckAzurePipelines(file string, text string) []model.FileFinding {
 	if !IsAzurePipelinesFile(file) {
 		return nil

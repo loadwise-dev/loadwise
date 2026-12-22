@@ -1,6 +1,6 @@
 // Database connections held by something other than a pool checkout, for `db-pool-client-not-released`: unmanaged
 // transactions (Knex, Sequelize, Kysely), postgres.js reserved connections and MongoDB sessions. Each holds a pooled
-// connection or server session until its owner ends it, so the leak analysis in resource-leaks.ts applies unchanged.
+// connection or server session until its owner ends it, so the resource leak analysis applies unchanged.
 package coreresource
 
 import (
@@ -31,7 +31,6 @@ type sessionCheckoutInfo struct {
 	borrows func(reference *ast.Node, container *ast.Node) bool
 }
 
-// transactionEnd of resource-leak-sessions.ts (pg-integrity.ts declares its own `transactionEnd`).
 func resourceLeakSessionsTransactionEnd() *jskit.Set[string] {
 	return jskit.NewSet("commit", "rollback")
 }
@@ -170,7 +169,6 @@ var sessionOptions = map[string]bool{"session": true}
 var sessionMethods = map[string]bool{"session": true, "$session": true}
 var sessionCallbacks = map[string]bool{"withTransaction": true}
 
-// noMethods of resource-leak-sessions.ts (resource-leak-acquisitions.ts declares its own `noMethods`).
 var resourceLeakSessionsNoMethods = map[string]bool{}
 
 // The checkout functions return nil where the TS returns undefined.

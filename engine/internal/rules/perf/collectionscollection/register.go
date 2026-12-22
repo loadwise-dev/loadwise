@@ -49,7 +49,7 @@ func isMembershipTest(call *ast.Node, context *rule.Context) bool {
 	return bounded && context.NodeText(tsx.Unreparse(binary.Right)) == bound
 }
 
-// Only this unit's branches of collections.ts. The full dispatcher belongs to O-perf-orm,
+// Only this unit's branches of the collection checks. The full dispatcher belongs to O-perf-orm,
 // which itself imports this package.
 func checkCollectionCall(context *rule.Context, call *ast.Node) {
 	if !coresyntaxast.IsMemberCall(call) || ast.IsOptionalChain(call) {

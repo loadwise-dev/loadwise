@@ -136,7 +136,7 @@ func optionsOf(operation string, args []*ast.Node, typeChecker *checker.Checker)
 	return jskit.NewMap[string, *ast.Node]()
 }
 
-// mikroOrmMissingEvidence is missingEvidence of mikro-orm-policy.ts; "" is undefined.
+// mikroOrmMissingEvidence returns "" when nothing is missing.
 func mikroOrmMissingEvidence(operation string, args []*ast.Node, scope *scopePolicy, typeChecker *checker.Checker) string {
 	var where *ast.Node
 	if operation == "findAll" {

@@ -7,7 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
 )
 
-// Port of extractSqlServer of sqlserver.ts.
+// Extraction of SQL Server operations.
 
 const (
 	sqlServerTableName = sql.SQLServerIdentifier + `(?:\s*\.\s*` + sql.SQLServerIdentifier + `){0,2}`

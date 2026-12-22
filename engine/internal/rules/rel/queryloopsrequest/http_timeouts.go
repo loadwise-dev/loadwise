@@ -467,7 +467,6 @@ func contextualReason(call *ast.Node, evidence timeoutEvidence, context *rule.Co
 	return ""
 }
 
-// HttpTimeoutsCheck is check of http-timeouts.ts.
 func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 	target := DescribeCall(node, func(receiver *ast.Node) bool {
 		return receiver.Text() == "axios" || requestsql.ImportsDefaultAxios(receiver, context.Checker)
@@ -712,7 +711,6 @@ func CheckAwsClient(node *ast.Node, context *rule.Context) {
 			"Pass `requestHandler: { requestTimeout: 30_000, connectionTimeout: 5_000 }` (pick limits that fit the largest expected transfer).", "", nil)
 }
 
-// message of http-timeouts.ts.
 func httpTimeoutsMessage(target *model.HttpCallDescription) string {
 	if target.Library == model.HttpLibraryFetch {
 		return "`fetch()` has no overall timeout (Node waits up to 5 minutes for response headers and again between body chunks, the undici defaults), " +

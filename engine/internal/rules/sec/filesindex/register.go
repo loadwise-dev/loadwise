@@ -7,9 +7,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// The inline arrows of phase5-rules.ts call CheckSsrfRedirectCall, CheckMercuriusBatching and
-// CheckUnsafeEvalLibraryCall, so the unit that ports phase5-rules registers them. Only pg-dynamic-query.ts is a module
-// of registeredModules in analyze.ts.
+// CheckSsrfRedirectCall, CheckMercuriusBatching and CheckUnsafeEvalLibraryCall are registered by the unit that ports
+// phase5-rules. Only the pg dynamic query checks register here.
 func init() {
 	rule.Register(rule.Entry{
 		Hook:  sec.HookCall,

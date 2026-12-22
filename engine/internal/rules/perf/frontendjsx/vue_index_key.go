@@ -56,7 +56,6 @@ type loopAliases struct {
 
 var vueIndexKeyLoop = jsre.MustCompile(`^\s*\(([\s\S]*)\)\s+(?:in|of)\s+(\S[\s\S]*)$`, "")
 
-// IDENTIFIER of vue-index-key.ts.
 var vueIndexKeyIdentifier = jsre.MustCompile(`^[$A-Z_a-z][$\w]*$`, "")
 
 // With two aliases the second is the index over an array but the property key over an object, which is stable. Only a
@@ -229,7 +228,6 @@ func bindsPositionState(value *string, aliases loopAliases) bool {
 	return indexed && !(ast.IsIdentifier(receiver) && receiver.Text() == aliases.item)
 }
 
-// holdsRowState is holdsRowState of vue-index-key.ts.
 func vueIndexKeyHoldsRowState(element *template.MarkupElement, readAttributes ReadAttributes, aliases loopAliases) bool {
 	if !element.VuePre && statefulBuiltIns.Has(element.TagName) {
 		return true

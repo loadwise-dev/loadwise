@@ -9,7 +9,7 @@ import (
 )
 
 // In an isolated unit build the parent checkReactBugs is absent. Replay just its
-// signal calls in its slot, with the same source guard and order (react-bugs.ts).
+// signal calls in its slot, with the same source guard and order.
 func init() {
 	rule.Register(rule.Entry{
 		Hook: rel.HookFile, Name: "react-bugs#checkReactBugs", Unit: unitID,

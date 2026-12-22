@@ -22,12 +22,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const listCountsRuleID = "list-count-per-request" // RULE_ID of list-counts.ts
+const listCountsRuleID = "list-count-per-request"
 
 var (
 	pgReceivers        = []string{"Pool", "Client", "ClientBase", "PoolClient"}
 	sqlCountAll        = jsre.MustCompile(`^\s*select\s+count\s*\(`, "i")
-	listCountsGroupBy  = jsre.MustCompile(`\bgroup\s+by\b`, "i") // SQL_GROUP_BY of list-counts.ts
+	listCountsGroupBy  = jsre.MustCompile(`\bgroup\s+by\b`, "i")
 	typeormCounts      = map[string]bool{"count": true, "countBy": true, "findAndCount": true, "findAndCountBy": true, "getCount": true, "getManyAndCount": true}
 	sequelizeCounts    = map[string]bool{"count": true, "findAndCountAll": true}
 	tupleCounts        = map[string]bool{"findAndCount": true, "findAndCountBy": true, "getManyAndCount": true}
@@ -41,7 +41,7 @@ var (
 // Sequelize.
 const (
 	countField           = "count"
-	listCountsTotalIndex = 1 // TOTAL_INDEX of list-counts.ts
+	listCountsTotalIndex = 1
 	maxAliasDepth        = 3
 )
 
@@ -55,7 +55,7 @@ var (
 	selectStart            = jsre.MustCompile(`^\s*select\b`, "i")
 )
 
-const listCountsMessage = "A full count of the matching rows runs on every request of this list endpoint and its total goes into the response, so each page pays for a scan of all rows that match. Return the total only when the client asks for it (a `withTotal` flag) or on the first page, cache it, or page with a cursor and a `take + 1` look-ahead instead. Ignore if clients need an exact total on every page and the filter keeps the table small." // MESSAGE of list-counts.ts
+const listCountsMessage = "A full count of the matching rows runs on every request of this list endpoint and its total goes into the response, so each page pays for a scan of all rows that match. Return the total only when the client asks for it (a `withTotal` flag) or on the first page, cache it, or page with a cursor and a `take + 1` look-ahead instead. Ignore if clients need an exact total on every page and the filter keeps the table small."
 
 const parentFilterReason = "The count is filtered by an id column, so it may be bounded by the parent row; whether that column is indexed and how many rows one parent has could not be checked."
 const conditionReason = "The count only runs under a condition, so it may not happen on every request; what the condition tests could not be judged."
@@ -609,7 +609,6 @@ func reportNodeOf(call *ast.Node) *ast.Node {
 	return callee
 }
 
-// ListCountsCheck is check of list-counts.ts.
 func ListCountsCheck(call *ast.Node, context *rule.Context) {
 	handler := requestsources.EnclosingRequestHandler(call)
 	if handler == nil || !coresyntaxast.HasFunctionBody(handler) {

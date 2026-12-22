@@ -55,7 +55,6 @@ var allPublicPrefixes = []string{
 var secretNameEnding = jsre.MustCompile(
 	`(?:^|_)(?:SECRET(?:_KEY|_TOKEN|_ACCESS_KEY|_ACCESS_TOKEN)?|PASSWORD|PASSWD|PRIVATE_KEY|SERVICE_ROLE(?:_KEY)?|SERVICE_ACCOUNT_KEY|DATABASE_URL)$`, "")
 
-// IsSecretEnvName is isSecretEnvName of client-env.ts.
 func IsSecretEnvName(name string) bool {
 	return secretNameEnding.Test(name)
 }
@@ -123,7 +122,6 @@ func isGlobalProcess(node *ast.Node, typeChecker *checker.Checker) bool {
 	return true
 }
 
-// IsProcessEnv is isProcessEnv of client-env.ts.
 func IsProcessEnv(receiver *ast.Node, checker *checker.Checker) bool {
 	if !ast.IsPropertyAccessExpression(receiver) || receiver.Name().Text() != "env" {
 		return false
@@ -131,7 +129,6 @@ func IsProcessEnv(receiver *ast.Node, checker *checker.Checker) bool {
 	return isGlobalProcess(sharedmisc.UnwrapExpression(receiver.Expression()), checker)
 }
 
-// IsImportMetaEnv is isImportMetaEnv of client-env.ts.
 func IsImportMetaEnv(receiver *ast.Node) bool {
 	if !ast.IsPropertyAccessExpression(receiver) || receiver.Name().Text() != "env" {
 		return false
@@ -195,8 +192,7 @@ func noteOnce(context *rule.Context, key string, message string) {
 	context.Program.Note(message)
 }
 
-// CheckEnvRead is checkEnvRead of client-env.ts (Namespace.checkEnvRead). The node is a PropertyAccessExpression or
-// ElementAccessExpression.
+// CheckEnvRead expects the node to be a PropertyAccessExpression or ElementAccessExpression.
 func CheckEnvRead(node *ast.Node, context *rule.Context) {
 	// `process.env[name]` with a variable key names nothing the build can inline.
 	name, hasName := coresyntaxast.StaticMemberName(node)
@@ -275,8 +271,7 @@ func exposedByBuildTool(prefix string, context *rule.Context) bool {
 	return prefix == vitePrefix
 }
 
-// CheckImportSpecifier is checkImportSpecifier of client-env.ts (Namespace.checkImportSpecifier).
-// `import { PUBLIC_STRIPE_SECRET_KEY } from '$env/static/public'`.
+// CheckImportSpecifier checks imports such as `import { PUBLIC_STRIPE_SECRET_KEY } from '$env/static/public'`.
 func CheckImportSpecifier(specifier *ast.Node, context *rule.Context) {
 	// `import type` is erased, so no value reaches the browser through it.
 	if specifier.AsImportSpecifier().IsTypeOnly || specifier.Parent.Parent.IsTypeOnly() {

@@ -92,7 +92,6 @@ func FunctionSummaries(program *compiler.Program) model.FunctionSummaries {
 	return functionSummariesOf(program)
 }
 
-// createSummaries of function-summaries.ts.
 func functionSummariesCreateSummaries(program *rule.Program) *functionSummaries {
 	reader := &functionSummaries{
 		program:      program,
@@ -644,7 +643,7 @@ func (reader *functionSummaries) projectGuarded(sink *ast.Node, parameterSubject
 	}) || reader.summariesPrecededByAssertion(sink, parameterSubject, kind)
 }
 
-// `assertSafe(input);` as an earlier statement of an enclosing block. precededByAssertion of function-summaries.ts.
+// `assertSafe(input);` as an earlier statement of an enclosing block.
 func (reader *functionSummaries) summariesPrecededByAssertion(sink *ast.Node, parameterSubject *subject, kind model.ValidationKind) bool {
 	for child, parent := sink, tsx.Parent(sink); parent != nil && !ast.IsFunctionLike(child); child, parent = parent, tsx.Parent(parent) {
 		if !ast.IsBlock(parent) {

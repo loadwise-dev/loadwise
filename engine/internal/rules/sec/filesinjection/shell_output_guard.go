@@ -134,7 +134,7 @@ func outputToken(expression *ast.Node) *ast.Node {
 	return nil
 }
 
-// isGuardedOutputToken is isGuardedOutputToken of shell-output-guard.ts (exported there; used by command.ts).
+// isGuardedOutputToken is also used by the command check.
 func isGuardedOutputToken(expression *ast.Node, use *ast.Node, typeChecker *checker.Checker) bool {
 	token := outputToken(expression)
 	var origin *ast.Node

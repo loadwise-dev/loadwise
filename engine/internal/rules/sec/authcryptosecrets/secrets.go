@@ -704,7 +704,7 @@ func isDocumentationSample(literal *ast.Node, context *model.SecurityRuleContext
 	}) != nil
 }
 
-// CheckStringLiteral is checkStringLiteral of secrets.ts. The literal is a StringLiteralLike.
+// CheckStringLiteral expects the literal to be a StringLiteralLike.
 func CheckStringLiteral(literal *ast.Node, context *model.SecurityRuleContext) {
 	if _, defined := literalText(literal); !defined {
 		return
@@ -720,7 +720,7 @@ func CheckStringLiteral(literal *ast.Node, context *model.SecurityRuleContext) {
 	checkUrlPassword(literal, context, urlPassword)
 }
 
-// CheckTemplateText is checkTemplateText of secrets.ts. The template is a TemplateLiteralLikeNode.
+// CheckTemplateText expects the template to be a TemplateLiteralLikeNode.
 func CheckTemplateText(template *ast.Node, context *model.SecurityRuleContext) {
 	checkKnownCredential(template, context)
 	if !ast.IsTemplateHead(template) || context.FileContext.IsTestSource || context.File.IsDeclarationFile {
@@ -806,7 +806,7 @@ func jwtRuleEnabled(context *model.SecurityRuleContext) bool {
 		impactRank(string(impact)) >= impactRank(policy.String("minImpact"))
 }
 
-// CheckSigningKey is checkSigningKey of secrets.ts. The call is a CallExpression.
+// CheckSigningKey expects the call to be a CallExpression.
 func CheckSigningKey(call *ast.Node, context *model.SecurityRuleContext) {
 	if context.FileContext.IsTestSource || context.File.IsDeclarationFile {
 		return

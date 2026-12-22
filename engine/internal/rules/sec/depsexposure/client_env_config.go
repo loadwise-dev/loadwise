@@ -20,13 +20,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// keyPath is KeyPath of client-env-config.ts.
 type keyPath struct {
 	keys []string
 	root *ast.Node
 }
 
-// shippedConfig is ShippedConfig of client-env-config.ts.
 type shippedConfig struct {
 	where string
 	// Nuxt fills an empty runtime config value from `NUXT_PUBLIC_*` at runtime; the other files ship as written.
@@ -404,8 +402,7 @@ func shorthandHoldsValue(node *ast.Node, config *shippedConfig, typeChecker *che
 	return initializer == nil || holdsValue(initializer, config.emptyIsPlaceholder, typeChecker)
 }
 
-// CheckConfigProperty is checkConfigProperty of client-env-config.ts (Namespace.checkConfigProperty). The node is a
-// PropertyAssignment or ShorthandPropertyAssignment.
+// CheckConfigProperty expects the node to be a PropertyAssignment or ShorthandPropertyAssignment.
 func CheckConfigProperty(node *ast.Node, context *rule.Context) {
 	key, ok := keyName(node.Name())
 	if !ok || !IsSecretEnvName(envStyleName(key)) {

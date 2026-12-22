@@ -574,7 +574,7 @@ func replayCheckTerraform(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckTerraform(text), nil
 }
 
-// CheckTerraform is checkTerraform of terraform.ts. Found by a Node-side scanner (outside program jobs).
+// CheckTerraform checks files found by a Node-side scanner (outside program jobs).
 func CheckTerraform(text string) []model.FileFinding {
 	findings := []model.FileFinding{}
 	for _, block := range filesci.ParseHcl(text) {
@@ -587,7 +587,6 @@ func CheckTerraform(text string) []model.FileFinding {
 	return findings
 }
 
-// IsTerraformFile is isTerraformFile of terraform.ts.
 func IsTerraformFile(file string) bool {
 	baseName := file[strings.LastIndexAny(file, `/\`)+1:]
 	// terraformName is /\.tf$/i: only the ASCII letters t and f have case variants here.

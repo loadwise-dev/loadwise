@@ -1,9 +1,7 @@
-// Port of lib/shared/project-models.ts.
-//
 // `security.models` in loadwise.config.json: the functions a project declares as sanitizers,
 // validators, rate limiters, CSRF protections or authentication checks, modelled on CodeQL's
 // Models-as-Data barriers. A declaration can only move an existing finding to the contextual list;
-// it never creates one. This file holds the shape and its validation; lib/security/project-models.ts
+// it never creates one. This file holds the shape and its validation; the authcryptosecrets package
 // resolves the declarations against a program.
 package authcryptoplaintext
 

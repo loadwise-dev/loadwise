@@ -9,8 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of extract-code.ts: syntax-only extraction from TypeORM, Knex, Sequelize and MikroORM migration modules. The
-// receiver of a call is recognized by its name, and only the `up` direction is read.
+// Syntax-only extraction from TypeORM, Knex, Sequelize and MikroORM migration modules. The receiver of a call is
+// recognized by its name, and only the `up` direction is read.
 
 const maxHelperDepth = 3
 

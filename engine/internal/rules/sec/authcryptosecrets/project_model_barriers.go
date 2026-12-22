@@ -53,9 +53,8 @@ type BarrierInputs struct {
 	Taint   model.TaintApi
 }
 
-// RuleSinkKinds is ruleSinkKinds of project-model-barriers.ts: the sink kind a rule's declarations use when it differs
-// from the kind its trace runs under. A nil value is the TS `undefined`: a rule whose trace only looks for request
-// data, so no sanitizer kind fits it.
+// RuleSinkKinds is the sink kind a rule's declarations use when it differs from the kind its trace runs under. A nil
+// value means none: a rule whose trace only looks for request data, so no sanitizer kind fits it.
 var RuleSinkKinds = newRuleSinkKinds()
 
 func newRuleSinkKinds() *jskit.Map[string, *model.SinkKind] {
@@ -104,7 +103,6 @@ func (observed *observedTaint) UrlControl(expression *ast.Node) *model.UrlContro
 	return control
 }
 
-// ObserveTaint is observeTaint of project-model-barriers.ts.
 func ObserveTaint(taint model.TaintApi) model.TaintApi {
 	return &observedTaint{TaintApi: taint, origins: map[*model.Trace]traceOrigin{}}
 }
@@ -491,9 +489,8 @@ func createBarrierSearch(search barrierSearch) func(expression *ast.Node) *Barri
 	return func(expression *ast.Node) *Barrier { return barrierOf(expression, 0) }
 }
 
-// DeclaredBarrier is declaredBarrier of project-model-barriers.ts: the declared sanitizer or validator that covers
-// every traced part of the value `trace` answers for, with the sink kind it is declared for. Nil when some part goes
-// around the declarations. The trace is nil when undefined.
+// DeclaredBarrier is the declared sanitizer or validator that covers every traced part of the value `trace` answers
+// for, with the sink kind it is declared for. Nil when some part goes around the declarations. A nil trace means none.
 func DeclaredBarrier(trace *model.Trace, ruleID string, inputs BarrierInputs) *BarrierWithSinkKind {
 	if trace == nil || (!inputs.Models.Has(authcryptoplaintext.ModelGroupSanitizers) && !inputs.Models.Has(authcryptoplaintext.ModelGroupValidators)) {
 		return nil

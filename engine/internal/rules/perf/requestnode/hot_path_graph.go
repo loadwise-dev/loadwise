@@ -116,7 +116,7 @@ func decoratorNames(node *ast.Node) []string {
 	return names
 }
 
-// calleeNames is calleeNames of hot-path-graph.ts, with "" for a missing part.
+// calleeNames gives "" for a missing part.
 func calleeNames(call *ast.Node) (method string, receiverName string) {
 	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
 	if callee.Kind == ast.KindIdentifier {
@@ -168,7 +168,7 @@ func isBackgroundEntry(node *ast.Node) bool {
 	return (ast.IsCallExpression(parent) || ast.IsNewExpression(parent)) && registersBackgroundWork(parent)
 }
 
-// declarationOf is declarationOf of hot-path-graph.ts: the named declaration that holds a function, or nil.
+// declarationOf is the named declaration that holds a function, or nil.
 func declarationOf(functionNode *ast.Node) *ast.Node {
 	if functionNode.Kind == ast.KindFunctionDeclaration || functionNode.Kind == ast.KindMethodDeclaration {
 		if functionNode.Name() != nil {
@@ -246,7 +246,7 @@ func (state *hotPathState) callerFiles(context *rule.Context, name string) []*as
 	return group.sources
 }
 
-// calleeNameNode is calleeNameNode of hot-path-graph.ts: the identifier or member name a call names, or nil.
+// calleeNameNode is the identifier or member name a call names, or nil.
 func calleeNameNode(call *ast.Node) *ast.Node {
 	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
 	if callee.Kind == ast.KindIdentifier {
@@ -258,8 +258,7 @@ func calleeNameNode(call *ast.Node) *ast.Node {
 	return nil
 }
 
-// callSites is callSites of hot-path-graph.ts: every call in the file keyed by callee name, so a file is walked once
-// however many names ask about it.
+// callSites is every call in the file keyed by callee name, so a file is walked once however many names ask about it.
 func (state *hotPathState) callSites(file *ast.SourceFile) map[string][]*ast.Node {
 	if state.callSitesByFile[file] != nil {
 		return state.callSitesByFile[file]
@@ -285,7 +284,7 @@ func sameDeclaration(candidate *ast.Node, target *ast.Node) bool {
 		candidate.Pos() == target.Pos() && candidate.End() == target.End()
 }
 
-// resolveRequirePath is resolveRequirePath of hot-path-graph.ts: the file a relative require names, or "".
+// resolveRequirePath is the file a relative require names, or "".
 func resolveRequirePath(context *rule.Context, fromFile string, specifier string) string {
 	if !strings.HasPrefix(specifier, ".") {
 		return ""
@@ -311,8 +310,7 @@ func isExistingFile(context *rule.Context, candidate string) bool {
 	return context.FS().FileExists(candidate)
 }
 
-// matchesCommonJsRequire is matchesCommonJsRequire of hot-path-graph.ts: `const { f } = require('./x')` binds the
-// declaration.
+// matchesCommonJsRequire reports whether `const { f } = require('./x')` binds the declaration.
 func matchesCommonJsRequire(context *rule.Context, nameNode *ast.Node, declaration *ast.Node, typeChecker *checker.Checker) bool {
 	symbol := typeChecker.GetSymbolAtLocation(nameNode)
 	if symbol == nil || len(symbol.Declarations) == 0 {
@@ -403,7 +401,6 @@ func callsOtherFunction(call *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
-// callerSearch is CallerSearch of hot-path-graph.ts.
 type callerSearch struct {
 	calls []*ast.Node
 	// complete is false when the name was too common, call sites were capped, or a same-named call did not resolve.
@@ -627,8 +624,8 @@ func InspectCaller[Result any](call *ast.Node, inspect func(call *ast.Node) Resu
 	return inspect(call)
 }
 
-// reachableRank is reachableRank of hot-path-graph.ts: request when a project function is called, within a few hops,
-// from a request handler; otherwise background when a job calls it.
+// reachableRank is request when a project function is called, within a few hops, from a request handler; otherwise
+// background when a job calls it.
 func (state *hotPathState) reachableRank(context *rule.Context, functionNode *ast.Node) model.HotPath {
 	type pendingFunction struct {
 		declaration *ast.Node

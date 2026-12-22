@@ -874,5 +874,4 @@ func CheckReducer(call model.MethodCall, context *rule.Context) {
 	context.Report(copies[0], "reduce-copy-accumulator", collectionReduceCopyMessage, firstReason, nil)
 }
 
-// copyMessage of collection-reduce.ts
 const collectionReduceCopyMessage = "Repeatedly copying a growing accumulator can take quadratic time. If intermediate versions are unobserved, build one fresh accumulator while preserving the original item order."

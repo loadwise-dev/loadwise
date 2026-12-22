@@ -1,5 +1,4 @@
-// Frontend performance rules covering React, Angular and Vue; the DOM and bundle-size rules live in
-// frontend-dom-perf.cjs and the shared helpers in frontend-helpers.cjs:
+// Frontend performance rules covering React, Angular and Vue:
 // - react-missing-cleanup
 // - react-index-as-key
 // - react-fetch-in-effect-no-abort
@@ -8,10 +7,8 @@
 // - angular-default-change-detection
 // - vue-watch-missing-cleanup
 // - vue-v-for-missing-key
-// frontend-render-perf.ts adds react-component-defined-in-component and angular-ngfor-missing-trackby,
-// angular-template-calls.ts angular-template-method-call, and jsx-element-perf.ts
-// frontend-render-blocking-script and react-unthrottled-input-fetch. lifecycle-cleanup.ts adds the Angular, Lit,
-// Solid and Svelte cleanup rules.
+// Also react-component-defined-in-component, angular-ngfor-missing-trackby, angular-template-method-call,
+// frontend-render-blocking-script, react-unthrottled-input-fetch, and the Angular, Lit, Solid and Svelte cleanup rules.
 // Every rule rests on where a name comes from (its import), never on the name alone.
 package frontendfrontend2
 

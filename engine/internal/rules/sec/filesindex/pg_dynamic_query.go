@@ -145,7 +145,7 @@ func check(call *ast.Node, context *model.SecurityRuleContext) {
 	)
 }
 
-// Namespace is the `import * as` namespace of pg-dynamic-query.ts (its `checks` export: CallExpression).
+// Namespace holds the pg dynamic query checks, for CallExpression nodes.
 var Namespace = model.SecurityCheckModule{Checks: callExpressionChecks(check)}
 
 // callExpressionChecks is `{ CallExpression: [check] }`.

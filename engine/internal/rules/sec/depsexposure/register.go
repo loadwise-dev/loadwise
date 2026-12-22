@@ -8,7 +8,7 @@ import (
 
 const unitID = "R-sec-deps-exposure"
 
-// entry registers one check of the exposure index under the name the module index gives it in lib/security/analyze.ts.
+// entry registers one check of the exposure index under a `module#function` name that order.go lists.
 func entry(hook rule.Hook, name string, ruleID string, check func(node *ast.Node, context *rule.Context)) rule.Entry {
 	return rule.Entry{
 		Hook:  hook,

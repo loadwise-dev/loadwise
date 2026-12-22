@@ -14,14 +14,14 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// Port of extract-sql.ts: the operations of a migration's SQL text.
+// The operations of a migration's SQL text.
 
 type sqlExtraction struct {
 	operations     []*migrationOperation
 	statementCount int
 }
 
-// createOperation is createOperation of operations.ts: the defaults every extracted operation starts from.
+// createOperation sets the defaults every extracted operation starts from.
 func createOperation(kind string, file string) *migrationOperation {
 	return &migrationOperation{Kind: kind, File: file, Table: nullValue, ColumnName: nullValue, SQL: nullValue}
 }

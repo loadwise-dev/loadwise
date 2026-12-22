@@ -64,9 +64,8 @@ func sequelizeSyntax(field string) secmisc.FilterSyntax {
 	}
 }
 
-// sequelizeModelTarget is ModelTarget of sequelize-policy.ts (renamed: mongoose-policy.ts has its own, and the function
-// modelTarget takes the TypeScript name). scoped means the model declares or is called through a project scope, which
-// this check trusts.
+// sequelizeModelTarget is a model target (mongoose_policy.go has its own). scoped means the model declares or is called
+// through a project scope, which this check trusts.
 type sequelizeModelTarget struct {
 	name   string
 	scoped bool

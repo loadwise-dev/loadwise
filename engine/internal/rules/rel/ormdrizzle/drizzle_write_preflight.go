@@ -15,8 +15,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// drizzleWritePreflightFieldValues is `FieldValues` of drizzle-write-preflight.ts: column name to the identifier that
-// supplies its value. Only its size and membership are read, so a Go map does.
+// drizzleWritePreflightFieldValues maps a column name to the identifier that supplies its value. Only its size and
+// membership are read, so a Go map does.
 type drizzleWritePreflightFieldValues = map[string]string
 
 // existenceCheckOf is the TS `ExistenceCheck`.

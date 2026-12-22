@@ -11,7 +11,7 @@ import (
 // Go-only helpers: the TypeScript reads these members inline (`call.arguments`, `symbol?.valueDeclaration`,
 // `node.getText()`); typescript-go needs a small function for each.
 
-// strip is `stripExpression as strip` of lib/security/request-forgery/shared.ts.
+// strip is stripExpression.
 func strip(node *ast.Node) *ast.Node {
 	return securitybindings.StripExpression(node)
 }

@@ -72,7 +72,6 @@ type jenkinsToken struct {
 	interpolations []jenkinsInterpolation
 }
 
-// IsJenkinsfile is isJenkinsfile of jenkinsfile.ts.
 func IsJenkinsfile(file string) bool {
 	segments := jenkinsPathSeparator.Split(file)
 	return jenkinsfileName.Test(segments[len(segments)-1])
@@ -806,7 +805,6 @@ func replayCheckJenkinsfile(call *rule.DirectCall) ([]*rule.Finding, error) {
 	return CheckJenkinsfile(text), nil
 }
 
-// CheckJenkinsfile is checkJenkinsfile of jenkinsfile.ts.
 func CheckJenkinsfile(text string) []model.FileFinding {
 	tokens := tokenizeJenkinsfile(text)
 	structure := structureOf(tokens)

@@ -248,9 +248,6 @@ func RecordLocalNamedExportFixes(sourceFile *ast.SourceFile, file string, namedE
 	}
 }
 
-// combineApprovedBindings is exported by the TS file but is async and runs after the scan, on the Node side with the
-// interactive approvals (it imports ../site-fixes/unused-bindings.js), so it has no Go counterpart.
-
 // listEntryRemovedBy finds the local export list entry whose removal makes change.
 func listEntryRemovedBy(sourceFile *ast.SourceFile, change model.FixChange) (model.NamedExportListEntry, bool) {
 	for _, statement := range sourceFile.Statements.Nodes {

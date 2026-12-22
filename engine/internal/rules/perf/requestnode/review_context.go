@@ -71,7 +71,7 @@ func ReviewedReason(source *ast.SourceFile, line int, ruleID string) string {
 	return ""
 }
 
-// smallCatalogue is smallCatalogue of review-context.ts: a for-of over a literal list of at most eight objects.
+// smallCatalogue matches a for-of over a literal list of at most eight objects.
 func smallCatalogue(context *rule.Context, loop *ast.Node) bool {
 	values := ast.SkipOuterExpressions(tsx.Unreparse(loop.Expression()), ast.OEKAll)
 	if values.Kind == ast.KindIdentifier {
@@ -104,7 +104,7 @@ func smallCatalogue(context *rule.Context, loop *ast.Node) bool {
 	return true
 }
 
-// waitsBetweenPolls is waitsBetweenPolls of review-context.ts: a counted loop that awaits a timer between attempts.
+// waitsBetweenPolls matches a counted loop that awaits a timer between attempts.
 func waitsBetweenPolls(loop *ast.Node) bool {
 	statement := loop.AsForStatement()
 	if statement.Statement.Kind != ast.KindBlock || statement.Condition == nil ||
@@ -405,8 +405,8 @@ func hasExportModifier(statement *ast.Node) bool {
 	return ast.HasSyntacticModifier(statement, ast.ModifierFlagsExport)
 }
 
-// exportsFromModule is exportsFromModule of review-context.ts: a module that exports code is also imported by other
-// code, so its entry point does not make it standalone tooling.
+// exportsFromModule: a module that exports code is also imported by other code, so its entry point does not make it
+// standalone tooling.
 func exportsFromModule(context *rule.Context, source *ast.SourceFile) bool {
 	return cachedFlag(context, source, moduleExportsKey, func() bool {
 		for _, statement := range tsx.Statements(source.AsNode()) {
@@ -438,7 +438,7 @@ func importsUiFramework(context *rule.Context, source *ast.SourceFile) bool {
 	})
 }
 
-// hookDeclarationName is hookDeclarationName of review-context.ts; "" is undefined.
+// hookDeclarationName returns "" when there is none.
 func hookDeclarationName(statement *ast.Node) string {
 	if statement.Kind == ast.KindFunctionDeclaration {
 		if statement.Name() != nil {

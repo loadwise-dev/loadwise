@@ -621,7 +621,7 @@ func ExtractImplementationsIn(paths *TestPaths, fileSystem vfs.FS, file *ast.Sou
 	return &model.ExtractedImplementations{Implementations: implementations, DocumentsReference: documentsReferenceCopy(file, testSource)}
 }
 
-// compareLocations is compareLocations of polyglot-duplicates.ts (it stays in Node).
+// compareLocations orders source locations by file, then line, then column.
 func compareLocations(first model.SourceLocation, second model.SourceLocation) int {
 	if first.File != second.File {
 		return jskit.CompareStrings(first.File, second.File)

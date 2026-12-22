@@ -857,7 +857,6 @@ func resolvesWithoutRejection(call *ast.Node, context *rule.Context) bool {
 	return value == nil || !isThenable(context.Checker, context.Checker.GetTypeAtLocation(value))
 }
 
-// FloatingPromisesCheck is check of floating-promises.ts.
 func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	if requestnode.IsTestSource(context.FS(), context.FileName()) {
 		return

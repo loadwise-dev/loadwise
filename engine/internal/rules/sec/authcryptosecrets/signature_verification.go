@@ -32,8 +32,7 @@ func isNodeCryptoVerify(call *ast.Node, typeChecker *checker.Checker) bool {
 		(*binding.Exported == "*" || *binding.Exported == "default")
 }
 
-// CheckDiscardedSignatureVerification is checkDiscardedSignatureVerification of signature-verification.ts. The call is
-// a CallExpression.
+// CheckDiscardedSignatureVerification expects the call to be a CallExpression.
 func CheckDiscardedSignatureVerification(call *ast.Node, context *model.SecurityRuleContext) {
 	arguments := tsx.Arguments(call)
 	if len(arguments) != synchronousVerifyArgumentCount ||

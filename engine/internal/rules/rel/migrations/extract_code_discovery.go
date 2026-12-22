@@ -10,8 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of extract-code-discovery.ts: the framework of a migration module, its `up` functions and whether they run
-// in a transaction by default.
+// The framework of a migration module, its `up` functions and whether they run in a transaction by default.
 
 var (
 	typeormSignature   = jsre.MustCompile(`\bMigrationInterface\b|\bQueryRunner\b|\bqueryRunner\b`, "")

@@ -49,7 +49,6 @@ func startsAtSuperagent(receiver *ast.Node, context *rule.Context) bool {
 	return false
 }
 
-// checkSuperagentRetry is checkSuperagentRetry (exported in TypeScript, imported only by retry-backoff.ts).
 func checkSuperagentRetry(node *ast.Node, context *rule.Context) {
 	callee := sharedmisc.UnwrapExpression(expressionOf(node))
 	if callee.Kind != ast.KindPropertyAccessExpression || callee.Name().Text() != "retry" || !retriesAtLeastOnce(node, context) {

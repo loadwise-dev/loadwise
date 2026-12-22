@@ -244,7 +244,6 @@ func methodCall(receiver *ast.Node, method func(string) bool) *ast.Node {
 	return nil
 }
 
-// methodName of crlf-line-split.ts.
 func crlfLineSplitMethodName(call *ast.Node) string {
 	name, _ := coresyntaxast.StaticMemberName(tsx.Unreparse(call.Expression()))
 	return name

@@ -1,5 +1,4 @@
-// Port of lib/performance/contracts/openapi.ts: breaking changes between two versions of an OpenAPI 3 or Swagger 2
-// JSON document.
+// Breaking changes between two versions of an OpenAPI 3 or Swagger 2 JSON document.
 package contracts
 
 import (

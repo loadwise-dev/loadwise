@@ -294,7 +294,7 @@ func mentionsWeakDigest(context *model.SecurityRuleContext) bool {
 	return weakDigestMentions.InFile(context.Context, func() bool { return weakDigestText.Test(context.Text) })
 }
 
-// CheckWeakHash is checkWeakHash of weak-hash.ts. The call is a CallExpression.
+// CheckWeakHash expects the call to be a CallExpression.
 func CheckWeakHash(call *ast.Node, context *model.SecurityRuleContext) {
 	if !mentionsWeakDigest(context) {
 		return

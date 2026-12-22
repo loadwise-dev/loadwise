@@ -11,7 +11,7 @@ import (
 
 const cycleTail = ". Modules in a cycle cannot be loaded, tested or changed independently. Move the code both sides need into a new module that imports neither, or pass the value in as a parameter instead of importing it. A lazy `require()` only hides the cycle."
 
-// The expected JSON is what lib/maintainability/architecture/graph.ts prints for the same input.
+// The expected JSON is the recorded architecture graph for the same input.
 func TestCheckGraphMatchesTypeScript(t *testing.T) {
 	findings := CheckGraph(GraphInput{
 		Files: []string{"b.ts", "a.ts", "c.ts", "src/x.ts", "lib/y.ts", "d.ts", "d.ts"},
@@ -97,7 +97,7 @@ func TestCompareLocations(t *testing.T) {
 	}
 }
 
-// The expected digests are what lib/maintainability/analysis/file-facts-cache.ts computes for the same input.
+// The expected digests are the recorded file-facts digests for the same input.
 func TestFactsKeyMatchesTypeScript(t *testing.T) {
 	maxClassLines, maxDepth, minDuplicateNodes := 7, 3, 40
 	options := model.AnalysisOptions{

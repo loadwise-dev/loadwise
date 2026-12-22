@@ -98,7 +98,6 @@ const (
 	mountKindCustom coreproject.MiddlewareKind = "custom"
 )
 
-// mount is Mount of cookie-csrf.ts.
 type mount struct {
 	prefix string
 	kind   coreproject.MiddlewareKind
@@ -787,7 +786,6 @@ func checkRegistration(call *ast.Node, apps map[*ast.Node][]mount, context *mode
 	)
 }
 
-// CheckExpressCookieAuthCsrf is checkExpressCookieAuthCsrf of cookie-csrf.ts.
 func CheckExpressCookieAuthCsrf(sourceFile *ast.SourceFile, context *model.SecurityRuleContext) {
 	// Only a previous registration in the same block establishes a known middleware chain.
 	var visit func(scope *ast.Node)

@@ -107,7 +107,6 @@ func isConditional(node *ast.Node) bool {
 	return false
 }
 
-// robotsMetaTags of sitewide-noindex.ts.
 func sitewideNoindexRobotsMetaTags(sourceFile *ast.SourceFile) []*ast.Node {
 	var tags []*ast.Node
 	var walk func(*ast.Node)

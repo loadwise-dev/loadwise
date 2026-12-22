@@ -1,6 +1,5 @@
-// Package a11y is the accessibility analyzer: lib/accessibility/analyze.ts, the accessibility pass of the shared
-// source scan over JSX and inline Angular templates in program files. Markup files outside the program (.html, .vue,
-// .svelte) are read by template-file.ts, which stays in Node.
+// Package a11y is the accessibility analyzer: the accessibility pass of the shared source scan over JSX and inline
+// Angular templates in program files. Markup files outside the program (.html, .vue, .svelte) are read in Node.
 package a11y
 
 import (
@@ -91,7 +90,6 @@ func relatedLocations(finding *rule.Finding, fileName string) {
 	finding.Set("related", mapped)
 }
 
-// analyzeFile is analyzeFile of lib/accessibility/analyze.ts.
 func analyzeFile(context *rule.Context) {
 	fileName := context.FileName()
 	if context.File.IsDeclarationFile || reportcontext.IsVendoredMinified(fileName) || analyzers.IsTestSourceIn(context, fileName) {

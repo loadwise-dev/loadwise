@@ -17,7 +17,6 @@ const BACKSLASH = '\\'
 
 var KEEPING_METHODS = map[string]bool{"trim": true, "trimStart": true, "trimEnd": true}
 
-// preservingReplaceMethods is REPLACE_METHODS of escape-preserving.ts.
 var preservingReplaceMethods = map[string]bool{"replace": true, "replaceAll": true}
 
 var LOOKAHEAD_PREFIXES = map[rune]bool{':': true, '=': true, '!': true}

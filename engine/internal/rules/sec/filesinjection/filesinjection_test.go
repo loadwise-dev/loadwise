@@ -137,7 +137,7 @@ func sortedLines(reports []reportedFinding) []string {
 	return lines
 }
 
-// runChecks runs the checks of injection/index.ts on every node, in the order of its table.
+// runChecks runs the injection checks on every node, in a fixed order.
 func runChecks(context *model.SecurityRuleContext) {
 	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
 		switch {

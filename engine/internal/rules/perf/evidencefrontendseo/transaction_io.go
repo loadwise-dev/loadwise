@@ -398,7 +398,6 @@ func hasBody(fn *ast.Node) bool {
 	return fn.Body() != nil
 }
 
-// enclosingFunction of transaction-io.ts
 func transactionIoEnclosingFunction(node *ast.Node) *ast.Node {
 	return tsx.FindAncestor(tsx.Parent(node), requestsources.IsFunctionLikeDeclaration)
 }
@@ -689,7 +688,6 @@ func typeormManager(transaction EnclosingTransaction, typeChecker *checker.Check
 	return nil
 }
 
-// Check is check of transaction-io.ts.
 func Check(node *ast.Node, context *rule.Context) {
 	file := ast.GetSourceFileOfNode(node)
 	if sharedmisc.TestPathKindInProjectOf(context, file.FileName(), func(fileName string) string {

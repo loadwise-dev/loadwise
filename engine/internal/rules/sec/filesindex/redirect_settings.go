@@ -46,7 +46,7 @@ var destinationNeutralFetchOptions = map[string]bool{
 
 const maxFixedValueDepth = 8
 
-// queryField is the `QueryField` interface of redirect-settings.ts.
+// queryField is one field of a query.
 type queryField struct {
 	name  string
 	value *ast.Node
@@ -341,7 +341,7 @@ func encodedValue(expression *ast.Node, context *model.SecurityRuleContext) *ast
 	return tsx.Arguments(encoded)[0]
 }
 
-// templateFieldsResult is the `TemplateFields` interface of redirect-settings.ts.
+// templateFieldsResult is the fields a template refers to.
 type templateFieldsResult struct {
 	fields         []queryField
 	hasPathSegment bool
@@ -469,7 +469,7 @@ func hasDestinationNeutralOptions(call *ast.Node, client string) bool {
 	return true
 }
 
-// CheckSsrfRedirectCall is checkSsrfRedirectCall of redirect-settings.ts. The node is a CallExpression.
+// CheckSsrfRedirectCall expects the node to be a CallExpression.
 func CheckSsrfRedirectCall(call *ast.Node, context *model.SecurityRuleContext) {
 	target := clientCall(call, context)
 	arguments := tsx.Arguments(call)

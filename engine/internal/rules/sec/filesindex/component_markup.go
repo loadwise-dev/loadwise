@@ -116,7 +116,6 @@ func replayCheckComponentMarkup(call *rule.DirectCall) ([]*rule.Finding, error) 
 	return CheckComponentMarkup(file, text).Findings, nil
 }
 
-// CheckComponentMarkup is checkComponentMarkup of component-markup.ts.
 func CheckComponentMarkup(file string, text string) ComponentMarkupResult {
 	if filesci.IsServerTemplateFile(file) {
 		return ComponentMarkupResult{Findings: filesci.CheckServerTemplateMarkup(templateRawHtmlRuleId, file, text)}

@@ -57,7 +57,7 @@ func baseName(file string) string {
 	return file
 }
 
-// reportRouteAction is report of route-action-routes.ts. reason is "" when undefined.
+// reportRouteAction takes an empty reason to mean none.
 func reportRouteAction(action *ast.Node, anchor *ast.Node, context *model.SecurityRuleContext, reason string) {
 	result := securitybindingsexpress.HasUnguardedWrite(action, context.Checker)
 	if !result.Unguarded && !result.BudgetExhausted {

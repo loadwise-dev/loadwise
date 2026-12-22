@@ -12,10 +12,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// ruleId of zip-slip.ts.
 const zipSlipRuleId = "zip-slip-extraction"
 
-// message of zip-slip.ts.
 const zipSlipMessage = "This archive entry name is joined into a write path without a containment check. Resolve the path and skip entries that leave the destination directory."
 
 var fsModules = map[string]bool{"fs": true, "fs/promises": true, "fs-extra": true, "graceful-fs": true}
@@ -48,7 +46,6 @@ func baseWriteName(name string) string {
 	return name
 }
 
-// CheckArchiveWrite is checkArchiveWrite of zip-slip.ts.
 func CheckArchiveWrite(call *ast.Node, context *model.SecurityRuleContext) {
 	if len(astkit.Arguments(call)) == 0 {
 		return

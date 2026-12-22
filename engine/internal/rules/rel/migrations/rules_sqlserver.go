@@ -13,7 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
 )
 
-// Port of checkSqlServerUnit of sqlserver.ts and of sqlserver-creation.ts.
+// SQL Server rules for one unit, including object creation.
 
 const (
 	databaseUncertain  = "The current database determines whether this is the table created in this migration."

@@ -22,7 +22,7 @@ type bindingPath struct {
 	defined bool
 }
 
-// propertyValue of pino-redaction.ts (mysql-object-placeholder.ts has its own). nil is undefined.
+// mysql_object_placeholder.go has its own propertyValue. This one returns nil when there is no value.
 func propertyValue(property *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if ast.IsPropertyAssignment(property) {
 		return loggerconfig.OptionObject(property.Initializer(), typeChecker)

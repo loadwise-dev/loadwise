@@ -2,7 +2,7 @@
 // shell; `spawn`,
 // `execFile`, execa and cross-spawn only with a `shell` option or an explicit `sh -c`. Argument
 // injection into a fixed executable is out of scope. The execa and zx `$` templates are in
-// command-template.ts.
+// command_template.go.
 package filesinjection
 
 import (
@@ -21,7 +21,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// commandRuleId is ruleId of command.ts.
 const commandRuleId = "command-injection"
 
 // requestSelectedExecutableRuleId is the id reportExecutable reports.
@@ -438,7 +437,7 @@ func reportShellInput(input *ast.Node, context *model.SecurityRuleContext, isGua
 	}
 }
 
-// CommandCheck is check of command.ts (Namespace.check; node is a CallExpression).
+// CommandCheck expects node to be a CallExpression.
 func CommandCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	for _, argument := range shellInputs(call, context) {
 		// `exec(...[command])` runs whatever the spread supplies.
@@ -464,7 +463,7 @@ func CommandCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
-// CommandCheckExecutable is checkExecutable of command.ts (Namespace.checkExecutable; node is a CallExpression).
+// CommandCheckExecutable expects node to be a CallExpression.
 func CommandCheckExecutable(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := skipOuterExpressions(expressionOf(call))
 	if ast.IsPropertyAccessExpression(callee) && !spawnMethods[callee.Name().Text()] {

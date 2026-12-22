@@ -1,4 +1,4 @@
-// Port of checkContracts of lib/performance/contracts/cli.ts, with its git-files.ts and contract-reads.ts.
+// Breaking changes between the base and the working tree of the API contracts.
 package contracts
 
 import (
@@ -198,7 +198,6 @@ func (run *comparisonRun) gitOutput(directory string, args ...string) (string, e
 	return result.Stdout, nil
 }
 
-// mergeBaseSince is mergeBaseSince of lib/performance/migrations/enforce.ts.
 func (run *comparisonRun) mergeBaseSince() (string, error) {
 	if run.ref == "" || strings.HasPrefix(run.ref, "-") {
 		return "", errors.New(`--changed-since needs a git ref such as origin/main; refs starting with "-" are rejected.`)
@@ -278,7 +277,7 @@ func (run *comparisonRun) readAtBase(file string) (string, bool) {
 	return run.git(run.directory, "show", run.base+":./"+file)
 }
 
-// readProjectFile is readProjectFile of cli.ts for the working tree.
+// readProjectFile reads a file of the working tree.
 func (run *comparisonRun) readProjectFile(file string) (string, bool) {
 	if excludedContractPath(file) {
 		return "", false
@@ -322,7 +321,7 @@ func (run *comparisonRun) skip(message string) {
 	run.report.Stderr = append(run.report.Stderr, system.TerminalSafe(message))
 }
 
-// comparison is comparison of cli.ts: one file of the base against the working tree.
+// comparison is one file of the base against the working tree.
 func (run *comparisonRun) comparison(file string, compare func(oldText, newText string) ([]*rule.Finding, error)) []*rule.Finding {
 	oldText, existed := run.readAtBase(file)
 	if !existed {
@@ -403,7 +402,7 @@ func sameNativePath(left string, right string) bool {
 	return left == right || (runtime.GOOS == "windows" && strings.EqualFold(left, right))
 }
 
-// readProjectDocument is readProjectDocument of contract-reads.ts; found is false for null.
+// readProjectDocument returns found false for a document that is null.
 func readProjectDocument(root string, file string) (text string, found bool, err error) {
 	requested := filepath.Join(root, filepath.FromSlash(file))
 	entry, err := observed.Lstat(requested)

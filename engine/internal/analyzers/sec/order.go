@@ -2,8 +2,8 @@ package sec
 
 import "github.com/loadwise-dev/loadwise/engine/internal/rule"
 
-// The hooks of the security analyzer. lib/security/analyze.ts looks the checks up by syntax kind; each hook is one
-// kind, and runs on every node of that kind during the single walk of the file (the source file itself included).
+// The hooks of the security analyzer. Checks are looked up by syntax kind; each hook is one kind, and runs on every
+// node of that kind during the single walk of the file (the source file itself included).
 const (
 	// HookSourceFile runs on the source file node, before its children.
 	HookSourceFile rule.Hook = "sec.source-file"
@@ -45,13 +45,11 @@ const (
 	HookMethodDeclaration rule.Hook = "sec.method-declaration"
 )
 
-// order lists the entry names of each hook in the order analyze.ts calls them. analyze.ts builds its table with
-// checksByKind: for every module of registeredModules, in the order of that list, its checks of a kind are appended.
-// So the order below is: pg-dynamic-query, scope/query-policy, scope/drizzle-policy, scope/kysely-policy,
-// scope/orm-policies (knex, mikro-orm, mongodb, mongoose, sequelize, typeorm), injection, request-forgery,
-// auth-crypto, exposure, phase5-rules. A name is the module path below lib/security, `#`, and the function the module
-// index registers. The inline arrow functions of phase5-rules.ts are named `phase5-rules#checks.<kind>`: one entry per
-// kind, which calls its functions in the order the arrow lists them. No check has a per-file guard in analyze.ts.
+// order lists the entry names of each hook in the order they run, module by module: pg-dynamic-query,
+// scope/query-policy, scope/drizzle-policy, scope/kysely-policy, scope/orm-policies (knex, mikro-orm, mongodb,
+// mongoose, sequelize, typeorm), injection, request-forgery, auth-crypto, exposure, phase5-rules. A name is
+// `module#function`. The phase5-rules functions are named `phase5-rules#checks.<kind>`: one entry per kind, which
+// calls its functions in a fixed order. No check has a per-file guard.
 var order = map[rule.Hook][]string{
 	HookSourceFile: {
 		"auth-crypto/file-route-rate-limits#checkFileRoutes",

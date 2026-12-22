@@ -18,8 +18,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// PasswordResponseNamespace is the `import * as` namespace of password-response.ts (its `checks` export). The brief
-// names it Namespace for every file of this package, so it is prefixed with the file stem. Registered in register.go.
+// PasswordResponseNamespace holds the password response checks. Every file of this package has its own table, so the
+// name carries the file stem. Registered in register.go.
 var PasswordResponseNamespace model.SecurityCheckModule
 
 const passwordResponseRuleId = "password-hash-in-response"

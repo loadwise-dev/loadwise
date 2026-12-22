@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// redosPattern is one case of testdata/redos_patterns.json: the pattern, its flags and what isCatastrophicPattern of
-// lib/security/injection/redos.ts answered (recorded from the TypeScript).
+// redosPattern is one case of testdata/redos_patterns.json: the pattern, its flags and whether it was recorded as
+// catastrophic.
 type redosPattern struct {
 	Source   string `json:"s"`
 	Flags    string `json:"f"`

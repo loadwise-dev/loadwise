@@ -7,8 +7,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
-// Files mocha loads, read from package.json scripts and .mocharc.yml, which config-entry-points.cjs
-// cannot parse.
+// Files mocha loads, read from package.json scripts and .mocharc.yml, which the config entry point
+// parsers do not read.
 var (
 	mochaConfigYaml = jsre.MustCompile(`^\.mocharc\.ya?ml$`, "")
 	commandBoundary = jsre.MustCompile(`&&|\|\||[;|]`, "")

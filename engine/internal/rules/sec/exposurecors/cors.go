@@ -14,7 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// CorsNamespace is the import namespace of cors.ts, prefixed to distinguish the five modules.
+// CorsNamespace names the CORS checks; the file prefix keeps the five check tables of this package apart.
 var CorsNamespace model.SecurityCheckModule
 
 const RuleId = "cors-credentials-any-origin"

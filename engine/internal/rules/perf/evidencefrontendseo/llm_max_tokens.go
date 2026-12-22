@@ -93,7 +93,6 @@ func outputBudget(raw json.RawMessage) float64 {
 	return budget
 }
 
-// LlmMaxTokensCheck is check of llm-max-tokens.ts.
 func LlmMaxTokensCheck(call *ast.Node, context *rule.Context) {
 	arguments := tsx.Arguments(call)
 	if len(arguments) == 0 {

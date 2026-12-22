@@ -25,9 +25,9 @@ func TestNodeShebangPrefilterMatchesExpression(test *testing.T) {
 	}
 }
 
-// testdata/module_usage_expected.json holds what collectModuleUsage of lib/maintainability/unused/module-usage.ts
-// returned for testdata/module_usage_sources.json under Node, with `absolute: false` and `runtime: false` dropped (a
-// Go bool cannot tell them from absent) and a file match reduced to true.
+// testdata/module_usage_expected.json holds the recorded module usage for testdata/module_usage_sources.json under
+// Node, with `absolute: false` and `runtime: false` dropped (a Go bool cannot tell them from absent) and a file match
+// reduced to true.
 
 func importedNamesValue(names model.ImportedNames) any {
 	if names.All {

@@ -11,7 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The helpers stream-errors.ts shares with this module.
+// The helpers the stream errors rule shares with this module.
 type jsonParseHelpers struct {
 	READ_FILE          *jsre.Regexp
 	STRING_CONVERSIONS map[string]bool
@@ -40,7 +40,7 @@ func lastPathPart(text string) string {
 	return parts[len(parts)-1]
 }
 
-// The helpers are injected by stream-errors.ts, the only caller, which also uses them itself.
+// The helpers are injected by the stream errors rule, the only caller, which also uses them itself.
 func createJsonParseContext(helpers jsonParseHelpers) jsonParseContext {
 	READ_FILE := helpers.READ_FILE
 	STRING_CONVERSIONS := helpers.STRING_CONVERSIONS

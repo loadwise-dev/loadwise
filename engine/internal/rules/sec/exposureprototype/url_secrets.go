@@ -22,8 +22,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// UrlSecretsNamespace is the `import * as` namespace of url-secrets.ts (its `checks` export). The brief names it
-// Namespace for every file of this package, so it is prefixed with the file stem. Registered in register.go.
+// UrlSecretsNamespace holds the URL secret checks. Every file of this package has its own table, so the name carries
+// the file stem. Registered in register.go.
 var UrlSecretsNamespace model.SecurityCheckModule
 
 const urlSecretsRuleId = "secret-in-url-query"

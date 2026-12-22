@@ -16,10 +16,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// ruleId of redos.ts.
 const redosRuleId = "regex-catastrophic-backtracking"
 
-// regexConstructors of redos.ts.
 var redosRegexConstructors = map[string]bool{"RegExp": true}
 
 // Methods called on the regex with the subject as the first argument, and string methods taking the
@@ -794,12 +792,11 @@ var remedyWording = map[backtrackingKindName]string{
 	backtrackingPolynomial:  "Rewrite the pattern so no part can match the same text in two ways, or cap the input length first.",
 }
 
-// message of redos.ts.
 func redosMessage(label string, kind backtrackingKindName) string {
 	return "This regular expression can backtrack " + growthWording[kind] + " on `" + label + "` (ReDoS), blocking the event loop. " + remedyWording[kind]
 }
 
-// RedosCheckCall is checkCall of redos.ts (Namespace.checkCall; node is a CallExpression).
+// RedosCheckCall expects node to be a CallExpression.
 func RedosCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	parts := regexAndSubject(node)
 	if parts == nil || parts.regex == nil || parts.subject == nil || ast.IsSpreadElement(parts.subject) {

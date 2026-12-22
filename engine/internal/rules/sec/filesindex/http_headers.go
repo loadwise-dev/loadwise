@@ -61,7 +61,7 @@ func scriptSourceAllowsEval(policy string) bool {
 	return false
 }
 
-// headerPosition is `at` of http-headers.ts: the line, and the column when the header has one.
+// headerPosition is the line, and the column when the header has one.
 func headerPosition(finding *rule.Finding, header ConfiguredHeader) *rule.Finding {
 	finding.Set("line", header.Line)
 	if header.Column != nil {
@@ -70,7 +70,7 @@ func headerPosition(finding *rule.Finding, header ConfiguredHeader) *rule.Findin
 	return finding
 }
 
-// CheckConfiguredHeaders is checkConfiguredHeaders of http-headers.ts. isReflectedOrigin is nil when undefined.
+// CheckConfiguredHeaders accepts a nil isReflectedOrigin.
 func CheckConfiguredHeaders(headers []ConfiguredHeader, isReflectedOrigin func(value string) bool) []model.FileFinding {
 	findings := []model.FileFinding{}
 	allowsCredentials := false

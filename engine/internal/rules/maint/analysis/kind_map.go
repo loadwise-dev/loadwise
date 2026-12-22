@@ -1,4 +1,4 @@
-// Port of the SyntaxKind numbers used by lib/maintainability/quality/duplicates.ts.
+// The SyntaxKind numbers the duplicate detection uses.
 package analysis
 
 import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"

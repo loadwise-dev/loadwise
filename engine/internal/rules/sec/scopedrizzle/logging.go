@@ -27,7 +27,7 @@ var loggerNamePattern = jsre.MustCompile(`^(?:console|log|logger|_logger)$|Logge
 var requestPattern = jsre.MustCompile(`^(?:req|request)$`, "")
 var requestObjectNames = jskit.SetOf("body", "headers")
 
-// joiningOperators of logging.ts builds its Set on every call; the Go set is a read-only constant.
+// joiningOperators is a read-only constant.
 func isJoiningOperator(kind ast.Kind) bool {
 	return kind == ast.KindPlusToken || kind == ast.KindQuestionQuestionToken || kind == ast.KindBarBarToken
 }

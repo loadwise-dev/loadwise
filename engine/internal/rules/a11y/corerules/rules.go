@@ -100,7 +100,7 @@ var styleOverrides = jsre.MustCompile(`[&\\]|\/\*|(?:^|;)\s*(?:display|all)\s*:`
 // tag, so a value holding one is left alone; `en_US` or `en us` is still reported.
 var languagePlaceholder = jsre.MustCompile(`[%${}[\]<>#@.]|^__`, "")
 
-// finding is `finding` of rule-utilities.ts for the position of an element or attribute.
+// finding builds the finding at the position of an element or attribute.
 func finding(document *template.MarkupDocument, line int, column int, ruleID string, message string) *rule.Finding {
 	return template.Finding(document, template.LineColumn{Line: line, Column: column}, ruleID, message)
 }
@@ -490,8 +490,7 @@ func isAbsolutePath(file string) bool {
 		((file[0] >= 'a' && file[0] <= 'z') || (file[0] >= 'A' && file[0] <= 'Z'))
 }
 
-// markHtmlFixture reads the workspace through fileSystem (workspaceScopedPath of execution-context.ts); a nil
-// fileSystem scopes the file name by its slashes alone.
+// markHtmlFixture reads the workspace through fileSystem; a nil fileSystem scopes the file name by its slashes alone.
 func markHtmlFixture(fileSystem vfs.FS, document *template.MarkupDocument, result *rule.Finding) {
 	if !plainHtmlFile.Test(document.File) {
 		return
@@ -995,8 +994,8 @@ func includesOtherTemplates(document *template.MarkupDocument) bool {
 		template.ServerTemplateMarker.Test(document.Text)
 }
 
-// CheckMarkupInFileSystem is checkMarkup of rules.ts; the TypeScript reads the workspace of an absolute HTML file by
-// itself, so callers with a context pass context.FS().
+// CheckMarkupInFileSystem runs the markup rules on a document, reading the workspace of an absolute HTML file through
+// the file system, so callers with a context pass context.FS().
 func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocument) []*rule.Finding {
 	var stack []*template.MarkupElement
 	hasIncludedTemplates := includesOtherTemplates(document)

@@ -28,10 +28,9 @@ const (
 
 var transparentHtml = map[string]bool{"article": true, "aside": true, "div": true, "footer": true, "header": true, "main": true, "nav": true, "section": true}
 
-// frameSpreadState is what the TypeScript keeps per program in module-level WeakMaps (the caller index of
-// frame-spread-callers.ts, the manifest verdicts of frame-child-packages.ts), together with the arguments every
-// helper reads from the program. Both caches only memoize pure functions of the program, so one state per
-// FrameSpreadFindings call finds the same results.
+// frameSpreadState holds what is cached per program (the caller index of the spreads and the manifest verdicts of child
+// packages), together with the arguments every helper reads from the program. Both caches only memoize pure functions
+// of the program, so one state per FrameSpreadFindings call finds the same results.
 type frameSpreadState struct {
 	fileSystem      vfs.FS
 	program         *compiler.Program
@@ -764,13 +763,13 @@ func witness(search *witnessSearch, target parameterPath, earlierGuards []frameG
 	return nil
 }
 
-// locationObject is the `{ file, line, column }` object `location` of ts-helpers.ts returns.
+// locationObject is a `{ file, line, column }` position.
 func locationObject(location model.FileLocation) *rule.Object {
 	return rule.NewObject().Set("file", location.File).Set("line", location.Line).Set("column", location.Column)
 }
 
-// FrameSpreadFindingsWithChecker is frameSpreadFindings of frame-spread-analysis.ts for the checker the scan job holds
-// (program.getTypeChecker() of the TypeScript, which takes no lock).
+// FrameSpreadFindingsWithChecker reports the frame spread findings for the checker the scan job holds, which takes no
+// lock.
 func FrameSpreadFindingsWithChecker(fileSystem vfs.FS, program *compiler.Program, typeChecker *checker.Checker, file *ast.SourceFile) []*rule.Finding {
 	text := file.Text()
 	// The JS compiler already owns these trees. The native adapter exposes only names and would need to hydrate them.

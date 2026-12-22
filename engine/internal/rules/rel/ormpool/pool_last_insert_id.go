@@ -20,7 +20,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// poolLastInsertIDTrackedLiteral is TrackedLiteral of pool-last-insert-id.ts.
 type poolLastInsertIDTrackedLiteral = *ast.Node
 
 const poolLastInsertIDRule = "mysql-last-insert-id-on-pool"
@@ -713,7 +712,6 @@ func insideMysqlInsertCallback(call *ast.Node, receiver *ast.Node, typeChecker *
 	}
 }
 
-// Check is `check` of pool-last-insert-id.ts.
 func Check(call *ast.Node, context *rule.Context) {
 	receiver, library := idLookup(call, context)
 	if library == nil || !ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression())) {

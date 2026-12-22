@@ -1,4 +1,4 @@
-// The messages of V8's JSON.parse, which cli.ts prints for a document it cannot read. The scanner follows
+// The messages of V8's JSON.parse, printed for a document that cannot be read. The scanner follows
 // plan/lwconfig/json.go without building values.
 package contracts
 

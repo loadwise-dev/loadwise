@@ -1,5 +1,4 @@
-// Port of lib/performance/contracts/protobuf.ts: removed RPCs and fields whose wire type changed, with imported
-// message and enum types read from the same revision.
+// Removed RPCs and fields whose wire type changed, with imported message and enum types read from the same revision.
 package contracts
 
 import (

@@ -44,8 +44,7 @@ func init() {
 		Rules: []string{"async-route-unhandled-rejection", "async-callback-unhandled-rejection"},
 		Node:  func(context *rule.Context, node *ast.Node) { Check(node, context) },
 	}, rule.Entry{
-		// checkUnhandledResult of analyze.ts: discarded-error-result first, floating-promises only when it reported
-		// nothing.
+		// Unhandled results: discarded-error-result first, floating-promises only when it reported nothing.
 		Hook: perf.HookCall, Name: "analyze#checkUnhandledResult", Unit: unitID,
 		Rules: []string{"discarded-error-result", "floating-promise"},
 		Node: func(context *rule.Context, node *ast.Node) {

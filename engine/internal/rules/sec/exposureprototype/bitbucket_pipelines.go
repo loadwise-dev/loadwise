@@ -14,12 +14,10 @@ var (
 	bitbucketScriptKeys    = []string{"script", "after-script"}
 )
 
-// IsBitbucketPipelinesFile is isBitbucketPipelinesFile of bitbucket-pipelines.ts.
 func IsBitbucketPipelinesFile(file string) bool {
 	return bitbucketPipelinesPath.Test(system.NormalizeSlashes(file))
 }
 
-// CheckBitbucketPipelines is checkBitbucketPipelines of bitbucket-pipelines.ts.
 func CheckBitbucketPipelines(file string, text string) []model.FileFinding {
 	if !IsBitbucketPipelinesFile(file) {
 		return nil

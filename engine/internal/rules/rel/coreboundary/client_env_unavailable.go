@@ -39,7 +39,7 @@ type project struct {
 
 const configLimit = 256 * 1024
 
-// configFile of client-env-unavailable.ts. Tool configs such as vite.config.ts and app.config.ts run in Node, not in the bundle.
+// Tool configs such as vite.config.ts and app.config.ts run in Node, not in the bundle.
 var clientEnvUnavailableConfigFile = jsre.MustCompile(`\.config\.[cm]?[jt]s$`, "")
 
 // Vite tries these in this order.

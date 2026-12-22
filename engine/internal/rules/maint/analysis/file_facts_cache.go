@@ -36,8 +36,8 @@ func sha256Hex(parts ...string) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// analysisLimitsValue is the limits object as JSON.stringify sees it: the keys in the order configuredLimits of
-// limits.ts builds them, the optional ones only when set (an undefined value is dropped).
+// analysisLimitsValue is the limits object as JSON.stringify sees it: the keys in the order the configured limits are
+// built, the optional ones only when set (an undefined value is dropped).
 func analysisLimitsValue(limits *model.AnalysisLimits) any {
 	if limits == nil {
 		return nil

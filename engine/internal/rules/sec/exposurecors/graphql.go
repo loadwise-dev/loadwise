@@ -12,7 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// GraphqlNamespace is the `import * as` namespace of graphql.ts (see CorsNamespace for the name).
+// GraphqlNamespace names the GraphQL checks (see CorsNamespace).
 var GraphqlNamespace model.SecurityCheckModule
 
 // Introspection or a playground that is switched on with a literal true.
@@ -94,7 +94,6 @@ func isReturnedFrom(literal, factory *ast.Node) bool {
 	return true
 }
 
-// checkProperty of graphql.ts.
 func graphqlCheckProperty(property *ast.Node, context *model.SecurityRuleContext) {
 	if !ast.IsIdentifier(property.Name()) {
 		return
@@ -190,8 +189,7 @@ func checkServer(node *ast.Node, context *model.SecurityRuleContext) {
 	checkDepthLimit(node, astkit.Argument(node, 0), context, false)
 }
 
-// checkCall of graphql.ts: createYoga, graphqlHTTP, app.register(mercurius, { ... }) and
-// GraphQLModule.forRoot[Async]({ ... }).
+// Checks createYoga, graphqlHTTP, app.register(mercurius, { ... }) and GraphQLModule.forRoot[Async]({ ... }).
 func graphqlCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	if isGraphQlModuleCall(call) {
 		method, _ := secexposure.MethodName(call)

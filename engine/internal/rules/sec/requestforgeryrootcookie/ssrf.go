@@ -18,18 +18,16 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// urlArgument is UrlArgument of ssrf.ts: a URL-bearing expression of a client call; hostOnly marks an options
-// object's `host` and `hostname`. overridable: `baseURL` is ignored by the client when the request URL is absolute.
+// urlArgument is a URL-bearing expression of a client call; hostOnly marks an options object's `host` and `hostname`.
+// overridable: `baseURL` is ignored by the client when the request URL is absolute.
 type urlArgument struct {
 	expression  *ast.Node
 	hostOnly    bool
 	overridable bool
 }
 
-// ruleId of ssrf.ts.
 const ssrfRuleId = "ssrf-request-url"
 
-// message of ssrf.ts.
 func ssrfMessage(label string) string {
 	return "The request URL host comes from `" + label + "`, so a caller can make this server reach internal addresses. Parse it with `new URL()` and allow only known hosts, or build the URL from a fixed origin."
 }
@@ -691,7 +689,6 @@ func contextualReason(call *ast.Node, expression *ast.Node, hostOnly bool, contr
 	return ""
 }
 
-// CheckRequestUrl is checkRequestUrl of ssrf.ts.
 func CheckRequestUrl(call *ast.Node, context *model.SecurityRuleContext) {
 	client := clientCall(call, context)
 	if client == nil {

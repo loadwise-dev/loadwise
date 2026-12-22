@@ -10,7 +10,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// ldapRuleId is ruleId of ldap.ts.
 const ldapRuleId = "ldap-filter-injection"
 
 var ldapModules = map[string]bool{"ldapts": true, "ldapjs": true}
@@ -58,7 +57,6 @@ func isLdapSearchCall(call *ast.Node, context *model.SecurityRuleContext) bool {
 	return injection.CreatedBy(expressionOf(callee), func(creation *ast.Node) bool { return isLdapClientFactory(creation, context) }, context.Checker, 0)
 }
 
-// ldapObjectLiteralOf is objectLiteralOf of ldap.ts (command.ts has another of the same name).
 func ldapObjectLiteralOf(expression *ast.Node, context *model.SecurityRuleContext, visited map[*ast.Node]bool) *ast.Node {
 	if expression == nil {
 		return nil
@@ -121,7 +119,7 @@ func filterExpressionOf(optionsArgument *ast.Node, context *model.SecurityRuleCo
 	return optionsArgument
 }
 
-// LdapCheck is check of ldap.ts (Namespace.check; node is a CallExpression).
+// LdapCheck expects node to be a CallExpression.
 func LdapCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	if !isLdapSearchCall(call, context) {
 		return

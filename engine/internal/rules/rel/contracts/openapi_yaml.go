@@ -1,4 +1,4 @@
-// Port of lib/performance/contracts/openapi-yaml.ts: a YAML document as the value and locator the JSON reader gives.
+// A YAML document as the value and locator the JSON reader gives.
 package contracts
 
 import (

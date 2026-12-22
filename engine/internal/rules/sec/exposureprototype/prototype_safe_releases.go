@@ -1,5 +1,5 @@
 // Path-write and deep-merge libraries whose later releases skip `__proto__` and `constructor`
-// keys. The installed release comes from the compiler's module resolution, as js-yaml.ts reads it.
+// keys. The installed release comes from the compiler's module resolution, as for js-yaml.
 package exposureprototype
 
 import (

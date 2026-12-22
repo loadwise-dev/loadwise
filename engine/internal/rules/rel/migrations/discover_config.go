@@ -10,7 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// The Drizzle, Knex and Sequelize configs of discover.ts, read with the TypeScript parser without executing them.
+// The Drizzle, Knex and Sequelize configs, read with the TypeScript parser without executing them.
 
 var (
 	drizzleConfigs   = []string{"drizzle.config.ts", "drizzle.config.js", "drizzle.config.mjs", "drizzle.config.cjs"}

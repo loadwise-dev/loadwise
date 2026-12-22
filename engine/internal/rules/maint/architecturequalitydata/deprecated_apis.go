@@ -458,7 +458,6 @@ func isBufferConstruction(node *ast.Node) bool {
 		node.Expression().Text() == bufferName
 }
 
-// findingAt of deprecated-apis.ts.
 func deprecatedApisFindingAt(sourceFile *ast.SourceFile, file string, node *ast.Node, message string) *rule.Finding {
 	line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
 	return rule.NewFinding(file, line+1, character+1, "deprecated-node-api", message)

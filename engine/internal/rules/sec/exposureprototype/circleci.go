@@ -20,7 +20,6 @@ var (
 	circleConditionFields = []string{"when", "unless"}
 )
 
-// IsCircleciFile is isCircleciFile of circleci.ts.
 func IsCircleciFile(file string) bool {
 	return circleciPath.Test(system.NormalizeSlashes(file))
 }
@@ -127,7 +126,6 @@ func reportCircleImages(root *yamlkit.Map, report secmisc.Report) {
 	}
 }
 
-// CheckCircleci is checkCircleci of circleci.ts.
 func CheckCircleci(file string, text string) []model.FileFinding {
 	if !IsCircleciFile(file) {
 		return nil

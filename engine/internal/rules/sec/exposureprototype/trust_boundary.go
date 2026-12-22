@@ -13,8 +13,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// TrustBoundaryNamespace is the `import * as` namespace of trust-boundary.ts (its `checks` export). The brief names it
-// Namespace for every file of this package, so it is prefixed with the file stem. Registered in register.go.
+// TrustBoundaryNamespace holds the trust boundary checks. Every file of this package has its own table, so the name
+// carries the file stem. Registered in register.go.
 var TrustBoundaryNamespace model.SecurityCheckModule
 
 const trustBoundaryRuleId = "trust-boundary-violation"

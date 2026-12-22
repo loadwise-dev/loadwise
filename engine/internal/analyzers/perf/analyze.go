@@ -1,5 +1,5 @@
-// Package perf is the performance analyzer: lib/performance/analyze.ts. It owns the dispatch order and the report
-// function; the rules live in internal/rules/perf and register on the hooks in order.go.
+// Package perf is the performance analyzer. It owns the dispatch order and the report function; the rules live in
+// internal/rules/perf and register on the hooks in order.go.
 package perf
 
 import (

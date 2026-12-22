@@ -14,8 +14,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
-// This file is retryLargeGo of lib/maintainability/polyglot-large-go.ts: a Go file over the parser's path size limit is
-// rescanned from stdin with SARIF output, which emits only the matched region.
+// A Go file over the parser's path size limit is rescanned from stdin with SARIF output, which emits only the matched
+// region.
 
 const (
 	largeGoMaxInputBytes   = 24 << 20

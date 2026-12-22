@@ -10,8 +10,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 )
 
-// Cases of test/accessibility/frame-children.test.ts.
-
 func bundlerJSX(options *core.CompilerOptions) {
 	options.Jsx = core.JsxEmitPreserve
 	options.Module = core.ModuleKindESNext

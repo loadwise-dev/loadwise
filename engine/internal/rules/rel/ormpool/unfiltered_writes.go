@@ -731,7 +731,6 @@ func reportUnfilteredWrite(node *ast.Node, write *unfilteredWrite, context *rule
 	)
 }
 
-// UnfilteredWritesCheck is `check` of unfiltered-writes.ts.
 func UnfilteredWritesCheck(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) {

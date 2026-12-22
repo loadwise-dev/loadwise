@@ -15,10 +15,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// poolTypes of pg-integrity.ts (mysql-session.ts declares its own `poolTypes`).
 var pgIntegrityPoolTypes = []string{"Pool"}
 
-// QueryTypes is `queryTypes` of pg-integrity.ts; treat as read-only.
+// QueryTypes is read-only.
 var QueryTypes = []string{"Pool", "Client", "ClientBase", "PoolClient"}
 
 const transactionMode = `(?:isolation level (?:serializable|repeatable read|read (?:un)?committed)|read (?:write|only)|(?:not )?deferrable)`
@@ -89,7 +88,6 @@ func poolTransactionBoundary(text string) string {
 
 var transactionControlStart = jsre.MustCompile(`^\s*(?:begin\b|start\b|set\b|end\b|abort\b|commit\b|rollback\b|release\b|savepoint\b|--|\/\*)`, "i")
 
-// transactionControl of pg-integrity.ts (mysql-session.ts declares its own `transactionControl`).
 func pgIntegrityTransactionControl(text string) bool {
 	// Restrict recognition to one command. A complete transaction submitted in
 	// one query uses one connection, and COMMIT PREPARED can use another session.

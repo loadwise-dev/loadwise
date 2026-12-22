@@ -180,7 +180,7 @@ func trustedValue(expression *ast.Node, scope *scopePolicy, typeChecker *checker
 	return perfanalysis.ScopeEvidence().TrustedValue(expression, scope.ScopePolicy, typeChecker)
 }
 
-// stringValue is `stringValue` of ts-helpers.ts, which takes undefined; "" with false is undefined.
+// stringValue accepts a nil node; "" with false means there is no string.
 func stringValue(node *ast.Node) (string, bool) {
 	if node == nil {
 		return "", false
@@ -188,7 +188,7 @@ func stringValue(node *ast.Node) (string, bool) {
 	return perfanalysis.StringValue(node)
 }
 
-// methodName is `methodName` of object-filter.ts, with "" for undefined: every caller tests it for truthiness.
+// methodName returns "" when there is none: every caller tests it for that.
 func methodName(call *ast.Node) string {
 	name, _ := secmisc.MethodName(call)
 	return name

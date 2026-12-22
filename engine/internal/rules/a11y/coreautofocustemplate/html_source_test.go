@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
-// Mirrors the oversized HTML case in test/accessibility/html-source.test.ts: findings after a removed data island keep
-// the line and column they have in the file.
+// Covers an oversized HTML document: findings after a removed data island keep the line and column they have in the
+// file.
 func TestOversizedHTMLFindingsKeepTheirPositions(t *testing.T) {
 	html := strings.Join([]string{
 		"<!doctype html>",
