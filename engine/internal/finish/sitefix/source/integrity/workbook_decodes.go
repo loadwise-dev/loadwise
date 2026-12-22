@@ -165,13 +165,11 @@ func buildReaderEdits(source *ast.SourceFile, method *ast.Node, cacheName string
 			if ast.IsBinaryExpression(node) {
 				bin := node.AsBinaryExpression()
 				op := bin.OperatorToken.Kind
-				if op >= ast.KindFirstAssignment && op <= ast.KindLastAssignment {
-					if ast.IsPropertyAccessExpression(bin.Left) || ast.IsElementAccessExpression(bin.Left) {
-						if !localObjects[fixkit.TextOf(source, bin.Left.Expression())] {
-							bad = true
-							return
-						}
-					}
+				if op >= ast.KindFirstAssignment && op <= ast.KindLastAssignment &&
+					(ast.IsPropertyAccessExpression(bin.Left) || ast.IsElementAccessExpression(bin.Left)) &&
+					!localObjects[fixkit.TextOf(source, bin.Left.Expression())] {
+					bad = true
+					return
 				}
 			}
 			if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) &&

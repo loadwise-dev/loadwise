@@ -29,6 +29,33 @@ func isDeviceRoot(character byte) bool {
 	return character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
 }
 
+// popSegment removes the last segment for a ".."; false when there is none to remove, the result being empty or
+// ending in ".." itself.
+func popSegment(result string, lastSegmentLength int, separator string) (string, int, bool) {
+	if len(result) >= 2 && lastSegmentLength == 2 && result[len(result)-1] == '.' && result[len(result)-2] == '.' {
+		return result, lastSegmentLength, false
+	}
+	if len(result) > 2 {
+		lastSlashIndex := strings.LastIndex(result, separator)
+		if lastSlashIndex == -1 {
+			return "", 0, true
+		}
+		result = result[:lastSlashIndex]
+		return result, len(result) - 1 - strings.LastIndex(result, separator), true
+	}
+	if len(result) != 0 {
+		return "", 0, true
+	}
+	return result, lastSegmentLength, false
+}
+
+func appendParent(result, separator string) string {
+	if len(result) > 0 {
+		return result + separator + ".."
+	}
+	return ".."
+}
+
 // normalizeString resolves "." and ".." segments; it is Node's normalizeString. Separators are ASCII, so byte
 // indices give the same cuts as Node's UTF-16 ones.
 func normalizeString(path string, allowAboveRoot bool, separator string, isSeparator func(byte) bool) string {
@@ -49,34 +76,10 @@ func normalizeString(path string, allowAboveRoot bool, separator string, isSepar
 			switch {
 			case lastSlash == index-1 || dots == 1:
 			case dots == 2:
-				if len(result) < 2 || lastSegmentLength != 2 || result[len(result)-1] != '.' || result[len(result)-2] != '.' {
-					if len(result) > 2 {
-						lastSlashIndex := strings.LastIndex(result, separator)
-						if lastSlashIndex == -1 {
-							result = ""
-							lastSegmentLength = 0
-						} else {
-							result = result[:lastSlashIndex]
-							lastSegmentLength = len(result) - 1 - strings.LastIndex(result, separator)
-						}
-						lastSlash = index
-						dots = 0
-						continue
-					} else if len(result) != 0 {
-						result = ""
-						lastSegmentLength = 0
-						lastSlash = index
-						dots = 0
-						continue
-					}
-				}
-				if allowAboveRoot {
-					if len(result) > 0 {
-						result += separator + ".."
-					} else {
-						result = ".."
-					}
-					lastSegmentLength = 2
+				if popped, length, ok := popSegment(result, lastSegmentLength, separator); ok {
+					result, lastSegmentLength = popped, length
+				} else if allowAboveRoot {
+					result, lastSegmentLength = appendParent(result, separator), 2
 				}
 			default:
 				if len(result) > 0 {
@@ -133,6 +136,36 @@ func (p nodePath) isAbsolute(path string) bool {
 	return p.isSeparator(path[0]) || len(path) > 2 && isDeviceRoot(path[0]) && path[1] == ':' && p.isSeparator(path[2])
 }
 
+// splitRoot is the Windows device of a non-empty path, where the rest of it starts and whether it is absolute.
+func (p nodePath) splitRoot(path string) (device string, rootEnd int, absolute bool) {
+	if len(path) == 1 {
+		if p.isSeparator(path[0]) {
+			return "", 1, true
+		}
+		return "", 0, false
+	}
+	if p.isSeparator(path[0]) {
+		if !p.isSeparator(path[1]) {
+			return "", 1, true
+		}
+		server, end, shareStart, ok := p.uncRoot(path)
+		if !ok {
+			return "", 0, true
+		}
+		if server != "." && server != "?" {
+			return `\\` + server + `\` + path[shareStart:end], end, true
+		}
+		return `\\` + server, 4, true
+	}
+	if !isDeviceRoot(path[0]) || path[1] != ':' {
+		return "", 0, false
+	}
+	if len(path) > 2 && p.isSeparator(path[2]) {
+		return path[:2], 3, true
+	}
+	return path[:2], 2, false
+}
+
 // resolve is path.resolve(...paths).
 func (p nodePath) resolve(paths ...string) string {
 	if !p.windows {
@@ -161,44 +194,12 @@ func (p nodePath) resolve(paths ...string) string {
 				path = resolvedDevice + `\`
 			}
 		}
-		rootEnd := 0
-		device := ""
-		absolute := false
-		if len(path) == 1 {
-			if p.isSeparator(path[0]) {
-				rootEnd = 1
-				absolute = true
-			}
-		} else if p.isSeparator(path[0]) {
-			absolute = true
-			if p.isSeparator(path[1]) {
-				if server, end, shareStart, ok := p.uncRoot(path); ok {
-					if server != "." && server != "?" {
-						device = `\\` + server + `\` + path[shareStart:end]
-						rootEnd = end
-					} else {
-						device = `\\` + server
-						rootEnd = 4
-					}
-				}
-			} else {
-				rootEnd = 1
-			}
-		} else if isDeviceRoot(path[0]) && path[1] == ':' {
-			device = path[:2]
-			rootEnd = 2
-			if len(path) > 2 && p.isSeparator(path[2]) {
-				absolute = true
-				rootEnd = 3
-			}
-		}
+		device, rootEnd, absolute := p.splitRoot(path)
 		if device != "" {
-			if resolvedDevice != "" {
-				if jskit.ToLowerCase(device) != jskit.ToLowerCase(resolvedDevice) {
-					continue
-				}
-			} else {
+			if resolvedDevice == "" {
 				resolvedDevice = device
+			} else if jskit.ToLowerCase(device) != jskit.ToLowerCase(resolvedDevice) {
+				continue
 			}
 		}
 		if resolvedAbsolute {
@@ -250,6 +251,17 @@ func (p nodePath) resolvePosix(paths []string) string {
 	return "."
 }
 
+// namespaceDevice is the device of a \\.\ or \\?\ path and where the rest of it starts.
+func namespaceDevice(path, server string) (string, int) {
+	colon := strings.IndexByte(path, ':')
+	if colon+1 >= 4 {
+		if possible := path[4 : colon+1]; isWindowsReservedName(possible, len(possible)-1) {
+			return `\\?\` + possible, 4 + len(possible)
+		}
+	}
+	return `\\` + server, 4
+}
+
 // normalize is path.normalize.
 func (p nodePath) normalize(path string) string {
 	if path == "" {
@@ -292,16 +304,8 @@ func (p nodePath) normalize(path string) string {
 			if server, end, shareStart, ok := p.uncRoot(path); ok {
 				switch {
 				case server == "." || server == "?":
-					device = `\\` + server
+					device, rootEnd = namespaceDevice(path, server)
 					hasDevice = true
-					rootEnd = 4
-					colon := strings.IndexByte(path, ':')
-					if colon+1 >= 4 {
-						if possible := path[4 : colon+1]; isWindowsReservedName(possible, len(possible)-1) {
-							device = `\\?\` + possible
-							rootEnd = 4 + len(possible)
-						}
-					}
 				case end == len(path):
 					return `\\` + server + `\` + path[shareStart:] + `\`
 				default:
@@ -369,6 +373,24 @@ func (p nodePath) normalize(path string) string {
 	return device + tail
 }
 
+// leadingSeparators counts the separators that start the first part of a Windows join, and whether the joined path's
+// leading ones collapse to one: they stay for a UNC path.
+func (p nodePath) leadingSeparators(first string) (count int, collapse bool) {
+	if !p.isSeparator(first[0]) {
+		return 0, true
+	}
+	if len(first) <= 1 || !p.isSeparator(first[1]) {
+		return 1, true
+	}
+	if len(first) <= 2 {
+		return 2, true
+	}
+	if p.isSeparator(first[2]) {
+		return 3, true
+	}
+	return 2, false
+}
+
 // join is path.join.
 func (p nodePath) join(paths ...string) string {
 	joined := ""
@@ -388,21 +410,7 @@ func (p nodePath) join(paths ...string) string {
 		return "."
 	}
 	if p.windows {
-		needsReplace := true
-		slashCount := 0
-		if p.isSeparator(first[0]) {
-			slashCount++
-			if len(first) > 1 && p.isSeparator(first[1]) {
-				slashCount++
-				if len(first) > 2 {
-					if p.isSeparator(first[2]) {
-						slashCount++
-					} else {
-						needsReplace = false
-					}
-				}
-			}
-		}
+		slashCount, needsReplace := p.leadingSeparators(first)
 		if needsReplace {
 			for slashCount < len(joined) && p.isSeparator(joined[slashCount]) {
 				slashCount++
@@ -441,6 +449,37 @@ func isWindowsReservedName(path string, colonIndex int) bool {
 	return windowsReservedNames[jskit.ToUpperCase(device)]
 }
 
+// parentSeparator is where the last segment of the path is cut off, looking back no further than lowest and past
+// trailing separators; -1 when nowhere.
+func (p nodePath) parentSeparator(path string, lowest int) int {
+	matchedSlash := true
+	for index := len(path) - 1; index >= lowest; index-- {
+		if !p.isSeparator(path[index]) {
+			matchedSlash = false
+		} else if !matchedSlash {
+			return index
+		}
+	}
+	return -1
+}
+
+// separatorRootEnd is where the root of a Windows path of two bytes or more that starts with a separator ends.
+func (p nodePath) separatorRootEnd(path string) int {
+	if !p.isSeparator(path[1]) {
+		return 1
+	}
+	_, end, shareStart, ok := p.uncRoot(path)
+	switch {
+	case !ok:
+		return 1
+	case end == len(path):
+		return end
+	case end != shareStart:
+		return end + 1
+	}
+	return 1
+}
+
 // dirname is path.dirname.
 func (p nodePath) dirname(path string) string {
 	if path == "" {
@@ -448,18 +487,7 @@ func (p nodePath) dirname(path string) string {
 	}
 	if !p.windows {
 		hasRoot := path[0] == '/'
-		end := -1
-		matchedSlash := true
-		for index := len(path) - 1; index >= 1; index-- {
-			if path[index] == '/' {
-				if !matchedSlash {
-					end = index
-					break
-				}
-			} else {
-				matchedSlash = false
-			}
-		}
+		end := p.parentSeparator(path, 1)
 		if end == -1 {
 			if hasRoot {
 				return "/"
@@ -480,17 +508,8 @@ func (p nodePath) dirname(path string) string {
 	rootEnd := -1
 	offset := 0
 	if p.isSeparator(path[0]) {
-		rootEnd, offset = 1, 1
-		if p.isSeparator(path[1]) {
-			if _, end, shareStart, ok := p.uncRoot(path); ok {
-				if end == len(path) {
-					return path
-				}
-				if end != shareStart {
-					rootEnd, offset = end+1, end+1
-				}
-			}
-		}
+		rootEnd = p.separatorRootEnd(path)
+		offset = rootEnd
 	} else if isDeviceRoot(path[0]) && path[1] == ':' {
 		rootEnd = 2
 		if len(path) > 2 && p.isSeparator(path[2]) {
@@ -498,18 +517,7 @@ func (p nodePath) dirname(path string) string {
 		}
 		offset = rootEnd
 	}
-	end := -1
-	matchedSlash := true
-	for index := len(path) - 1; index >= offset; index-- {
-		if p.isSeparator(path[index]) {
-			if !matchedSlash {
-				end = index
-				break
-			}
-		} else {
-			matchedSlash = false
-		}
-	}
+	end := p.parentSeparator(path, offset)
 	if end == -1 {
 		if rootEnd == -1 {
 			return "."
@@ -563,16 +571,7 @@ func (p nodePath) root(path string) string {
 	}
 	rootEnd := 0
 	if p.isSeparator(path[0]) {
-		rootEnd = 1
-		if p.isSeparator(path[1]) {
-			if _, end, shareStart, ok := p.uncRoot(path); ok {
-				if end == len(path) {
-					rootEnd = end
-				} else if end != shareStart {
-					rootEnd = end + 1
-				}
-			}
-		}
+		rootEnd = p.separatorRootEnd(path)
 	} else if isDeviceRoot(path[0]) && path[1] == ':' {
 		if len(path) <= 2 {
 			return path

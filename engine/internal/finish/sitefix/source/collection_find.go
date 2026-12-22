@@ -324,10 +324,8 @@ func findFix(input sitefix.Input) *sitefix.Result {
 			first := slices.Index(statements, group[0].statement)
 			last := slices.Index(statements, group[len(group)-1].statement)
 			covered = jsSlice(statements, first, last+1)
-			for _, statement := range covered {
-				if !onlyReadOnlyMembers(source, statement, name, name) {
-					return nil
-				}
+			if !allOnlyReadMembers(source, covered, name, name) {
+				return nil
 			}
 			where = statementPlacement(source, group[0].statement, name)
 			if where == nil {
@@ -350,7 +348,7 @@ func findFix(input sitefix.Input) *sitefix.Result {
 		}
 	}
 	construction := mapConstruction(source, name, lookups[0].shape, facts)
-	declarations, access, ok := lookupDeclarations(source, taken, mapName, where, construction, eager)
+	declarations, access, ok := lookupDeclarations(source, taken, declaredLookup{mapName, where, construction, eager})
 	if !ok {
 		return nil
 	}

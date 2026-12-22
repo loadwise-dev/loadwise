@@ -326,6 +326,23 @@ func (s *loopLookupSite) keySite() loopKeySite {
 	return loopKeySite{loop: s.loop, statement: s.statement, names: s.names, locals: s.locals}
 }
 
+// inlinedInitializer is the value decl gives identifier when it can stand in its place, or nil.
+func inlinedInitializer(decl, identifier *ast.Node, site loopKeySite) *ast.Node {
+	if !ast.IsIdentifier(decl.Name()) || decl.Name().Text() != identifier.Text() || decl.Initializer() == nil {
+		return nil
+	}
+	locals := jskit.NewSet[string]()
+	for _, n := range site.locals.Values() {
+		if n != identifier.Text() {
+			locals.Add(n)
+		}
+	}
+	if uses, ok := readsOnlyNames(decl.Initializer(), site.names, locals); ok && uses {
+		return decl.Initializer()
+	}
+	return nil
+}
+
 func inlinedLocal(identifier *ast.Node, site loopKeySite) *ast.Node {
 	if site.loop == nil || site.statement == nil {
 		return nil
@@ -348,16 +365,8 @@ func inlinedLocal(identifier *ast.Node, site loopKeySite) *ast.Node {
 			continue
 		}
 		for _, decl := range declList.Declarations.Nodes {
-			if ast.IsIdentifier(decl.Name()) && decl.Name().Text() == identifier.Text() && decl.Initializer() != nil {
-				locals := jskit.NewSet[string]()
-				for _, n := range site.locals.Values() {
-					if n != identifier.Text() {
-						locals.Add(n)
-					}
-				}
-				if uses, ok := readsOnlyNames(decl.Initializer(), site.names, locals); ok && uses {
-					return decl.Initializer()
-				}
+			if inlined := inlinedInitializer(decl, identifier, site); inlined != nil {
+				return inlined
 			}
 		}
 	}

@@ -26,6 +26,15 @@ func isPureKeyword(kind ast.Kind) bool {
 	return false
 }
 
+func allPure(nodes []*ast.Node, isFree freeCheck) bool {
+	for _, node := range nodes {
+		if !isPure(node, isFree) {
+			return false
+		}
+	}
+	return true
+}
+
 func isPure(node *ast.Node, isFree freeCheck) bool {
 	if isFree == nil {
 		isFree = neverFree
@@ -106,12 +115,7 @@ func isPure(node *ast.Node, isFree freeCheck) bool {
 		source := ast.GetSourceFileOfNode(node)
 		args := node.Arguments()
 		if source != nil && fixkit.TextOf(source, node.Expression()) == "Date" && len(args) > 0 {
-			for _, arg := range args {
-				if !isPure(arg, isFree) {
-					return false
-				}
-			}
-			return true
+			return allPure(args, isFree)
 		}
 		return false
 	}

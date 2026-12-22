@@ -291,6 +291,16 @@ func referenceNameOf(node *ast.Node) string {
 	return ""
 }
 
+// allBoundBefore: every declaration is a parameter or a const that ends by position.
+func allBoundBefore(declarations []localDecl, position int) bool {
+	for _, declaration := range declarations {
+		if declaration.kind != "parameter" && (declaration.kind != "const" || declaration.decl.End() > position) {
+			return false
+		}
+	}
+	return true
+}
+
 func readsOnlyEarlierValues(source *ast.SourceFile, guard *ast.Node, awaited *ast.Node) bool {
 	owner := fixkit.Ancestor(awaited, ast.IsFunctionLike)
 	if owner == nil || owner.Body() == nil {
@@ -326,13 +336,7 @@ func readsOnlyEarlierValues(source *ast.SourceFile, guard *ast.Node, awaited *as
 			isNewErr := p != nil && ast.IsNewExpression(p) && p.Expression() == node && errorTypeNameRe.Test(node.Text()) && !hasLocal
 			ok := isNewErr || node.Text() == "undefined"
 			if !ok && hasLocal {
-				ok = true
-				for _, d := range local {
-					if d.kind != "parameter" && (d.kind != "const" || d.decl.End() > awaitedStart) {
-						ok = false
-						break
-					}
-				}
+				ok = allBoundBefore(local, awaitedStart)
 			}
 			if !ok {
 				earlier = false

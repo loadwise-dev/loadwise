@@ -377,7 +377,7 @@ func (r *run) buildFix(finding *jsv.Object, builders sitefix.Registry) *jsv.Obje
 	if result == nil {
 		return nil
 	}
-	changes, commentRow, ok := r.collectChanges(finding, name, result, !r.options.NoComments, input.File, input.Offset)
+	changes, commentRow, ok := r.collectChanges(finding, name, result, input)
 	if !ok {
 		return nil
 	}
@@ -432,7 +432,8 @@ func (r *run) builderInputFor(finding *jsv.Object, name string) (sitefix.Input, 
 
 // collectChanges returns the hunks of every file the fix touches; false when any edit is invalid or too long to
 // show. commentRow is -1 when no why-comment was written.
-func (r *run) collectChanges(finding *jsv.Object, name string, result *sitefix.Result, comments bool, entry *sitefix.File, offset int) ([]sitefix.Change, int, bool) {
+func (r *run) collectChanges(finding *jsv.Object, name string, result *sitefix.Result, input sitefix.Input) ([]sitefix.Change, int, bool) {
+	comments, entry, offset := !r.options.NoComments, input.File, input.Offset
 	commentRow := -1
 	var changes []sitefix.Change
 	targets := result.Targets

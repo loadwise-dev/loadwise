@@ -264,6 +264,20 @@ func hasProperty(typeChecker *checker.Checker, t *checker.Type, name string) boo
 	return false
 }
 
+// clauseMayDeclare: a type of the heritage clause declares the member, or is unresolved.
+func clauseMayDeclare(clause *ast.Node, name string, typeChecker *checker.Checker) bool {
+	for _, heritage := range clause.AsHeritageClause().Types.Nodes {
+		heritageType := typeChecker.GetTypeAtLocation(heritage)
+		if heritageType.Flags()&(checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0 {
+			return true
+		}
+		if hasProperty(typeChecker, heritageType, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // memberNameTaken: a new method `name` would clash with a member the class declares or inherits, or one an
 // implemented interface declares. An unresolved base may define any name.
 func memberNameTaken(classNode *ast.Node, name string, typeChecker *checker.Checker) bool {
@@ -274,14 +288,8 @@ func memberNameTaken(classNode *ast.Node, name string, typeChecker *checker.Chec
 			if clause.Flags&ast.NodeFlagsReparsed != 0 {
 				continue
 			}
-			for _, heritage := range clause.AsHeritageClause().Types.Nodes {
-				heritageType := typeChecker.GetTypeAtLocation(heritage)
-				if heritageType.Flags()&(checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0 {
-					return true
-				}
-				if hasProperty(typeChecker, heritageType, name) {
-					return true
-				}
+			if clauseMayDeclare(clause, name, typeChecker) {
+				return true
 			}
 		}
 	}

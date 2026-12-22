@@ -75,7 +75,14 @@ func awaitedKeysDeclOf(statement *ast.Node) *awaitedKeysDecl {
 	return &awaitedKeysDecl{statement: statement, decl: decl, name: decl.Name().Text(), call: call}
 }
 
-func collectLines(source *ast.SourceFile, absFileName string, message string, parts keysCallParts, keys string, keyword string) []string {
+// keyCollection is the client call that lists the keys, and the variable that collects them with its keyword.
+type keyCollection struct {
+	parts         keysCallParts
+	keys, keyword string
+}
+
+func collectLines(source *ast.SourceFile, absFileName string, message string, collection keyCollection) []string {
+	parts, keys, keyword := collection.parts, collection.keys, collection.keyword
 	typed := ""
 	if typedFileRe.Test(absFileName) {
 		typed = ": string[]"
@@ -252,7 +259,7 @@ func hoistedKeysFix(input sitefix.Input, awaitedNode *ast.Node, parts keysCallPa
 		if !ok {
 			return nil
 		}
-		collected := collectLines(source, input.File.Absolute, message, entry.keysCallParts, name, "const")
+		collected := collectLines(source, input.File.Absolute, message, keyCollection{entry.keysCallParts, name, "const"})
 		if collected == nil {
 			return nil
 		}
@@ -295,7 +302,7 @@ func callbackKeysFix(input sitefix.Input, call *ast.Node, parts keysCallParts) *
 	if !ok {
 		return nil
 	}
-	collected := collectLines(source, input.File.Absolute, input.Finding.Str("message"), parts, keys, "const")
+	collected := collectLines(source, input.File.Absolute, input.Finding.Str("message"), keyCollection{parts, keys, "const"})
 	if collected == nil {
 		return nil
 	}
@@ -360,7 +367,7 @@ func redisKeysFix(input sitefix.Input) *sitefix.Result {
 		if isConst {
 			keyword = "const"
 		}
-		collected := collectLines(source, input.File.Absolute, input.Finding.Str("message"), *parts, found.name, keyword)
+		collected := collectLines(source, input.File.Absolute, input.Finding.Str("message"), keyCollection{*parts, found.name, keyword})
 		if collected == nil {
 			return nil
 		}

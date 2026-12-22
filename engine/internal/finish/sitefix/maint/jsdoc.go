@@ -108,17 +108,22 @@ func appendOwnedTags(hostNode *ast.Node, comments []*ast.Node, tags *[]*ast.Node
 	}
 }
 
+func ownedTagCount(hostNode *ast.Node, tags []*ast.Node) int {
+	owned := 0
+	for _, tag := range tags {
+		if ownsJSDocTag(hostNode, tag) {
+			owned++
+		}
+	}
+	return owned
+}
+
 // ownedJSDoc is `filterOwnedJSDocTags(hostNode, comments).length > 0`.
 func ownedJSDoc(hostNode *ast.Node, comments []*ast.Node) bool {
 	for index, jsDoc := range comments {
 		tags := jsDocTags(jsDoc)
 		if index == len(comments)-1 {
-			owned := 0
-			for _, tag := range tags {
-				if ownsJSDocTag(hostNode, tag) {
-					owned++
-				}
-			}
+			owned := ownedTagCount(hostNode, tags)
 			// All tags owned keeps the comment itself.
 			if owned == len(tags) || owned > 0 {
 				return true

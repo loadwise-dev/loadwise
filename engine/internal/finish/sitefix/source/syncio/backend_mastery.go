@@ -219,6 +219,16 @@ func collectCompressionBindings(sourceFile *ast.SourceFile, appStart int) (*jski
 	return bindings, callableDefault
 }
 
+func anyNamesBinding(args []*ast.Node, bindings *jskit.Set[string]) bool {
+	for _, arg := range args {
+		inner := ast.SkipOuterExpressions(arg, ast.OEKAll)
+		if ast.IsIdentifier(inner) && bindings.Has(inner.Text()) {
+			return true
+		}
+	}
+	return false
+}
+
 func hasConfiguredCompression(sourceFile *ast.SourceFile, bindings *jskit.Set[string]) bool {
 	found := false
 	var visit func(node *ast.Node)
@@ -239,14 +249,9 @@ func hasConfiguredCompression(sourceFile *ast.SourceFile, bindings *jskit.Set[st
 				found = true
 				return
 			}
-			if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "use" {
-				for _, arg := range node.Arguments() {
-					inner := ast.SkipOuterExpressions(arg, ast.OEKAll)
-					if ast.IsIdentifier(inner) && bindings.Has(inner.Text()) {
-						found = true
-						return
-					}
-				}
+			if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "use" && anyNamesBinding(node.Arguments(), bindings) {
+				found = true
+				return
 			}
 		}
 		tsx.ForEachChild(node, visit)
@@ -442,6 +447,23 @@ func findUnambiguousAppCreation(sourceFile *ast.SourceFile, listenCall *ast.Node
 	return &appCreation{statement: statement, statements: statements, index: index}
 }
 
+// declaresRequire: a variable of the statement starts as a require call.
+func declaresRequire(statement *ast.Node) bool {
+	for _, decl := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+		init := decl.Initializer()
+		if init != nil {
+			init = ast.SkipOuterExpressions(init, ast.OEKAll)
+		}
+		if init == nil || !ast.IsCallExpression(init) {
+			continue
+		}
+		if _, ok := requireSpecifier(init); ok {
+			return true
+		}
+	}
+	return false
+}
+
 func compressionImportEdit(sourceFile *ast.SourceFile, text, bindingName, eol string, appStatement *ast.Node) sitefix.Edit {
 	stmts := tsx.Statements(sourceFile.AsNode())
 	var imports []*ast.Node
@@ -457,20 +479,8 @@ func compressionImportEdit(sourceFile *ast.SourceFile, text, bindingName, eol st
 	appStart := fixkit.Start(sourceFile, appStatement)
 	var allRequires []*ast.Node
 	for _, stmt := range stmts {
-		if !ast.IsVariableStatement(stmt) {
-			continue
-		}
-		for _, decl := range stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-			init := decl.Initializer()
-			if init != nil {
-				init = ast.SkipOuterExpressions(init, ast.OEKAll)
-			}
-			if init != nil && ast.IsCallExpression(init) {
-				if _, ok := requireSpecifier(init); ok {
-					allRequires = append(allRequires, stmt)
-					break
-				}
-			}
+		if ast.IsVariableStatement(stmt) && declaresRequire(stmt) {
+			allRequires = append(allRequires, stmt)
 		}
 	}
 	var requires []*ast.Node

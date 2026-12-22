@@ -216,6 +216,19 @@ func helperLines(names lookupNames, typed bool) []string {
 	}
 }
 
+func hasStaticModifier(method *ast.Node) bool {
+	mods := method.Modifiers()
+	if mods == nil {
+		return false
+	}
+	for _, mod := range mods.Nodes {
+		if mod.Kind == ast.KindStaticKeyword {
+			return true
+		}
+	}
+	return false
+}
+
 func instanceMethodClass(call *ast.Node) *ast.Node {
 	child := call
 	for parent := tsx.Parent(call); parent != nil; child, parent = parent, tsx.Parent(parent) {
@@ -232,12 +245,8 @@ func instanceMethodClass(call *ast.Node) *ast.Node {
 		if classParent == nil || !ast.IsClassDeclaration(classParent) {
 			return nil
 		}
-		if mods := parent.Modifiers(); mods != nil {
-			for _, mod := range mods.Nodes {
-				if mod.Kind == ast.KindStaticKeyword {
-					return nil
-				}
-			}
+		if hasStaticModifier(parent) {
+			return nil
 		}
 		return classParent
 	}

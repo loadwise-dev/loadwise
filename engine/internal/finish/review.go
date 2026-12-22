@@ -39,6 +39,33 @@ func (e *Env) reviewScriptKind(file string) (core.ScriptKind, bool) {
 	return kind, ok
 }
 
+// readReviewedSource reads a script file that may hold directives, or is nil for one that cannot; the lines of each
+// file read go to sourceLines.
+func (e *Env) readReviewedSource(root, file string, sourceLines map[string][]string) *reviewedSource {
+	kind, ok := e.reviewScriptKind(file)
+	if !ok {
+		return nil
+	}
+	absolute := e.Resolve(root, file)
+	text, readable := e.Sources.Read(absolute)
+	if !readable {
+		return nil
+	}
+	text = strings.TrimPrefix(text, "\uFEFF")
+	lines := strings.Split(text, "\n")
+	sourceLines[absolute] = lines
+	if !strings.Contains(text, "-reviewed") {
+		return nil
+	}
+	entry := &reviewedSource{text: text, lines: lines, kind: kind}
+	offset := 0
+	for _, line := range lines {
+		entry.lineStarts = append(entry.lineStarts, offset)
+		offset += len(line) + 1
+	}
+	return entry
+}
+
 // ApplyReviewDirectives is maintainability/cli/review-directive applyReviewDirectives: a `// loadwise-reviewed <rule>
 // -- <reason>` line comment above a finding (or on line 1 for a whole-file finding) makes it contextual. It returns
 // the lines it split, by absolute path, for AssignMaintIDs.
@@ -49,23 +76,7 @@ func (e *Env) ApplyReviewDirectives(findings []*jsv.Object, root string) map[str
 		if entry, seen := files[file]; seen {
 			return entry
 		}
-		var entry *reviewedSource
-		if kind, ok := e.reviewScriptKind(file); ok {
-			absolute := e.Resolve(root, file)
-			if text, readable := e.Sources.Read(absolute); readable {
-				text = strings.TrimPrefix(text, "\uFEFF")
-				lines := strings.Split(text, "\n")
-				if strings.Contains(text, "-reviewed") {
-					entry = &reviewedSource{text: text, lines: lines, kind: kind}
-					offset := 0
-					for _, line := range lines {
-						entry.lineStarts = append(entry.lineStarts, offset)
-						offset += len(line) + 1
-					}
-				}
-				sourceLines[absolute] = lines
-			}
-		}
+		entry := e.readReviewedSource(root, file, sourceLines)
 		files[file] = entry
 		return entry
 	}

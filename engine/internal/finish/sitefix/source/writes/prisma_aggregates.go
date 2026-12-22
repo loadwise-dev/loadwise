@@ -150,6 +150,15 @@ func quotedField(source *ast.SourceFile, distinctValue *ast.Node, field string) 
 	return quote + field + quote
 }
 
+func insideAny(source *ast.SourceFile, nodes []*ast.Node, position int) bool {
+	for _, node := range nodes {
+		if fixkit.Start(source, node) <= position && position < node.End() {
+			return true
+		}
+	}
+	return false
+}
+
 func dropsComment(source *ast.SourceFile, options *ast.Node, keptProperties []*ast.Node) bool {
 	start := fixkit.Start(source, options)
 	scan := scanner.NewScanner()
@@ -162,18 +171,9 @@ func dropsComment(source *ast.SourceFile, options *ast.Node, keptProperties []*a
 		if token == ast.KindEndOfFile {
 			return false
 		}
-		if token == ast.KindSingleLineCommentTrivia || token == ast.KindMultiLineCommentTrivia {
-			position := start + scan.TokenStart()
-			kept := false
-			for _, prop := range keptProperties {
-				if fixkit.Start(source, prop) <= position && position < prop.End() {
-					kept = true
-					break
-				}
-			}
-			if !kept {
-				return true
-			}
+		comment := token == ast.KindSingleLineCommentTrivia || token == ast.KindMultiLineCommentTrivia
+		if comment && !insideAny(source, keptProperties, start+scan.TokenStart()) {
+			return true
 		}
 	}
 }
@@ -360,13 +360,14 @@ func schemaTextOf(root string) string {
 	}
 	if entries, err := observed.ReadDir(filepath.Join(root, schemaFolder)); err == nil {
 		for _, entry := range entries {
-			if strings.HasSuffix(entry.Name(), ".prisma") {
-				data, err := observed.ReadFile(filepath.Join(root, schemaFolder, entry.Name()))
-				if err != nil {
-					break
-				}
-				texts = append(texts, string(data))
+			if !strings.HasSuffix(entry.Name(), ".prisma") {
+				continue
 			}
+			data, err := observed.ReadFile(filepath.Join(root, schemaFolder, entry.Name()))
+			if err != nil {
+				break
+			}
+			texts = append(texts, string(data))
 		}
 	}
 	return strings.Join(texts, "\n")

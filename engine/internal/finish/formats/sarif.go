@@ -34,6 +34,38 @@ func (r *renderer) shortDescription(pillar, ruleID, message string) string {
 	return message
 }
 
+// setImpact adds the level, tags and severity a rule with a registered impact carries.
+func (r *renderer) setImpact(rule *jsv.Object, pillar, ruleID, impact string) {
+	level := "warning"
+	if r.tables.isContractRule(pillar, ruleID) {
+		level = "error"
+	}
+	rule.Set("defaultConfiguration", object(member("level", level)))
+	properties := object(member("impact", impact))
+	if pillar == "security" {
+		tags := []any{"security"}
+		for _, id := range r.tables.SecurityCwe[ruleID] {
+			tags = append(tags, "external/cwe/cwe-"+id)
+		}
+		properties.Set("tags", tags)
+	}
+	if pillar == "accessibility" {
+		if criteria := r.tables.WcagCriteriaByRule[ruleID]; len(criteria) > 0 {
+			tags := make([]any, len(criteria))
+			for index, criterion := range criteria {
+				tags[index] = "wcag-" + criterion
+			}
+			properties.Set("tags", tags)
+		}
+	}
+	if pillar == "security" {
+		if severity, ok := r.tables.SecuritySeverityByImpact[impact]; ok {
+			properties.Set("security-severity", severity)
+		}
+	}
+	rule.Set("properties", properties)
+}
+
 func (r *renderer) rulesFor(pillar string, findings []*jsv.Object) []any {
 	seen := map[string]bool{}
 	rules := []any{}
@@ -52,34 +84,7 @@ func (r *renderer) rulesFor(pillar string, findings []*jsv.Object) []any {
 			rule.Set("helpUri", helpURI)
 		}
 		if impact, ok := r.tables.registeredImpact(pillar, ruleID); ok && impact != "" {
-			level := "warning"
-			if r.tables.isContractRule(pillar, ruleID) {
-				level = "error"
-			}
-			rule.Set("defaultConfiguration", object(member("level", level)))
-			properties := object(member("impact", impact))
-			if pillar == "security" {
-				tags := []any{"security"}
-				for _, id := range r.tables.SecurityCwe[ruleID] {
-					tags = append(tags, "external/cwe/cwe-"+id)
-				}
-				properties.Set("tags", tags)
-			}
-			if pillar == "accessibility" {
-				if criteria := r.tables.WcagCriteriaByRule[ruleID]; len(criteria) > 0 {
-					tags := make([]any, len(criteria))
-					for index, criterion := range criteria {
-						tags[index] = "wcag-" + criterion
-					}
-					properties.Set("tags", tags)
-				}
-			}
-			if pillar == "security" {
-				if severity, ok := r.tables.SecuritySeverityByImpact[impact]; ok {
-					properties.Set("security-severity", severity)
-				}
-			}
-			rule.Set("properties", properties)
+			r.setImpact(rule, pillar, ruleID, impact)
 		}
 		rules = append(rules, rule)
 	}
@@ -139,26 +144,32 @@ func (r *renderer) evidenceLocation(repository *repositoryPath, evidence *jsv.Ob
 	return location, true
 }
 
+// evidenceLocations are the locations of the finding's evidence list, each with its own message when withMessage.
+func (r *renderer) evidenceLocations(repository *repositoryPath, finding *jsv.Object, list string, withMessage bool) []any {
+	items, ok := finding.Array(list)
+	if !ok {
+		return nil
+	}
+	var locations []any
+	for _, item := range items {
+		fields, ok := record(item)
+		if !ok {
+			continue
+		}
+		var message jsv.Value = jsv.Undefined
+		if withMessage {
+			message = fields.Get("message")
+		}
+		if location, ok := r.evidenceLocation(repository, fields, message); ok {
+			locations = append(locations, location)
+		}
+	}
+	return locations
+}
+
 func (r *renderer) addEvidence(result *jsv.Object, repository *repositoryPath, finding *jsv.Object) {
-	var steps, related []any
-	if trace, ok := finding.Array("trace"); ok {
-		for _, step := range trace {
-			if fields, ok := record(step); ok {
-				if location, ok := r.evidenceLocation(repository, fields, jsv.Undefined); ok {
-					steps = append(steps, location)
-				}
-			}
-		}
-	}
-	if sites, ok := finding.Array("related"); ok {
-		for _, site := range sites {
-			if fields, ok := record(site); ok {
-				if location, ok := r.evidenceLocation(repository, fields, fields.Get("message")); ok {
-					related = append(related, location)
-				}
-			}
-		}
-	}
+	steps := r.evidenceLocations(repository, finding, "trace", false)
+	related := r.evidenceLocations(repository, finding, "related", true)
 	if len(steps) > 0 {
 		locations := make([]any, len(steps))
 		for index, location := range steps {

@@ -199,14 +199,21 @@ func transactionRangeOf(usage *poolUsage) (transactionRange, bool) {
 	return transactionRange{first: first, last: last, begin: begin, rollsBack: rollsBack}, true
 }
 
+func mentionedByAny(statements []*ast.Node, name string) bool {
+	for _, statement := range statements {
+		if referenceChecks.MentionsIdentifier(statement, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // declarationsUsedLater: wrapping the range in try would hide its declarations from the statements after it.
 func declarationsUsedLater(region []*ast.Node, later []*ast.Node) bool {
 	for _, statement := range region {
 		for _, name := range declaredNames(statement) {
-			for _, next := range later {
-				if referenceChecks.MentionsIdentifier(next, name) {
-					return true
-				}
+			if mentionedByAny(later, name) {
+				return true
 			}
 		}
 	}
@@ -303,13 +310,20 @@ type wrappedStatements struct {
 	reindented bool
 }
 
+// statementWrap is the statements from first to last with the lines to put around them and the edits to make inside.
+type statementWrap struct {
+	first, last    *ast.Node
+	header, footer []string
+	replacements   []sitefix.Edit
+}
+
 // wrapStatements wraps the statements from first to last in header and footer lines with replacements applied inside,
 // re-indented when the result stays a readable hunk, else wrapped in place.
-func wrapStatements(input sitefix.Input, first, last *ast.Node, header, footer []string,
-	replacements []sitefix.Edit) (wrappedStatements, bool) {
+func wrapStatements(input sitefix.Input, wrap statementWrap) (wrappedStatements, bool) {
+	header, footer, replacements := wrap.header, wrap.footer, wrap.replacements
 	text := input.File.Text
-	from := start(input, first)
-	end := last.End()
+	from := start(input, wrap.first)
+	end := wrap.last.End()
 	firstLineStart := lineStart(text, from)
 	if !isBlank(text[firstLineStart:from]) {
 		return wrappedStatements{}, false
@@ -375,8 +389,10 @@ func wrapPoolTransaction(input sitefix.Input, region *transactionRegion, poolTex
 	for index, receiver := range region.receivers {
 		replacements[index] = sitefix.Edit{Start: start(input, receiver), End: receiver.End(), NewText: client}
 	}
-	wrapped, ok := wrapStatements(input, region.statements[0], region.statements[len(region.statements)-1], header,
-		transactionFooter(client, unit, discard), replacements)
+	wrapped, ok := wrapStatements(input, statementWrap{
+		first: region.statements[0], last: region.statements[len(region.statements)-1],
+		header: header, footer: transactionFooter(client, unit, discard), replacements: replacements,
+	})
 	if !ok {
 		return nil
 	}

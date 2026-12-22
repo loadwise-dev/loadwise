@@ -496,24 +496,32 @@ func (r *run) shareConfigCallbacks(sites []*duplicateSite) *sitefix.Result {
 	}
 }
 
+// siblingKey is the string `key` of the object literal that holds the site's function as a property, or "".
+func siblingKey(site *duplicateSite) string {
+	assignment := parent(site.fn)
+	if assignment == nil || !ast.IsPropertyAssignment(assignment) ||
+		parent(assignment) == nil || !ast.IsObjectLiteralExpression(parent(assignment)) {
+		return ""
+	}
+	for _, member := range parent(assignment).AsObjectLiteralExpression().Properties.Nodes {
+		if !ast.IsPropertyAssignment(member) || text(member.Name()) != "key" {
+			continue
+		}
+		if initializer := member.Initializer(); ast.IsStringLiteral(initializer) {
+			return initializer.Text()
+		}
+		return ""
+	}
+	return ""
+}
+
 // configCallbackName is named after the property and what the fields' keys share, such as transformDiscountDate for
 // discountStartDate and discountEndDate; otherwise after the configuration variable and the property.
 func configCallbackName(sites []*duplicateSite, property *ast.Node, variable *ast.Node, source *ast.SourceFile) (string, bool) {
 	keys := make([]string, 0, len(sites))
 	allKeyed := true
 	for _, site := range sites {
-		key := ""
-		if assignment := parent(site.fn); assignment != nil && ast.IsPropertyAssignment(assignment) &&
-			parent(assignment) != nil && ast.IsObjectLiteralExpression(parent(assignment)) {
-			for _, member := range parent(assignment).AsObjectLiteralExpression().Properties.Nodes {
-				if ast.IsPropertyAssignment(member) && text(member.Name()) == "key" {
-					if initializer := member.Initializer(); ast.IsStringLiteral(initializer) {
-						key = initializer.Text()
-					}
-					break
-				}
-			}
-		}
+		key := siblingKey(site)
 		if key == "" {
 			allKeyed = false
 		}

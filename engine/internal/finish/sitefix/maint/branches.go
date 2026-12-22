@@ -55,20 +55,26 @@ func jsonDecodeSites(block *ast.Node, helper string) (*ast.Node, []sitefix.Edit)
 		if !ast.IsIdentifier(declaration.Name()) || expression == nil {
 			continue
 		}
-		declaredType := tsx.DeclaredType(declaration)
-		eligible := expression.Kind == ast.KindConditionalExpression && declaredType != nil &&
-			declaredType.Kind == ast.KindUnknownKeyword && ownsLines(statement) && !hasComments(statement)
-		if eligible {
-			if name, ok := inlineJsonDecodeName(text(expression)); ok && initialized[name] {
-				if firstStatement == nil {
-					firstStatement = statement
-				}
-				edits = append(edits, sitefix.Edit{Start: start(expression), End: expression.End(), NewText: helper + "(" + name + ")"})
+		if name, ok := repeatedDecode(statement, declaration, expression); ok && initialized[name] {
+			if firstStatement == nil {
+				firstStatement = statement
 			}
+			edits = append(edits, sitefix.Edit{Start: start(expression), End: expression.End(), NewText: helper + "(" + name + ")"})
 		}
 		initialized[declaration.Name().Text()] = true
 	}
 	return firstStatement, edits
+}
+
+// repeatedDecode is the name an `unknown` constant decodes inline, when its statement can be rewritten.
+func repeatedDecode(statement, declaration, expression *ast.Node) (string, bool) {
+	declaredType := tsx.DeclaredType(declaration)
+	eligible := expression.Kind == ast.KindConditionalExpression && declaredType != nil &&
+		declaredType.Kind == ast.KindUnknownKeyword && ownsLines(statement) && !hasComments(statement)
+	if !eligible {
+		return "", false
+	}
+	return inlineJsonDecodeName(text(expression))
 }
 
 // usesCustomJson: a project-specific JSON binding may accept narrower types than the standard parser.
@@ -226,6 +232,16 @@ func sameExitRunEnd(statements []*ast.Node, index int) int {
 	return end
 }
 
+func ifStatements(statements []*ast.Node) []*ast.Node {
+	var found []*ast.Node
+	for _, statement := range statements {
+		if statement.Kind == ast.KindIfStatement {
+			found = append(found, statement)
+		}
+	}
+	return found
+}
+
 // sameExitRuns: `if (a) return x;  if (b) return x;` becomes `if (a || b) return x;`.
 func sameExitRuns(block *ast.Node) []countedEdit {
 	var edits []countedEdit
@@ -234,13 +250,7 @@ func sameExitRuns(block *ast.Node) []countedEdit {
 		end := sameExitRunEnd(statements, index)
 		// A run too long for one readable condition merges its longest readable prefix; the rest starts a new run.
 		for ; end-index > 1; end-- {
-			var run []*ast.Node
-			for _, statement := range statements[index:end] {
-				if statement.Kind == ast.KindIfStatement {
-					run = append(run, statement)
-				}
-			}
-			if edit := mergedRun(run); edit != nil {
+			if edit := mergedRun(ifStatements(statements[index:end])); edit != nil {
 				edits = append(edits, *edit)
 				break
 			}

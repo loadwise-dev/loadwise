@@ -88,6 +88,14 @@ type Call struct {
 	NoComments bool
 }
 
+// expectUnchanged reports a finding of a rule without a builder that attaching changed.
+func expectUnchanged(t *testing.T, call string, index int, finding *jsv.Object, original string) {
+	t.Helper()
+	if Stringify(finding) != original {
+		t.Errorf("%s: finding %d of unported rule %s changed", call, index, finding.Str("ruleId"))
+	}
+}
+
 // Run replays calls with the builders registry makes and tallies the rules registry holds. A finding of a rule it
 // lacks must come out unchanged.
 func Run(t *testing.T, calls []Call, registry Registry) Tallies {
@@ -111,9 +119,7 @@ func Run(t *testing.T, calls []Call, registry Registry) Tallies {
 		for index, finding := range call.Findings {
 			ruleID := finding.Str("ruleId")
 			if _, ported := builders[ruleID]; !ported {
-				if Stringify(finding) != originals[index] {
-					t.Errorf("%s: finding %d of unported rule %s changed", call.Name, index, ruleID)
-				}
+				expectUnchanged(t, call.Name, index, finding, originals[index])
 				continue
 			}
 			tally := tallies[ruleID]

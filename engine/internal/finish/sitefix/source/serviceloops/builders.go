@@ -177,7 +177,7 @@ func batchedFix(input sitefix.Input, call *ast.Node) *sitefix.Result {
 			return nil
 		}
 	}
-	siteEditList := siteEdits(source, site, call, batch, itemIndex, varying.argument, read)
+	siteEditList := siteEdits(source, site, batchedCall{call, batch, itemIndex}, varying.argument, read)
 	if siteEditList == nil {
 		return nil
 	}
@@ -206,15 +206,21 @@ func batchedFix(input sitefix.Input, call *ast.Node) *sitefix.Result {
 	}
 }
 
+// batchedCall is the per-item call a batch replaces: the batch's name and which argument becomes the list.
+type batchedCall struct {
+	call      *ast.Node
+	batch     string
+	itemIndex int
+}
+
 func siteEdits(
 	source *ast.SourceFile,
 	site *callSite,
-	call *ast.Node,
-	batch string,
-	itemIndex int,
+	batched batchedCall,
 	argument *ast.Node,
 	read *readPlan,
 ) []sitefix.Edit {
+	call, batch, itemIndex := batched.call, batched.batch, batched.itemIndex
 	list := listExpression(source, site, argument)
 	switch site.kind {
 	case siteAll:

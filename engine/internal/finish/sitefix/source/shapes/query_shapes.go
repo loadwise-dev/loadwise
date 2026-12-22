@@ -188,6 +188,23 @@ func decoratedAssociation(prop *ast.Node) (association, bool) {
 	return association{}, false
 }
 
+// associationAlias is the `as` option of an association call, or "".
+func associationAlias(args []*ast.Node) string {
+	if len(args) <= 1 {
+		return ""
+	}
+	lit := ast.SkipOuterExpressions(args[1], ast.OEKAll)
+	if lit == nil || !ast.IsObjectLiteralExpression(lit) {
+		return ""
+	}
+	alias := propNamed(lit, "as")
+	if alias == nil || !ast.IsPropertyAssignment(alias) {
+		return ""
+	}
+	as, _ := stringValueOf(alias.Initializer())
+	return as
+}
+
 func associationsIn(source *ast.SourceFile) []association {
 	var found []association
 	var visit func(*ast.Node)
@@ -200,14 +217,7 @@ func associationsIn(source *ast.SourceFile) []association {
 				if ast.IsIdentifier(args[0]) {
 					model = args[0].Text()
 				}
-				as := ""
-				if len(args) > 1 {
-					if lit := ast.SkipOuterExpressions(args[1], ast.OEKAll); lit != nil && ast.IsObjectLiteralExpression(lit) {
-						if alias := propNamed(lit, "as"); alias != nil && ast.IsPropertyAssignment(alias) {
-							as, _ = stringValueOf(alias.Initializer())
-						}
-					}
-				}
+				as := associationAlias(args)
 				found = append(found, association{
 					parent: node.Expression().Expression().Text(),
 					model:  model,
@@ -585,6 +595,36 @@ func isAxiosRetryDefaultImport(id *ast.Node, source *ast.SourceFile) bool {
 	return false
 }
 
+// appendedBackoff puts the wait after the last statement of the catch block, keeping the block's layout.
+func appendedBackoff(source *ast.SourceFile, text string, block *ast.Node, line string) sitefix.Edit {
+	closing := block.End() - 1
+	allStmts := tsx.Statements(block)
+	var last *ast.Node
+	if len(allStmts) > 0 {
+		last = allStmts[len(allStmts)-1]
+	}
+	if last != nil && strings.Contains(text[last.End():closing], "\n") {
+		return sitefix.Edit{Start: last.End(), End: last.End(), NewText: "\n" + fixkit.IndentationAt(text, fixkit.Start(source, last)) + line}
+	}
+	start := fixkit.Start(source, block) + 1
+	if last != nil {
+		start = last.End()
+	}
+	trailing := text[start:closing]
+	if last == nil && strings.Contains(trailing, "\n") {
+		return sitefix.Edit{Start: closing, End: closing, NewText: "  " + line + "\n" + fixkit.IndentationAt(text, closing)}
+	}
+	sep := " "
+	if last != nil && text[start-1] != ';' {
+		sep = "; "
+	}
+	suffix := ""
+	if trailing == "" {
+		suffix = " "
+	}
+	return sitefix.Edit{Start: start, End: start, NewText: sep + line + suffix}
+}
+
 func retryBackoffFix(input sitefix.Input) *sitefix.Result {
 	node := input.Node
 	if node == nil || input.File == nil || input.File.Source == nil {
@@ -681,34 +721,7 @@ func retryBackoffFix(input sitefix.Input) *sitefix.Result {
 		}
 		edit = sitefix.Edit{Start: bStart, End: bStart, NewText: inserted}
 	} else {
-		closing := block.End() - 1
-		allStmts := tsx.Statements(block)
-		var last *ast.Node
-		if len(allStmts) > 0 {
-			last = allStmts[len(allStmts)-1]
-		}
-		if last != nil && strings.Contains(text[last.End():closing], "\n") {
-			edit = sitefix.Edit{Start: last.End(), End: last.End(), NewText: "\n" + fixkit.IndentationAt(text, fixkit.Start(source, last)) + line}
-		} else {
-			start := fixkit.Start(source, block) + 1
-			if last != nil {
-				start = last.End()
-			}
-			trailing := text[start:closing]
-			if last == nil && strings.Contains(trailing, "\n") {
-				edit = sitefix.Edit{Start: closing, End: closing, NewText: "  " + line + "\n" + fixkit.IndentationAt(text, closing)}
-			} else {
-				sep := " "
-				if last != nil && text[start-1] != ';' {
-					sep = "; "
-				}
-				suffix := ""
-				if trailing == "" {
-					suffix = " "
-				}
-				edit = sitefix.Edit{Start: start, End: start, NewText: sep + line + suffix}
-			}
-		}
+		edit = appendedBackoff(source, text, block, line)
 	}
 	return finishedShape([]sitefix.Edit{edit}, loopBackoffNote)
 }

@@ -353,13 +353,8 @@ type changedRowRange struct {
 	start, end int
 }
 
-// DropConflicting is fix-presentation dropConflictingComments: when a fix's comment would go above a row that an
-// earlier fix already comments with a different change, or whose code another fix changes differently, the later fix
-// keeps its edits without the comment. Identical commented changes stay, as they apply once.
-//
-// The JavaScript checks each anchor against every changed range of its file, quadratic in the fixes of one file; the
-// ranges here are scanned the same way, which is cheap at the few fixes a file has.
-func (c *Comments) DropConflicting(findings []*jsv.Object) {
+// changedRowsByFile is every row range the fixes change in each file, without their why-comments.
+func changedRowsByFile(findings []*jsv.Object) map[string][]changedRowRange {
 	changedRows := map[string][]changedRowRange{}
 	for _, finding := range findings {
 		fix := finding.Object("fix")
@@ -380,6 +375,25 @@ func (c *Comments) DropConflicting(findings []*jsv.Object) {
 			})
 		}
 	}
+	return changedRows
+}
+
+func keySet(keys []string) map[string]bool {
+	set := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		set[key] = true
+	}
+	return set
+}
+
+// DropConflicting is fix-presentation dropConflictingComments: when a fix's comment would go above a row that an
+// earlier fix already comments with a different change, or whose code another fix changes differently, the later fix
+// keeps its edits without the comment. Identical commented changes stay, as they apply once.
+//
+// The JavaScript checks each anchor against every changed range of its file, quadratic in the fixes of one file; the
+// ranges here are scanned the same way, which is cheap at the few fixes a file has.
+func (c *Comments) DropConflicting(findings []*jsv.Object) {
+	changedRows := changedRowsByFile(findings)
 	commentedChanges := map[commentAnchor]map[string]bool{}
 	for _, finding := range findings {
 		fix := finding.Object("fix")
@@ -421,11 +435,7 @@ func (c *Comments) DropConflicting(findings []*jsv.Object) {
 		}
 		for _, anchor := range anchors {
 			if _, seen := commentedChanges[anchor]; !seen {
-				set := make(map[string]bool, len(withComment))
-				for _, key := range withComment {
-					set[key] = true
-				}
-				commentedChanges[anchor] = set
+				commentedChanges[anchor] = keySet(withComment)
 			}
 		}
 	}

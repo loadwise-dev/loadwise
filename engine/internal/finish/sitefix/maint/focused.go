@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -133,13 +134,7 @@ func runnerReferenceOf(node *ast.Node, typeChecker *checker.Checker) runnerRefer
 		}
 		if ast.IsCallExpression(reference) {
 			if module, ok := quality.RequiredRunnerModuleCall(reference, typeChecker); ok && module == "node:test" {
-				if suiteSlot != "" {
-					return namedRunner(suiteSlot)
-				}
-				if wholeObject {
-					return namedRunner("node-test-object")
-				}
-				return namedRunner("node-test")
+				return nodeTestRunner(suiteSlot, wholeObject)
 			}
 		}
 		binding := referenceBinding(reference, typeChecker)
@@ -159,14 +154,19 @@ func runnerReferenceOf(node *ast.Node, typeChecker *checker.Checker) runnerRefer
 		if identity.name != "node-test" {
 			return identity
 		}
-		if suiteSlot != "" {
-			return namedRunner(suiteSlot)
-		}
-		if wholeObject {
-			return namedRunner("node-test-object")
-		}
-		return identity
+		return nodeTestRunner(suiteSlot, wholeObject)
 	}
+}
+
+// nodeTestRunner is what a reference that reaches node:test stands for, given the members read on the way.
+func nodeTestRunner(suiteSlot string, wholeObject bool) runnerReference {
+	if suiteSlot != "" {
+		return namedRunner(suiteSlot)
+	}
+	if wholeObject {
+		return namedRunner("node-test-object")
+	}
+	return namedRunner("node-test")
 }
 
 func runnerIdentity(reference runnerReference) runnerReference {
@@ -217,13 +217,8 @@ func isLocalRequireBinding(node *ast.Node) bool {
 func isTrackedUse(node *ast.Node, use *ast.Node, runner runnerReference, typeChecker *checker.Checker) bool {
 	if ast.IsIdentifier(node) {
 		var declaration *ast.Node
-		if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-			for _, site := range symbol.Declarations {
-				if site == node.Parent {
-					declaration = site
-					break
-				}
-			}
+		if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil && slices.Contains(symbol.Declarations, node.Parent) {
+			declaration = node.Parent
 		}
 		if node.Parent.Kind == ast.KindExportSpecifier {
 			return false

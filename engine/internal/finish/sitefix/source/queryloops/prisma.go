@@ -288,7 +288,17 @@ func findLoopWrite(sourceFile *ast.SourceFile, call *ast.Node) *loopWriteSite {
 	return &loopWriteSite{forOfLoopBinding: *site, statement: stmt}
 }
 
-func wrapLoop(sourceFile *ast.SourceFile, site *loopWriteSite, inner *ast.Node, whole func(string) string, innerOpen, innerClose, head, tail string) []sitefix.Edit {
+// loopRewrite is how a write loop becomes one call: inner is what each iteration passes, whole the short form over the
+// mapped items, and the rest the text put around the items in the long form.
+type loopRewrite struct {
+	inner                 *ast.Node
+	whole                 func(string) string
+	innerOpen, innerClose string
+	head, tail            string
+}
+
+func wrapLoop(sourceFile *ast.SourceFile, site *loopWriteSite, rewrite loopRewrite) []sitefix.Edit {
+	inner := rewrite.inner
 	text := sourceFile.Text()
 	loopStart := fixkit.Start(sourceFile, site.loop)
 	innerStart := fixkit.Start(sourceFile, inner)
@@ -299,12 +309,12 @@ func wrapLoop(sourceFile *ast.SourceFile, site *loopWriteSite, inner *ast.Node, 
 	innerText := reindent(fixkit.TextOf(sourceFile, inner), indentationOf(sourceFile, site.statement), indentationOf(sourceFile, site.loop))
 	items := mapItems(sourceFile, site.forOfLoopBinding, innerText)
 	if len(strings.Split(loopText, "\n")) <= 6 {
-		return []sitefix.Edit{fixkit.ReplaceNode(sourceFile, site.loop, whole(items))}
+		return []sitefix.Edit{fixkit.ReplaceNode(sourceFile, site.loop, rewrite.whole(items))}
 	}
 	open, closeText := mapParts(sourceFile, site.forOfLoopBinding, fixkit.TextOf(sourceFile, inner))
 	return []sitefix.Edit{
-		{Start: loopStart, End: innerStart, NewText: head + open + innerOpen},
-		{Start: inner.End(), End: site.loop.End(), NewText: innerClose + closeText + tail},
+		{Start: loopStart, End: innerStart, NewText: rewrite.head + open + rewrite.innerOpen},
+		{Start: inner.End(), End: site.loop.End(), NewText: rewrite.innerClose + closeText + rewrite.tail},
 	}
 }
 
@@ -385,7 +395,10 @@ func prismaCreateMany(sourceFile *ast.SourceFile, call *ast.Node) *sitefix.Resul
 	if _, ok := readsOnlyNames(data, site.names, site.locals); !ok {
 		return nil
 	}
-	edits := wrapLoop(sourceFile, site, data, func(items string) string { return createMany(items) + ";" }, "(", ")", "await "+delegateText+".createMany({ data: ", " });")
+	edits := wrapLoop(sourceFile, site, loopRewrite{
+		inner: data, whole: func(items string) string { return createMany(items) + ";" },
+		innerOpen: "(", innerClose: ")", head: "await " + delegateText + ".createMany({ data: ", tail: " });",
+	})
 	if edits == nil {
 		return nil
 	}
@@ -459,7 +472,10 @@ func prismaWriteTransaction(sourceFile *ast.SourceFile, call *ast.Node) *sitefix
 			return nil
 		}
 	}
-	edits := wrapLoop(sourceFile, site, call, func(items string) string { return "await " + client + ".$transaction(" + items + ");" }, "", "", "await "+client+".$transaction(", ");")
+	edits := wrapLoop(sourceFile, site, loopRewrite{
+		inner: call, whole: func(items string) string { return "await " + client + ".$transaction(" + items + ");" },
+		head: "await " + client + ".$transaction(", tail: ");",
+	})
 	if edits == nil {
 		return nil
 	}

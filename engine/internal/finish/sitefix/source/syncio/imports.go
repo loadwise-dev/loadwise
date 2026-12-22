@@ -202,27 +202,35 @@ func firstRequiredBinding(statement *ast.Node, localName string) *requiredBindin
 	return nil
 }
 
+// namedImportOf is the named import of the statement that binds localName, or nil.
+func namedImportOf(statement *ast.Node, localName string) *bindingDeclaration {
+	clause := statement.AsImportDeclaration().ImportClause
+	if clause == nil {
+		return nil
+	}
+	bindings := clause.AsImportClause().NamedBindings
+	if bindings == nil || !ast.IsNamedImports(bindings) {
+		return nil
+	}
+	elements := bindings.AsNamedImports().Elements.Nodes
+	for _, candidate := range elements {
+		if candidate.Name().Text() == localName {
+			return &bindingDeclaration{
+				statement: statement,
+				element:   candidate,
+				elements:  elements,
+				specifier: statement.AsImportDeclaration().ModuleSpecifier,
+			}
+		}
+	}
+	return nil
+}
+
 func findBindingDeclaration(sourceFile *ast.SourceFile, localName string) *bindingDeclaration {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if ast.IsImportDeclaration(statement) {
-			clause := statement.AsImportDeclaration().ImportClause
-			if clause == nil {
-				continue
-			}
-			bindings := clause.AsImportClause().NamedBindings
-			if bindings == nil || !ast.IsNamedImports(bindings) {
-				continue
-			}
-			elements := bindings.AsNamedImports().Elements.Nodes
-			for _, candidate := range elements {
-				if candidate.Name().Text() == localName {
-					return &bindingDeclaration{
-						statement: statement,
-						element:   candidate,
-						elements:  elements,
-						specifier: statement.AsImportDeclaration().ModuleSpecifier,
-					}
-				}
+			if imported := namedImportOf(statement, localName); imported != nil {
+				return imported
 			}
 		} else if ast.IsVariableStatement(statement) {
 			req := firstRequiredBinding(statement, localName)

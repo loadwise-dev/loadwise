@@ -165,7 +165,7 @@ func writeLines(callee calleeHelper, write *writePlan, itemIndex int, listName s
 		handlerText = ".catch(" + fixkit.TextOf(source, write.handler) + ")"
 	}
 	return []string{
-		indentation + signatureText(source, declaration, "BATCH_NAME", itemIndex, listName, write.typed, "void"),
+		indentation + signatureText(source, declaration, batchSignature{"BATCH_NAME", itemIndex, listName, write.typed, "void"}),
 		bodyIndentation + "if (!" + listName + ".length) return;",
 		bodyIndentation + "await " + write.batchCall(listName, parameter) + handlerText + ";",
 		indentation + "}",

@@ -162,14 +162,21 @@ func declarationNamed(statement *ast.Node, name string) *ast.Node {
 	return nil
 }
 
+func parameterNamed(function *ast.Node, name string) *ast.Node {
+	for _, param := range tsx.Parameters(function) {
+		if ast.IsIdentifier(param.Name()) && param.Name().Text() == name {
+			return param
+		}
+	}
+	return nil
+}
+
 func declarationOf(identifier *ast.Node) *ast.Node {
 	name := identifier.Text()
 	for scope := tsx.Parent(identifier); scope != nil; scope = tsx.Parent(scope) {
 		if ast.IsFunctionLike(scope) {
-			for _, param := range tsx.Parameters(scope) {
-				if ast.IsIdentifier(param.Name()) && param.Name().Text() == name {
-					return param
-				}
+			if param := parameterNamed(scope, name); param != nil {
+				return param
 			}
 		}
 		if !ast.IsBlock(scope) && !ast.IsSourceFile(scope) {

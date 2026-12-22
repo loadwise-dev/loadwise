@@ -75,17 +75,7 @@ func (u *unionOrder) agrees(t *checker.Type, text string, depth int) bool {
 		}
 		for _, kind := range []checker.SignatureKind{checker.SignatureKindCall, checker.SignatureKindConstruct} {
 			for _, signature := range u.checker.GetSignaturesOfType(t, kind) {
-				if signature.ThisParameter() != nil {
-					return false
-				}
-				for _, parameter := range signature.Parameters() {
-					parameterType := u.checker.GetTypeOfSymbol(parameter)
-					if !u.agrees(parameterType, u.print(parameterType), depth+1) {
-						return false
-					}
-				}
-				returnType := u.checker.GetReturnTypeOfSignature(signature)
-				if !u.agrees(returnType, u.print(returnType), depth+1) {
+				if !u.signatureAgrees(signature, depth) {
 					return false
 				}
 			}
@@ -93,6 +83,21 @@ func (u *unionOrder) agrees(t *checker.Type, text string, depth int) bool {
 		return true
 	}
 	return false
+}
+
+// signatureAgrees is agrees for the parameters and return type of one signature of a type at depth.
+func (u *unionOrder) signatureAgrees(signature *checker.Signature, depth int) bool {
+	if signature.ThisParameter() != nil {
+		return false
+	}
+	for _, parameter := range signature.Parameters() {
+		parameterType := u.checker.GetTypeOfSymbol(parameter)
+		if !u.agrees(parameterType, u.print(parameterType), depth+1) {
+			return false
+		}
+	}
+	returnType := u.checker.GetReturnTypeOfSignature(signature)
+	return u.agrees(returnType, u.print(returnType), depth+1)
 }
 
 // unionAgrees reports whether the union t prints the same in both: its members are the primitives above, null,

@@ -111,13 +111,8 @@ func emailInsertionOffset(fileSystem vfs.FS, options Options, entry *sitefix.Fil
 				return nil
 			}
 		}
-		if element.TagName != "input" {
-			for _, attribute := range element.Attributes {
-				if contextAttribute.Has(attribute.Name) && (attribute.Value.Kind != template.MarkupValueStatic ||
-					!neutralCopy.Test(jskit.Trim(attribute.Value.Text))) {
-					return nil
-				}
-			}
+		if element.TagName != "input" && hasContextualCopy(element) {
+			return nil
 		}
 		if element.TagName == "form" {
 			if value, ok := template.StaticAttributeText(element, "autocomplete"); ok &&
@@ -184,4 +179,15 @@ func emailAutocomplete(fileSystem vfs.FS, options Options) sitefix.Builder {
 			RequiresExplicitSelection: true,
 		}
 	}
+}
+
+// hasContextualCopy: a context attribute holds dynamic text or wording that may say what an email is for.
+func hasContextualCopy(element *template.MarkupElement) bool {
+	for _, attribute := range element.Attributes {
+		if contextAttribute.Has(attribute.Name) && (attribute.Value.Kind != template.MarkupValueStatic ||
+			!neutralCopy.Test(jskit.Trim(attribute.Value.Text))) {
+			return true
+		}
+	}
+	return false
 }

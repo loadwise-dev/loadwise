@@ -426,26 +426,8 @@ func (r *run) importEdit(copy *duplicateSite, canonical *functionInFile, removed
 		specifier = name + " as " + local
 	}
 	if namedImports != nil {
-		elements := namedImports.AsNamedImports().Elements
-		if len(elements.Nodes) > 0 {
-			last := elements.Nodes[len(elements.Nodes)-1]
-			multiline := strings.Contains(content[start(namedImports):namedImports.End()], "\n")
-			trailingComma := elements.HasTrailingComma()
-			if multiline {
-				indentation := indentationAt(content, start(last))
-				anchor := last.End()
-				if trailingComma {
-					anchor = strings.IndexByte(content[last.End():], ',') + last.End() + 1
-				}
-				inserted := newlineOf(content) + indentation + specifier
-				if trailingComma {
-					inserted += ","
-				} else {
-					inserted = "," + inserted
-				}
-				return importEditResult{local: local, edit: &sitefix.Edit{Start: anchor, End: anchor, NewText: inserted}}, true
-			}
-			return importEditResult{local: local, edit: &sitefix.Edit{Start: last.End(), End: last.End(), NewText: ", " + specifier}}, true
+		if edit, ok := appendedSpecifier(content, namedImports, specifier); ok {
+			return importEditResult{local: local, edit: &edit}, true
 		}
 	}
 	quote := quoteOf(source)
@@ -456,6 +438,32 @@ func (r *run) importEdit(copy *duplicateSite, canonical *functionInFile, removed
 	}
 	at := lineEnd(content, imports[len(imports)-1].End())
 	return importEditResult{local: local, edit: &sitefix.Edit{Start: at, End: at, NewText: newlineOf(content) + line}}, true
+}
+
+// appendedSpecifier adds a specifier after the last one of a named import list, on its own line when the list is
+// multiline; false for an empty list.
+func appendedSpecifier(content string, namedImports *ast.Node, specifier string) (sitefix.Edit, bool) {
+	elements := namedImports.AsNamedImports().Elements
+	if len(elements.Nodes) == 0 {
+		return sitefix.Edit{}, false
+	}
+	last := elements.Nodes[len(elements.Nodes)-1]
+	if !strings.Contains(content[start(namedImports):namedImports.End()], "\n") {
+		return sitefix.Edit{Start: last.End(), End: last.End(), NewText: ", " + specifier}, true
+	}
+	trailingComma := elements.HasTrailingComma()
+	indentation := indentationAt(content, start(last))
+	anchor := last.End()
+	if trailingComma {
+		anchor = strings.IndexByte(content[last.End():], ',') + last.End() + 1
+	}
+	inserted := newlineOf(content) + indentation + specifier
+	if trailingComma {
+		inserted += ","
+	} else {
+		inserted = "," + inserted
+	}
+	return sitefix.Edit{Start: anchor, End: anchor, NewText: inserted}, true
 }
 
 // lineDeletion deletes whole lines from start, a line start, through the line holding last. A line-based fix cannot
@@ -707,12 +715,7 @@ func strandedImportRemovals(source *ast.SourceFile, body *ast.Node) ([]sitefix.E
 			}
 		}
 		if !strings.Contains(declarationText, "\n") && named != nil {
-			var kept []string
-			for _, element := range elements {
-				if !slices.Contains(bindings, element) {
-					kept = append(kept, text(element))
-				}
-			}
+			kept := elementTexts(elements, bindings, false)
 			edits = append(edits, sitefix.Edit{Start: start(named), End: named.End(), NewText: "{ " + strings.Join(kept, ", ") + " }"})
 			continue
 		}

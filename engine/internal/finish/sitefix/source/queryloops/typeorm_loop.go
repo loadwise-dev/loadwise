@@ -79,6 +79,21 @@ func repositoryReceiver(sourceFile *ast.SourceFile, receiver *ast.Node) (reposit
 	return repositoryNames{}, false
 }
 
+// specifierImporting is the first import specifier of the module's export name, under any local name.
+func specifierImporting(elements []*ast.Node, name string) *ast.ImportSpecifier {
+	for _, elem := range elements {
+		spec := elem.AsImportSpecifier()
+		exported := spec.Name().Text()
+		if spec.PropertyName != nil {
+			exported = spec.PropertyName.Text()
+		}
+		if exported == name {
+			return spec
+		}
+	}
+	return nil
+}
+
 func typeormIn(sourceFile *ast.SourceFile) *typeormInImport {
 	var lastImport *ast.Node
 	for _, stmt := range tsx.Statements(sourceFile.AsNode()) {
@@ -99,18 +114,11 @@ func typeormIn(sourceFile *ast.SourceFile) *typeormInImport {
 			continue
 		}
 		elements := bindings.AsNamedImports().Elements.Nodes
-		for _, elem := range elements {
-			spec := elem.AsImportSpecifier()
-			exported := spec.Name().Text()
-			if spec.PropertyName != nil {
-				exported = spec.PropertyName.Text()
+		if spec := specifierImporting(elements, "In"); spec != nil {
+			if spec.IsTypeOnly {
+				return nil
 			}
-			if exported == "In" {
-				if spec.IsTypeOnly {
-					return nil
-				}
-				return &typeormInImport{name: spec.Name().Text()}
-			}
+			return &typeormInImport{name: spec.Name().Text()}
 		}
 		if name, ok := fixkit.FreshName(sourceFile, "In", nil); !ok || name != "In" || len(elements) == 0 {
 			return nil

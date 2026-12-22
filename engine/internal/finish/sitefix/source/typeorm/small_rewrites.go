@@ -127,6 +127,24 @@ func declaresName(statement *ast.Node, name string) bool {
 	return false
 }
 
+func listBindsName(list *ast.Node, name string) bool {
+	for _, decl := range list.AsVariableDeclarationList().Declarations.Nodes {
+		if bindingHasName(decl.Name(), name) {
+			return true
+		}
+	}
+	return false
+}
+
+func statementsDeclare(statements []*ast.Node, name string) bool {
+	for _, st := range statements {
+		if declaresName(st, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func scopeDeclaresName(scope *ast.Node, name string) bool {
 	if ast.IsFunctionLike(scope) {
 		for _, param := range tsx.Parameters(scope) {
@@ -148,29 +166,15 @@ func scopeDeclaresName(scope *ast.Node, name string) bool {
 		} else {
 			init = scope.AsForInOrOfStatement().Initializer
 		}
-		if init != nil && ast.IsVariableDeclarationList(init) {
-			for _, decl := range init.AsVariableDeclarationList().Declarations.Nodes {
-				if bindingHasName(decl.Name(), name) {
-					return true
-				}
-			}
-		}
-		return false
+		return init != nil && ast.IsVariableDeclarationList(init) && listBindsName(init, name)
 	}
 	if ast.IsBlock(scope) || ast.IsSourceFile(scope) {
-		for _, st := range tsx.Statements(scope) {
-			if declaresName(st, name) {
-				return true
-			}
-		}
-		return false
+		return statementsDeclare(tsx.Statements(scope), name)
 	}
 	if ast.IsCaseBlock(scope) {
 		for _, clause := range scope.AsCaseBlock().Clauses.Nodes {
-			for _, st := range tsx.Statements(clause) {
-				if declaresName(st, name) {
-					return true
-				}
+			if statementsDeclare(tsx.Statements(clause), name) {
+				return true
 			}
 		}
 		return false

@@ -218,7 +218,8 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 		printedSection = true
 		out.WriteString(StyleSectionHeader(checker.Title, options.Color) + "\n")
 		if run.NotApplicable == "" {
-			writeSection(&out, checker.Title, run, hasPreview || !complete, options.Columns, options.Color)
+			layout := sectionLayout{hideBulkFix: hasPreview || !complete, columns: options.Columns, color: options.Color}
+			writeSection(&out, checker.Title, run, layout)
 		}
 		errors.WriteString(TerminalSafe(run.Stderr))
 	}
@@ -267,18 +268,24 @@ func runAt(runs []*ChildRun, index int) *ChildRun {
 	return nil
 }
 
+type sectionLayout struct {
+	hideBulkFix bool
+	columns     int
+	color       bool
+}
+
 // writeSection is printSection after its header: the checker's text laid out for the combined report.
-func writeSection(out *strings.Builder, title string, run *ChildRun, hideBulkFix bool, columns int, color bool) {
+func writeSection(out *strings.Builder, title string, run *ChildRun, layout sectionLayout) {
 	if checkerFailed(run) && jsTrimmedEmpty(run.Stdout) {
 		out.WriteString("No result: the " + jskit.ToLowerCase(title) + " checker failed (exit code " +
 			jskit.NumberToString(float64(run.Code)) + "); see the notes below.\n")
 		return
 	}
 	text := run.Stdout
-	if hideBulkFix {
+	if layout.hideBulkFix {
 		text = withoutBulkFix(text)
 	}
-	formatted := StyleTerminalText(FormatCheckText(TerminalSafe(text), columns, title), color)
+	formatted := StyleTerminalText(FormatCheckText(TerminalSafe(text), layout.columns, title), layout.color)
 	if formatted == "" {
 		formatted = "Nothing to check.\n"
 	}

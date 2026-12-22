@@ -43,15 +43,23 @@ func modifiersText(source *ast.SourceFile, declaration *ast.Node) string {
 	return strings.Join(parts, " ")
 }
 
+// batchSignature is what the batch function's signature changes: its name, the parameter that becomes a list and, when
+// typed, what it returns.
+type batchSignature struct {
+	batchName  string
+	itemIndex  int
+	listName   string
+	typed      bool
+	returnType string
+}
+
 func signatureText(
 	source *ast.SourceFile,
 	declaration *ast.Node,
-	batchName string,
-	itemIndex int,
-	listName string,
-	typed bool,
-	returnType string,
+	batched batchSignature,
 ) string {
+	batchName, itemIndex, listName := batched.batchName, batched.itemIndex, batched.listName
+	typed, returnType := batched.typed, batched.returnType
 	params := tsx.Parameters(declaration)
 	parts := make([]string, len(params))
 	for i, parameter := range params {

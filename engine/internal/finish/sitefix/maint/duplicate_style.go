@@ -1,6 +1,7 @@
 package maint
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
@@ -79,6 +80,11 @@ func commentLines(comment string) []string {
 	return lines
 }
 
+// explainsDirective: the line of a tooling comment holds more than a bare directive.
+func explainsDirective(line string) bool {
+	return !toolingDirective.Test(line) || directiveRationale.Test(line)
+}
+
 // leadingLicense is the file's leading license notice, "" for none; ok is false (undefined) when a directive comment
 // makes the notice ambiguous.
 func leadingLicense(source *ast.SourceFile) (string, bool) {
@@ -111,13 +117,8 @@ func leadingLicense(source *ast.SourceFile) (string, bool) {
 			if licenseMarker.Test(content) {
 				return "", false
 			}
-			if includesToolingDirective {
-				for _, line := range lines {
-					if !toolingDirective.Test(line) || directiveRationale.Test(line) {
-						ambiguousDirective = true
-						break
-					}
-				}
+			if includesToolingDirective && slices.ContainsFunc(lines, explainsDirective) {
+				ambiguousDirective = true
 			}
 		} else {
 			group = append(group, content)

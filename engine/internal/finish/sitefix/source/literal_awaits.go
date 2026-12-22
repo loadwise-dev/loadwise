@@ -72,6 +72,15 @@ type promiseAllLayout struct {
 	trailingComma bool
 }
 
+func allLiteralPure(source *ast.SourceFile, nodes []*ast.Node) bool {
+	for _, node := range nodes {
+		if !isLiteralPure(source, node) {
+			return false
+		}
+	}
+	return true
+}
+
 func isLiteralPure(source *ast.SourceFile, node *ast.Node) bool {
 	if node == nil {
 		return true
@@ -142,12 +151,7 @@ func isLiteralPure(source *ast.SourceFile, node *ast.Node) bool {
 	if ast.IsNewExpression(node) {
 		args := node.Arguments()
 		if nodeText(source, node.Expression()) == "Date" && len(args) > 0 {
-			for _, child := range args {
-				if !isLiteralPure(source, child) {
-					return false
-				}
-			}
-			return true
+			return allLiteralPure(source, args)
 		}
 	}
 	return false
@@ -655,20 +659,7 @@ func reindentHoistEdits(text string, from int, to int, unit string, replacements
 			break
 		}
 		if !blankLineStartRe.Test(text[start:]) {
-			replacedIdx := -1
-			for i := range replacements {
-				if replacements[i].Start <= start && start < replacements[i].End {
-					replacedIdx = i
-					break
-				}
-			}
-			if replacedIdx >= 0 {
-				if replacements[replacedIdx].Start == start {
-					replacements[replacedIdx].NewText = unit + replacements[replacedIdx].NewText
-				}
-			} else {
-				edits = append(edits, sitefix.Edit{Start: start, End: start, NewText: unit})
-			}
+			edits = indentLine(edits, replacements, start, unit)
 		}
 		next := strings.IndexByte(text[start:], '\n')
 		if next == -1 {
@@ -887,4 +878,19 @@ func serialLiteralFix(fileSystem vfs.FS, input sitefix.Input) *sitefix.Result {
 		fix.RequiresReview = true
 	}
 	return fix
+}
+
+// indentLine indents the line at start: through the replacement that begins there, else with an edit of its own. A line
+// inside a replacement is left to it.
+func indentLine(edits, replacements []sitefix.Edit, start int, unit string) []sitefix.Edit {
+	for i := range replacements {
+		if replacements[i].Start > start || start >= replacements[i].End {
+			continue
+		}
+		if replacements[i].Start == start {
+			replacements[i].NewText = unit + replacements[i].NewText
+		}
+		return edits
+	}
+	return append(edits, sitefix.Edit{Start: start, End: start, NewText: unit})
 }

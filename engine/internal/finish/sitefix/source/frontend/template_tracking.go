@@ -252,6 +252,22 @@ func locateAttr(text string, starts []int, firstLine, offset int) (int, int) {
 	return line, col
 }
 
+// vueTrackingIdentity is the id the items of a plain element's v-for bind, or nil.
+func vueTrackingIdentity(el *template.MarkupElement, loop markupAttr, attrs []markupAttr) *trackingIdentity {
+	if !loop.hasValue {
+		return nil
+	}
+	match := vueAliasPattern.Exec(loop.value)
+	if !el.IsIntrinsic || el.TagName == "template" || el.TagName == "component" || el.HasSpreadAttributes || match == nil {
+		return nil
+	}
+	alias, hasAlias := match.Group(1)
+	if !hasAlias {
+		alias, _ = match.Group(2)
+	}
+	return explicitTrackingIdentity(attrs, vueIdBindings, alias)
+}
+
 func collectVueLoops(doc *template.MarkupDocument, elements []*template.MarkupElement, starts []int, parsed map[*template.MarkupElement][]markupAttr) []vueLoopEntry {
 	var found []vueLoopEntry
 	for _, el := range elements {
@@ -279,18 +295,7 @@ func collectVueLoops(doc *template.MarkupDocument, elements []*template.MarkupEl
 		}
 		if len(loops) == 1 && !hasKey && !mayBindKey {
 			loop := loops[0]
-			var match *jsre.Match
-			if loop.hasValue {
-				match = vueAliasPattern.Exec(loop.value)
-			}
-			var id *trackingIdentity
-			if el.IsIntrinsic && el.TagName != "template" && el.TagName != "component" && !el.HasSpreadAttributes && match != nil {
-				alias, hasAlias := match.Group(1)
-				if !hasAlias {
-					alias, _ = match.Group(2)
-				}
-				id = explicitTrackingIdentity(attrs, vueIdBindings, alias)
-			}
+			id := vueTrackingIdentity(el, loop, attrs)
 			line, col := locateAttr(doc.Text, starts, el.Line, loop.start)
 			var preview *vuePreview
 			if id != nil {

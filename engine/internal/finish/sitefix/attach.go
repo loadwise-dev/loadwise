@@ -158,7 +158,7 @@ func BuildFix(finding *jsv.Object, loader Loader, registry Registry, comments bo
 			changes = append(changes, change)
 			continue
 		}
-		targetChanges, comment, row, ok := editedFileChanges(target, finding, location, result, loader, comments)
+		targetChanges, comment, row, ok := editedFileChanges(target, builtResult{finding, location, result, loader, comments})
 		if !ok {
 			return nil
 		}
@@ -185,9 +185,19 @@ func BuildFix(finding *jsv.Object, loader Loader, registry Registry, comments bo
 	return fix
 }
 
+// builtResult is one builder's result for a finding, with what turning its edits into hunks needs.
+type builtResult struct {
+	finding  *jsv.Object
+	location Location
+	result   *Result
+	loader   Loader
+	comments bool
+}
+
 // editedFileChanges are the hunks of one edited file, with the why-comment and the row it goes above (-1 for a comment
 // the builder wrote itself); false when an edit is invalid or a hunk too long to show.
-func editedFileChanges(target Target, finding *jsv.Object, location Location, result *Result, loader Loader, comments bool) ([]Change, string, int, bool) {
+func editedFileChanges(target Target, built builtResult) ([]Change, string, int, bool) {
+	finding, location, result, loader := built.finding, built.location, built.result, built.loader
 	targetFile := location.File
 	if name, ok := finding.Get("file").(string); !ok || target.File != name {
 		targetFile = loader.Load(target.File)
@@ -200,7 +210,7 @@ func editedFileChanges(target Target, finding *jsv.Object, location Location, re
 	switch {
 	case result.Comment != "":
 		commented.Comment = result.Comment
-	case comments && !result.OmitWhyComment && location.File != nil && targetFile == location.File:
+	case built.comments && !result.OmitWhyComment && location.File != nil && targetFile == location.File:
 		commented = WithWhyComment(finding.Str("ruleId"), location.File, target.Edits, location.Offset, result.SeparateEdits)
 	}
 	joinDistance := hunkJoinDistance

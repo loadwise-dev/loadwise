@@ -14,22 +14,26 @@ type reportSummary struct {
 	summary  string
 }
 
+// rowLocation is the file, line and column of a row, or "Project" for one without a file.
+func rowLocation(row reportRow) string {
+	if row.file == "" {
+		return "Project"
+	}
+	parts := []string{row.file}
+	for _, position := range []string{"line", "column"} {
+		if value := row.finding.Get(position); !jsv.IsUndefined(value) {
+			parts = append(parts, joinPart(value))
+		}
+	}
+	return strings.Join(parts, ":")
+}
+
 func (r *renderer) summarize(entries []Entry) reportSummary {
 	var summary reportSummary
 	for _, entry := range entries {
 		for _, row := range r.reportRows(entry) {
-			location := "Project"
-			if row.file != "" {
-				parts := []string{row.file}
-				for _, position := range []string{"line", "column"} {
-					if value := row.finding.Get(position); !jsv.IsUndefined(value) {
-						parts = append(parts, joinPart(value))
-					}
-				}
-				location = strings.Join(parts, ":")
-			}
 			summary.rows = append(summary.rows, []string{
-				row.pillar, location, jsString(row.finding.Get("ruleId")), row.level, jsString(row.finding.Get("message")),
+				row.pillar, rowLocation(row), jsString(row.finding.Get("ruleId")), row.level, jsString(row.finding.Get("message")),
 			})
 		}
 	}

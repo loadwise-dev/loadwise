@@ -2,6 +2,7 @@ package maint
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -374,12 +375,10 @@ func (r *run) usedOutsideFile(absolute string, name string) (used bool, failed b
 	currentFile := paths.Resolve(root, absolute)
 	if r.options.ProjectFiles != nil && canUseIndex(name) {
 		if witnesses, ok := r.options.IdentifierWitnesses[name]; ok {
-			for _, file := range witnesses {
-				if paths.Resolve(root, root, file) != currentFile {
-					return true, false
-				}
-			}
-			return false, false
+			elsewhere := slices.ContainsFunc(witnesses, func(file string) bool {
+				return paths.Resolve(root, root, file) != currentFile
+			})
+			return elsewhere, false
 		}
 	}
 	state.mutex.Lock()
@@ -566,8 +565,17 @@ func (r *run) callsForHelper(fn *ast.Node, file *sitefix.File, javaScript bool) 
 	return nil, true
 }
 
-func (r *run) groupedBinding(grouped []*ast.Node, names []string, original string, file *sitefix.File, from int, to int,
-	javaScript bool, typeChecker *checker.Checker, printWidth int) (string, bool) {
+// parameterSpan is the run of parameters grouped into one object, with the text it replaces.
+type parameterSpan struct {
+	grouped  []*ast.Node
+	names    []string
+	original string
+	file     *sitefix.File
+	from, to int
+}
+
+func (r *run) groupedBinding(span parameterSpan, javaScript bool, typeChecker *checker.Checker, printWidth int) (string, bool) {
+	names, file, from, to := span.names, span.file, span.from, span.to
 	binding := "{ " + strings.Join(names, ", ") + " }"
 	if javaScript || typeChecker == nil {
 		return binding, true
@@ -575,7 +583,8 @@ func (r *run) groupedBinding(grouped []*ast.Node, names []string, original strin
 	text := file.Source.Text()
 	// Exact optional properties must spell out the undefined accepted by an optional parameter.
 	exact := r.projectOptions(file).ExactOptionalPropertyTypes.IsTrue()
-	types, ok := parameterTypes(grouped, strings.Contains(original, "\n"), file.Source, from, typeChecker, exact)
+	context := typeContext{source: file.Source, from: from, typeChecker: typeChecker, exact: exact}
+	types, ok := parameterTypes(span.grouped, strings.Contains(span.original, "\n"), context)
 	if !ok {
 		return "", false
 	}
@@ -587,7 +596,7 @@ func (r *run) groupedBinding(grouped []*ast.Node, names []string, original strin
 		if columnOf(text, from)+jskit.Length(pattern+": {") > printWidth {
 			namesText = multilineObject(names, newlineOf(text), indentationAt(text, from))
 		}
-		multiline, _ := parameterTypes(grouped, true, file.Source, from, typeChecker, exact)
+		multiline, _ := parameterTypes(span.grouped, true, context)
 		binding = namesText + ": " + multiline
 	}
 	return binding, true
@@ -695,7 +704,8 @@ func (r *run) longParameterList(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	printWidth := r.printWidthOf()
-	binding, ok := r.groupedBinding(grouped, names, original, file, from, to, javaScript, typeChecker, printWidth)
+	span := parameterSpan{grouped: grouped, names: names, original: original, file: file, from: from, to: to}
+	binding, ok := r.groupedBinding(span, javaScript, typeChecker, printWidth)
 	if !ok {
 		return nil
 	}
@@ -734,8 +744,16 @@ func memberType(parameter *ast.Node, source *ast.SourceFile, typeChecker *checke
 	return typeChecker.TypeToStringEx(baseType, parameter, checker.TypeFormatFlagsNoTruncation, nil), true
 }
 
-func parameterTypes(parameters []*ast.Node, multiline bool, source *ast.SourceFile, from int, typeChecker *checker.Checker,
-	exact bool) (string, bool) {
+// typeContext is what writing the types of a grouped binding's members needs.
+type typeContext struct {
+	source      *ast.SourceFile
+	from        int
+	typeChecker *checker.Checker
+	exact       bool
+}
+
+func parameterTypes(parameters []*ast.Node, multiline bool, context typeContext) (string, bool) {
+	source, from, typeChecker, exact := context.source, context.from, context.typeChecker, context.exact
 	members := make([]string, 0, len(parameters))
 	for _, parameter := range parameters {
 		if !omittable(parameter) {

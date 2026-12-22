@@ -185,34 +185,45 @@ func offsetOfLineCol(entry *sitefix.File, line int, col int) (int, bool) {
 func closingRowOf(lines []string, openingRow int) (int, bool) {
 	depth := 0
 	for row := openingRow; row < len(lines); row++ {
-		quote := byte(0)
-		line := lines[row]
-		for col := 0; col < len(line); col++ {
-			ch := line[col]
-			if quote != 0 {
-				if ch == '\\' {
-					col++
-				} else if ch == quote {
-					quote = 0
-				}
-			} else if ch == '"' || ch == '\'' {
-				quote = ch
-			} else if ch == '/' && col+1 < len(line) && line[col+1] == '/' {
-				break
-			} else if ch == '{' {
-				depth++
-			} else if ch == '}' {
-				depth--
-				if depth == 0 {
-					if jskit.Trim(line[:col]) == "" {
-						return row, true
-					}
-					return 0, false
-				}
+		col, depthAfter := closingColumn(lines[row], depth)
+		depth = depthAfter
+		if col < 0 {
+			continue
+		}
+		if jskit.Trim(lines[row][:col]) == "" {
+			return row, true
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
+// closingColumn is where the line closes the last open brace, or -1, and the depth of open braces reached; strings and
+// line comments are skipped.
+func closingColumn(line string, depth int) (int, int) {
+	quote := byte(0)
+	for col := 0; col < len(line); col++ {
+		ch := line[col]
+		if quote != 0 {
+			if ch == '\\' {
+				col++
+			} else if ch == quote {
+				quote = 0
+			}
+		} else if ch == '"' || ch == '\'' {
+			quote = ch
+		} else if ch == '/' && col+1 < len(line) && line[col+1] == '/' {
+			break
+		} else if ch == '{' {
+			depth++
+		} else if ch == '}' {
+			depth--
+			if depth == 0 {
+				return col, depth
 			}
 		}
 	}
-	return 0, false
+	return -1, depth
 }
 
 func isPrismaFreeText(body []string, fieldName string) bool {
@@ -363,6 +374,23 @@ func decoratorsOf(node *ast.Node) []*ast.Node {
 	return out
 }
 
+// indexSpecifier is the first specifier that imports the index decorator, under any local name.
+func indexSpecifier(namedImports []*ast.Node) *ast.ImportSpecifier {
+	for _, bindings := range namedImports {
+		for _, elem := range bindings.AsNamedImports().Elements.Nodes {
+			spec := elem.AsImportSpecifier()
+			origName := spec.Name().Text()
+			if spec.PropertyName != nil {
+				origName = spec.PropertyName.Text()
+			}
+			if origName == indexImportName {
+				return spec
+			}
+		}
+	}
+	return nil
+}
+
 func indexImportEdits(source *ast.SourceFile) ([]sitefix.Edit, bool) {
 	var named []*ast.Node
 	for _, stmt := range tsx.Statements(source.AsNode()) {
@@ -382,20 +410,11 @@ func indexImportEdits(source *ast.SourceFile) ([]sitefix.Edit, bool) {
 			named = append(named, bindings)
 		}
 	}
-	for _, b := range named {
-		for _, elem := range b.AsNamedImports().Elements.Nodes {
-			spec := elem.AsImportSpecifier()
-			origName := spec.Name().Text()
-			if spec.PropertyName != nil {
-				origName = spec.PropertyName.Text()
-			}
-			if origName == indexImportName {
-				if spec.IsTypeOnly || spec.Name().Text() != indexImportName {
-					return nil, false
-				}
-				return nil, true
-			}
+	if spec := indexSpecifier(named); spec != nil {
+		if spec.IsTypeOnly || spec.Name().Text() != indexImportName {
+			return nil, false
 		}
+		return nil, true
 	}
 	if len(named) == 0 || fixkit.NameTaken(source, indexImportName) {
 		return nil, false
@@ -597,6 +616,19 @@ func withoutTypeormFreeText(source *ast.SourceFile, suggestion string, klass *as
 	return "@Index('" + name + "', [" + strings.Join(kept, ", ") + "])", dropped, true
 }
 
+func extendsBaseClass(klass *ast.Node) bool {
+	clauses := klass.AsClassDeclaration().HeritageClauses
+	if clauses == nil {
+		return false
+	}
+	for _, clause := range clauses.Nodes {
+		if clause.AsHeritageClause().Token == ast.KindExtendsKeyword {
+			return true
+		}
+	}
+	return false
+}
+
 func typeormFromDeclaration(entry *sitefix.File, decl *declarationLink, finding *jsv.Object) *sitefix.Result {
 	suggestion, ok := finding.Get("suggestion").(string)
 	if !ok || entry.Source == nil {
@@ -634,16 +666,7 @@ func typeormFromDeclaration(entry *sitefix.File, decl *declarationLink, finding 
 			if nm == nil || !nm.Matched[1] || !wordOnlyRe.Test(propName) {
 				return nil
 			}
-			extends := false
-			if hc := klass.AsClassDeclaration().HeritageClauses; hc != nil {
-				for _, clause := range hc.Nodes {
-					if clause.AsHeritageClause().Token == ast.KindExtendsKeyword {
-						extends = true
-						break
-					}
-				}
-			}
-			if !extends {
+			if !extendsBaseClass(klass) {
 				return nil
 			}
 			edits, ok = buildTypeormEdits(entry, klass, nil, "@Index('"+nm.Groups[1]+"', ['"+propName+"'])")

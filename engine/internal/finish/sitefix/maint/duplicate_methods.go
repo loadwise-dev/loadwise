@@ -119,6 +119,17 @@ func (r *run) methodReferences(site *duplicateSite, typeChecker *checker.Checker
 	return references, movable
 }
 
+// elementTexts is the text of each element whose presence in bindings equals bound.
+func elementTexts(elements, bindings []*ast.Node, bound bool) []string {
+	var texts []string
+	for _, element := range elements {
+		if slices.Contains(bindings, element) == bound {
+			texts = append(texts, text(element))
+		}
+	}
+	return texts
+}
+
 // helperImports is the helper module's copy of each import the method uses, written relative to the new module's
 // folder.
 func (r *run) helperImports(site *duplicateSite, references []methodReference, folder string) []string {
@@ -160,12 +171,7 @@ func (r *run) helperImports(site *duplicateSite, references []methodReference, f
 			parts = append(parts, "* as "+named.Name().Text())
 		}
 		if named != nil && ast.IsNamedImports(named) {
-			var elements []string
-			for _, item := range named.AsNamedImports().Elements.Nodes {
-				if slices.Contains(bindings, item) {
-					elements = append(elements, text(item))
-				}
-			}
+			elements := elementTexts(named.AsNamedImports().Elements.Nodes, bindings, true)
 			if len(elements) > 0 {
 				parts = append(parts, "{ "+strings.Join(elements, ", ")+" }")
 			}
@@ -291,6 +297,32 @@ func (r *run) pathInsideOrEqual(parentPath string, child string) bool {
 	return !(relative == ".." || strings.HasPrefix(relative, ".."+paths.Sep()) || paths.IsAbsolute(relative))
 }
 
+// exportMatch is what an exported function must match to replace a method.
+type exportMatch struct {
+	site       *duplicateSite
+	references []methodReference
+	key        string
+	keyOK      bool
+	typeText   string
+	typed      bool
+}
+
+// matchingExport is the first exported function of the file with the method's implementation, or nil.
+func (r *run) matchingExport(file string, method exportMatch) *functionInFile {
+	for _, existing := range r.exportedFunctionsIn(file) {
+		existingType := existing.fn.Type()
+		if (existingType != nil) != method.typed || (method.typed && text(existingType) != method.typeText) ||
+			isGenerator(existing.fn) || callSensitive(existing.fn) {
+			continue
+		}
+		key, keyOK := maintgraph.CanonicalKey(existing.source, existing.fn, true)
+		if key == method.key && keyOK == method.keyOK && r.sameReferences(method.site, method.references, existing) {
+			return existing
+		}
+	}
+	return nil
+}
+
 // findExistingHelper is a function the project already exports with the method's implementation, such as one an
 // earlier fix created: the first of the exported top-level functions in the folders from the method's up to the
 // project root.
@@ -302,6 +334,7 @@ func (r *run) findExistingHelper(group []methodCandidate, projectRoot string) *f
 	if methodTyped {
 		methodType = text(fn.Type())
 	}
+	method := exportMatch{site, references, methodKey, methodKeyOK, methodType, methodTyped}
 	paths := r.paths()
 	groupFiles := map[string]bool{}
 	for _, member := range group {
@@ -319,16 +352,8 @@ func (r *run) findExistingHelper(group []methodCandidate, projectRoot string) *f
 			if scanned > maximumHelperSearchFiles {
 				return nil
 			}
-			for _, existing := range r.exportedFunctionsIn(file) {
-				existingType := existing.fn.Type()
-				if (existingType != nil) != methodTyped || (methodTyped && text(existingType) != methodType) ||
-					isGenerator(existing.fn) || callSensitive(existing.fn) {
-					continue
-				}
-				key, keyOK := maintgraph.CanonicalKey(existing.source, existing.fn, true)
-				if key == methodKey && keyOK == methodKeyOK && r.sameReferences(site, references, existing) {
-					return existing
-				}
+			if existing := r.matchingExport(file, method); existing != nil {
+				return existing
 			}
 		}
 		if paths.Relative(r.cwd(), projectRoot, current) == "" || slices.Contains(names, "package.json") ||
@@ -382,12 +407,20 @@ func boundToClass(node *ast.Node, classNode *ast.Node) bool {
 			ast.IsObjectLiteralExpression(current) {
 			return false
 		}
-		if ast.IsClassElement(current) && ast.CanHaveModifiers(current) {
-			for _, modifier := range modifierNodes(current) {
-				if modifier.Kind == ast.KindStaticKeyword {
-					return false
-				}
-			}
+		if isStaticMember(current) {
+			return false
+		}
+	}
+	return false
+}
+
+func isStaticMember(node *ast.Node) bool {
+	if !ast.IsClassElement(node) || !ast.CanHaveModifiers(node) {
+		return false
+	}
+	for _, modifier := range modifierNodes(node) {
+		if modifier.Kind == ast.KindStaticKeyword {
+			return true
 		}
 	}
 	return false

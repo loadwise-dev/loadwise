@@ -332,7 +332,13 @@ func reindented(source *ast.SourceFile, statement *ast.Node, from, to string) []
 	return out
 }
 
-func rowLookup(single bool, rowsName, rowName, key, parameter string, typed bool, taken func(string) bool) ([]string, string, bool) {
+// lookupNames are the names a lookup over the batch rows uses: the rows, one row, its key column and the value sought.
+type lookupNames struct {
+	rows, row, key, parameter string
+}
+
+func rowLookup(single bool, names lookupNames, typed bool, taken func(string) bool) ([]string, string, bool) {
+	rowsName, rowName, key, parameter := names.rows, names.row, names.key, names.parameter
 	_, firstLength := utf8.DecodeRuneInString(key)
 	mapName := rowsName + "By" + jskit.ToUpperCase(key[:firstLength]) + key[firstLength:]
 	if taken(mapName) {
@@ -436,7 +442,7 @@ func planReadBatch(callee calleeHelper, family string, typed bool) *readPlan {
 	single := singleReads.Has(shape.method)
 	receiver := fixkit.TextOf(source, query.call.Expression().Expression())
 	options := batchOptionsText(source, shape, family, listName, selEdits)
-	lookupLines, match, ok := rowLookup(single, rowsName, rowName, shape.key, shape.parameter, typed, taken)
+	lookupLines, match, ok := rowLookup(single, lookupNames{rows: rowsName, row: rowName, key: shape.key, parameter: shape.parameter}, typed, taken)
 	if !ok {
 		return nil
 	}
@@ -456,7 +462,7 @@ func planReadBatch(callee calleeHelper, family string, typed bool) *readPlan {
 		step = bodyIndentation[len(indentation):]
 	}
 	lines := []string{
-		indentation + signatureText(source, declaration, "BATCH_NAME", itemIndex, listName, typed, returnType),
+		indentation + signatureText(source, declaration, batchSignature{"BATCH_NAME", itemIndex, listName, typed, returnType}),
 		bodyIndentation + "if (!" + listName + ".length) return [];",
 	}
 	for _, statement := range parts.before {

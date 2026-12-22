@@ -438,7 +438,14 @@ type byteRange struct {
 	start, end int
 }
 
-func nestedRewrite(source *ast.SourceFile, text string, start int, end int, clients []*ast.Node, indentation string, unit string) []string {
+// nestedRegion is the text to move inside a transaction and the client references in it to redirect.
+type nestedRegion struct {
+	start, end int
+	clients    []*ast.Node
+}
+
+func nestedRewrite(source *ast.SourceFile, text string, region nestedRegion, indentation string, unit string) []string {
+	start, end, clients := region.start, region.end, region.clients
 	replacements := make([]byteRange, len(clients))
 	for i, client := range clients {
 		replacements[i] = byteRange{start: fixkit.Start(source, client) - start, end: client.End() - start}
@@ -546,7 +553,7 @@ func dependentWrites(input sitefix.Input) *sitefix.Result {
 	if strings.Contains(text, "\r\n") {
 		eol = "\r\n"
 	}
-	nested := nestedRewrite(source, text, start, end, []*ast.Node{child.client, parent.client}, indentation, unit)
+	nested := nestedRewrite(source, text, nestedRegion{start, end, []*ast.Node{child.client, parent.client}}, indentation, unit)
 	closingExtra := 0
 	if closing != "" {
 		closingExtra = 1

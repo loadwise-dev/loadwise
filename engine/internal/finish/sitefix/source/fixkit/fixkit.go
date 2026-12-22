@@ -154,21 +154,28 @@ func EnclosingIteration(node *ast.Node) *Iteration {
 			return &Iteration{Node: current}
 		}
 		if ast.IsFunctionLike(current) {
-			call := tsx.Parent(current)
-			if call != nil && ast.IsCallExpression(call) {
-				arguments := call.Arguments()
-				callee := call.Expression()
-				if len(arguments) > 0 && arguments[0] == current && ast.IsPropertyAccessExpression(callee) {
-					method := callee.AsPropertyAccessExpression().Name().Text()
-					if iteratingMethods.Has(method) {
-						return &Iteration{Node: call, Callback: current, Method: method}
-					}
-				}
-			}
-			return nil
+			return callbackIteration(current)
 		}
 	}
 	return nil
+}
+
+// callbackIteration is the array iteration fn is the callback of, or nil.
+func callbackIteration(fn *ast.Node) *Iteration {
+	call := tsx.Parent(fn)
+	if call == nil || !ast.IsCallExpression(call) {
+		return nil
+	}
+	arguments := call.Arguments()
+	callee := call.Expression()
+	if len(arguments) == 0 || arguments[0] != fn || !ast.IsPropertyAccessExpression(callee) {
+		return nil
+	}
+	method := callee.AsPropertyAccessExpression().Name().Text()
+	if !iteratingMethods.Has(method) {
+		return nil
+	}
+	return &Iteration{Node: call, Callback: fn, Method: method}
 }
 
 // NameTaken is true when an identifier with this text appears anywhere in the file, so a new binding with that name

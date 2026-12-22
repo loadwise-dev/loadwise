@@ -17,6 +17,22 @@ var (
 	nextResponseRe = jsre.MustCompile(`(?:^|\.)(?:Next)?Response$`, "")
 )
 
+func hasExportModifier(statement *ast.Node) bool {
+	if !ast.CanHaveModifiers(statement) {
+		return false
+	}
+	mods := statement.Modifiers()
+	if mods == nil {
+		return false
+	}
+	for _, m := range mods.Nodes {
+		if m.Kind == ast.KindExportKeyword {
+			return true
+		}
+	}
+	return false
+}
+
 // isExternalModuleFile is ts.isExternalModule for a file parsed on its own.
 func isExternalModuleFile(source *ast.SourceFile) bool {
 	for _, stmt := range tsx.Statements(source.AsNode()) {
@@ -27,14 +43,8 @@ func isExternalModuleFile(source *ast.SourceFile) bool {
 			ast.IsExternalModuleReference(stmt.AsImportEqualsDeclaration().ModuleReference) {
 			return true
 		}
-		if ast.CanHaveModifiers(stmt) {
-			if mods := stmt.Modifiers(); mods != nil {
-				for _, m := range mods.Nodes {
-					if m.Kind == ast.KindExportKeyword {
-						return true
-					}
-				}
-			}
+		if hasExportModifier(stmt) {
+			return true
 		}
 	}
 	var visit func(*ast.Node) bool

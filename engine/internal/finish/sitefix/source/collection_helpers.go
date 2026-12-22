@@ -157,6 +157,15 @@ func bindingInStatements(source *ast.SourceFile, statements []*ast.Node, name st
 	return false, false
 }
 
+func declarationsBind(list *ast.Node, name string) bool {
+	for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {
+		if bindsNameIn(declaration.Name(), name) {
+			return true
+		}
+	}
+	return false
+}
+
 func boundBefore(source *ast.SourceFile, statement *ast.Node, name string) bool {
 	child := statement
 	for scope := tsx.Parent(statement); scope != nil; child, scope = scope, tsx.Parent(scope) {
@@ -173,12 +182,8 @@ func boundBefore(source *ast.SourceFile, statement *ast.Node, name string) bool 
 			}
 		case scope.Kind == ast.KindForStatement || scope.Kind == ast.KindForOfStatement || scope.Kind == ast.KindForInStatement:
 			initializer := scope.Initializer()
-			if initializer != nil && initializer.Kind == ast.KindVariableDeclarationList {
-				for _, declaration := range initializer.AsVariableDeclarationList().Declarations.Nodes {
-					if bindsNameIn(declaration.Name(), name) {
-						return false
-					}
-				}
+			if initializer != nil && initializer.Kind == ast.KindVariableDeclarationList && declarationsBind(initializer, name) {
+				return false
 			}
 		case scope.Kind == ast.KindCatchClause:
 			if declaration := scope.AsCatchClause().VariableDeclaration; declaration != nil && bindsNameIn(declaration.Name(), name) {
@@ -210,17 +215,23 @@ func enclosingIteration(node *ast.Node) (iteration, bool) {
 			return iteration{node: current}, true
 		}
 		if ast.IsFunctionLike(current) {
-			call := tsx.Parent(current)
-			if call != nil && call.Kind == ast.KindCallExpression {
-				arguments := call.Arguments()
-				callee := call.Expression()
-				if len(arguments) > 0 && arguments[0] == current && callee.Kind == ast.KindPropertyAccessExpression &&
-					iteratingMethods.Has(propertyName(callee)) {
-					return iteration{node: call, callback: current}, true
-				}
-			}
-			return iteration{}, false
+			return callbackIteration(current)
 		}
+	}
+	return iteration{}, false
+}
+
+// callbackIteration is the array iteration fn is the callback of.
+func callbackIteration(fn *ast.Node) (iteration, bool) {
+	call := tsx.Parent(fn)
+	if call == nil || call.Kind != ast.KindCallExpression {
+		return iteration{}, false
+	}
+	arguments := call.Arguments()
+	callee := call.Expression()
+	if len(arguments) > 0 && arguments[0] == fn && callee.Kind == ast.KindPropertyAccessExpression &&
+		iteratingMethods.Has(propertyName(callee)) {
+		return iteration{node: call, callback: fn}, true
 	}
 	return iteration{}, false
 }
@@ -562,10 +573,18 @@ func constructionLines(indentation string, head string, construction lookupConst
 	return append(lines, construction.close+";")
 }
 
+// declaredLookup is the lookup to declare: its name, where it goes, what builds it and whether it is built at once.
+type declaredLookup struct {
+	name         string
+	where        *placement
+	construction lookupConstruction
+	eager        bool
+}
+
 // lookupDeclarations builds the declaration lines of an eager or lazy lookup and the expression that reads it.
-func lookupDeclarations(source *ast.SourceFile, taken map[string]bool, name string, where *placement,
-	construction lookupConstruction, eager bool) ([]string, string, bool) {
-	if eager {
+func lookupDeclarations(source *ast.SourceFile, taken map[string]bool, lookup declaredLookup) ([]string, string, bool) {
+	name, where, construction := lookup.name, lookup.where, lookup.construction
+	if lookup.eager {
 		return constructionLines(where.indentation, "const "+name+" = ", construction), name, true
 	}
 	factory, ok := freshName(taken, "build"+capitalize(name))
@@ -586,4 +605,14 @@ func lookupDeclarations(source *ast.SourceFile, taken map[string]bool, name stri
 	}
 	lines := constructionLines(where.indentation, "const "+factory+" = () => ", construction)
 	return append(lines, declaration), "(" + name + " ??= " + factory + "())", true
+}
+
+// allOnlyReadMembers is onlyReadOnlyMembers for every region, stopping at the first that fails.
+func allOnlyReadMembers(source *ast.SourceFile, regions []*ast.Node, name, chain string) bool {
+	for _, region := range regions {
+		if !onlyReadOnlyMembers(source, region, name, chain) {
+			return false
+		}
+	}
+	return true
 }

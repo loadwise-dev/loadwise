@@ -157,10 +157,8 @@ func membershipFix(input sitefix.Input) *sitefix.Result {
 			first := slices.Index(statements, group[0].statement)
 			last := slices.Index(statements, group[len(group)-1].statement)
 			covered = jsSlice(statements, first, last+1)
-			for _, statement := range covered {
-				if !onlyReadOnlyMembers(sourceFile, statement, rootName, source) {
-					return nil
-				}
+			if !allOnlyReadMembers(sourceFile, covered, rootName, source) {
+				return nil
 			}
 			where = statementPlacement(sourceFile, group[0].statement, rootName)
 			if where == nil {
@@ -194,7 +192,7 @@ func membershipFix(input sitefix.Input) *sitefix.Result {
 		}
 	}
 	construction := lookupConstruction{open: "new Set(", array: built, close: ")"}
-	declarations, access, ok := lookupDeclarations(sourceFile, taken, setName, where, construction, eager)
+	declarations, access, ok := lookupDeclarations(sourceFile, taken, declaredLookup{setName, where, construction, eager})
 	if !ok {
 		return nil
 	}

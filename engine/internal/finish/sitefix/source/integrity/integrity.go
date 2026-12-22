@@ -163,13 +163,20 @@ func importsName(stmt *ast.Node, name string) bool {
 	return false
 }
 
+func anyDeclares(declarations []*ast.Node, name string) bool {
+	for _, declaration := range declarations {
+		if bindingNamesWithin(declaration)[name] {
+			return true
+		}
+	}
+	return false
+}
+
 func topLevelDeclaration(source *ast.SourceFile, name string) *ast.Node {
 	for _, stmt := range tsx.Statements(source.AsNode()) {
 		if ast.IsVariableStatement(stmt) {
-			for _, decl := range stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-				if bindingNamesWithin(decl)[name] {
-					return stmt
-				}
+			if anyDeclares(stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes, name) {
+				return stmt
 			}
 			continue
 		}
@@ -239,6 +246,27 @@ func redeclaresName(node *ast.Node, name string) bool {
 	return opensScope && bindingNamesWithin(node)[name]
 }
 
+// closingStatement is the statement that closes the resource through this reference, nil when the reference is not a
+// closing call; false when it is one that is not a statement of its own in a block.
+func closingStatement(reference *ast.Node) (*ast.Node, bool) {
+	access := tsx.Parent(reference)
+	if access == nil || !ast.IsPropertyAccessExpression(access) || !closingMethods[access.Name().Text()] {
+		return nil, true
+	}
+	call := tsx.Parent(access)
+	if call == nil || !ast.IsCallExpression(call) || call.Expression() != access {
+		return nil, true
+	}
+	holder := tsx.Parent(call)
+	if holder != nil && ast.IsAwaitExpression(holder) {
+		holder = tsx.Parent(holder)
+	}
+	if holder != nil && ast.IsExpressionStatement(holder) && tsx.Parent(holder) != nil && ast.IsBlock(tsx.Parent(holder)) {
+		return holder, true
+	}
+	return nil, false
+}
+
 func closingStatements(scope *ast.Node, name string) ([]*ast.Node, bool) {
 	var stmts []*ast.Node
 	usable := true
@@ -252,21 +280,13 @@ func closingStatements(scope *ast.Node, name string) ([]*ast.Node, bool) {
 			return
 		}
 		if ast.IsIdentifier(child) && child.Text() == name && isIdentReference(child) {
-			access := tsx.Parent(child)
-			if access != nil && ast.IsPropertyAccessExpression(access) && closingMethods[access.Name().Text()] {
-				call := tsx.Parent(access)
-				if call != nil && ast.IsCallExpression(call) && call.Expression() == access {
-					holder := tsx.Parent(call)
-					if holder != nil && ast.IsAwaitExpression(holder) {
-						holder = tsx.Parent(holder)
-					}
-					if holder != nil && ast.IsExpressionStatement(holder) && tsx.Parent(holder) != nil && ast.IsBlock(tsx.Parent(holder)) {
-						stmts = append(stmts, holder)
-					} else {
-						usable = false
-						return
-					}
-				}
+			statement, movable := closingStatement(child)
+			if !movable {
+				usable = false
+				return
+			}
+			if statement != nil {
+				stmts = append(stmts, statement)
 			}
 		}
 		tsx.ForEachChild(child, visit)

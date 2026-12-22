@@ -263,12 +263,8 @@ func returnAwaitFix(input sitefix.Input) *sitefix.Result {
 		if ast.IsForOfStatement(parent) {
 			closesIterator = true
 		}
-		if ast.IsBlock(parent) {
-			for _, sibling := range tsx.Statements(parent) {
-				if ast.IsVariableStatement(sibling) && (sibling.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsUsing) != 0 {
-					return nil
-				}
-			}
+		if ast.IsBlock(parent) && declaresDisposable(parent) {
+			return nil
 		}
 		if ast.IsTryStatement(parent) {
 			ts := parent.AsTryStatement()
@@ -427,3 +423,13 @@ var floatingPromiseFix = fixkit.RequireReview(
 	awaitFloatingCall,
 	nil,
 )
+
+// declaresDisposable: a statement of the block is a `using` declaration.
+func declaresDisposable(block *ast.Node) bool {
+	for _, statement := range tsx.Statements(block) {
+		if ast.IsVariableStatement(statement) && (statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsUsing) != 0 {
+			return true
+		}
+	}
+	return false
+}

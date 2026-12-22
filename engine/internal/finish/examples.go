@@ -89,6 +89,25 @@ func messageBranch(ruleID, message string, examples *data.Examples) (branch, spl
 	return "", ""
 }
 
+// messageExample is the example of the branch of the rule that the message names, with its placeholder filled in.
+func messageExample(ruleID, languageID, message string, examples *data.Examples) (data.Example, bool) {
+	branch, splice := messageBranch(ruleID, message, examples)
+	if branch == "" {
+		return data.Example{}, false
+	}
+	index, ok := examples.MessageExamples[languageID+"|"+ruleID+"|"+branch]
+	if !ok {
+		return data.Example{}, false
+	}
+	example := examples.Distinct[index]
+	if branch == examples.MethodPlaceholder {
+		example.Code = strings.ReplaceAll(example.Code, examples.MethodPlaceholder, splice)
+	} else if branch == "select" {
+		example.Code = strings.ReplaceAll(example.Code, examples.SelectPlaceholder, splice)
+	}
+	return example, true
+}
+
 // ExampleFor is the lookup attachExample makes: reliability-examples exampleFor (which falls back to the performance
 // examples) ?? security ?? accessibility, for an editor language id.
 func ExampleFor(ruleID, languageID, message string) (data.Example, bool) {
@@ -98,16 +117,8 @@ func ExampleFor(ruleID, languageID, message string) (data.Example, bool) {
 			return mongoose, true
 		}
 		if slices.Contains(scriptLanguages, languageID) {
-			if branch, splice := messageBranch(ruleID, message, examples); branch != "" {
-				if index, ok := examples.MessageExamples[languageID+"|"+ruleID+"|"+branch]; ok {
-					example := examples.Distinct[index]
-					if branch == examples.MethodPlaceholder {
-						example.Code = strings.ReplaceAll(example.Code, examples.MethodPlaceholder, splice)
-					} else if branch == "select" {
-						example.Code = strings.ReplaceAll(example.Code, examples.SelectPlaceholder, splice)
-					}
-					return example, true
-				}
+			if example, ok := messageExample(ruleID, languageID, message, examples); ok {
+				return example, true
 			}
 		}
 	}

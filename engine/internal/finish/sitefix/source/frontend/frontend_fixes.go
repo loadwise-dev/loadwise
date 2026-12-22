@@ -168,6 +168,14 @@ func isNegatedCancellationCondition(expression *ast.Node) bool {
 	return op == ast.KindExclamationEqualsToken || op == ast.KindExclamationEqualsEqualsToken
 }
 
+// returnsDirectly: the branch is a return statement or a block with one among its statements.
+func returnsDirectly(branch *ast.Node) bool {
+	if ast.IsReturnStatement(branch) {
+		return true
+	}
+	return ast.IsBlock(branch) && slices.ContainsFunc(tsx.Statements(branch), ast.IsReturnStatement)
+}
+
 func isCancellationSafeBody(node *ast.Node, source *ast.SourceFile) bool {
 	var body *ast.Node
 	switch {
@@ -199,25 +207,9 @@ func isCancellationSafeBody(node *ast.Node, source *ast.SourceFile) bool {
 			if cancelBranch != nil && containsThrow(cancelBranch) {
 				return false
 			}
-			tailHasThrow := false
-			for _, later := range stmts[index+1:] {
-				if containsThrow(later) {
-					tailHasThrow = true
-					break
-				}
-			}
+			tailHasThrow := slices.ContainsFunc(stmts[index+1:], containsThrow)
 			if !negated && tailHasThrow {
-				if ast.IsReturnStatement(ifStmt.ThenStatement) {
-					return true
-				}
-				if ast.IsBlock(ifStmt.ThenStatement) {
-					for _, inner := range tsx.Statements(ifStmt.ThenStatement) {
-						if ast.IsReturnStatement(inner) {
-							return true
-						}
-					}
-				}
-				return false
+				return returnsDirectly(ifStmt.ThenStatement)
 			}
 			if negated && tailHasThrow {
 				return false
@@ -267,6 +259,34 @@ func isAwaitCaughtByCancellationSafeCatch(awaitNode, effectCallback *ast.Node, s
 	return false
 }
 
+// endsInSafeHandler: the call is the last of its chain and handles rejections in a cancellation-safe way.
+func endsInSafeHandler(chainCall *ast.Node, method string, source *ast.SourceFile) bool {
+	args := tsx.Arguments(chainCall)
+	if method == "catch" &&
+		len(args) > 0 &&
+		isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[0]), source) &&
+		isTerminalChainCall(chainCall) {
+		return true
+	}
+	return method == "then" &&
+		len(args) > 1 &&
+		isNullishArgument(args[0]) &&
+		isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[1]), source) &&
+		isTerminalChainCall(chainCall)
+}
+
+// chainedCall is the call of a method that access reads from object, or nil.
+func chainedCall(access, object *ast.Node) *ast.Node {
+	if !ast.IsPropertyAccessExpression(access) || access.Expression() != object {
+		return nil
+	}
+	call := tsx.Parent(access)
+	if call == nil || !ast.IsCallExpression(call) || call.Expression() != access {
+		return nil
+	}
+	return call
+}
+
 func hasCancellationAwareHandler(fetchCall, effectCallback *ast.Node, source *ast.SourceFile) bool {
 	current := fetchCall
 	for {
@@ -278,28 +298,12 @@ func hasCancellationAwareHandler(fetchCall, effectCallback *ast.Node, source *as
 			current = parent
 			continue
 		}
-		if ast.IsPropertyAccessExpression(parent) && parent.Expression() == current {
-			grandparent := tsx.Parent(parent)
-			if grandparent != nil && ast.IsCallExpression(grandparent) && grandparent.Expression() == parent {
-				chainCall := grandparent
-				args := tsx.Arguments(chainCall)
-				method := parent.Name().Text()
-				if method == "catch" &&
-					len(args) > 0 &&
-					isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[0]), source) &&
-					isTerminalChainCall(chainCall) {
-					return true
-				}
-				if method == "then" &&
-					len(args) > 1 &&
-					isNullishArgument(args[0]) &&
-					isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[1]), source) &&
-					isTerminalChainCall(chainCall) {
-					return true
-				}
-				current = chainCall
-				continue
+		if chainCall := chainedCall(parent, current); chainCall != nil {
+			if endsInSafeHandler(chainCall, parent.Name().Text(), source) {
+				return true
 			}
+			current = chainCall
+			continue
 		}
 		if ast.IsAwaitExpression(parent) {
 			return isAwaitCaughtByCancellationSafeCatch(parent, effectCallback, source)
