@@ -4,6 +4,7 @@
     "../../lib/*/types/typescript-*.ts",
     "../../bench/**",
     "../../dist/**",
+    "../../engine/**/testdata/**",
     "../../examples/**",
     "../../hooks/**",
     "../../agent/**",

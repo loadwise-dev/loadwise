@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MessageChannel, Worker, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
+import { childEnvironment } from '../../shared/system/child-environment.js';
 import type { SessionAnswer, SessionRequest, SessionWorkerData } from './engine-session-worker.js';
 
 /** What an engine process left, as spawnSync reports it. */
@@ -109,7 +110,7 @@ let sessionFailed = false;
 let serveCommand: ((binary: string) => { command: string; args: string[] }) | undefined;
 
 function sessionKey(binary: string): string {
-  return JSON.stringify([binary, process.cwd(), Object.entries(process.env)]);
+  return JSON.stringify([binary, process.cwd(), childEnvironment()]);
 }
 
 function engineSession(binary: string): EngineSession | undefined {
