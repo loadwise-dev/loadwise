@@ -14,6 +14,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
+// GeneratedSourceReason keeps a finding out of the default report: the generator is what can be changed.
+const GeneratedSourceReason = "This source is marked as generated; review the generator."
+
 // SourceGroups is the object createSourceGroups returns: the generated and bundled files seen so far and the
 // recorder that fills them.
 type SourceGroups struct {
@@ -247,7 +250,7 @@ func SourceContext(
 		return "This source appears to be a bundled library with upstream attribution.", true
 	}
 	if generated.Has(file) {
-		return "This source is marked as generated; review the generator.", true
+		return GeneratedSourceReason, true
 	}
 	if snapshots.Has(file) {
 		return "Archived before/after source has a corresponding live project file.", true

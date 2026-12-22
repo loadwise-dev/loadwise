@@ -95,6 +95,8 @@ type PolyglotRequest struct {
 	Root           string
 	Files          []string
 	ParameterLimit func(file string) float64
+	// SkipHidden leaves unscanned what could only give findings the report hides.
+	SkipHidden bool
 }
 
 // PolyglotResult is the analysis JSON with the notes the scan writes to stderr, or the reason the JavaScript must run

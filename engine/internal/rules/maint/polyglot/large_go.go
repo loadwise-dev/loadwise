@@ -176,7 +176,8 @@ const (
 )
 
 // startEarlyLargeGo starts retryLargeGo for the Go files ast-grep will skip as too large while the batches still run,
-// so the single long ast-grep run overlaps the other scans. Results are only used for files reported too large.
+// so the single long ast-grep run overlaps the other scans. Results are only used for files reported too large. A
+// generated file, such as an API client of half a million lines, has none to show in a default report.
 func (s *scan) startEarlyLargeGo(rules string, files []string) {
 	slots := make(chan struct{}, max(1, min(runtime.GOMAXPROCS(0), 6)))
 	for _, file := range files {
@@ -194,6 +195,11 @@ func (s *scan) startEarlyLargeGo(rules string, files []string) {
 		}
 		early := &earlyRetry{done: make(chan struct{})}
 		s.largeGoEarly[file] = early
+		if s.request.SkipHidden && scanGeneratedHeader(string(content[:min(len(content), maxHeaderBytes)]), false) == headerGenerated {
+			early.matches = []*match{}
+			close(early.done)
+			continue
+		}
 		go func() {
 			slots <- struct{}{}
 			defer func() { <-slots; close(early.done) }()

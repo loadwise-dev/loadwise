@@ -234,7 +234,8 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		if err != nil {
 			return nil, asError(err)
 		}
-		request := PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit}
+		request := PolyglotRequest{Root: root, Files: otherSources, ParameterLimit: limit,
+			SkipHidden: lwconfig.SkipsHiddenRules(check, getenv) && !check.Values.Watch}
 		if options.Engine != nil && options.HoldPolyglot != nil {
 			run.pending = startPolyglot(analyze, request)
 			polyglotToken = nextPolyglotToken()

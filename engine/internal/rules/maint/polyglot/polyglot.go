@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 )
 
 //go:embed rules.json
@@ -68,6 +69,8 @@ type Request struct {
 	PackageRoot string
 	// ParameterLimit is the long-parameter-list limit for a file.
 	ParameterLimit func(file string) float64
+	// SkipHidden leaves an oversized generated file unparsed: a default report hides all that the scan finds in one.
+	SkipHidden bool
 }
 
 // Result is the PolyglotAnalysis as JSON and the notes the scan writes to stderr.
@@ -114,6 +117,8 @@ type finding struct {
 	RuleID  string    `json:"ruleId"`
 	Message string    `json:"message"`
 	Related []related `json:"related,omitempty"`
+	// ContextualReason keeps the finding out of the default report.
+	ContextualReason string `json:"contextualReason,omitempty"`
 }
 
 type unparsableFile struct {
@@ -696,6 +701,7 @@ func (s *scan) recordFileMatchesWithRetry(language *language, file string, match
 		matches = retried
 		break
 	}
+	recordedBefore := len(s.findings)
 	for _, parsed := range matches {
 		if isCompatibilityMatch(parsed) || strings.HasPrefix(parsed.RuleID, "python-debugger-") ||
 			parsed.RuleID == parameterListID || parsed.RuleID == parameterSlotID {
@@ -710,6 +716,9 @@ func (s *scan) recordFileMatchesWithRetry(language *language, file string, match
 		s.findings = append(s.findings, finding{File: file, Line: parsed.Range.Start.Line + 1,
 			Column: parsed.Range.Start.Column + 1, RuleID: parsed.RuleID, Message: parsed.Message})
 	}
+	if err := s.markGenerated(language, file, s.findings[recordedBefore:]); err != nil {
+		return err
+	}
 	if language.Name == "Python" && debuggerEvidenceComplete {
 		s.addPythonDebuggerFindings(file, matches)
 	}
@@ -719,12 +728,31 @@ func (s *scan) recordFileMatchesWithRetry(language *language, file string, match
 	return s.recordParameterLists(file, matches)
 }
 
+// markGenerated treats the nesting of generated code as the JavaScript scan does.
+func (s *scan) markGenerated(language *language, file string, findings []finding) error {
+	if len(findings) == 0 {
+		return nil
+	}
+	generated, err := s.isGenerated(language, file)
+	if err != nil || !generated {
+		return err
+	}
+	for index := range findings {
+		findings[index].ContextualReason = architecturequalitydata.GeneratedSourceReason
+	}
+	return nil
+}
+
+func (s *scan) isGenerated(language *language, file string) (bool, error) {
+	return hasGeneratedHeader(filepath.Join(s.request.Root, filepath.FromSlash(file)), language.Name == "Rust")
+}
+
 // recordDuplicateBodies leaves generated files out: their repeated bodies are the generator's to change.
 func (s *scan) recordDuplicateBodies(language *language, file string, bodies []*match) error {
 	if len(bodies) == 0 {
 		return nil
 	}
-	generated, err := hasGeneratedHeader(filepath.Join(s.request.Root, filepath.FromSlash(file)), language.Name == "Rust")
+	generated, err := s.isGenerated(language, file)
 	if err != nil || generated {
 		return err
 	}
