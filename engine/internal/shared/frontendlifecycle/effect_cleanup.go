@@ -661,7 +661,7 @@ func EffectDisposes(cleanup *EffectCleanup, site *ast.Node, checkerAdapter *chec
 		if (!ast.IsArrowFunction(helper) && !ast.IsFunctionExpression(helper) && !ast.IsFunctionDeclaration(helper)) ||
 			helper.Body() == nil ||
 			hasAsteriskToken(helper) ||
-			len(helper.Parameters()) > 0 ||
+			len(tsx.Parameters(helper)) > 0 ||
 			activeHelpers[helper] {
 			return false
 		}

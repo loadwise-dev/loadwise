@@ -111,19 +111,7 @@ func queryCall(expression *ast.Node) *ast.Node {
 }
 
 func hasModifier(declaration *ast.Node, kind ast.Kind) bool {
-	if !ast.CanHaveModifiers(declaration) {
-		return false
-	}
-	modifiers := declaration.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range tsx.WithoutReparsed(modifiers.Nodes) {
-		if modifier.Kind == kind {
-			return true
-		}
-	}
-	return false
+	return declaration != nil && tsx.HasModifier(declaration, kind)
 }
 
 func lastSegment(qualifiedName string) string {

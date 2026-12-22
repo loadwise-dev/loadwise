@@ -86,3 +86,23 @@ func Statements(node *ast.Node) []*ast.Node {
 func Parameters(function *ast.Node) []*ast.Node {
 	return WithoutReparsed(function.Parameters())
 }
+
+// QuestionToken is node.questionToken, which TypeScript leaves undefined for an optional JSDoc `@param`.
+func QuestionToken(node *ast.Node) *ast.Node {
+	token := node.QuestionToken()
+	if token != nil && IsReparsed(token) {
+		return nil
+	}
+	return token
+}
+
+// HasModifier is `node.modifiers?.some((modifier) => modifier.kind === kind)`. typescript-go adds modifiers it
+// synthesizes from JSDoc tags (@private, @readonly...), which TypeScript's node.modifiers does not have.
+func HasModifier(node *ast.Node, kind ast.Kind) bool {
+	for _, modifier := range node.ModifierNodes() {
+		if modifier.Kind == kind && !IsReparsed(modifier) {
+			return true
+		}
+	}
+	return false
+}

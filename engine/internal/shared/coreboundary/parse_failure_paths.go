@@ -561,12 +561,8 @@ func IsPublic(fn *ast.Node, scan *model.Scan) bool {
 		if ast.IsPrivateIdentifier(declaration.Name()) {
 			return false
 		}
-		if declaration.Modifiers() != nil {
-			for _, modifier := range declaration.Modifiers().Nodes {
-				if modifier.Kind == ast.KindPrivateKeyword || modifier.Kind == ast.KindProtectedKeyword {
-					return false
-				}
-			}
+		if tsx.HasModifier(declaration, ast.KindPrivateKeyword) || tsx.HasModifier(declaration, ast.KindProtectedKeyword) {
+			return false
 		}
 		return isExportedName(container, container.Name(), scan)
 	}
@@ -664,15 +660,7 @@ func StableParameter(parameter *ast.Node, scan *model.Scan) bool {
 
 // hasReadonlyModifier is `node.modifiers?.some(modifier => modifier.kind === ReadonlyKeyword)`.
 func hasReadonlyModifier(node *ast.Node) bool {
-	if node.Modifiers() == nil {
-		return false
-	}
-	for _, modifier := range node.Modifiers().Nodes {
-		if modifier.Kind == ast.KindReadonlyKeyword {
-			return true
-		}
-	}
-	return false
+	return tsx.HasModifier(node, ast.KindReadonlyKeyword)
 }
 
 // Keys naming the file a path expression stands for: a stable binding, a static string or a readonly property.

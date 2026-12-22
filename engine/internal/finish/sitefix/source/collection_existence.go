@@ -181,7 +181,7 @@ func comparatorDirection(compare *ast.Node) (ascending bool, ok bool) {
 	if callback == nil || (!ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback)) {
 		return false, false
 	}
-	params := callback.Parameters()
+	params := tsx.Parameters(callback)
 	if len(params) != 2 {
 		return false, false
 	}

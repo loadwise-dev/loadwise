@@ -184,6 +184,8 @@ type SecurityRuleContext struct {
 	// LibraryCall is cached per call: the library a call belongs to, nil when undefined. `call` is a CallExpression
 	// or NewExpression.
 	LibraryCall func(call *ast.Node) *LibraryCall
+	// OpenFilterBranches holds the NoSQL filter branches being checked, so that filters naming each other end.
+	OpenFilterBranches map[*ast.Node]bool
 }
 
 // FileContext holds facts about the file under analysis.

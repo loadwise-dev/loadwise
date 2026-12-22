@@ -57,7 +57,7 @@ func runOnTransactionManager(input sitefix.Input) *sitefix.Result {
 		if !ast.IsFunctionLike(current) {
 			return false
 		}
-		params := current.Parameters()
+		params := tsx.Parameters(current)
 		return len(params) > 0 && ast.IsIdentifier(params[0].Name()) && params[0].Name().Text() == managerName
 	})
 	if callback == nil || callback.Body() == nil || declaresName(callback.Body(), managerName) {

@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
@@ -136,10 +137,10 @@ func isTableCall(call *ast.Node) bool {
 // isExtraConfigList is whether the array or object is what the third `pgTable(...)` argument returns.
 func isExtraConfigList(list *ast.Node) bool {
 	returned := list
-	for returned.Parent != nil && ast.IsParenthesizedExpression(returned.Parent) {
-		returned = returned.Parent
+	for tsx.Parent(returned) != nil && ast.IsParenthesizedExpression(tsx.Parent(returned)) {
+		returned = tsx.Parent(returned)
 	}
-	owner := returned.Parent
+	owner := tsx.Parent(returned)
 	if owner != nil && ast.IsReturnStatement(owner) {
 		owner = fixkit.Ancestor(owner, ast.IsFunctionLike)
 	}

@@ -191,7 +191,7 @@ func invokedBody(call *ast.Node, checkerAdapter *checker.Checker) *ast.Node {
 	if target == nil || !(ast.IsFunctionDeclaration(target) || ast.IsArrowFunction(target) || ast.IsFunctionExpression(target)) {
 		return nil
 	}
-	if len(target.Parameters()) > 0 ||
+	if len(tsx.Parameters(target)) > 0 ||
 		hasAsteriskToken(target) ||
 		coresyntaxast.IsAsyncFunction(target) ||
 		ast.GetSourceFileOfNode(target) != ast.GetSourceFileOfNode(call) {

@@ -95,9 +95,7 @@ func identityKey(home string, name string, member string) string {
 }
 
 func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	return ast.CanHaveModifiers(node) && slices.ContainsFunc(node.ModifierNodes(), func(modifier *ast.Node) bool {
-		return modifier.Kind == kind
-	})
+	return tsx.HasModifier(node, kind)
 }
 
 // staticName is the text of an identifier or string literal name; ok is false for undefined.

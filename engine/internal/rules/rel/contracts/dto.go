@@ -182,7 +182,7 @@ func controllerTypeUsages(text string) []controllerUsage {
 				add(apiResponseTypeNames(file, decorator), roleOutput)
 			}
 		}
-		for _, parameter := range node.Parameters() {
+		for _, parameter := range tsx.Parameters(node) {
 			isBody := func(decorator decoratorInfo) bool { return decorator.name == "Body" }
 			if slices.ContainsFunc(decoratorsOf(file, parameter), isBody) {
 				add(referencedClassNames(parameter.Type(), 0), roleInput)

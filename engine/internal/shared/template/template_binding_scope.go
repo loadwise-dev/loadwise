@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // UnknownVueBinding is unknownVueBinding.
@@ -90,7 +91,7 @@ func parameterNames(signature string) []string {
 			}
 		}
 	}
-	for _, parameter := range declaration.Parameters() {
+	for _, parameter := range tsx.Parameters(declaration) {
 		collect(parameter.Name())
 	}
 	return names

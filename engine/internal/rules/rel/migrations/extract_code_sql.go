@@ -271,7 +271,7 @@ func (s *codeSource) transactionCallbackScope(node *ast.Node, upFunction *ast.No
 			continue
 		}
 		var parameter *ast.Node
-		if parameters := current.Parameters(); len(parameters) > 0 {
+		if parameters := tsx.Parameters(current); len(parameters) > 0 {
 			parameter = parameters[0].Name()
 		}
 		if len(scopes) > 0 && !isNamedIdentifier(parameter, nestedReceiver) {

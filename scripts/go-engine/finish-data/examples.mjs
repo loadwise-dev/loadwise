@@ -81,6 +81,8 @@ export default async function examples({ importLib }) {
     ...Object.keys(security.examples),
     ...Object.keys(accessibility.examples),
     ...Object.keys(probes),
+    // An example without a message branch of its own lives only in the lookup's switch.
+    'typeorm-transaction-in-loop',
     'python-bare-except',
     'csharp-ef-from-sql-raw',
   ]);

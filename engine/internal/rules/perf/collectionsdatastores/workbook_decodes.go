@@ -110,17 +110,7 @@ func decoderParameter(call *ast.Node, input *workbookInput, typeChecker *checker
 	}
 	owner := tsx.Parent(block)
 	if !ast.IsFunctionDeclaration(owner) {
-		if !ast.IsMethodDeclaration(owner) || owner.Modifiers() == nil {
-			return nil
-		}
-		isPrivate := false
-		for _, modifier := range owner.Modifiers().Nodes {
-			if modifier.Kind == ast.KindPrivateKeyword {
-				isPrivate = true
-				break
-			}
-		}
-		if !isPrivate {
+		if !ast.IsMethodDeclaration(owner) || !tsx.HasModifier(owner, ast.KindPrivateKeyword) {
 			return nil
 		}
 	}

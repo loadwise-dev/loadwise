@@ -6,6 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/pgquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Port of extract-code.ts: syntax-only extraction from TypeORM, Knex, Sequelize and MikroORM migration modules. The
@@ -88,7 +89,7 @@ func sameFileHelper(call *ast.Node, owner *ast.Node) *ast.Node {
 // helperBindings binds the helper's parameters to the call-site arguments, read in the caller's bindings.
 func helperBindings(helper *ast.Node, call *ast.Node, bindings map[string]helperBinding) map[string]helperBinding {
 	bound := map[string]helperBinding{}
-	for index, parameter := range helper.Parameters() {
+	for index, parameter := range tsx.Parameters(helper) {
 		if name, ok := identifierText(parameter.Name()); ok {
 			bound[name] = helperBinding{node: argumentAt(call, index), bindings: bindings}
 		}
@@ -102,7 +103,7 @@ func helperRunnerParameter(helper *ast.Node, call *ast.Node, context *unitContex
 		if !context.hasFirstParameter || context.source.nodeText(unwrapExpression(argument)) != context.firstParameter {
 			continue
 		}
-		if parameters := helper.Parameters(); index < len(parameters) {
+		if parameters := tsx.Parameters(helper); index < len(parameters) {
 			return context.source.nodeText(parameters[index].Name()), true
 		}
 		return "", false
@@ -231,7 +232,7 @@ func upFunctionOperations(upFunction *ast.Node, owner *ast.Node, context *unitCo
 		return []*migrationOperation{}, nil
 	}
 	upContext := *context
-	if parameters := upFunction.Parameters(); len(parameters) > 0 {
+	if parameters := tsx.Parameters(upFunction); len(parameters) > 0 {
 		upContext.firstParameter, upContext.hasFirstParameter = context.source.nodeText(parameters[0].Name()), true
 	}
 	upContext.bindings = map[string]helperBinding{}

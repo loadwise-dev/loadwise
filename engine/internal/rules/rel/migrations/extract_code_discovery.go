@@ -179,9 +179,9 @@ func findUpFunctions(sourceFile *ast.SourceFile) []upFunction {
 }
 
 func isFalseLiteral(node *ast.Node) bool {
-	current := node
+	current := tsx.Unreparse(node)
 	for current != nil && (current.Kind == ast.KindAsExpression || current.Kind == ast.KindParenthesizedExpression) {
-		current = current.Expression()
+		current = tsx.Unreparse(current.Expression())
 	}
 	return current != nil && current.Kind == ast.KindFalseKeyword
 }
@@ -363,11 +363,11 @@ func findDeclaration(node *ast.Node, name string) *ast.Node {
 }
 
 func unwrapExpression(node *ast.Node) *ast.Node {
-	current := node
+	current := tsx.Unreparse(node)
 	for current != nil {
 		switch current.Kind {
 		case ast.KindParenthesizedExpression, ast.KindAsExpression, ast.KindNonNullExpression, ast.KindTypeAssertionExpression:
-			current = current.Expression()
+			current = tsx.Unreparse(current.Expression())
 			continue
 		}
 		return current

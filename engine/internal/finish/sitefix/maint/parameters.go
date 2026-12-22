@@ -87,7 +87,7 @@ func lineLengthWith(text string, from int, to int, replacement string) int {
 func parameterType(parameter *ast.Node) *ast.Node { return tsx.DeclaredType(parameter) }
 
 func omittable(parameter *ast.Node) bool {
-	return parameter.QuestionToken() != nil || parameter.Initializer() != nil
+	return tsx.QuestionToken(parameter) != nil || parameter.Initializer() != nil
 }
 
 // suppliedPrefix groups every position any caller supplies, so no call is left with an object followed by positional

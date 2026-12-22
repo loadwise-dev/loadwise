@@ -409,12 +409,7 @@ func stableLocalHelper(expression *ast.Node, context *rule.Context) *ast.Node {
 
 // hasModifier is `node.modifiers?.some((modifier) => modifier.kind === kind)`.
 func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	for _, modifier := range node.ModifierNodes() {
-		if modifier.Kind == kind {
-			return true
-		}
-	}
-	return false
+	return tsx.HasModifier(node, kind)
 }
 
 func startsAsyncWork(node *ast.Node, context *rule.Context) bool {

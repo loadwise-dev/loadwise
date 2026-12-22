@@ -496,14 +496,14 @@ func leadingAwait(value *ast.Node) (awaited *ast.Node, unhoist bool) {
 		}
 		return nil, true
 	}
-	current := value
+	current := tsx.Unreparse(value)
 	for current != nil {
 		if ast.IsAwaitExpression(current) {
 			return current, false
 		}
 		if ast.IsParenthesizedExpression(current) || ast.IsNonNullExpression(current) || ast.IsAsExpression(current) ||
 			ast.IsPropertyAccessExpression(current) || ast.IsElementAccessExpression(current) || ast.IsCallExpression(current) {
-			current = current.Expression()
+			current = tsx.Unreparse(current.Expression())
 		} else {
 			return nil, true
 		}

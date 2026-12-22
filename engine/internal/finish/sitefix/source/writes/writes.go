@@ -45,11 +45,7 @@ var (
 )
 
 func withoutParentheses(node *ast.Node) *ast.Node {
-	current := node
-	for current != nil && ast.IsParenthesizedExpression(current) {
-		current = current.Expression()
-	}
-	return current
+	return tsx.SkipParentheses(node)
 }
 
 func outsideParentheses(node *ast.Node) *ast.Node {

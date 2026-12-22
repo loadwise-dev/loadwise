@@ -100,12 +100,12 @@ func routeTryCatch(input sitefix.Input) *sitefix.Result {
 	}
 	source := input.File.Source
 	fn := flaggedAsyncFunction(source, input.Node)
-	if fn == nil || len(fn.Parameters()) != 2 {
+	if fn == nil || len(tsx.Parameters(fn)) != 2 {
 		return nil
 	}
-	for _, param := range fn.Parameters() {
+	for _, param := range tsx.Parameters(fn) {
 		p := param.AsParameterDeclaration()
-		if p.DotDotDotToken != nil || p.QuestionToken != nil || p.Initializer != nil {
+		if p.DotDotDotToken != nil || tsx.QuestionToken(param) != nil || p.Initializer != nil {
 			return nil
 		}
 	}
@@ -116,7 +116,7 @@ func routeTryCatch(input sitefix.Input) *sitefix.Result {
 	if wrap == nil {
 		return nil
 	}
-	response := fn.Parameters()[1]
+	response := tsx.Parameters(fn)[1]
 	return &sitefix.Result{
 		Edits: []sitefix.Edit{
 			{Start: response.End(), End: response.End(), NewText: ", next"},

@@ -144,7 +144,7 @@ func findReduceCallback(literal *ast.Node) (callback *ast.Node, reduce *ast.Node
 }
 
 func plainAccumulator(callback *ast.Node) (name string, hasType bool, ok bool) {
-	params := callback.Parameters()
+	params := tsx.Parameters(callback)
 	if len(params) == 0 {
 		return "", false, false
 	}
@@ -179,8 +179,8 @@ func initialValueAllowsRewrite(source *ast.SourceFile, reduce *ast.Node, hasType
 	if typeArgs := reduce.TypeArguments(); len(typeArgs) > 0 {
 		typeSources = append(typeSources, typeArgs...)
 	}
-	if arg0 := reduce.Arguments()[0]; arg0 != nil && ast.IsFunctionLike(arg0) && len(arg0.Parameters()) > 0 {
-		if pt := tsx.DeclaredType(arg0.Parameters()[0]); pt != nil {
+	if arg0 := reduce.Arguments()[0]; arg0 != nil && ast.IsFunctionLike(arg0) && len(tsx.Parameters(arg0)) > 0 {
+		if pt := tsx.DeclaredType(tsx.Parameters(arg0)[0]); pt != nil {
 			typeSources = append(typeSources, pt)
 		}
 	}

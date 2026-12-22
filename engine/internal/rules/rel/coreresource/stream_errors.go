@@ -431,11 +431,7 @@ func isInsideTry(node *ast.Node) bool {
 
 // hasModifierKind is `node.modifiers?.some((modifier) => modifier.kind === kind)`.
 func hasModifierKind(node *ast.Node, kind ast.Kind) bool {
-	modifiers := node.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	return anyNode(modifiers.Nodes, func(modifier *ast.Node) bool { return modifier.Kind == kind })
+	return tsx.HasModifier(node, kind)
 }
 
 func isExported(declaration *ast.Node) bool {

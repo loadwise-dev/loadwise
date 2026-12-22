@@ -341,7 +341,7 @@ func forEachToForOf(source *ast.SourceFile, node *ast.Node) *sitefix.Result {
 	if (!ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback)) || !hasAsyncModifier(callback) {
 		return nil
 	}
-	params := callback.Parameters()
+	params := tsx.Parameters(callback)
 	if len(params) != 1 {
 		return nil
 	}

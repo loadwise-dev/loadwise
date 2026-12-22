@@ -431,7 +431,7 @@ func isProcessEnvAccess(node *ast.Node) bool {
 // The left operand must itself yield the env value; `'Bearer ' + process.env.X` is always truthy.
 func suppliesEnvValue(node *ast.Node) bool {
 	if ast.IsParenthesizedExpression(node) || ast.IsNonNullExpression(node) {
-		return suppliesEnvValue(node.Expression())
+		return suppliesEnvValue(tsx.Unreparse(node.Expression()))
 	}
 	// `x || 'configured'` is always truthy, so a fallback after it never runs.
 	if ast.IsBinaryExpression(node) {

@@ -547,7 +547,7 @@ func isAwsSdkClient(node *ast.Node, context *rule.Context) bool {
 }
 
 func isPrivateMember(member *ast.Node) bool {
-	return ast.IsPrivateIdentifier(member.Name()) || ast.HasSyntacticModifier(member, ast.ModifierFlagsPrivate)
+	return ast.IsPrivateIdentifier(member.Name()) || tsx.HasModifier(member, ast.KindPrivateKeyword)
 }
 
 // Every use of the private field this.<name> within its class.

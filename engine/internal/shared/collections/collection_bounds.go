@@ -268,16 +268,7 @@ func methodCallSizeBound(value model.MethodCall, typeChecker *checker.Checker, b
 
 // hasModifierKind is `node.modifiers?.some((modifier) => modifier.kind === kind)`.
 func hasModifierKind(node *ast.Node, kind ast.Kind) bool {
-	modifiers := node.Modifiers()
-	if modifiers == nil {
-		return false
-	}
-	for _, modifier := range modifiers.Nodes {
-		if modifier.Kind == kind {
-			return true
-		}
-	}
-	return false
+	return tsx.HasModifier(node, kind)
 }
 
 // hasSpreadAssignment is `table.properties.some(ts.isSpreadAssignment)`.

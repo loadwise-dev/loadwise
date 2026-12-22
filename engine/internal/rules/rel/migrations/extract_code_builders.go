@@ -6,6 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // Port of extract-code-builders.ts: the operations of TypeORM, Sequelize and Knex schema-builder calls, and of raw
@@ -371,10 +372,10 @@ func (s *codeSource) knexColumnOperations(chain []*ast.Node, table text, dialect
 func (s *codeSource) knexAlterTableOperations(call *ast.Node, dialect string) []*migrationOperation {
 	table := stringArgument(argumentAt(call, 0))
 	callback := argumentAt(call, 1)
-	if !isFunctionLike(callback) || len(callback.Parameters()) == 0 {
+	if !isFunctionLike(callback) || len(tsx.Parameters(callback)) == 0 {
 		return nil
 	}
-	builderName := s.nodeText(callback.Parameters()[0].Name())
+	builderName := s.nodeText(tsx.Parameters(callback)[0].Name())
 	operations := []*migrationOperation{}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {

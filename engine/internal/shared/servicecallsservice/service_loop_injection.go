@@ -66,14 +66,7 @@ func isInjectedDependencyMember(collection *ast.Node, typeChecker *checker.Check
 	if field != input {
 		return false
 	}
-	if modifiers := declaration.Modifiers(); modifiers != nil {
-		for _, modifier := range modifiers.Nodes {
-			if modifier.Kind == ast.KindReadonlyKeyword {
-				return true
-			}
-		}
-	}
-	return false
+	return tsx.HasModifier(declaration, ast.KindReadonlyKeyword)
 }
 
 // A reducer's first parameter is the accumulator, which may come from a different source.

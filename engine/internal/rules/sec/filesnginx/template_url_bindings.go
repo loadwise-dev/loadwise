@@ -367,7 +367,7 @@ func statementDeclaresIdentifier(statement *ast.Node, target string) bool {
 
 func scopeDeclaresIdentifier(node *ast.Node, target string) bool {
 	if ast.IsFunctionLike(node) {
-		for _, parameter := range node.Parameters() {
+		for _, parameter := range tsx.Parameters(node) {
 			if bindingDeclaresIdentifier(parameter.Name(), target) {
 				return true
 			}

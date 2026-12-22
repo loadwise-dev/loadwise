@@ -282,7 +282,7 @@ func methodName(method *ast.Node) string {
 }
 
 func isPrivateMethod(method *ast.Node) bool {
-	return ast.IsPrivateIdentifier(method.Name()) || ast.HasSyntacticModifier(method, ast.ModifierFlagsPrivate)
+	return ast.IsPrivateIdentifier(method.Name()) || tsx.HasModifier(method, ast.KindPrivateKeyword)
 }
 
 // `this.method(...)` calls of a private method, which can only come from its own class.

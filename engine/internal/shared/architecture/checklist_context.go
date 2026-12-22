@@ -222,10 +222,10 @@ func enclosingMemoStatement(memo *ast.Node) *ast.Node {
 		return nil
 	}
 	next := statements[len(statements)-1]
-	if ast.IsReturnStatement(next) &&
-		next.Expression() != nil &&
-		ast.IsIdentifier(next.Expression()) &&
-		next.Expression().Text() == parent.Name().Text() {
+	if !ast.IsReturnStatement(next) {
+		return nil
+	}
+	if returned := tsx.Unreparse(next.Expression()); returned != nil && ast.IsIdentifier(returned) && returned.Text() == parent.Name().Text() {
 		return statement
 	}
 	return nil

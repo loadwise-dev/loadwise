@@ -38,6 +38,7 @@ func TestMessageExamples(t *testing.T) {
 		{"node-sync-fs-in-async", "fs.fstatSync blocks the event loop", "const fstatAsync = promisify(require('node:fs').fstat);"},
 		{"typeorm-wide-projection", "Consider select: { id: true } to avoid loading", "select: { id: true } });"},
 		{"orm-count-materialization", "Model.countDocuments() loads", "Model.countDocuments(filter)"},
+		{"typeorm-transaction-in-loop", "", "writeBatch(manager, batch)"},
 	}
 	for _, test := range cases {
 		example, ok := ExampleFor(test.rule, "typescript", test.message)

@@ -116,10 +116,7 @@ func readsVolatileState(root *ast.Node) bool {
 			}
 		}
 		if ast.IsCallExpression(node) {
-			callee := node.Expression()
-			for callee != nil && ast.IsParenthesizedExpression(callee) {
-				callee = callee.Expression()
-			}
+			callee := tsx.SkipParentheses(node.Expression())
 			if callee != nil && ast.IsIdentifier(callee) && volatileStateCheckRe.Test(callee.Text()) {
 				found = true
 				return

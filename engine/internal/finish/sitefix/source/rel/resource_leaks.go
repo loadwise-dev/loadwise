@@ -134,7 +134,7 @@ func resourceEscapes(node *ast.Node, name string) bool {
 	next := siblings[idx+1]
 	var value *ast.Node
 	if ast.IsReturnStatement(next) || ast.IsExpressionStatement(next) {
-		value = next.Expression()
+		value = tsx.Unreparse(next.Expression())
 	}
 	return value == nil || !ast.IsAwaitExpression(value) || !ast.IsIdentifier(value.Expression()) ||
 		value.Expression().Text() != callParent.Name().Text()

@@ -43,7 +43,7 @@ func isPlainInput(node *ast.Node) bool {
 		return ast.IsStringLiteralLike(ea.ArgumentExpression) && isPlainInput(ea.Expression)
 	}
 	if ast.IsNonNullExpression(node) || ast.IsParenthesizedExpression(node) {
-		return isPlainInput(node.Expression())
+		return isPlainInput(tsx.Unreparse(node.Expression()))
 	}
 	return false
 }

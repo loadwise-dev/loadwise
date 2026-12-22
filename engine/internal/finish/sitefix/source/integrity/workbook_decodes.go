@@ -66,20 +66,11 @@ func readerOf(call *ast.Node, owner *ast.Node) *ast.Node {
 	if len(params) != 1 {
 		return nil
 	}
-	hasPrivate := false
-	if mods := method.Modifiers(); mods != nil {
-		for _, mod := range mods.Nodes {
-			if mod.Kind == ast.KindPrivateKeyword {
-				hasPrivate = true
-				break
-			}
-		}
-	}
-	if !hasPrivate {
+	if !tsx.HasModifier(method, ast.KindPrivateKeyword) {
 		return nil
 	}
 	p := params[0].AsParameterDeclaration()
-	if !ast.IsIdentifier(p.Name()) || p.Initializer != nil || p.DotDotDotToken != nil || p.QuestionToken != nil {
+	if !ast.IsIdentifier(p.Name()) || p.Initializer != nil || p.DotDotDotToken != nil || tsx.QuestionToken(params[0]) != nil {
 		return nil
 	}
 	return method

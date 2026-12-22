@@ -108,10 +108,7 @@ func collectLines(source *ast.SourceFile, absFileName string, message string, pa
 }
 
 func skipParensDown(node *ast.Node) *ast.Node {
-	for node != nil && ast.IsParenthesizedExpression(node) {
-		node = node.Expression()
-	}
-	return node
+	return tsx.SkipParentheses(node)
 }
 
 func skipParensUp(node *ast.Node) *ast.Node {

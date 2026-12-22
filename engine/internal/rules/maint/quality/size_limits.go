@@ -368,7 +368,7 @@ func isInjectedFactory(source *ast.SourceFile, node *ast.Node) bool {
 	for index, parameter := range parameters {
 		info := parameter.AsParameterDeclaration()
 		if !isNestToken(inject.Elements()[index]) || !ast.IsIdentifier(parameter.Name()) || parameter.Name().Text() == "this" ||
-			info.Initializer != nil || info.DotDotDotToken != nil || info.QuestionToken != nil ||
+			info.Initializer != nil || info.DotDotDotToken != nil || tsx.QuestionToken(parameter) != nil ||
 			len(parameter.Decorators()) != 0 || len(modifiersOf(parameter)) != 0 {
 			return false
 		}

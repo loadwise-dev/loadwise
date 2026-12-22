@@ -92,15 +92,7 @@ func isOnlyRead(binding *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	if !ast.CanHaveModifiers(node) || node.Modifiers() == nil {
-		return false
-	}
-	for _, modifier := range node.Modifiers().Nodes {
-		if modifier.Kind == kind {
-			return true
-		}
-	}
-	return false
+	return tsx.HasModifier(node, kind)
 }
 
 // fileLocalName: the name every call of the helper uses, when no code outside this file can reach it. Nil when

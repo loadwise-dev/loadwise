@@ -554,12 +554,24 @@ func checkLogicalFilterBranches(value *ast.Node, context *model.SecurityRuleCont
 			nosqlReportWhole(branch, context, contextualReason)
 			continue
 		}
-		checkFilterObject(literal, context, contextualReason, false, nil)
-		if ast.IsIdentifier(branch) {
-			for _, write := range injection.FieldWritesOf(branch, context.Checker) {
-				checkFilterField(write.Name, write.Name != "", tsx.Unreparse(write.Assignment.AsBinaryExpression().Right), context, contextualReason)
-			}
+		if !context.OpenFilterBranches[literal] {
+			checkFilterBranch(branch, literal, context, contextualReason)
 		}
+	}
+}
+
+func checkFilterBranch(branch, literal *ast.Node, context *model.SecurityRuleContext, contextualReason *string) {
+	if context.OpenFilterBranches == nil {
+		context.OpenFilterBranches = map[*ast.Node]bool{}
+	}
+	context.OpenFilterBranches[literal] = true
+	defer delete(context.OpenFilterBranches, literal)
+	checkFilterObject(literal, context, contextualReason, false, nil)
+	if !ast.IsIdentifier(branch) {
+		return
+	}
+	for _, write := range injection.FieldWritesOf(branch, context.Checker) {
+		checkFilterField(write.Name, write.Name != "", tsx.Unreparse(write.Assignment.AsBinaryExpression().Right), context, contextualReason)
 	}
 }
 

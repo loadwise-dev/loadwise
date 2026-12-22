@@ -48,7 +48,7 @@ func exportedArrow(site *duplicateSite) (exportedArrowShape, bool) {
 	}
 	for _, parameter := range functionParameters(fn) {
 		declaration := parameter.AsParameterDeclaration()
-		if declaration.Type == nil || declaration.DotDotDotToken != nil || declaration.QuestionToken != nil {
+		if declaration.Type == nil || declaration.DotDotDotToken != nil || tsx.QuestionToken(parameter) != nil {
 			return exportedArrowShape{}, false
 		}
 	}
@@ -300,7 +300,7 @@ func plainParameterOf(fn *ast.Node) *ast.Node {
 	parameter := parameters[0]
 	declaration := parameter.AsParameterDeclaration()
 	if !ast.IsIdentifier(parameter.Name()) || declaration.Type != nil || declaration.Initializer != nil ||
-		declaration.QuestionToken != nil || declaration.DotDotDotToken != nil {
+		tsx.QuestionToken(parameter) != nil || declaration.DotDotDotToken != nil {
 		return nil
 	}
 	for _, word := range []string{"eval", "stack", "caller", "callee", "captureStackTrace"} {

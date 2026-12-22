@@ -255,12 +255,7 @@ func isLiteralArray(node *ast.Node) bool {
 // hasModifier is `node.modifiers?.some((modifier) => modifier.kind === kind)`: the modifiers TypeScript sees, without
 // the ones typescript-go synthesizes from JSDoc tags.
 func hasModifier(node *ast.Node, kind ast.Kind) bool {
-	for _, modifier := range node.ModifierNodes() {
-		if !tsx.IsReparsed(modifier) && modifier.Kind == kind {
-			return true
-		}
-	}
-	return false
+	return tsx.HasModifier(node, kind)
 }
 
 // isConstDeclaration is `declaration.parent.flags & ts.NodeFlags.Const` of a VariableDeclaration.

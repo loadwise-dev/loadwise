@@ -393,11 +393,12 @@ type koaSlot struct {
 
 func koaSlotArgument(fn *ast.Node) *koaSlot {
 	node := fn
-	for node.Parent != nil &&
-		(skipOuterExpressions(node.Parent) == node || node.Parent.Kind == ast.KindArrayLiteralExpression) {
-		node = node.Parent
+	// One wrapper per step, as TypeScript shapes the tree: a JSDoc cast is only its parentheses.
+	for parent := tsx.Parent(node); parent != nil &&
+		(skipOuterExpressions(parent) == node || parent.Kind == ast.KindArrayLiteralExpression); parent = tsx.Parent(node) {
+		node = parent
 	}
-	call := node.Parent
+	call := tsx.Parent(node)
 	if call == nil || call.Kind != ast.KindCallExpression || call.Expression().Kind != ast.KindPropertyAccessExpression {
 		return nil
 	}
