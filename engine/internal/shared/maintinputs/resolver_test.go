@@ -152,7 +152,7 @@ func TestResolverNotesMissingBaseBeforeAnError(t *testing.T) {
 	resolver.OptionsFor("/repo/main.ts")
 }
 
-func TestResolverImportsNotUsedAsValues(test *testing.T) {
+func TestResolverRemovedOptions(test *testing.T) {
 	const invalidChoice = "Argument for '--importsNotUsedAsValues' option must be: 'remove', 'preserve', 'error'."
 	const invalidType = "Compiler option 'importsNotUsedAsValues' requires a value of type string."
 	for _, scenario := range []struct {
@@ -167,6 +167,10 @@ func TestResolverImportsNotUsedAsValues(test *testing.T) {
 		{"unset", `"importsNotUsedAsValues":null`, false, ""},
 		{"invalid choice", `"importsNotUsedAsValues":" error "`, false, invalidChoice},
 		{"inherited wrong type", `"importsNotUsedAsValues":true`, true, invalidType},
+		{"boolean", `"suppressImplicitAnyIndexErrors":true,"noImplicitUseStrict":false,"keyofStringsOnly":true`, true, ""},
+		{"string", `"charset":"utf8","out":"bundle.js"`, false, ""},
+		{"other case", `"NoStrictGenericChecks":true`, false, ""},
+		{"boolean of wrong type", `"suppressExcessPropertyErrors":"yes"`, false, "Compiler option 'suppressExcessPropertyErrors' requires a value of type boolean."},
 		{"typo", `"importsNotUsedAsValue":"error"`, false, "Unknown compiler option 'importsNotUsedAsValue'."},
 		{"unrelated error", `"importsNotUsedAsValues":"error","unknownOption":true`, false, "Unknown compiler option 'unknownOption'."},
 	} {
@@ -193,6 +197,27 @@ func TestResolverImportsNotUsedAsValues(test *testing.T) {
 				test.Error("expected to retain checkJs")
 			}
 		})
+	}
+}
+
+func TestResolverPreserveValueImportsKeepsImports(t *testing.T) {
+	const option = `{"compilerOptions":{"preserveValueImports":`
+	for name, scenario := range map[string]struct {
+		own, base string
+		want      core.Tristate
+	}{
+		"own":       {option + `true}}`, `{}`, core.TSTrue},
+		"off":       {option + `false}}`, `{}`, core.TSUnknown},
+		"inherited": {`{"extends":"./base.json"}`, option + `true}}`, core.TSTrue},
+		"overridden": {
+			`{"extends":"./base.json",` + option[1:] + `false}}`, option + `true}}`, core.TSUnknown,
+		},
+	} {
+		files := map[string]string{"/repo/main.ts": "", "/repo/tsconfig.json": scenario.own, "/repo/base.json": scenario.base}
+		resolver := CreateResolver(vfstest.FromMap(files, true), "/repo", []string{"main.ts"}, nil, nil)
+		if got := resolver.OptionsFor("/repo/main.ts").IsolatedModules; got != scenario.want {
+			t.Errorf("%s: isolatedModules is %v, want %v", name, got, scenario.want)
+		}
 	}
 }
 

@@ -437,7 +437,7 @@ func memberRead(node *ast.Node) bool {
 // The exported names an import reads only as `Name.Member`. When each is a const enum of the
 // target, tsc inlines the members and drops the import, unless the compiler options keep value
 // imports or compile files one at a time. ok=false is the TS `undefined`.
-// The TS also reads compilerOptions.preserveValueImports, an option typescript-go no longer declares; it counts as unset.
+// maintinputs sets isolatedModules for preserveValueImports, an option typescript-go no longer declares.
 func constEnumCandidates(item importRecord, read func(binding string) bool, nonMemberReads map[string]bool, compilerOptions *core.CompilerOptions) ([]string, bool) {
 	if item.named == nil || compilerOptions.IsolatedModules == core.TSTrue {
 		return nil, false

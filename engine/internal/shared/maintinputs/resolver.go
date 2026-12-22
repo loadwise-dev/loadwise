@@ -322,30 +322,77 @@ func (diagnostic ConfigError) Error() string {
 	return fmt.Sprintf("Invalid compiler configuration %s: %s", diagnostic.Filename, diagnostic.Message)
 }
 
-// TypeScript 6 still validates this removed emit option. Check the file that
-// raised the diagnostic because the option may come from an extended config.
-func validateImportsNotUsedAsValues(diagnostic *ast.Diagnostic) *ast.Diagnostic {
-	const option = "importsNotUsedAsValues"
+// removedOptions are the compiler options TypeScript 6 still accepts and typescript-go no longer declares, with the
+// type of their value.
+var removedOptions = map[string]string{
+	"importsNotUsedAsValues":         "string",
+	"preserveValueImports":           "boolean",
+	"suppressImplicitAnyIndexErrors": "boolean",
+	"suppressExcessPropertyErrors":   "boolean",
+	"noStrictGenericChecks":          "boolean",
+	"noImplicitUseStrict":            "boolean",
+	"keyofStringsOnly":               "boolean",
+	"charset":                        "string",
+	"out":                            "string",
+}
+
+// removedOption returns the assignment of a removed option that typescript-go reports as unknown, nil for any other
+// diagnostic. It reads the file that raised it because the option may come from an extended config.
+func removedOption(diagnostic *ast.Diagnostic) (string, *ast.PropertyAssignment) {
 	if diagnostic.Code() != diagnostics.Unknown_compiler_option_0.Code() || diagnostic.File() == nil {
-		return diagnostic
+		return "", nil
 	}
 	name := astnav.GetTokenAtPosition(diagnostic.File(), diagnostic.Pos())
-	if name == nil || !ast.IsStringLiteral(name) || name.Text() != option || name.Parent == nil || !ast.IsPropertyAssignment(name.Parent) {
+	if name == nil || !ast.IsStringLiteral(name) || name.Parent == nil || !ast.IsPropertyAssignment(name.Parent) {
+		return "", nil
+	}
+	for option := range removedOptions {
+		if strings.EqualFold(option, name.Text()) {
+			return option, name.Parent.AsPropertyAssignment()
+		}
+	}
+	return "", nil
+}
+
+// validateRemovedOption checks the value of a removed option as TypeScript 6 does; nil accepts it.
+func validateRemovedOption(diagnostic *ast.Diagnostic) *ast.Diagnostic {
+	option, assignment := removedOption(diagnostic)
+	if assignment == nil {
 		return diagnostic
 	}
-	value := name.Parent.Initializer()
-	switch value.Kind {
-	case ast.KindNullKeyword:
-		return nil
-	case ast.KindStringLiteral:
-		switch strings.ToLower(value.Text()) {
-		case "remove", "preserve", "error":
-			return nil
-		}
-		return ast.NewCompilerDiagnostic(diagnostics.Argument_for_0_option_must_be_Colon_1, "--"+option, "'remove', 'preserve', 'error'")
-	default:
-		return ast.NewCompilerDiagnostic(diagnostics.Compiler_option_0_requires_a_value_of_type_1, option, "string")
+	value, expected := assignment.Initializer, removedOptions[option]
+	valid := value.Kind == ast.KindNullKeyword
+	switch expected {
+	case "boolean":
+		valid = valid || value.Kind == ast.KindTrueKeyword || value.Kind == ast.KindFalseKeyword
+	case "string":
+		valid = valid || value.Kind == ast.KindStringLiteral
 	}
+	if !valid {
+		return ast.NewCompilerDiagnostic(diagnostics.Compiler_option_0_requires_a_value_of_type_1, option, expected)
+	}
+	if option == "importsNotUsedAsValues" && value.Kind == ast.KindStringLiteral &&
+		!slices.Contains([]string{"remove", "preserve", "error"}, strings.ToLower(value.Text())) {
+		return ast.NewCompilerDiagnostic(diagnostics.Argument_for_0_option_must_be_Colon_1, "--"+option, "'remove', 'preserve', 'error'")
+	}
+	return nil
+}
+
+// preservesValueImports is the value of preserveValueImports, which typescript-go only names in its diagnostics. The
+// config's own value wins over one it extends.
+func preservesValueImports(config string, reported []*ast.Diagnostic) bool {
+	preserved := false
+	for _, diagnostic := range reported {
+		option, assignment := removedOption(diagnostic)
+		if option != "preserveValueImports" {
+			continue
+		}
+		preserved = assignment.Initializer.Kind == ast.KindTrueKeyword
+		if diagnostic.File().FileName() == config {
+			return preserved
+		}
+	}
+	return preserved
 }
 
 func (project *projectResolver) readOptions(config string) *core.CompilerOptions {
@@ -360,7 +407,7 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 	// Every missing base is noted before the first error stops the scan.
 	var invalid *ConfigError
 	for _, reported := range configDiagnostics {
-		diagnostic := validateImportsNotUsedAsValues(reported)
+		diagnostic := validateRemovedOption(reported)
 		if diagnostic == nil || lost[reported] || diagnostic.Code() == emptyFileList || diagnostic.Code() == noInputs {
 			continue
 		}
@@ -388,7 +435,12 @@ func (project *projectResolver) readOptions(config string) *core.CompilerOptions
 		return nil
 	}
 	project.indexReferences(parsed)
-	return parsed.CompilerOptions()
+	options := parsed.CompilerOptions()
+	if preservesValueImports(config, configDiagnostics) {
+		// Both options keep an import whose names are only used as types, and the rules ask nothing else of this one.
+		options.IsolatedModules = core.TSTrue
+	}
+	return options
 }
 
 func (project *projectResolver) settings(folder string) *resolutionSettings {

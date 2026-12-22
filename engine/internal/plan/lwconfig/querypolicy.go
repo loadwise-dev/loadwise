@@ -29,8 +29,8 @@ func sortedKeys(object *rule.Object) string {
 	return strings.Join(keys, ",")
 }
 
-// ValidateQueryPolicy is validateQueryPolicy of lib/performance/query-loops/query-policy.ts, as JSON.stringify
-// writes its result: parallelReads, a Map, becomes {}.
+// ValidateQueryPolicy is validateQueryPolicy of lib/performance/query-loops/query-policy.ts. parallelReads stays the
+// list of the config, from which the rule builds its index.
 func ValidateQueryPolicy(policy any) (*rule.Object, error) {
 	object, isObject := asObject(policy)
 	var keys []string
@@ -91,10 +91,11 @@ func ValidateQueryPolicy(policy any) (*rule.Object, error) {
 		validated.Set("fireAndForget", names)
 	}
 	if hasOwn(object, "parallelReads") {
-		if err := validateParallelReads(get(object, "parallelReads")); err != nil {
+		groups := get(object, "parallelReads")
+		if err := validateParallelReads(groups); err != nil {
 			return nil, err
 		}
-		validated.Set("parallelReads", rule.NewObject())
+		validated.Set("parallelReads", groups)
 	}
 	return validated, nil
 }
