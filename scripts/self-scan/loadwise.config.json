@@ -3,6 +3,8 @@
     "../../bench/**",
     "../../dist/**",
     "../../engine/**/testdata/**",
+    "../../engine/**/*_test.go",
+    "../../engine/third_party/**",
     "../../examples/**",
     "../../hooks/**",
     "../../agent/**",
