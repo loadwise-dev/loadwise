@@ -12,6 +12,7 @@ import { isOnlyRead, isPrimitiveType } from './project-model-mutations.js';
 import { declaredValidatorGuard, isReassigned } from './taint/guards.js';
 import { uncappedCallSites } from './taint/index.js';
 import { isProjectSource } from './taint/summaries.js';
+import { ruleSinkKinds } from '../shared/project-model-rules.js';
 import type {
   CallExpression,
   Expression,
@@ -36,14 +37,6 @@ interface Barrier {
   at: Node;
 }
 
-// The sink kind a rule's declarations use when it differs from the kind its trace runs under.
-// `undefined` marks a rule whose trace only looks for request data, so no sanitizer kind fits it.
-const ruleSinkKinds = new Map<string, SinkKind | undefined>([
-  ['open-redirect', 'redirect'],
-  ['weak-hash', undefined],
-  ['plaintext-password-storage', undefined],
-  ['webhook-body-without-verification', undefined],
-]);
 // The caller hops the taint engine follows by default; a barrier further away is not looked for.
 const maxCallerHops = 3;
 // Bounds the walk over one sink value, which follows aliases, operands and call sites.
@@ -306,5 +299,5 @@ function declaredBarrier(
   return barrier && { ...barrier, sinkKind };
 }
 
-export { declaredBarrier, observeTaint, ruleSinkKinds };
+export { declaredBarrier, observeTaint };
 export type { Barrier };

@@ -305,8 +305,6 @@ security/site-fixes/secret-comparison.ts -> performance/site-fixes/helpers.ts
 security/site-fixes/template-autoescape.ts -> performance/site-fixes/helpers.ts
 security/taint/sources.ts -> performance/request/request-handlers.ts
 security/taint/summaries.ts -> performance/analysis/call-syntax.ts
-shared/agent/model-suggestions.ts -> security/project-model-barriers.ts
-shared/agent/model-suggestions.ts -> security/project-model-coverage.ts
 shared/analysis/ast-helpers.ts -> performance/types/method-call.ts
 shared/analysis/ast-semantics.ts -> security/bindings.ts
 shared/analysis/component-scripts.ts -> accessibility/markup.ts
@@ -367,7 +365,6 @@ shared/reporting/finding-text.ts -> editor/security-examples.ts
 shared/reporting/pillar-runners.ts -> security/files/index.ts
 shared/reporting/source-report.ts -> performance/site-fix.ts
 shared/reporting/source-report.ts -> security/deps/scan.ts
-shared/reporting/unused-dismissals.ts -> maintainability/cli/review-directive.ts
 shared/rules/security/examples/auth-crypto.ts -> security/types/rule-example.ts
 shared/rules/security/examples/deps.ts -> security/types/rule-example.ts
 shared/rules/security/examples/exposure.ts -> security/types/rule-example.ts

@@ -3,7 +3,7 @@
 // selected, a rule that is turned off or ignored, and files the scan never reads leave their comments alone.
 import fs from 'node:fs';
 import path from 'node:path';
-import { listReviewDirectives } from '../../maintainability/cli/review-directive.js';
+import { syntaxBatch } from '../system/syntax-engine.js';
 import { testPathKindInProject } from '../test-paths.js';
 import { pillarOfRule } from '../rule-registry.js';
 import { listFiles } from '../system/project-files.js';
@@ -74,20 +74,30 @@ function unusedDismissalMessage(ruleId: string): string {
   return `This \`loadwise-reviewed ${ruleId}\` comment no longer dismisses a ${ruleId} finding on the next line. Remove it, or move it back above the flagged line.`;
 }
 
-function findUnusedDismissals(scan: UnusedDismissalScan): UnusedDismissal[] {
-  const sitesByFile = new Map<string, ReportedSite[]>();
-  for (const site of scan.sites) sitesByFile.set(site.file, [...(sitesByFile.get(site.file) ?? []), site]);
-  const unused: UnusedDismissal[] = [];
-  for (const file of projectFiles(scan.directory)) {
-    if (!isScannedFile(file, scan)) continue;
+// Only a file that holds such a comment is sent to the engine, all of them in one request.
+function filesWithDirectives(scan: UnusedDismissalScan): { file: string; text: string }[] {
+  return projectFiles(scan.directory).flatMap((file) => {
+    if (!isScannedFile(file, scan)) return [];
     let text: string;
     try {
       text = fs.readFileSync(file, 'utf8');
     } catch {
       // A file that vanished or cannot be read has no comments to judge.
-      continue;
+      return [];
     }
-    for (const { ruleId, line } of listReviewDirectives(file, text)) {
+    return text.includes('-reviewed') ? [{ file, text }] : [];
+  });
+}
+
+function findUnusedDismissals(scan: UnusedDismissalScan): UnusedDismissal[] {
+  const sitesByFile = new Map<string, ReportedSite[]>();
+  for (const site of scan.sites) sitesByFile.set(site.file, [...(sitesByFile.get(site.file) ?? []), site]);
+  const unused: UnusedDismissal[] = [];
+  const sources = filesWithDirectives(scan);
+  syntaxBatch('reviewDirectives', sources).forEach((answer, index) => {
+    if (answer instanceof Error) throw answer;
+    const { file } = sources[index];
+    for (const { ruleId, line } of answer.directives) {
       if (!ruleRan(ruleId, file, scan)) continue;
       // A file-level finding is reported on line 1, where the comment is line 1 itself.
       const used = (sitesByFile.get(file) ?? []).some(
@@ -102,7 +112,7 @@ function findUnusedDismissals(scan: UnusedDismissalScan): UnusedDismissal[] {
         message: unusedDismissalMessage(ruleId),
       });
     }
-  }
+  });
   return unused.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
 }
 

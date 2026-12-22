@@ -165,5 +165,5 @@ function resetEngineSession(command?: (binary: string) => { command: string; arg
   serveCommand = command;
 }
 
-export { closeEngineSession, resetEngineSession, startEngineRun };
+export { closeEngineSession, resetEngineSession, scanOnce, startEngineRun };
 export type { EngineRun, PendingEngineRun };

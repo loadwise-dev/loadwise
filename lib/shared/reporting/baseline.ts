@@ -27,8 +27,7 @@ import type {
 import type { PillarName } from '../types/pillar-name.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { extractBaselineFlags } from './baseline-flags.js';
-import { normalizedBaselineLines } from './baseline-lines.js';
-import { createContextFingerprintReader } from '../analysis/context-fingerprint.js';
+import { baselineAnchors } from './baseline-lines.js';
 import { findingBaseIds } from './finding-ids.js';
 import { discoverWorkspaces } from '../workspaces.js';
 import { relativePosix } from '../system/posix-path.js';
@@ -122,18 +121,6 @@ function readDocument(baselineFile: string, target = baselineFile): BaselineDocu
   return parsed;
 }
 
-// The fallback fingerprint of each source line, read once per file for the whole findings list.
-function contextFingerprints(located: readonly { file?: unknown; line?: number }[]) {
-  const requested = new Map<string, Set<number>>();
-  for (const { file, line } of located) {
-    if (typeof file !== 'string' || !line) continue;
-    const lines = requested.get(file) ?? new Set<number>();
-    lines.add(line);
-    requested.set(file, lines);
-  }
-  return createContextFingerprintReader(requested);
-}
-
 const withoutSuffix = (id: string | undefined): string => (id ?? '').replace(/-\d+$/, '');
 
 // Baselines use normalized tokens for source lines, with exact-text aliases for existing entries.
@@ -153,15 +140,17 @@ function createFindingKeys(
       target: finding.target,
       file: typeof finding.file === 'string' ? absoluteFileOf(finding) : finding.file,
     }));
+    const anchors = baselineAnchors(
+      located.map(({ file, line }, index) => ({ file, line, column: findings[index].column })),
+    );
     // Source-independent findings use their reported ids.
-    const baseIds = (root: string, normalizedLine?: ReturnType<typeof normalizedBaselineLines>): string[] =>
+    const baseIds = (root: string, normalizedLine?: typeof anchors.normalizedLine): string[] =>
       findingBaseIds(located, root, normalizedLine).map((base: string, index: number) =>
         typeof findings[index].file === 'string' ? base : withoutSuffix(findings[index].id),
       );
-    const fingerprints = baseIds(baseDirectory, normalizedBaselineLines(located));
+    const fingerprints = baseIds(baseDirectory, anchors.normalizedLine);
     const exact = baseIds(baseDirectory);
     const legacy = legacyRoot === undefined ? exact : baseIds(legacyRoot);
-    const contexts = contextFingerprints(located);
     return findings.map((finding: Finding, index: number) => {
       const reportedId = withoutSuffix(finding.id);
       const sourceLine = typeof finding.file === 'string' && (finding.line ?? 0) > 0;
@@ -176,7 +165,7 @@ function createFindingKeys(
       const aliases = new Set(useReportedId ? [] : [exact[index], legacy[index]]);
       if (!sourceLine || idRoot === undefined) aliases.add(reportedId);
       aliases.delete(key.fingerprint);
-      const context = typeof file === 'string' ? contexts(file, finding.line, finding.column) : undefined;
+      const context = anchors.context(index);
       return {
         key,
         legacyKeys: [...aliases].map((fingerprint) => ({ ...key, fingerprint })),

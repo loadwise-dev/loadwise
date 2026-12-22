@@ -6,6 +6,7 @@ import { noSourceConfigReason } from '../reporting/checker-names.js';
 import { isRecord } from '../system/is-record.js';
 import type { ReviewOutcome } from '../types/review-history.js';
 import { saveReviewOutcomes } from '../fix/fix-history.js';
+import { primeVerdictContexts } from './remembered-verdicts.js';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -424,6 +425,11 @@ function runAgentVerify(args: string[]): number {
   const result = reviewCoverage(state, outcomes);
   if (values.save && result.complete) {
     const decisions = outcomes.map((outcome: unknown) => decisionFor(state, outcome));
+    primeVerdictContexts(
+      decisions.flatMap(({ file, line, column }) =>
+        file === undefined ? [] : [{ file: path.resolve(file), line, column }],
+      ),
+    );
     result.saved = saveReviewOutcomes(process.cwd(), decisions);
   }
   console.log(JSON.stringify(result, null, 2));

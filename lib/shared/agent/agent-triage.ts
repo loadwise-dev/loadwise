@@ -13,7 +13,7 @@ import { isDefaultHidingReason } from '../review-first-rules.js';
 import { isRecord } from '../system/is-record.js';
 import { forgetReviewOutcomes } from '../fix/fix-history.js';
 import { findProjectRoot } from '../fix/history-store.js';
-import { reasonPrefix, rememberedVerdicts, sourceFingerprint } from './remembered-verdicts.js';
+import { primeVerdictContexts, reasonPrefix, rememberedVerdicts, sourceFingerprint } from './remembered-verdicts.js';
 import { isCredentialRule, redactExcerpt, withheldExcerptReason } from './excerpt-redaction.js';
 import { relativePosix } from '../system/posix-path.js';
 import { terminalSafe } from '../system/terminal-safe.js';
@@ -127,7 +127,7 @@ function checklistFor(finding: Finding, checker: Pillar): string[] {
 }
 
 // Every current finding needs judgement; review-first findings join them only when asked for.
-function needsJudgement(finding: Finding, includeReviewFirst: boolean): boolean {
+function needsJudgement(finding: Pick<Finding, 'contextualReason'>, includeReviewFirst: boolean): boolean {
   if (isDefaultHidingReason(finding.contextualReason)) return includeReviewFirst;
   return !finding.contextualReason;
 }
@@ -170,6 +170,20 @@ function relocated(finding: Finding, findingRoot: string, fileBase: string): Fin
 
 function isFindingList(value: unknown): value is Finding[] {
   return Array.isArray(value) && value.every((finding) => isRecord(finding) && typeof finding.ruleId === 'string');
+}
+
+// Where verdicts and triage items will ask for a context hash, so one engine request reads them all.
+function sitesToJudge(report: unknown, options: TriageOptions) {
+  return options.checkers.flatMap((checker) => {
+    const result = isRecord(report) ? report[reportNames[checker]] : undefined;
+    if (!isRecord(result) || !isFindingList(result.findings)) return [];
+    const findingRoot = options.findingRoots?.[checker] ?? options.fileBase;
+    return result.findings.flatMap(({ file, line, column, contextualReason }) =>
+      file && needsJudgement({ contextualReason }, options.includeReviewFirst)
+        ? [{ file: path.resolve(findingRoot, file), line, column }]
+        : [],
+    );
+  });
 }
 
 function skippedCount(result: Record<string, unknown>): number {
@@ -262,6 +276,7 @@ function buildTriage(report: unknown, options: TriageOptions): TriageReport {
   const sessionVerdicts = new Map<string, FalsePositiveVerdict>();
   const confirmedItems: TriageItem[] = [];
   const credentialLines = credentialLinesIn(report, options);
+  primeVerdictContexts(sitesToJudge(report, options));
   for (const checker of options.checkers) {
     const result = isRecord(report) ? report[reportNames[checker]] : undefined;
     // A checker with nothing to scan, such as accessibility in a project without frontend sources, is complete.

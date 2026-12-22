@@ -19,16 +19,17 @@ func init() {
 }
 
 var operations = map[string]func(json.RawMessage) (any, error){
-	"anchors":         operation(anchors),
-	"combineBindings": operation(combineBindings),
-	"diagnostics":     operation(diagnose),
-	"fileStyle":       operation(fileStyle),
-	"formatSiblings":  operation(formatSiblings),
-	"importBlock":     operation(importBlock),
-	"importedCalls":   operation(importedCalls),
-	"mergeImports":    operation(mergeImports),
-	"scopes":          operation(scopes),
-	"types":           operation(types),
+	"anchors":          operation(anchors),
+	"combineBindings":  operation(combineBindings),
+	"diagnostics":      operation(diagnose),
+	"fileStyle":        operation(fileStyle),
+	"formatSiblings":   operation(formatSiblings),
+	"importBlock":      operation(importBlock),
+	"importedCalls":    operation(importedCalls),
+	"mergeImports":     operation(mergeImports),
+	"reviewDirectives": operation(reviewDirectives),
+	"scopes":           operation(scopes),
+	"types":            operation(types),
 }
 
 // operation decodes an operation's own input before running it.

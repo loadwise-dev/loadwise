@@ -11,6 +11,12 @@ import { realDirectory, realExistingPrefix } from '../project-root.js';
 import { loadwisePackages } from './scan-cache-loadwise-packages.js';
 import { forwardObservations, observeRepositoryInputs } from './scan-cache-observations.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
+import {
+  sourceObservationPaused,
+  topLevelVariable,
+  watchedRepository,
+  withoutSourceObservation,
+} from '../system/source-observation.js';
 
 /** What a cached run hands its child so the child can report sources read from outside the repository. */
 export interface SourceWatch {
@@ -21,7 +27,6 @@ export interface SourceWatch {
   onMessage?(message: unknown): void;
 }
 
-const topLevelVariable = 'LOADWISE_INTERNAL_SCAN_CACHE_TOP_LEVEL';
 const keyedFilesVariable = 'LOADWISE_INTERNAL_SCAN_CACHE_KEYED_FILES';
 const outsideSourceSignal = 'loadwise:outside-repository-source';
 // Program sources, the JSON modules they import (manifests and configs too), templates, Prisma schemas and migrations,
@@ -235,8 +240,6 @@ function opensForReading(flags: unknown): boolean {
 
 // Set once this process watches its reads.
 let noteRead: ((file: unknown) => void) | undefined;
-// True while Loadwise reads bookkeeping that the cache key already covers; see withoutSourceObservation.
-let observationPaused = false;
 let noteFolderListing: ((folder: unknown) => void) | undefined;
 
 function watchSourceReads(topLevel: string): void {
@@ -271,7 +274,7 @@ function watchSourceReads(topLevel: string): void {
     noteFile: (file: unknown) => void = note,
   ) =>
     function watchedRead(this: unknown, ...call: unknown[]): unknown {
-      if (!observationPaused && reads(call[1])) noteFile(call[0]);
+      if (!sourceObservationPaused() && reads(call[1])) noteFile(call[0]);
       return Reflect.apply(read, this, call);
     };
   const noteListing = noter(isOutsideFolder);
@@ -323,21 +326,6 @@ function noteSourcesRead(files: readonly string[]): void {
   if (noteRead) for (const file of files) noteRead(file);
 }
 
-/**
- * Runs synchronous reads of state the scan cache already keys, such as the review history behind remembered verdicts,
- * without counting them as report inputs: that history lives outside the repository and would otherwise stop every
- * report that applies verdicts from being stored.
- */
-function withoutSourceObservation<Result>(run: () => Result): Result {
-  const previous = observationPaused;
-  observationPaused = true;
-  try {
-    return run();
-  } finally {
-    observationPaused = previous;
-  }
-}
-
 /** Whether this process watches its reads, so readers on worker threads must report theirs. */
 function watchesSourceReads(): boolean {
   return noteRead !== undefined;
@@ -362,7 +350,7 @@ function sourceWatchSpawn(watch: SourceWatch): { execArgv: string[]; env: Record
 
 /** The watch an uncached nested run passes on, so a grandchild's outside read still reaches the caching parent. */
 function inheritedSourceWatch(): SourceWatch | undefined {
-  const topLevel = process.env[topLevelVariable];
+  const topLevel = watchedRepository();
   return topLevel
     ? {
         topLevel,

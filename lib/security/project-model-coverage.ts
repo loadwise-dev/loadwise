@@ -12,6 +12,7 @@ import { stripExpression } from './bindings.js';
 import { frameworkMiddlewareFiles } from './auth-crypto/rate-limit-middleware.js';
 import { isProjectSource } from './taint/summaries.js';
 import { projectSources } from './project-model-resolution.js';
+import { coveredRules } from '../shared/project-model-rules.js';
 import type {
   CallExpression,
   Expression,
@@ -34,23 +35,12 @@ interface AppliedModel {
   at: Node;
 }
 
-interface CoveredRule {
-  group: ModelGroup;
-  /** How the finding's reason names what the declaration provides. */
-  role: string;
-}
-
 interface CoverageSearch {
   group: ModelGroup;
   models: ProjectModels;
   checker: CheckerAdapter;
 }
 
-const coveredRules = new Map<string, CoveredRule>([
-  ['auth-route-without-rate-limit', { group: 'rateLimiters', role: 'a rate limiter' }],
-  ['express-cookie-auth-missing-csrf', { group: 'csrfProtections', role: 'a CSRF protection' }],
-  ['server-action-missing-auth', { group: 'authChecks', role: 'an authentication check' }],
-]);
 // Calls that put middleware, a hook, a plugin or a guard in front of routes.
 const mountMethods = new Set(['use', 'register', 'addHook', 'middleware', 'apply', 'useGlobalGuards']);
 // Paths that stand for every route.
@@ -596,4 +586,4 @@ function declaredCoverage(
   return mount && { model: mount.model, at: mount.at, role: rule.role, mounted: true };
 }
 
-export { coveredRules, declaredCoverage };
+export { declaredCoverage };
