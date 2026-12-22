@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { loadPolicy } from '../../lib/maintainability/project.js';
-import { validateQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { validateQueryPolicy } from '../../lib/shared/query-policy.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { isRecord } from '../../lib/shared/system/is-record.js';
 

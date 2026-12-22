@@ -11,7 +11,7 @@ import { isOutsideSourceSignal, sourceWatchSpawn, type SourceWatch } from '../an
 import type { ChildRun } from '../types/checker-run.js';
 import { isRecord } from '../system/is-record.js';
 import { pillarNames, titleList } from './checker-names.js';
-import { childBudgetEnvironment } from '../../performance/parallel/concurrency.js';
+import { childBudgetEnvironment } from '../system/concurrency.js';
 import {
   shareableWorkingTree,
   workingTreeHandoffVariable,

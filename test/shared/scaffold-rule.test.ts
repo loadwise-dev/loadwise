@@ -8,7 +8,7 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { parsePage } from '../../scripts/rule-docs.js';
 import { tempDirectory } from './temp-project.js';
 
-const registry = 'lib/maintainability/rule-ids.ts';
+const registry = 'lib/shared/rules/maintainability/rule-ids.ts';
 const schema = 'schema/loadwise.config.schema.json';
 const ruleId = 'array-iteration-example';
 const description = 'Use Set<T> for {curly} inputs.';

@@ -19,10 +19,10 @@ const config = await load('shared/config.js');
 const checkOptions = await load('shared/check-options.js');
 const fixUsage = await load('shared/fix/fix-usage.js');
 const commandHelp = await load('shared/command-help.js');
-const performance = await load('performance/rule-ids.js');
-const reliability = await load('reliability/rule-ids.js');
-const security = await load('security/rule-ids.js');
-const maintainability = await load('maintainability/rule-ids.js');
+const performance = await load('shared/rules/performance/rule-ids.js');
+const reliability = await load('shared/rules/reliability/rule-ids.js');
+const security = await load('shared/rules/security/rule-ids.js');
+const maintainability = await load('shared/rules/maintainability/rule-ids.js');
 
 const sentrySource = fs.readFileSync(path.join(dist, 'lib', 'shared', 'system', 'sentry.js'), 'utf8');
 const expected = /^const EXPECTED_CLI_ERROR_RE = \/(.*)\/;$/m.exec(sentrySource);

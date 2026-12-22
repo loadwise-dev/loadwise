@@ -1,6 +1,6 @@
 // Shared fixtures for the object-filter row-scope policy tests.
 import assert from 'node:assert/strict';
-import { validateQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { validateQueryPolicy } from '../../lib/shared/query-policy.js';
 import { lint } from './helpers.js';
 
 const scope = { field: 'organizationId', from: '@app/auth', export: 'requireOrg' };

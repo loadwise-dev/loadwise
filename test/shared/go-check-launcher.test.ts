@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { goCheck } from '../../bin/go-check.js';
-import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/performance/engine/go-binary.js';
+import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
 
 const root = path.resolve('/package');

@@ -4,7 +4,7 @@ import { isIPv6 } from 'node:net';
 import { createRequire } from 'node:module';
 import { parseEnv } from 'node:util';
 // The project root stops at the Git work tree and never takes a package.json in the home folder.
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { createRedactor, parseConnectionUrl } from './redact.js';
 import type {
   ConnectionParts,

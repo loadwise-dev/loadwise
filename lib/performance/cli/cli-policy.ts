@@ -8,10 +8,11 @@ import type { ScanSettings } from '../types/source-scan-values.js';
 import * as ts from 'typescript';
 import type { WorkspaceSourceOwnership } from '../analysis/source-inputs.js';
 import { fileKey } from '../../shared/system/file-key.js';
-import { isSourceInput, resolveConfig } from '../analysis/source-inputs.js';
+import { resolveConfig } from '../analysis/source-inputs.js';
+import { isSourceInput } from '../../shared/system/source-input.js';
 import { excludedBy } from '../analysis/unscanned-javascript.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
-import { validateQueryPolicy, loadQueryPolicy } from '../query-loops/query-policy.js';
+import { validateQueryPolicy, loadQueryPolicy } from '../../shared/query-policy.js';
 import {
   workspacePackageCoverage,
   configlessCoverage,
@@ -24,7 +25,7 @@ import {
   workspaceFileInventory,
   workspaceRootSources,
 } from '../../shared/workspaces.js';
-import { errorMessage } from './cli-arguments.js';
+import { errorMessage } from '../../shared/cli-arguments.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import type { PolicySource, WorkspaceTarget } from './cli-types.js';
 import { relativePosix } from '../../shared/system/posix-path.js';

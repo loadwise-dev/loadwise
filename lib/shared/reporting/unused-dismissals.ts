@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { listReviewDirectives } from '../../maintainability/cli/review-directive.js';
-import { testPathKindInProject } from '../analysis/execution-context.js';
+import { testPathKindInProject } from '../test-paths.js';
 import { pillarOfRule } from '../rule-registry.js';
 import { listFiles } from '../system/project-files.js';
 import { listNonLinkFiles } from '../system/git-inventory.js';

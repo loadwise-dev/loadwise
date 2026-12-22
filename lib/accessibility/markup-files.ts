@@ -7,8 +7,8 @@ import { readComponentSource } from '../shared/system/component-source.js';
 import { readHtmlSource } from '../shared/system/html-source.js';
 import { recordSkippedFile } from '../shared/reporting/coverage-notes.js';
 import type { Finding, ScanResult, SkippedFile } from '../shared/types.js';
-import { isMarkupFile, listFrontendCandidateFiles } from './frontend-detect.js';
-import { jinjaHtmlFile } from './jinja-template.js';
+import { isMarkupFile, listFrontendCandidateFiles } from '../shared/frontend-detect.js';
+import { jinjaHtmlFile } from '../shared/frontend-detect.js';
 import { analyzeTemplateFile, withTemplateUrlCache } from './template-file.js';
 import { relativePosix } from '../shared/system/posix-path.js';
 

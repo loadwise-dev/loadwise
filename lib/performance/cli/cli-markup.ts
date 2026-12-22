@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isMarkupFile, scanMarkupFiles } from '../../accessibility/markup-files.js';
 import { scanMarkupInGo } from '../../accessibility/engine-markup.js';
 import { goEngineSelected } from '../engine/go-engine.js';
-import { isPerfMarkupFile } from '../../accessibility/frontend-detect.js';
+import { isPerfMarkupFile } from '../../shared/frontend-detect.js';
 import type { ScanResult } from '../../shared/types.js';
 import { scanEditorMarkup, scanPerfMarkup } from '../frontend/perf-markup.js';
 import type { ChangedScope } from '../types/source-scan-values.js';

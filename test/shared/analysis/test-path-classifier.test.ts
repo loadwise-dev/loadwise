@@ -8,11 +8,8 @@ import { analyzeFile } from '../../../lib/performance/analyze.js';
 import literalAwaitFixes from '../../../lib/performance/site-fixes/literal-awaits.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import { isTestSource } from '../../../lib/performance/analysis/review-context.js';
-import {
-  classifyExecutionContext,
-  testPathKind,
-  testPathKindInProject,
-} from '../../../lib/shared/analysis/execution-context.js';
+import { classifyExecutionContext } from '../../../lib/shared/analysis/execution-context.js';
+import { testPathKind, testPathKindInProject } from '../../../lib/shared/test-paths.js';
 import os from 'node:os';
 
 function tempProject(context: TestContext, files: Record<string, string>): string {

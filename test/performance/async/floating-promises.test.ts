@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import { lint } from '../helpers.js';
-import { loadQueryPolicy } from '../../../lib/performance/query-loops/query-policy.js';
+import { loadQueryPolicy } from '../../../lib/shared/query-policy.js';
 import { scanWithFixes } from '../site-fix-helpers.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { PerformancePolicy } from '../../../lib/performance/types/performance-policy.js';

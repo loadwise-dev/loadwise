@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import { loadSettings } from '../../lib/shared/config.js';
 import { parseCheckArgs, skipsHiddenRules } from '../../lib/shared/check.js';
 import { runHiddenRulesVariable } from '../../lib/shared/check-watch-process.js';
-import { selectGoEngine } from '../../lib/performance/engine/go-binary.js';
+import { selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { configuredRuleIds } from '../../lib/shared/reporting/pillar-rules.js';
 import {
   defaultAdmittedRules,

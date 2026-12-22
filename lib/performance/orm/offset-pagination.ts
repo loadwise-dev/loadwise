@@ -13,7 +13,7 @@ import {
   resolveImportedBinding,
   isUnshadowedGlobal,
 } from '../../shared/analysis/ast-semantics.js';
-import { hasTestCaseFileName } from '../../shared/analysis/execution-context.js';
+import { hasTestCaseFileName } from '../../shared/test-paths.js';
 import { sqlCode } from './sql-statement-text.js';
 import { enclosingRequestHandler, isRequestHandler } from '../request/request-handlers.js';
 import { traceInputs, boundOf, requestInputOf } from '../request/request-inputs.js';

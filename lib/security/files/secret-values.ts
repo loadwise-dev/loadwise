@@ -1,7 +1,7 @@
 // What counts as a secret-looking key and a real (non-placeholder) value, shared by .env,
 // Dockerfile and compose checks.
 import { shannonEntropy } from '../credential-entropy.js';
-import { providerTypeMarker } from '../provider-credentials.js';
+import { providerTypeMarker } from '../../shared/provider-credentials.js';
 
 const secretWords = new Set([
   'SECRET',

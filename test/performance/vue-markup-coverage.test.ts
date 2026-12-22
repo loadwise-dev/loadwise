@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { mayHavePerfMarkup } from '../../lib/accessibility/frontend-detect.js';
+import { mayHavePerfMarkup } from '../../lib/shared/frontend-detect.js';
 import { scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import { checkCode } from '../../lib/performance/cli/cli-scan.js';
 import {

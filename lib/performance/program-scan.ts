@@ -6,7 +6,8 @@ import type * as reliabilityRules from '../reliability/analyze.js';
 import type * as accessibilityRules from '../accessibility/analyze.js';
 import { withSourceScanInventories } from './scan-inventories.js';
 import { sourcePillarOf } from '../shared/rule-registry.js';
-import { compareFindings, isSourceInput } from './analysis/source-inputs.js';
+import { compareFindings } from './analysis/source-inputs.js';
+import { isSourceInput } from '../shared/system/source-input.js';
 import { canonicalFileName } from './probe-caches.js';
 import {
   diagnosticText,

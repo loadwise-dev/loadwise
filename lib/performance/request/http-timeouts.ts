@@ -4,11 +4,8 @@ import { isOneOffTaskFile, rootRelativePath, testRelativePath } from './node-fs-
 import { bindingUses, mayWriteLimit } from './http-options-writes.js';
 import { runsOnServerInJsxFile } from './server-jsx-code.js';
 import { callersOmitSignal } from './fetch-caller-options.js';
-import {
-  classifyExecutionContext,
-  hasUseClientDirective,
-  testPathKindInProject,
-} from '../../shared/analysis/execution-context.js';
+import { classifyExecutionContext, hasUseClientDirective } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import {
   constInitializer,
   effectiveProperty,

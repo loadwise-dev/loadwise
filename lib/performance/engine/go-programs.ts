@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { compareFindings } from '../analysis/source-inputs.js';
 import { canonicalFileName } from '../probe-caches.js';
-import { goWorkerCount, machineResources, type ConcurrencySetting } from '../parallel/concurrency.js';
+import { goWorkerCount, machineResources, type ConcurrencySetting } from '../../shared/system/concurrency.js';
 import { runInGoEngine } from './go-engine.js';
 import type { ProgramJob, ProgramOutcome } from '../parallel/program-job.js';
 import type { ProgramWorkerSettings } from '../parallel/program-messages.js';

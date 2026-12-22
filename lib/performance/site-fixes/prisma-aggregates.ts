@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { requireReview, ts, calleeCall, replaceNode, textOf, freshName, indentationAt } from './helpers.js';
-import { findProjectRoot, schemaInventory } from '../schema/context.js';
+import { schemaInventory } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { distinctFields, optionProperty, propertyKey, propertyValue } from '../orm/prisma-aggregates.js';
 import { prismaField } from './prisma-fields.js';
 import type {

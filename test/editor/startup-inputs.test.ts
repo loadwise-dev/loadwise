@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { markupSuffixes } from '../../lib/accessibility/frontend-detect.js';
+import { markupSuffixes } from '../../lib/shared/frontend-detect.js';
 import { classifyChange, ignoredFolders, sourceSuffixes, watchedGlobs } from '../../lib/editor/workspace-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 

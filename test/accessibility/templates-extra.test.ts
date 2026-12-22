@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { hasFrontendSources } from '../../lib/accessibility/frontend-detect.js';
+import { hasFrontendSources } from '../../lib/shared/frontend-detect.js';
 import { scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import type { MarkupElement } from '../../lib/accessibility/markup.js';
 import { checkMarkup } from '../../lib/accessibility/rules.js';

@@ -7,7 +7,7 @@ import { withReviewFixes } from '../../shared/fix/review-fix-mode.js';
 import { isEditorScan } from '../../shared/system/environment.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
 import { takePillar } from '../analysis/source-pillars.js';
-import { errorMessage } from './cli-arguments.js';
+import { errorMessage } from '../../shared/cli-arguments.js';
 import { appendPrismaSchemaFindings } from './prisma-schema-findings.js';
 import { printWatchReport, watchSecurity } from './watch-security.js';
 import type { EngineCommand } from '../analysis/source-pillars.js';

@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileKey } from '../../shared/system/file-key.js';
 import { CliUsageError } from '../../shared/system/sentry.js';
 import type { Finding } from '../../shared/types.js';
-import { coveringConfig } from '../../shared/workspaces.js';
+import { coveringConfig } from '../../shared/covering-config.js';
+import { declarationFile } from '../../shared/system/source-input.js';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';
 
 /**
@@ -23,12 +24,6 @@ export interface WorkspaceSourceOwnership {
   rootConfig: string;
   rootExclusions: ReadonlySet<string>;
   promotedScopes: ReadonlyMap<string, string>;
-}
-
-const declarationFile = /\.d\.[cm]?ts$/i;
-
-function isSourceInput(filename: string): boolean {
-  return /\.[cm]?[jt]sx?$/i.test(filename) && !declarationFile.test(filename);
 }
 
 // Unimported declarations can contribute globals and module augmentations to selected sources.
@@ -133,7 +128,6 @@ function isInScope(scope: string | undefined, filename: string): boolean {
 export {
   compareFindings,
   isInScope,
-  isSourceInput,
   scopedProjectRoots,
   mergeFinding,
   resolveConfig,

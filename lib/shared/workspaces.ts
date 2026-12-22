@@ -11,7 +11,6 @@ import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { isTempRoot, realDirectory } from './project-root.js';
 import { fileKey } from './system/file-key.js';
-import * as ts from 'typescript';
 import { listFiles, readChildDirectory } from './system/project-files.js';
 import { workspaceGitEntries } from './system/git-inventory.js';
 import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
@@ -27,7 +26,7 @@ export interface WorkspacePackage extends WorkspaceDirectory {
   config: string;
 }
 
-const projectConfigs = ['tsconfig.json', 'jsconfig.json'];
+export const projectConfigs = ['tsconfig.json', 'jsconfig.json'];
 type WorkspacePath = (filename: string) => string | undefined;
 const declaredPath: WorkspacePath = (filename) => filename;
 
@@ -35,7 +34,7 @@ function statIfPresent(filename: string | undefined): fs.Stats | undefined {
   return filename === undefined ? undefined : fs.statSync(filename, { throwIfNoEntry: false });
 }
 
-function isFile(filename: string | undefined): boolean {
+export function isFile(filename: string | undefined): boolean {
   return statIfPresent(filename)?.isFile() === true;
 }
 
@@ -240,47 +239,6 @@ function projectPathWithin(root: string): WorkspacePath {
       throw error;
     }
   };
-}
-
-function isPackageRoot(directory: string): boolean {
-  return isFile(path.join(directory, 'package.json')) || fs.existsSync(path.join(directory, '.git'));
-}
-
-function includesSourceUnder(config: string, directory: string): boolean {
-  // An uninstalled base config still leaves the include list readable.
-  const parsed = ts.getParsedCommandLineOfConfigFile(
-    config,
-    {},
-    { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
-  );
-  return (parsed?.fileNames ?? []).some(
-    (file) => /\.[cm]?[jt]sx?$/i.test(file) && !/\.d\.[cm]?ts$/i.test(file) && isPathInsideOrEqual(directory, file),
-  );
-}
-
-// A folder inside a package is checked with the nearest ancestor config whose program includes
-// files under it, searching no higher than the package or repository root. A folder that is itself
-// that root has no ancestor config.
-function coveringConfig(directory: string): string | undefined {
-  let current = path.resolve(directory);
-  while (!isPackageRoot(current)) {
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-    const config = projectConfigs
-      .map((name) => path.join(current, name))
-      .find((candidate) => isFile(candidate) && includesSourceUnder(candidate, directory));
-    if (config) return config;
-  }
-  return undefined;
-}
-
-// Empty changed-line scans still need project rule packs, even without a compiler program.
-export function sourceSettingsDirectory(project: string | undefined): string {
-  const input = path.resolve(project ?? '.');
-  if (isFile(input)) return path.dirname(input);
-  const config = projectConfig(input) ?? coveringConfig(input);
-  return config ? path.dirname(config) : input;
 }
 
 function packagesByName(workspaceRoot: string, patterns: readonly string[]): Map<string, string> {
@@ -593,8 +551,6 @@ function requireCompleteWorkspaceSources(unchecked: readonly WorkspaceDirectory[
   }
 }
 
-const missingFileCode = 6053;
-const unreadableFileCode = 5083;
 // Framework tooling writes these folders on install or build, so a fresh checkout lacks the configs
 // inside; each names the command that regenerates it.
 const generatedConfigHints: readonly (readonly [RegExp, string])[] = [
@@ -614,14 +570,6 @@ function isGeneratedConfigPath(filename: string): boolean {
   return generatedConfigHints.some(([folder]) => folder.test(filename));
 }
 
-function missingPackageBase(diagnostic: ts.Diagnostic): string | undefined {
-  const missing = /'([^']+)'/.exec(ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '))?.[1];
-  if (missing === undefined) return undefined;
-  if (diagnostic.code === unreadableFileCode) return isGeneratedConfigPath(missing) ? missing : undefined;
-  if (diagnostic.code !== missingFileCode) return undefined;
-  return !/^(?:\.|\/|[a-z]:)/i.test(missing) ? missing : undefined;
-}
-
 // Names the command that generates a missing base so the note tells the user how to regain coverage.
 function generatedConfigHint(base: string | undefined): string {
   if (base === undefined) return '';
@@ -630,12 +578,10 @@ function generatedConfigHint(base: string | undefined): string {
 
 export {
   declaredWorkspaceDirectories,
-  coveringConfig,
   discoverResolvedWorkspaces,
   discoverWorkspaces,
   generatedConfigHint,
   isGeneratedConfigPath,
-  missingPackageBase,
   projectConfig,
   projectPathWithin,
   selectWorkspaces,

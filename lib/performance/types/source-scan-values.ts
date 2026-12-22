@@ -1,6 +1,6 @@
 import type { baselineForScan } from '../../shared/reporting/baseline.js';
 import type { loadSettings } from '../../shared/config.js';
-import type { ChangedLines } from '../cli/changed-lines.js';
+import type { ChangedLines } from '../../shared/reporting/changed-findings.js';
 import type { SourceCheckValues } from './source-check-values.js';
 
 export type ScanSettings = ReturnType<typeof loadSettings>;

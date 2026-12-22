@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { applyChosenFixes, applyFixes } from '../../lib/performance/cli/fix-cli.js';
-import { assignFindingIds } from '../../lib/performance/cli/finding-ids.js';
+import { assignFindingIds } from '../../lib/shared/reporting/declared-finding-ids.js';
 import { buildFix, createFileCache, loadBuilders } from '../../lib/performance/site-fix.js';
 import { tempDirectory } from '../shared/temp-project.js';
 import { checkTemplateFile } from './check-template-file.js';

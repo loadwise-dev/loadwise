@@ -1,16 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { listFiles } from '../maintainability/cli/inputs.js';
+import { listFiles } from './system/project-files.js';
 import { projectConfigFile } from './config.js';
 import { isBuildOutputFolder } from './system/build-output.js';
 import { relativePosix } from './system/posix-path.js';
-import {
-  coveringConfig,
-  hasWorkspaceDeclaration,
-  implementationSource,
-  projectConfig,
-  subdirectories,
-} from './workspaces.js';
+import { hasWorkspaceDeclaration, implementationSource, projectConfig, subdirectories } from './workspaces.js';
+import { coveringConfig } from './covering-config.js';
 import type { WorkspaceFileInventory, WorkspacePackage } from './workspaces.js';
 
 // Some multi-service repositories have no workspace manifest. Only search the immediate

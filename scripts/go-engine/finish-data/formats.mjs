@@ -16,7 +16,7 @@ export default async function formats({ importLib }) {
   const { packageManifest } = await importLib('shared/package-root.js');
   const { repositoryUrl } = await importLib('shared/reporting/rule-docs.js');
   const { securityCwe } = await importLib('shared/formats/security-cwe.js');
-  const { wcagCriteriaByRule } = await importLib('accessibility/wcag-criteria.js');
+  const { wcagCriteriaByRule } = await importLib('shared/rules/accessibility/wcag-criteria.js');
   const { noSourceConfigReason } = await importLib('shared/reporting/checker-names.js');
   return {
     toolVersion: packageManifest.version,

@@ -1,7 +1,7 @@
 // The Go engine's `syntax` scan kind (engine/internal/syntaxops): the parser, binder and checker questions Node asks
 // about texts it holds. Operations are sent in batches to one engine session, which keeps the programs of a fix run.
 // Offsets are UTF-16 code units, as JavaScript counts them.
-import { engineBinary } from '../../performance/engine/go-binary.js';
+import { engineBinary } from './go-binary.js';
 import { startEngineRun } from '../../performance/engine/engine-session.js';
 import { packageRoot } from '../package-root.js';
 import type { TextEdit } from '../types.js';

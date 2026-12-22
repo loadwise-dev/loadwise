@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ts from 'typescript';
-import { engineBinary, goEngineName, goEngineSelected } from '../../performance/engine/go-binary.js';
+import { engineBinary, goEngineName, goEngineSelected } from '../system/go-binary.js';
 import { isGeneratedCacheFile, trustedCacheDirectory, writeCacheEntry } from './scan-cache-storage.js';
 import { packageManifest, packagePath, packageRoot } from '../package-root.js';
 import { defaultCacheDirectory } from '../../security/deps/osv.js';

@@ -1,4 +1,5 @@
-import { isGeneratedPath, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { isGeneratedPath } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import { childBuffer, bufferChildren } from './child-buffer.js';

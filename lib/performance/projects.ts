@@ -38,13 +38,13 @@ import {
 import {
   compareFindings,
   isInScope,
-  isSourceInput,
   scopedProjectRoots,
   mergeFinding,
   scanEntries,
   resolveConfig,
   sourceFileInputError,
 } from './analysis/source-inputs.js';
+import { isSourceInput } from '../shared/system/source-input.js';
 import type { ScanEntry, WorkspaceSourceOwnership } from './analysis/source-inputs.js';
 import { fileKey } from '../shared/system/file-key.js';
 import { recordJavaScriptBoundary, unpreparedFolderSources } from './analysis/config-folder-scope.js';
@@ -58,7 +58,12 @@ import { existingRootFiles } from '../shared/config-root-files.js';
 import { cacheWorkspaceEntries } from './workspace-sources.js';
 import { createSharedLibs } from './shared-libs.js';
 import { entryRootOwners } from './analysis/root-owners.js';
-import { configuredConcurrency, goWorkerCount, workerCount, type ConcurrencySetting } from './parallel/concurrency.js';
+import {
+  configuredConcurrency,
+  goWorkerCount,
+  workerCount,
+  type ConcurrencySetting,
+} from '../shared/system/concurrency.js';
 import { runInWorkers } from './parallel/program-pool.js';
 import { goEngineSelected, runInGoEngine, traceOutcome } from './engine/go-engine.js';
 import { runGoPrograms } from './engine/go-programs.js';

@@ -17,7 +17,7 @@ export default async function examples({ importLib }) {
   const security = await importLib('editor/security-examples.js', ['examples']);
   const accessibility = await importLib('editor/accessibility-examples.js', ['examples']);
   const maintainability = await importLib('maintainability/examples.js');
-  const { exampleLanguages } = await importLib('performance/cli/finding-text.js', ['exampleLanguages']);
+  const { exampleLanguages } = await importLib('shared/reporting/finding-text.js', ['exampleLanguages']);
 
   const ormOwners = Object.keys(performance.ormBatchReads);
   const probes = {

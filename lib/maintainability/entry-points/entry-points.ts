@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { globExpression } from '../../shared/system/glob.js';
 import type { GlobPattern } from '../../shared/system/glob.js';
 import fs from 'node:fs';

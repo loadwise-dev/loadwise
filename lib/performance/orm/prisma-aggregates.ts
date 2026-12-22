@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { ts } from '../../shared/analysis/compiler.js';
 import { prismaModelName } from './prisma.js';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { loadPrismaSchema } from '../schema/prisma-schema.js';
 import type {
   CallExpression,

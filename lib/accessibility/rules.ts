@@ -1,12 +1,12 @@
 // The accessibility rules over the shared element model; see markup.ts. Every rule favours silence: a spread, a dynamic
 // value or a component may supply what the source does not show.
 import path from 'node:path';
-import { testPathKind, workspaceScopedPath } from '../shared/analysis/execution-context.js';
+import { testPathKind, workspaceScopedPath } from '../shared/test-paths.js';
 import type { Finding } from '../shared/types.js';
 import { closestAttributeName, suggestedRoleName, validAttributeNames, validRoleNames } from './aria-tables.js';
 import { documentLanguageReason, inlineScriptSetsDocumentLanguage } from './document-language.js';
 import { wellFormedLanguageTag } from './language-tags.js';
-import { jinjaHtmlFile } from './jinja-template.js';
+import { jinjaHtmlFile } from '../shared/frontend-detect.js';
 import { attributeNamed, isOpaqueWrapper, serverTemplateMarker, staticAttributeText } from './markup.js';
 import { skippedHeadingFindings } from './heading-order.js';
 import type { MarkupAttribute, MarkupDocument, MarkupElement } from './markup.js';

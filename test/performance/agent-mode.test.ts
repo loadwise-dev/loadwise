@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import { spawnSync } from 'node:child_process';
-import { assignFindingIds } from '../../lib/performance/cli/finding-ids.js';
+import { assignFindingIds } from '../../lib/shared/reporting/declared-finding-ids.js';
 import { fixOf } from '../types/finding-fix.js';
 import { parseReport, type CliReport } from '../types/cli-report.js';
 import { createRequire } from 'node:module';

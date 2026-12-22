@@ -22,14 +22,14 @@ import { cacheContractReads, readProjectDocument } from './contract-reads.js';
 import { compareProtobuf, protobufRpcNames } from './protobuf.js';
 import { compareTrpc, hasTrpcInitializerImport, traceBaselineTrpcModules } from './trpc.js';
 import { movedTrpcExports } from './trpc-moves.js';
-import { assignFindingIds } from '../cli/finding-ids.js';
-import { findingLabel } from '../cli/finding-text.js';
-import { findProjectRoot } from '../schema/context.js';
+import { assignFindingIds } from '../../shared/reporting/declared-finding-ids.js';
+import { findingLabel } from '../../shared/reporting/finding-text.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { loadSettings } from '../../shared/config.js';
 import { annotateImpact, filterMinImpact, parseMinImpact } from '../../shared/reporting/impact-levels.js';
 import { printTerminalLine, terminalSafe } from '../../shared/system/terminal-safe.js';
 import { reportTextFindings } from '../../shared/reporting/automatic-fix-signal.js';
-import { impactByRule } from '../../reliability/rule-ids.js';
+import { impactByRule } from '../../shared/rules/reliability/rule-ids.js';
 import { discoverWorkspaces } from '../../shared/workspaces.js';
 import type { Finding } from '../../shared/types.js';
 import type {

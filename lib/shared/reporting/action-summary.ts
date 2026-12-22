@@ -1,4 +1,4 @@
-import { printFindings } from '../../performance/cli/finding-text.js';
+import { printFindings } from './finding-text.js';
 import { terminalPrinter } from '../system/terminal-safe.js';
 import { impactRankOf } from '../formats/finding-impact.js';
 import { markdownCell } from '../formats/readable.js';

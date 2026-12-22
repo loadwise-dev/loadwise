@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
-import { collectChangedLines, keepChangedFindings, fileKey } from '../../../lib/performance/cli/changed-lines.js';
+import { collectChangedLines, keepChangedFindings, fileKey } from '../../../lib/shared/reporting/changed-findings.js';
 import { parseReport } from '../../types/cli-report.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { fixAllCommand } from '../../../lib/shared/fix/fix-command.js';

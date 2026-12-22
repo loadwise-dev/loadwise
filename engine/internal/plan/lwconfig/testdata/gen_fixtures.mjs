@@ -24,7 +24,7 @@ const { rulesByPillar } = await load('shared/rule-registry.js');
 const { loadConfig } = await load('shared/config.js');
 const { loadPolicy } = await load('maintainability/project.js');
 const { configuredLimits } = await load('maintainability/quality/limits.js');
-const { validateQueryPolicy } = await load('performance/query-loops/query-policy.js');
+const { validateQueryPolicy } = await load('shared/query-policy.js');
 
 const cases = JSON.parse(fs.readFileSync(path.join(here, 'cases.json'), 'utf8'));
 const jsonKeys = { perf: 'performance', rel: 'reliability', maint: 'maintainability', sec: 'security', a11y: 'accessibility' };

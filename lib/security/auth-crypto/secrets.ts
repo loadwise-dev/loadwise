@@ -3,14 +3,14 @@ import path from 'node:path';
 import { ts } from '../../shared/analysis/compiler.js';
 import { symbolOf } from '../../shared/analysis/ast-semantics.js';
 import { classifyExecutionContext } from '../../shared/analysis/execution-context.js';
-import { hasProviderCredential, textLinesAround } from '../provider-credentials.js';
+import { hasProviderCredential, textLinesAround } from '../../shared/provider-credentials.js';
 import { isSampleCredentialPath, repositoryRelativePath } from '../sample-credential-path.js';
 import type { RepositoryRootCache } from '../sample-credential-path.js';
 import { completePrivateKeyEvidence, providerTokenEvidence } from '../../shared/review-first-rules.js';
 import { hasCompletePrivateKey, isPlaceholderBindingName } from '../private-key-body.js';
 import { shannonEntropy } from '../credential-entropy.js';
 import { impactRank } from '../../shared/reporting/impact-levels.js';
-import { impactByRule } from '../rule-ids.js';
+import { impactByRule } from '../../shared/rules/security/rule-ids.js';
 import { reportsWeakJwtSecret } from '../phase5-rules.js';
 import {
   fileMentions,

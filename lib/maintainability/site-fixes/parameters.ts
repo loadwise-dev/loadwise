@@ -3,7 +3,7 @@ import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { ts, flaggedFunction, functionWithBody, indentationAt, newlineOf, nameUsed } from './helpers.js';
 import { originalProgram } from './isolated-program.js';
 import { projectOptions } from './project-options.js';
-import { listFiles } from '../cli/inputs.js';
+import { listFiles } from '../../shared/system/project-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { canUseIndex, isPrivateManifest } from '../analysis/source-facts.js';

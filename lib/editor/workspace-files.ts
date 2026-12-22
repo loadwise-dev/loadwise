@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { isMarkupFile, isPerfMarkupFile, markupSuffixes } from '../accessibility/frontend-detect.js';
+import { isMarkupFile, isPerfMarkupFile, markupSuffixes } from '../shared/frontend-detect.js';
 import {
   performanceExtensions,
   reliabilityExtensions,

@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { pillarOfRule, pillarOrder, rulesByPillar } from './rule-registry.js';
 import { ruleDocUrl } from './reporting/rule-docs.js';
 import { didYouMean } from './system/nearest-match.js';
-import { wcagCriteriaOf } from '../accessibility/wcag-criteria.js';
+import { wcagCriteriaOf } from './rules/accessibility/wcag-criteria.js';
 import type { FixExample } from '../editor/types/fix-example.js';
 import type { PillarName } from './types/pillar-name.js';
 import { exampleFor } from '../editor/performance-examples.js';

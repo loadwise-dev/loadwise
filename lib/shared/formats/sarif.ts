@@ -19,7 +19,7 @@ import { rulesByPillar } from '../rule-registry.js';
 import { repositoryUrl, ruleDocUrl } from '../reporting/rule-docs.js';
 import { isRecord } from '../system/is-record.js';
 import { securityCwe } from './security-cwe.js';
-import { wcagCriteriaOf } from '../../accessibility/wcag-criteria.js';
+import { wcagCriteriaOf } from '../rules/accessibility/wcag-criteria.js';
 
 const sarifSchema = 'https://json.schemastore.org/sarif-2.1.0.json';
 const fingerprintKey = 'loadwise/findingId/v1';

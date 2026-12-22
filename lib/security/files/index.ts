@@ -22,7 +22,7 @@ import { checkJenkinsfile, isJenkinsfile } from './jenkinsfile.js';
 import { isTestSource, testSourceReason } from '../file-context.js';
 import { fileReviewReason } from './review-directive.js';
 import { terminalSafe } from '../../shared/system/terminal-safe.js';
-import * as examplesModule from '../examples/files.js';
+import * as examplesModule from '../../shared/rules/security/examples/files.js';
 const examples: Record<string, readonly [string, string]> = examplesModule.default;
 import type { ScanResult, SkippedFile } from '../../shared/types.js';
 import type { FileFinding } from '../types/file-finding.js';

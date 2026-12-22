@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import path from 'node:path';
 import { ts, lineStart, nextLineStart, indentationAt, newlineOf, nameUsed } from './helpers.js';
 import { bindings, checkerFor } from './duplicate-bindings.js';

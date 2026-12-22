@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { coverage, fixFor, createIndex, patternIndex, expressionIndex } from '../schema/model.js';
 import { currentSnapshot } from '../schema/context.js';
 import { snapshotTableEntry } from '../schema/snapshot-table.js';

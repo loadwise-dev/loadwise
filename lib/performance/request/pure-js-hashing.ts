@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { testRelativePath } from './node-fs-context.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import type { CallExpression, Expression, MemberName, Node, SourceFile } from 'typescript';

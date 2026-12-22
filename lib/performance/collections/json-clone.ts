@@ -3,7 +3,7 @@ import { enclosingRequestHandler } from '../request/request-handlers.js';
 import { findRepeatOwner } from './repeated.js';
 import { syncCallback } from './collection-bindings.js';
 import { isTestSource } from '../analysis/review-context.js';
-import { workspaceScopedPath } from '../../shared/analysis/execution-context.js';
+import { workspaceScopedPath } from '../../shared/test-paths.js';
 import { isConstDeclaration } from '../../shared/analysis/ast-helpers.js';
 import {
   forEachExecutedNode,

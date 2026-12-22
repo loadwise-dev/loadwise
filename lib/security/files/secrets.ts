@@ -1,13 +1,13 @@
 // committed-secret: credentials in tracked files. Messages name the key and, for a recognized
 // provider token, its public type marker; never a character of any other value.
-import { testPathKind } from '../../shared/analysis/execution-context.js';
+import { testPathKind } from '../../shared/test-paths.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import {
   providerCredentialFormats,
   providerCredentialMarker,
   googleApiKeyLabel,
   linesAround,
-} from '../provider-credentials.js';
+} from '../../shared/provider-credentials.js';
 import { isSampleCredentialPath } from '../sample-credential-path.js';
 import { completePrivateKeyEvidence, providerTokenEvidence } from '../../shared/review-first-rules.js';
 import { bindingNameBefore, isCompletePrivateKeyAt, isPlaceholderBindingName } from '../private-key-body.js';

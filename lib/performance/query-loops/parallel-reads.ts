@@ -1,5 +1,5 @@
 import * as compiler from '../../shared/analysis/compiler.js';
-import { validateParallelReads } from './parallel-reads-policy.js';
+import { validateParallelReads } from '../../shared/parallel-reads-policy.js';
 import { scopeEvidence } from '../analysis/scope-evidence.js';
 import type {
   ArrowFunction,

@@ -18,7 +18,7 @@ import prettier from 'prettier';
 import {
   impactByRule as accessibilityImpact,
   descriptionByRule as accessibilityDescriptions,
-} from '../lib/accessibility/rule-ids.js';
+} from '../lib/shared/rules/accessibility/rule-ids.js';
 import { exampleFor as accessibilityExample } from '../lib/editor/accessibility-examples.js';
 import { exampleFor as maintainabilityExample } from '../lib/editor/maintainability-examples.js';
 import { exampleFor as performanceExample } from '../lib/editor/performance-examples.js';
@@ -27,22 +27,22 @@ import { exampleFor as securityExample } from '../lib/editor/security-examples.j
 import {
   impactByRule as maintainabilityImpact,
   descriptionByRule as maintainabilityDescriptions,
-} from '../lib/maintainability/rule-ids.js';
+} from '../lib/shared/rules/maintainability/rule-ids.js';
 import {
   impactByRule as performanceImpact,
   descriptionByRule as performanceDescriptions,
-} from '../lib/performance/rule-ids.js';
+} from '../lib/shared/rules/performance/rule-ids.js';
 import {
   impactByRule as reliabilityImpact,
   descriptionByRule as reliabilityDescriptions,
-} from '../lib/reliability/rule-ids.js';
-import { descriptionByRule as securityDescriptions } from '../lib/security/rule-descriptions.js';
+} from '../lib/shared/rules/reliability/rule-ids.js';
+import { descriptionByRule as securityDescriptions } from '../lib/shared/rules/security/rule-descriptions.js';
 import { repositoryUrl, undocumentedRules } from '../lib/shared/reporting/rule-docs.js';
 import {
   impactByRule as securityImpact,
   polyglotRules as securityPolyglotRules,
   securityRules,
-} from '../lib/security/rule-ids.js';
+} from '../lib/shared/rules/security/rule-ids.js';
 import { defaultAdmittedRules, isRuleHiddenByDefault, reviewFirstRules } from '../lib/shared/review-first-rules.js';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { writeFileAtomic, writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';

@@ -7,11 +7,10 @@ import path from 'node:path';
 import type { BaselineDocument, MigrationPolicy, MigrationSource } from '../types/migration-files.js';
 import type { MigrationFinding } from '../types/migration-operations.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
-import { gitOutputOrThrow } from '../../shared/system/git.js';
+import { git, mergeBaseSince } from '../../shared/system/git-merge-base.js';
 
 const BASELINE_VERSION = 1;
 const DEFAULT_BASELINE_NAME = 'loadwise.migrations-baseline.json';
-const GIT_OUTPUT_LIMIT = 64 * 1024 * 1024;
 const SQL_DIRECTIVE =
   /^[\t ]*--[\t ]+loadwise-reviewed[\t ]+([a-z][a-z0-9-]*)[\t ]+--[\t ]+(\S(?:[^\r\n]*[^\r\n\t ])?)[\t ]*$/;
 const CODE_DIRECTIVE =
@@ -84,12 +83,6 @@ function baselinePolicy(baselineFile: string, baseline: BaselineDocument): Migra
   };
 }
 
-function git(args: readonly string[], cwd: string) {
-  return gitOutputOrThrow(cwd, args, { useCwd: true, maxBuffer: GIT_OUTPUT_LIMIT });
-}
-
-// git reports long, real paths; the caller's may be relative, linked or (on Windows) 8.3 short
-// names.
 function canonicalPath(target: string) {
   let resolved = path.resolve(target);
   try {
@@ -100,35 +93,8 @@ function canonicalPath(target: string) {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-function unresolvedRef(ref: string) {
-  return new Error(
-    `Cannot resolve git ref \`${ref}\` or its merge base with HEAD. In a shallow CI clone, fetch full history ` +
-      '(`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout) and the branch you compare against.',
-  );
-}
-
 function splitNul(output: string) {
   return output.split('\0').filter(Boolean);
-}
-
-// The repository top level and the merge base of `ref` and HEAD, which every --changed-since
-// comparison starts from.
-function mergeBaseSince(ref: string, cwd: string) {
-  if (typeof ref !== 'string' || ref.length === 0 || ref.startsWith('-')) {
-    throw new Error('--changed-since needs a git ref such as origin/main; refs starting with "-" are rejected.');
-  }
-  let top: string;
-  try {
-    top = git(['rev-parse', '--show-toplevel'], cwd).trim();
-  } catch {
-    throw new Error('--changed-since needs a git repository, and git must be on PATH.');
-  }
-  try {
-    const resolved = git(['rev-parse', '--verify', '--quiet', '--end-of-options', ref + '^{commit}'], top).trim();
-    return { top, base: git(['merge-base', '--end-of-options', resolved, 'HEAD'], top).trim() };
-  } catch {
-    throw unresolvedRef(ref);
-  }
 }
 
 // `--name-status -z` entries are `status\0path` or, for a rename or copy, `status\0old\0new`. A
@@ -205,9 +171,7 @@ export {
   changedFilesSince,
   changedSincePolicy,
   enforceAllPolicy,
-  git,
   hashMigration,
-  mergeBaseSince,
   readBaseline,
   unknownReviewDirectives,
   writeBaseline,

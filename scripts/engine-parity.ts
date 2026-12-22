@@ -11,7 +11,7 @@ import { packageRoot } from '../lib/shared/package-root.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import { MAX_OUTPUT_BYTES } from './bounded-spawn.js';
 import { countBy } from './count-delta.js';
-import { hasFrontendSources } from '../lib/accessibility/frontend-detect.js';
+import { hasFrontendSources } from '../lib/shared/frontend-detect.js';
 import fs from 'node:fs';
 
 const LOADWISE_DIR = packageRoot;

@@ -2,7 +2,7 @@
 // app shells.
 import path from 'node:path';
 import { analyzeTemplateFile, isAngularTemplate, withReviewedReasons } from '../../accessibility/template-file.js';
-import { isPerfMarkupFile } from '../../accessibility/frontend-detect.js';
+import { isPerfMarkupFile } from '../../shared/frontend-detect.js';
 import type { MarkupDocument } from '../../accessibility/markup.js';
 import { templateDocument } from '../../accessibility/template-elements.js';
 import type { Finding } from '../../shared/types.js';

@@ -1,7 +1,7 @@
 // express-missing-compression: Express, NestJS, Fastify, Koa or Hono (on Node) server app without
 // compression middleware registered in the project. heavy-media-in-request-handler: CPU-heavy image (sharp) or PDF rendering inside an HTTP
 // request handler.
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { testRelativePath } from './node-fs-context.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { declaredInPackage } from '../schema/ts-helpers.js';

@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { findProjectRoot, withSchemaInventory } from '../schema/context.js';
+import { withSchemaInventory } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { projectDialect } from '../schema/project-indexes.js';
 import { checkSchemaFile, findPrismaSchemaFiles } from '../schema/prisma-schema.js';
 import { checkRedundantSchemaIndexes } from '../index-rules/redundant-indexes.js';

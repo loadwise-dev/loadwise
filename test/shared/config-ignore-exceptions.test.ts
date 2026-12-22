@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { listFiles } from '../../lib/maintainability/cli/inputs.js';
+import { listFiles } from '../../lib/shared/system/project-files.js';
 import { listProjectFiles, searchTrackedText } from '../../lib/security/files/project-files.js';
 import { hasInfrastructureFiles, scanProjectFiles } from '../../lib/security/files/index.js';
 import { loadSettings } from '../../lib/shared/config.js';

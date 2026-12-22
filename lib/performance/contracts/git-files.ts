@@ -1,6 +1,6 @@
 // What changed since the comparison base, and the base's version of a file. Read-only git, no
 // network.
-import { git, mergeBaseSince } from '../migrations/enforce.js';
+import { git, mergeBaseSince } from '../../shared/system/git-merge-base.js';
 import { gitBytes } from '../../shared/system/git.js';
 import { listNonLinkFiles } from '../../shared/system/git-inventory.js';
 

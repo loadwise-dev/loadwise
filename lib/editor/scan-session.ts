@@ -15,12 +15,13 @@ import {
   sourceSuffixes,
   type FolderInputs,
 } from './workspace-files.js';
-import { isMarkupFile, isPerfMarkupFile } from '../accessibility/frontend-detect.js';
+import { isMarkupFile, isPerfMarkupFile } from '../shared/frontend-detect.js';
 import { listenForEditorRefresh } from '../shared/agent/editor-signal.js';
 import { hasInfrastructureFiles, isNamedConfigFile, yamlFile } from '../security/files/index.js';
 import { createProjectCheckerReader } from './project-policy.js';
 import { createPolyglotSelectionReader } from './polyglot-selection.js';
-import { configlessSources, coveringConfig, hasWorkspaceSources, implementationSource } from '../shared/workspaces.js';
+import { configlessSources, hasWorkspaceSources, implementationSource } from '../shared/workspaces.js';
+import { coveringConfig } from '../shared/covering-config.js';
 import { conventionalProjects } from '../shared/conventional-projects.js';
 import { pillarOfRule } from '../shared/rule-registry.js';
 import type { PerfWatchHandle } from './perf-watch.js';

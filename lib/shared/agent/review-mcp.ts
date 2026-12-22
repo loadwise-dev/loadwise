@@ -5,7 +5,7 @@ import { pendingReviews, readPendingReview } from './pending-review.js';
 import { errorMessage } from '../system/error-code.js';
 import { terminalSafe } from '../system/terminal-safe.js';
 import { isRecord } from '../system/is-record.js';
-import { runChecker } from '../reporting/pillars.js';
+import { runChecker } from '../reporting/run-checker.js';
 import { packageManifest } from '../package-root.js';
 import { realTarget } from '../system/real-target.js';
 import { optionArguments } from '../system/shell-argument.js';

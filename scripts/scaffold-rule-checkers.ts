@@ -61,7 +61,7 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     name: 'maintainability',
     docsGroup: 'What gets checked',
     reviewHeading: 'How to review',
-    tables: standardTables('lib/maintainability/rule-ids.ts', 'knownRules'),
+    tables: standardTables('lib/shared/rules/maintainability/rule-ids.ts', 'knownRules'),
     failingTestStub: false,
     manualSteps: [
       'Write the detector and register it in the maintainability analysis.',
@@ -73,7 +73,7 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     name: 'performance',
     docsGroup: 'Source checks',
     reviewHeading: 'How to review or fix',
-    tables: standardTables('lib/performance/rule-ids.ts', 'sourceRules'),
+    tables: standardTables('lib/shared/rules/performance/rule-ids.ts', 'sourceRules'),
     failingTestStub: true,
     manualSteps: [
       'Write the detector and register it in the performance analysis.',
@@ -86,7 +86,7 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     name: 'reliability',
     docsGroup: 'Source rules',
     reviewHeading: 'How to review or fix',
-    tables: standardTables('lib/reliability/rule-ids.ts', 'sourceRules'),
+    tables: standardTables('lib/shared/rules/reliability/rule-ids.ts', 'sourceRules'),
     failingTestStub: true,
     manualSteps: [
       'Write the detector and register it in the reliability analysis.',
@@ -99,13 +99,17 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     docsGroup: 'Rules',
     reviewHeading: 'How to review or fix',
     tables: [
-      ...standardTables('lib/accessibility/rule-ids.ts', 'knownRules'),
-      { file: 'lib/accessibility/wcag-criteria.ts', list: 'wcagCriteriaByRule', entry: emptyCriteriaEntry },
+      ...standardTables('lib/shared/rules/accessibility/rule-ids.ts', 'knownRules'),
+      {
+        file: 'lib/shared/rules/accessibility/wcag-criteria.ts',
+        list: 'wcagCriteriaByRule',
+        entry: emptyCriteriaEntry,
+      },
     ],
     failingTestStub: true,
     manualSteps: [
       'Write the detector and register it in the accessibility analysis.',
-      'Name the WCAG success criteria the rule relates to in lib/accessibility/wcag-criteria.ts; the scaffold added an empty list, which marks a best-practice rule (test/accessibility/wcag-criteria.test.ts requires an entry for every rule).',
+      'Name the WCAG success criteria the rule relates to in lib/shared/rules/accessibility/wcag-criteria.ts; the scaffold added an empty list, which marks a best-practice rule (test/accessibility/wcag-criteria.test.ts requires an entry for every rule).',
       'Add a before and after example for JSX and for HTML to lib/editor/accessibility-examples.ts (test/editor/accessibility-examples.test.ts requires both).',
       ...finalSteps,
     ],
@@ -115,14 +119,14 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     docsGroup: 'Rules',
     reviewHeading: 'How to review or fix',
     tables: [
-      { file: 'lib/security/rule-ids.ts', list: 'phase5Rules', entry: syntaxRuleEntry },
-      { file: 'lib/security/rule-ids.ts', list: 'impactByRule', entry: impactEntry },
-      { file: 'lib/security/rule-descriptions.ts', list: 'descriptionByRule', entry: descriptionEntry },
+      { file: 'lib/shared/rules/security/rule-ids.ts', list: 'phase5Rules', entry: syntaxRuleEntry },
+      { file: 'lib/shared/rules/security/rule-ids.ts', list: 'impactByRule', entry: impactEntry },
+      { file: 'lib/shared/rules/security/rule-descriptions.ts', list: 'descriptionByRule', entry: descriptionEntry },
       { file: 'lib/shared/formats/security-cwe.ts', list: 'securityCwe', entry: cweEntry },
     ],
     failingTestStub: true,
     manualSteps: [
-      'Write the detector and register it in the security analysis. The id was added to phase5Rules in lib/security/rule-ids.ts with needs: syntax; move it to a group rule-ids file, or change needs, if the rule fits one.',
+      'Write the detector and register it in the security analysis. The id was added to phase5Rules in lib/shared/rules/security/rule-ids.ts with needs: syntax; move it to a group rule-ids file, or change needs, if the rule fits one.',
       'Add an example of a few lines that parses as TypeScript to lib/editor/security-examples.ts or the matching file in lib/security/examples/ (test/security/docs-sync.test.ts requires one for every security rule).',
       ...finalSteps,
     ],

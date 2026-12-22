@@ -6,11 +6,8 @@ import type { FileMap } from '../../types/project-files.js';
 import { findSourceFile } from '../../types/source-files.js';
 import { sourceFileAt } from '../../types/schema-lookups.js';
 import * as performanceAnalyzeModule from '../../../lib/performance/analyze.js';
-import {
-  createTestWriteClassifier,
-  repeatedReviewContext,
-  testWriteContext,
-} from '../../../lib/performance/analysis/review-context.js';
+import { repeatedReviewContext } from '../../../lib/performance/analysis/review-context.js';
+import { createTestWriteClassifier, testWriteContext } from '../../../lib/shared/reporting/test-writes.js';
 import { loadSyntax } from '../../../lib/shared/analysis/compiler.js';
 import * as securityAnalyzeModule from '../../../lib/security/analyze.js';
 import { packagePath } from '../../../lib/shared/package-root.js';

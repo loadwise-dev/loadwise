@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { validateQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { validateQueryPolicy } from '../../lib/shared/query-policy.js';
 import { main as securityMain } from '../../lib/security/cli.js';
 import { tempProject } from '../shared/temp-project.js';
 import { lint } from './helpers.js';

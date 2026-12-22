@@ -20,7 +20,7 @@ import { pillarOfRule } from '../../lib/shared/rule-registry.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import { explainFinding } from '../../lib/shared/reporting/confidence.js';
-import { findingDetailLines } from '../../lib/performance/cli/finding-text.js';
+import { findingDetailLines } from '../../lib/shared/reporting/finding-text.js';
 import {
   RULE_ADMISSION_FILE,
   admittedRuleIds,

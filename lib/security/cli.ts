@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ParseArgsOptionsConfig } from 'node:util';
-import { contractRules } from './rule-ids.js';
+import { contractRules } from '../shared/rules/security/rule-ids.js';
 import { baselineForScan, extractBaselineFlags } from '../shared/reporting/baseline.js';
 import { loadSettings, loadSourceSettings } from '../shared/config.js';
 import { resolveFormat } from '../shared/formats/index.js';
@@ -18,7 +18,7 @@ import type { ChangedLines, SourceReportPillar, SourceReportResult } from '../sh
 import type { SourceAnalyzer } from '../performance/types/source-analyzer.js';
 import type { PathPredicate } from './types/project-files.js';
 import type { VulnerabilityLookupOptions } from './types/osv-vulnerability.js';
-import { collectProjectChangedLines, fileKey } from '../performance/cli/changed-lines.js';
+import { collectProjectChangedLines, fileKey } from '../shared/reporting/changed-findings.js';
 import { scanFilter } from '../performance/cli/cli-output.js';
 import {
   noteConfiglessCoverage,
@@ -28,14 +28,13 @@ import {
   workspaceTarget,
 } from '../performance/cli/cli-policy.js';
 import {
-  coveringConfig,
   projectConfig,
   configlessCoverage,
   implementationSource,
   isProjectDirectory,
   requireCompleteConfiglessSources,
-  sourceSettingsDirectory,
 } from '../shared/workspaces.js';
+import { coveringConfig, sourceSettingsDirectory } from '../shared/covering-config.js';
 import { listFiles } from '../shared/system/project-files.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
 import { enableCompileCache } from 'node:module';

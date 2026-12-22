@@ -1,5 +1,5 @@
 import { requireNative } from './native-runtime.js';
-import { isSourceInput } from '../analysis/source-inputs.js';
+import { isSourceInput } from '../../shared/system/source-input.js';
 import type {
   CallExpression,
   CompilerOptions,

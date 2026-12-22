@@ -4,7 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import * as model from '../../lib/performance/schema/model.js';
-import { loadSnapshot, validateSnapshot, findProjectRoot } from '../../lib/performance/schema/context.js';
+import { loadSnapshot, validateSnapshot } from '../../lib/performance/schema/context.js';
+import { findProjectRoot } from '../../lib/shared/nearest-project-root.js';
 import type { TestContext } from 'node:test';
 import { packageRoot } from '../../lib/shared/package-root.js';
 

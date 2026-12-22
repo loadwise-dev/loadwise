@@ -1,5 +1,5 @@
 import type { FixResult, SiteFixBuilder, SiteFixInput } from '../../shared/types.js';
-import { jinjaHtmlFile } from '../jinja-template.js';
+import { jinjaHtmlFile } from '../../shared/frontend-detect.js';
 
 import { offsetOf } from './source-position.js';
 

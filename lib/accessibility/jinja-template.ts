@@ -1,4 +1,3 @@
-const jinjaHtmlFile = /\.html?\.(?:jinja|jinja2|j2)$/i;
 const blockStarts: ReadonlySet<string> = new Set([
   'if',
   'for',
@@ -148,4 +147,4 @@ function maskJinja(text: string): string | undefined {
   return masked.slice(0, state.extendsStart) + masked.slice(state.extendsStart).replaceAll(/[^\r\n]/g, ' ');
 }
 
-export { jinjaHtmlFile, maskJinja };
+export { maskJinja };

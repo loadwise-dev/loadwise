@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { hasFrontendSources } from '../../lib/accessibility/frontend-detect.js';
+import { hasFrontendSources } from '../../lib/shared/frontend-detect.js';
 import { isMarkupFile, scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import { analyzeTemplateFile } from '../../lib/accessibility/template-file.js';
 import { classifyChange, watchedGlobs } from '../../lib/editor/workspace-files.js';

@@ -22,12 +22,12 @@ import { checkMysqlUnit } from './rules-mysql.js';
 import { checkSqliteUnit } from './rules-sqlite.js';
 import { checkSqlServerUnit } from './sqlserver.js';
 import { checkPostgresUnit, createPostgresRegistry } from './rules-postgres.js';
-import { assignFindingIds } from '../cli/finding-ids.js';
-import { findingLabel } from '../cli/finding-text.js';
+import { assignFindingIds } from '../../shared/reporting/declared-finding-ids.js';
+import { findingLabel } from '../../shared/reporting/finding-text.js';
 import { printTerminalLine, terminalSafe } from '../../shared/system/terminal-safe.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
-import { findProjectRoot } from '../schema/context.js';
-import { impactByRule } from '../../reliability/rule-ids.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
+import { impactByRule } from '../../shared/rules/reliability/rule-ids.js';
 import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
 import {
   annotateImpact,

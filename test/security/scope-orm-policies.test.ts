@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validateQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { validateQueryPolicy } from '../../lib/shared/query-policy.js';
 import { assertScopeFindings, scope } from './scope-policy-helpers.js';
 
 test('row-scope policies accept the new ORM sections and reject malformed entries', () => {

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { collectChangedLines, fileKey } from '../../performance/cli/changed-lines.js';
+import { collectChangedLines, fileKey } from '../reporting/changed-findings.js';
 import { discoverWorkspaces } from '../workspaces.js';
 import { isPathInsideOrEqual } from '../system/path-inside.js';
 import { realTarget } from '../system/real-target.js';

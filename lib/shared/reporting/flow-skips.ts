@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SkippedFile } from '../types.js';
-import { testPathKind, testPathKindInProject } from '../analysis/execution-context.js';
+import { testPathKind, testPathKindInProject } from '../test-paths.js';
 import { isSkippedFileRecorded, noteOnce, recordSkippedFile } from './coverage-notes.js';
 
 // A shebang, then comments only: where the `@flow` pragma sits.

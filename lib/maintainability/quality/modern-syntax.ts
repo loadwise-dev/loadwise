@@ -6,7 +6,7 @@ import { isExcludedSource } from './unowned-source.js';
 import { declaresName } from './deprecated-apis.js';
 import { checkNodeCallbackApis } from './modern-node-callbacks.js';
 import { outermostExpression, unwrapExpression } from '../../shared/analysis/ast-semantics.js';
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { eslintDisabledLines, isBundledLibrary } from '../analysis/source-exclusions.js';
 import type { Expression, Node, SignatureDeclaration, SourceFile } from 'typescript';

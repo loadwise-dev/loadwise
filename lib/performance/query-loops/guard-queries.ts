@@ -3,7 +3,7 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import * as bundled from 'typescript';
 import { ts, withSyntax } from '../../shared/analysis/compiler.js';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { effectiveProperty, staticMemberName, staticPropertyName } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
 import { prismaModelName } from '../orm/prisma.js';

@@ -1,7 +1,7 @@
 // express-missing-helmet: Express, NestJS, Fastify, Koa or Hono (on Node) server app without security
 // header middleware. A hardcoded JWT fallback secret (`process.env.X || 'literal'`) is covered by
 // hardcoded-secret in auth-crypto/secrets.cjs.
-import { workspaceScopedPath } from '../../shared/analysis/execution-context.js';
+import { workspaceScopedPath } from '../../shared/test-paths.js';
 import { testRelativePath } from '../../performance/request/node-fs-context.js';
 import { startedServerFramework } from '../../performance/request/server-app-start.js';
 import type { ServerFramework } from '../../performance/request/server-app-start.js';

@@ -5,7 +5,7 @@ import {
   staticMemberName,
   unwrapExpression,
 } from '../shared/analysis/ast-semantics.js';
-import { testPathKind } from '../shared/analysis/execution-context.js';
+import { testPathKind } from '../shared/test-paths.js';
 import { moduleExport } from './child-process.js';
 import type { RequireBindings } from './child-process.js';
 import {

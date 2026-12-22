@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { loadPolicy } from '../../lib/maintainability/project.js';
-import { loadQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { loadQueryPolicy } from '../../lib/shared/query-policy.js';
 import { loadConfig, parseConfigFile } from '../../lib/shared/config.js';
 import { tempDirectory } from './temp-project.js';
 

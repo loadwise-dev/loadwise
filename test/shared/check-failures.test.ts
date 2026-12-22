@@ -14,6 +14,7 @@ import {
 import { formatGithub } from '../../lib/shared/formats/github.js';
 import { runCheck } from '../../lib/shared/check.js';
 import { selectPillars } from '../../lib/shared/reporting/pillars.js';
+import { runners } from '../../lib/shared/reporting/pillar-runners.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';
@@ -77,7 +78,7 @@ function loadwise(root: string, args: readonly string[], env: NodeJS.ProcessEnv 
 test('check coverage handles negative crashes and successful silent baseline writes', async (context) => {
   const [checker] = selectPillars({ only: 'maint' });
   let code = -1073741819;
-  context.mock.method(checker, 'run', async () => ({ code, stdout: '', stderr: '' }));
+  context.mock.method(runners, checker.name, async () => ({ code, stdout: '', stderr: '' }));
   const output = context.mock.method(console, 'log', () => {});
   context.mock.method(process.stderr, 'write', () => true);
   const coverage: string[] = [];

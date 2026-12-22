@@ -8,10 +8,11 @@ import {
   hasFrontendSourcesInWorkspaces,
   mayHavePerfMarkup,
   withFrontendListings,
-} from '../../lib/accessibility/frontend-detect.js';
+} from '../../lib/shared/frontend-detect.js';
 import { scanMarkupFiles } from '../../lib/accessibility/markup-files.js';
 import { listFiles, someProjectFile } from '../../lib/shared/system/project-files.js';
-import { runPillars, selectPillars } from '../../lib/shared/reporting/pillars.js';
+import { selectPillars } from '../../lib/shared/reporting/pillars.js';
+import { runners, runPillars } from '../../lib/shared/reporting/pillar-runners.js';
 import { tempProject } from '../shared/temp-project.js';
 
 test('frontend discovery keeps inaccessible folders in the cached markup coverage and scans readable siblings', (context) => {
@@ -110,9 +111,8 @@ test('workspace probes visit only selected packages and propagate an early match
 
 test('a combined backend check probes once and retains the inapplicable checker in report order', async (context) => {
   const directory = tempProject(context, { 'index.ts': 'export {};' });
-  const selected = selectPillars({ only: 'perf,a11y' }).map((pillar) =>
-    pillar.name === 'perf' ? { ...pillar, run: async () => ({ code: 0, stdout: '{}', stderr: '' }) } : pillar,
-  );
+  const selected = selectPillars({ only: 'perf,a11y' });
+  context.mock.method(runners, 'perf', async () => ({ code: 0, stdout: '{}', stderr: '' }));
   const reads = context.mock.method(fs, 'readFileSync');
   const runs = await runPillars(selected, () => ({ directory, flags: [], workspaces: [], relative: (p) => p }));
   assert.equal(runs[0]?.stdout, '{}');

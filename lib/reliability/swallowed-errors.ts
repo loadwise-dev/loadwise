@@ -3,7 +3,7 @@ import { swallowedRejection } from './swallowed-rejections.js';
 import { ts } from '../shared/analysis/compiler.js';
 import { isUnshadowedGlobal, symbolOf } from '../shared/analysis/ast-semantics.js';
 import { walkNodes } from './walk.js';
-import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
+import { testPathKind, testPathKindInProject } from '../shared/test-paths.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
 import { vendoredFolder } from './source-helpers.js';
 import { declaredNames, declaresAnyName, onlyTouchesBrowserStorage } from './swallowed-storage.js';

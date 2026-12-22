@@ -68,7 +68,7 @@ import { checkCollectionCall, checkCollectionAssignment } from './collections/co
 import { isRepeated } from './collections/repeated.js';
 import { isTestSource, reviewedReason, reviewMarkers, repeatedReviewContext } from './analysis/review-context.js';
 import { checkIndexUsage } from './index-rules/index-rules.js';
-import { isLoopRule, loopImpact } from './cli/impact.js';
+import { isLoopRule, loopImpact } from '../shared/reporting/impact-text.js';
 import { currentSnapshot } from './schema/context.js';
 import { createPackageTypeChecker } from './analysis/package-types.js';
 import { checkDiscardedErrorResult } from './async/discarded-error-result.js';

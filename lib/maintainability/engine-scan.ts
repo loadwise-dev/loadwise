@@ -1,6 +1,6 @@
 import { restoreUndefinedKeys, runScanKind } from '../performance/engine/go-engine.js';
-import { crossFileRules, partiallyCheckedRules } from './rule-ids.js';
-import { listFiles } from './cli/inputs.js';
+import { crossFileRules, partiallyCheckedRules } from '../shared/rules/maintainability/rule-ids.js';
+import { listFiles } from '../shared/system/project-files.js';
 import { analyzePolyglot, nonJsLanguages } from './polyglot.js';
 import type { SkippedFile } from '../shared/types.js';
 import type { MaintainabilityPolicy } from './types/policy.js';

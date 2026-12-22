@@ -10,9 +10,9 @@ import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import { coverageNotes } from '../../lib/shared/formats/report-rows.js';
 import { actionSummary } from '../../lib/shared/reporting/action-summary.js';
 import { resolveFormat, renderReports } from '../../lib/shared/formats/index.js';
-import * as performanceRules from '../../lib/performance/rule-ids.js';
-import * as reliabilityRules from '../../lib/reliability/rule-ids.js';
-import * as maintainabilityRules from '../../lib/maintainability/rule-ids.js';
+import * as performanceRules from '../../lib/shared/rules/performance/rule-ids.js';
+import * as reliabilityRules from '../../lib/shared/rules/reliability/rule-ids.js';
+import * as maintainabilityRules from '../../lib/shared/rules/maintainability/rule-ids.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { FormatReport, ReportEntry } from '../../lib/shared/types/report-formats.js';
 import type { SarifLog, SarifResult, SarifRule, SarifRun } from '../types/sarif.js';
@@ -22,9 +22,9 @@ import {
   impactByRule as securityImpactByRule,
   securityRules,
   polyglotRules as securityPolyglotRules,
-} from '../../lib/security/rule-ids.js';
+} from '../../lib/shared/rules/security/rule-ids.js';
 import { securityCwe } from '../../lib/shared/formats/security-cwe.js';
-import { descriptionByRule as securityDescriptions } from '../../lib/security/rule-descriptions.js';
+import { descriptionByRule as securityDescriptions } from '../../lib/shared/rules/security/rule-descriptions.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';

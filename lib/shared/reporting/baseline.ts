@@ -29,7 +29,7 @@ import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { extractBaselineFlags } from './baseline-flags.js';
 import { normalizedBaselineLines } from './baseline-lines.js';
 import { createContextFingerprintReader } from '../analysis/context-fingerprint.js';
-import { findingBaseIds } from '../../performance/cli/finding-ids.js';
+import { findingBaseIds } from './finding-ids.js';
 import { discoverWorkspaces } from '../workspaces.js';
 import { relativePosix } from '../system/posix-path.js';
 

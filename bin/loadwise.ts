@@ -32,7 +32,7 @@ const [
   import('../lib/shared/check-options.js'),
   import('../lib/shared/package-root.js'),
   import('../lib/shared/system/heap-limit.js'),
-  import('../lib/performance/parallel/concurrency.js'),
+  import('../lib/shared/system/concurrency.js'),
 ]);
 const { version } = packageManifest;
 

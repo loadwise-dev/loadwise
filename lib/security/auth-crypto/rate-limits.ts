@@ -1,5 +1,5 @@
 // auth-route-without-rate-limit: a credential endpoint is registered with no rate limiter in sight.
-import { workspaceScopedPath } from '../../shared/analysis/execution-context.js';
+import { workspaceScopedPath } from '../../shared/test-paths.js';
 import { testRelativePath } from '../../performance/request/node-fs-context.js';
 import { ts } from '../../shared/analysis/compiler.js';
 import { importedFrom } from '../bindings.js';

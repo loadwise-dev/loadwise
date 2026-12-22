@@ -13,7 +13,7 @@ import { writeFileAtomic } from '../../lib/shared/system/atomic-write.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { BaselineCount, BaselineDocument } from '../../lib/shared/types/baseline.js';
 import { isolateHistory } from './history-test-state.js';
-import { impactByRule } from '../../lib/performance/rule-ids.js';
+import { impactByRule } from '../../lib/shared/rules/performance/rule-ids.js';
 import { tempDirectory } from './temp-project.js';
 
 type BaselineScanValues = Parameters<typeof baselineForScan>[1];

@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { test, type TestContext } from 'node:test';
 import { checkStandaloneInGoEngine, runInGoEngine, runScanKind } from '../../lib/performance/engine/go-engine.js';
 import { planGoPrograms, runGoPrograms } from '../../lib/performance/engine/go-programs.js';
-import { goWorkerCount } from '../../lib/performance/parallel/concurrency.js';
+import { goWorkerCount } from '../../lib/shared/system/concurrency.js';
 import type { ProgramJob } from '../../lib/performance/parallel/program-job.js';
 import type { ProgramWorkerSettings } from '../../lib/performance/parallel/program-messages.js';
 import { resetCoverageNotes } from '../../lib/shared/reporting/coverage-notes.js';

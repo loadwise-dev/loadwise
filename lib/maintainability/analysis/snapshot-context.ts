@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isVendoredMinified, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { isVendoredMinified } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { readBoundedFixText } from '../../shared/fix/read-fix-text.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 import { isVendoredSourcePath } from './source-exclusions.js';

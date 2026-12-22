@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { collectChangedLines, fileKey } from '../../lib/performance/cli/changed-lines.js';
+import { collectChangedLines, fileKey } from '../../lib/shared/reporting/changed-findings.js';
 import { readChangedRanges } from '../../lib/maintainability/cli/changed-lines.js';
 import { parseChangedRanges } from '../../lib/shared/changed-lines.js';
 import type { LineRange } from '../../lib/shared/types/changed-lines.js';

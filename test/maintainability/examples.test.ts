@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { examples, exampleFor } from '../../lib/maintainability/examples.js';
-import { knownRules } from '../../lib/maintainability/rule-ids.js';
+import { knownRules } from '../../lib/shared/rules/maintainability/rule-ids.js';
 
 test('every reported ruleId has a compact before/after example', () => {
   const ruleIds = knownRules;

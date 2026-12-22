@@ -9,7 +9,8 @@ import type { Finding } from '../shared/types.js';
 import { collectTemplateUrls } from './angular-styles.js';
 import { astroDocument } from './astro-template.js';
 import { competingAutofocusFindings } from './autofocus.js';
-import { jinjaHtmlFile, maskJinja } from './jinja-template.js';
+import { maskJinja } from './jinja-template.js';
+import { jinjaHtmlFile } from '../shared/frontend-detect.js';
 import type { MarkupAttribute, MarkupDocument } from './markup.js';
 import { checkMarkup } from './rules.js';
 import {

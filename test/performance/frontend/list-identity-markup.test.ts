@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import { createRuleContext, withProgram } from '../helpers.js';
 import { checkFrontendFile } from '../../../lib/performance/frontend/frontend-perf.js';
-import { isPerfMarkupFile } from '../../../lib/accessibility/frontend-detect.js';
+import { isPerfMarkupFile } from '../../../lib/shared/frontend-detect.js';
 import { isFixedList } from '../../../lib/performance/frontend/list-identity.js';
 import { scanEditorMarkup, scanPerfMarkup } from '../../../lib/performance/frontend/perf-markup.js';
 import { analyzeTemplateFile } from '../../../lib/accessibility/template-file.js';

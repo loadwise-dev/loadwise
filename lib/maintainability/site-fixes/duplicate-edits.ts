@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import path from 'node:path';
 import { innermostNodeAt } from '../../shared/fix/fix-hunks.js';
 import { newImportInsertion } from '../../shared/fix/import-text-edits.js';

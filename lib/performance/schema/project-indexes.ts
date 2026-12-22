@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { findProjectRoot, schemaInventory } from './context.js';
+import { schemaInventory } from './context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { migrationEvents, tableKey, tableSpelling } from './project-indexes-events.js';
 import type { MigrationEvent } from './project-indexes-events.js';
 import type { Dirent } from 'node:fs';

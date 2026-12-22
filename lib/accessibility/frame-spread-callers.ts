@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { JsxOpeningLikeElement, Node, SourceFile, Statement } from 'typescript';
 import { ts } from '../shared/analysis/compiler.js';
 import { walkNodes } from '../reliability/walk.js';
-import { testPathKindInProject } from '../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../shared/test-paths.js';
 import type { CheckerAdapter, ProgramAdapter } from '../shared/types.js';
 import { componentDeclaration } from './frame-children.js';
 

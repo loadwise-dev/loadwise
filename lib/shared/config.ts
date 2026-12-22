@@ -23,7 +23,7 @@ import type {
   RuleOptions,
   RuleSetting,
 } from './types/settings.js';
-import { rejectDuplicateKeys } from '../performance/query-loops/query-policy.js';
+import { rejectDuplicateKeys } from './query-policy.js';
 import { loadEditorRulePacks, loadRulePacks } from './declarative-rule-packs.js';
 import type { DeclarativeImportRule } from './declarative-rule-packs.js';
 import {
@@ -36,7 +36,7 @@ import {
 import { normalizeSlashes } from './system/posix-path.js';
 import { didYouMean } from './system/nearest-match.js';
 import { noteIgnoredJsoncConfig } from './config-jsonc-note.js';
-import { validateAccessibilityPolicy } from '../accessibility/component-settings.js';
+import { validateAccessibilityPolicy } from './component-settings.js';
 import { validateSecurityModels } from './project-models.js';
 
 const configFileName = 'loadwise.config.json';

@@ -4,13 +4,13 @@ import * as bundled from 'typescript';
 import {
   compareFindings,
   isInScope,
-  isSourceInput,
   sourceFileInputError,
   scopedProjectRoots,
   mergeFinding,
   scanEntries,
   resolveConfig,
 } from '../analysis/source-inputs.js';
+import { isSourceInput } from '../../shared/system/source-input.js';
 import type { ScanEntry, WorkspaceSourceOwnership } from '../analysis/source-inputs.js';
 import { fileKey } from '../../shared/system/file-key.js';
 import { recordJavaScriptBoundary, unpreparedFolderSources } from '../analysis/config-folder-scope.js';

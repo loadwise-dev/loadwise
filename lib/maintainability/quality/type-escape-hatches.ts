@@ -2,7 +2,7 @@ import ts from 'typescript';
 import { searchNodes, walkNodes } from '../analysis/walk.js';
 import { eslintDisabledLines } from '../analysis/source-exclusions.js';
 import { hasModifier } from './modifiers.js';
-import { testPathKind, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKind, testPathKindInProject } from '../../shared/test-paths.js';
 import type { Node, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';
 

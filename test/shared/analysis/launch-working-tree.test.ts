@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { hasFrontendSourcesInWorkspaces, mayHavePerfMarkup } from '../../../lib/accessibility/frontend-detect.js';
+import { hasFrontendSourcesInWorkspaces, mayHavePerfMarkup } from '../../../lib/shared/frontend-detect.js';
 import { workspaceTarget } from '../../../lib/performance/cli/cli-policy.js';
 import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
 import { listWorkingTree, withSharedWorkingTree } from '../../../lib/shared/system/git-inventory.js';

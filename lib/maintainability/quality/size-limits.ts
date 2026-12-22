@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import ts from 'typescript';
 import { hasBitMask } from '../../shared/analysis/ast-helpers.js';
 import { searchNodes, walkNodes } from '../analysis/walk.js';

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lint } from './helpers.js';
-import { loadQueryPolicy } from '../../lib/performance/query-loops/query-policy.js';
+import { loadQueryPolicy } from '../../lib/shared/query-policy.js';
 import type { RulePolicy } from '../../lib/shared/types.js';
 
 const scope = { field: 'tenantId', from: '@app/auth', export: 'requireAuthorizedTenantId' };

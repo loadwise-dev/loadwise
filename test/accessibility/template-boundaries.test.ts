@@ -2,11 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {
-  hasFrontendSources,
-  mayHavePerfMarkup,
-  withFrontendListings,
-} from '../../lib/accessibility/frontend-detect.js';
+import { hasFrontendSources, mayHavePerfMarkup, withFrontendListings } from '../../lib/shared/frontend-detect.js';
 import { templateDocument } from '../../lib/accessibility/template-elements.js';
 import { analyzeTemplateFile, readVueTemplate } from '../../lib/accessibility/template-file.js';
 import { svelteBraceEnd } from '../../lib/accessibility/template-braces.js';

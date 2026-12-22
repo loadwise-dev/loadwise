@@ -30,10 +30,6 @@ export interface PillarDefinition {
   ruleIds(): ReadonlySet<string>;
   /** The folder the checker's finding paths are relative to. */
   findingRoot(directory: string): string;
-  /**
-   * Resolves to the child's run, or to undefined when the pillar does not apply to the directory.
-   */
-  run(options: PillarRunOptions): Promise<ChildRun | undefined>;
 }
 
 /** The scan reports a checker prints with `--json`. */

@@ -5,7 +5,7 @@ import { parseCheckArgs } from './check-args.js';
 import { configFileName, loadConfig } from './config.js';
 import { isRecord } from './system/is-record.js';
 import { realTarget } from './system/real-target.js';
-import { runPillars } from './reporting/pillars.js';
+import { runPillar, runPillars } from './reporting/pillar-runners.js';
 import { noSourceConfigReason } from './reporting/checker-names.js';
 import { resolveBaselineFile } from './reporting/baseline.js';
 import { renderReports } from './formats/index.js';
@@ -37,7 +37,7 @@ import { isAgentSession } from './agent/agent-session.js';
 import { isEditorScan } from './system/environment.js';
 import { skipEditorRefreshVariable } from './agent/notify-editor.js';
 import { runHiddenRulesVariable } from './check-watch-process.js';
-import { goEngineSelected } from '../performance/engine/go-binary.js';
+import { goEngineSelected } from './system/go-binary.js';
 
 /** The values `loadwise check` reads from its command line. */
 interface CheckValues {
@@ -231,7 +231,7 @@ async function runInSequence(
   optionsFor: (pillar: PillarDefinition) => PillarRunOptions,
 ): Promise<CheckRun[]> {
   const runs: CheckRun[] = [];
-  for (const pillar of selected) runs.push(await pillar.run(optionsFor(pillar)));
+  for (const pillar of selected) runs.push(await runPillar(pillar, optionsFor(pillar)));
   return runs;
 }
 

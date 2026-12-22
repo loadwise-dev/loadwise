@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { listFiles } from '../cli/inputs.js';
+import { listFiles } from '../../shared/system/project-files.js';
 
 const maxExerciseFiles = 5000;
 const variantPattern = /^([\w-]+)_([1-9]\d{0,2})(_correct)?\.[cm]?[jt]sx?$/;

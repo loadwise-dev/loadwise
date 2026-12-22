@@ -1,4 +1,4 @@
-import { testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isPathInsideOrEqual } from '../../shared/system/path-inside.js';

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import v8 from 'node:v8';
 import { tempDirectory } from '../shared/temp-project.js';
-import { parseConcurrency, workerCount } from '../../lib/performance/parallel/concurrency.js';
+import { parseConcurrency, workerCount } from '../../lib/shared/system/concurrency.js';
 import { mergeOutcome, type MergeTargets } from '../../lib/performance/parallel/program-merge.js';
 import {
   describePolicy,
@@ -530,7 +530,7 @@ test('security model warnings are the same whether programs run on worker thread
 
 test('check gives each checker that builds programs an equal share of cores and memory', async () => {
   const { budgetVariable, childBudget, machineResources, withChildBudget, childBudgetEnvironment } =
-    await import('../../lib/performance/parallel/concurrency.js');
+    await import('../../lib/shared/system/concurrency.js');
   const machine = { cpus: 16, freeMemoryBytes: 32 * 1024 * megabyte };
   assert.deepEqual(JSON.parse(childBudget(2, machine)), { cores: 8, memoryBytes: 16 * 1024 * megabyte });
   assert.deepEqual(JSON.parse(childBudget(0, machine)), { cores: 16, memoryBytes: 32 * 1024 * megabyte });

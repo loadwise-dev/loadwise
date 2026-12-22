@@ -1,6 +1,6 @@
 import path from 'node:path';
 import ts from 'typescript';
-import { isSourceInput } from '../analysis/source-inputs.js';
+import { isSourceInput } from '../../shared/system/source-input.js';
 import { readBoundedFixText } from '../../shared/fix/read-fix-text.js';
 import type { DirectoryEntries } from '../../shared/fix/fix-project-membership.js';
 

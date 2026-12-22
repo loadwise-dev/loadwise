@@ -11,12 +11,12 @@ import {
   sourceSnapshotMatches,
   staleSourceSnapshot,
 } from '../../shared/fix/fix-source-snapshot.js';
-import { diffLines, findingLabel } from './finding-text.js';
+import { diffLines, findingLabel } from '../../shared/reporting/finding-text.js';
 import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
 import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
 import { errorMessage } from '../../shared/system/error-code.js';
 import { findRepositoryRoot } from '../../shared/formats/finding-location.js';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import { realTarget } from '../../shared/system/real-target.js';
 import type { checkerHistory } from '../../shared/fix/fix-history.js';
 import { createWriteTracker, withoutComments } from '../../shared/fix/fix-presentation.js';

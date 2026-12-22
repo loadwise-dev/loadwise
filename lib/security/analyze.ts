@@ -3,7 +3,7 @@
 import { ts } from '../shared/analysis/compiler.js';
 import { createPackageTypeChecker } from '../performance/analysis/package-types.js';
 import { reviewedReason, reviewMarkers, repeatedReviewContext } from '../performance/analysis/review-context.js';
-import { movedRules } from './rule-ids.js';
+import { movedRules } from '../shared/rules/security/rule-ids.js';
 import { libraryCall } from './bindings.js';
 import { createFileContext } from './file-context.js';
 import { createTaint } from './taint/index.js';

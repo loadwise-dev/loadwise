@@ -1,7 +1,7 @@
 import { pillarOrder, rulesByPillar } from '../rule-registry.js';
-import { polyglotRules as performancePolyglotRules } from '../../performance/rule-ids.js';
-import { polyglotRules as reliabilityPolyglotRules } from '../../reliability/rule-ids.js';
-import { polyglotRules as securityPolyglotRules } from '../../security/rule-ids.js';
+import { polyglotRules as performancePolyglotRules } from '../rules/performance/rule-ids.js';
+import { polyglotRules as reliabilityPolyglotRules } from '../rules/reliability/rule-ids.js';
+import { polyglotRules as securityPolyglotRules } from '../rules/security/rule-ids.js';
 
 export { pillarNames } from './checker-names.js';
 

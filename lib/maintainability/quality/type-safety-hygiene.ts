@@ -4,7 +4,7 @@ import { commentRangesOf } from '../analysis/source-exclusions.js';
 import { targetsEnclosingTypeParameter } from './generic-assertion-target.js';
 import { checkTypeEscapeHatches } from './type-escape-hatches.js';
 import { isExcludedSource } from './unowned-source.js';
-import { hasTestCaseFileName, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { hasTestCaseFileName, testPathKindInProject } from '../../shared/test-paths.js';
 import { originalProgram } from '../site-fixes/isolated-program.js';
 import type { Node, SourceFile } from 'typescript';
 import type { Finding } from '../../shared/types.js';

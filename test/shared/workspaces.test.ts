@@ -16,7 +16,7 @@ import {
   workspaceFileInventory,
 } from '../../lib/shared/workspaces.js';
 import type { Finding } from '../../lib/shared/types.js';
-import { listFiles } from '../../lib/maintainability/cli/inputs.js';
+import { listFiles } from '../../lib/shared/system/project-files.js';
 import { workspaceGitEntries } from '../../lib/shared/system/git-inventory.js';
 import { executable } from '../../lib/performance/engine/native-runtime.js';
 import { packagePath } from '../../lib/shared/package-root.js';

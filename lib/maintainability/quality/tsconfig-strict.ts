@@ -1,4 +1,4 @@
-import { testPathKind, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { testPathKind, testPathKindInProject } from '../../shared/test-paths.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';

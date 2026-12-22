@@ -3,7 +3,8 @@ import path from 'node:path';
 import ts from 'typescript';
 import type { SourceFile } from 'typescript';
 import type { SpecifierResolver } from '../types/module-resolver.js';
-import { isPackageToolingEntry, testPathKindInProject } from '../../shared/analysis/execution-context.js';
+import { isPackageToolingEntry } from '../../shared/analysis/execution-context.js';
+import { testPathKindInProject } from '../../shared/test-paths.js';
 import { fileKey } from '../../shared/system/file-key.js';
 import { normalizeSlashes } from '../../shared/system/posix-path.js';
 

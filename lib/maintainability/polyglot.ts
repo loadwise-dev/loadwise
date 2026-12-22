@@ -21,7 +21,7 @@ import {
 import { resolveAstGrepBinary } from '../performance/polyglot.js';
 import { packagePath } from '../shared/package-root.js';
 import { defaultLimits } from './quality/limits.js';
-import { testPathKind } from '../shared/analysis/execution-context.js';
+import { testPathKind } from '../shared/test-paths.js';
 import type { AstGrepMatch } from '../performance/types/ast-grep-match.js';
 import type { LocatedFinding } from './types/module-graph.js';
 import type { DuplicateIndex, PolyglotAnalysis, SpannedMatch, UnparsableFile } from './types/polyglot-scan.js';

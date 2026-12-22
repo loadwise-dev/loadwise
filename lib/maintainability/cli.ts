@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { configuredLimits } from './quality/limits.js';
 import { exampleFor } from './examples.js';
-import { impactByRule } from './rule-ids.js';
+import { impactByRule } from '../shared/rules/maintainability/rule-ids.js';
 import {
   annotateImpact,
   filterMinImpact,
@@ -12,7 +12,7 @@ import {
 import { fixLines } from './cli/fix-text.js';
 import { loadSettings } from '../shared/config.js';
 import { parseMaintainabilityArguments } from './cli/scan-arguments.js';
-import { selectGoEngine } from '../performance/engine/go-binary.js';
+import { selectGoEngine } from '../shared/system/go-binary.js';
 import { withProbeSnapshot } from '../shared/system/probe-snapshot.js';
 import { resolveFormat, renderReports } from '../shared/formats/index.js';
 import { reportTextFindings } from '../shared/reporting/automatic-fix-signal.js';

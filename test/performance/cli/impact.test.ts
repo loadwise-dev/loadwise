@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lint } from '../helpers.js';
-import { loopImpact, formatImpact, isLoopRule } from '../../../lib/performance/cli/impact.js';
+import { loopImpact, formatImpact, isLoopRule } from '../../../lib/shared/reporting/impact-text.js';
 import { useSnapshot } from '../../../lib/performance/schema/context.js';
 import type { SchemaSnapshot } from '../../../lib/performance/types/db-snapshot.js';
 import type { FileMap } from '../../types/project-files.js';

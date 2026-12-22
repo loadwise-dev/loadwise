@@ -31,13 +31,8 @@ import type { AnalyzerSkips } from '../types/program-scan.js';
 import type { BaselineFlagOptions } from '../../shared/types/baseline.js';
 import type { SourceAnalyzer } from '../types/source-analyzer.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
-import {
-  coveringConfig,
-  configlessCoverage,
-  projectConfig,
-  requireCompleteConfiglessSources,
-  sourceSettingsDirectory,
-} from '../../shared/workspaces.js';
+import { configlessCoverage, projectConfig, requireCompleteConfiglessSources } from '../../shared/workspaces.js';
+import { coveringConfig, sourceSettingsDirectory } from '../../shared/covering-config.js';
 import { enableCompileCache } from 'node:module';
 import { notifyEditor } from '../../shared/agent/notify-editor.js';
 import { sourceHistoryProject } from '../../shared/fix/fix-history.js';
@@ -68,10 +63,10 @@ import {
 } from '../analysis/source-pillars.js';
 import type { EngineCommand } from '../analysis/source-pillars.js';
 import type { SourceCommand } from '../types/source-command.js';
-import { errorMessage, parseCommand, showHelp } from './cli-arguments.js';
-import { reliabilityUsage } from '../../reliability/usage.js';
-import { accessibilityUsage } from '../../accessibility/usage.js';
-import { hasFrontendSources, mayHavePerfMarkup, withFrontendListings } from '../../accessibility/frontend-detect.js';
+import { errorMessage, parseCommand, showHelp } from '../../shared/cli-arguments.js';
+import { reliabilityUsage } from '../../shared/usage/reliability.js';
+import { accessibilityUsage } from '../../shared/usage/accessibility.js';
+import { hasFrontendSources, mayHavePerfMarkup, withFrontendListings } from '../../shared/frontend-detect.js';
 import {
   appendMarkupFindings,
   hasMarkupCoverage,

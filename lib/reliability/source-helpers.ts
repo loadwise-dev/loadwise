@@ -1,6 +1,6 @@
 // Small syntax helpers shared by the reliability rules that read source files.
 import { ts } from '../shared/analysis/compiler.js';
-import { testPathKind, testPathKindInProject } from '../shared/analysis/execution-context.js';
+import { testPathKind, testPathKindInProject } from '../shared/test-paths.js';
 import { generatedSource } from '../maintainability/quality/duplicates.js';
 import { hasBitFlag, withoutParentheses } from '../shared/analysis/ast-helpers.js';
 import type { ElementAccessExpression, Expression, Node, PropertyAccessExpression, SourceFile } from 'typescript';

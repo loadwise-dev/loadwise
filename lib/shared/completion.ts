@@ -1,6 +1,6 @@
-import { accessibilityUsage } from '../accessibility/usage.js';
-import { performanceUsage } from '../performance/cli/cli-arguments.js';
-import { reliabilityUsage } from '../reliability/usage.js';
+import { accessibilityUsage } from './usage/accessibility.js';
+import { performanceUsage } from './cli-arguments.js';
+import { reliabilityUsage } from './usage/reliability.js';
 import { captureCommandOutput } from './command-help.js';
 import { pillars } from './reporting/pillars.js';
 import { bashCompletion, fishCompletion, powershellCompletion, zshCompletion } from './completion-shells.js';

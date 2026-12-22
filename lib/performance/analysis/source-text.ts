@@ -3,7 +3,7 @@ import type { Finding, PackageScope, ScanResult } from '../../shared/types.js';
 import type { SourceCheckValues } from '../types/source-check-values.js';
 import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
 import { skippedRulesNote } from '../../shared/reporting/skipped-rules.js';
-import { printFindings, findingLabel } from '../cli/finding-text.js';
+import { printFindings, findingLabel } from '../../shared/reporting/finding-text.js';
 
 type PrintLine = (line: string) => void;
 

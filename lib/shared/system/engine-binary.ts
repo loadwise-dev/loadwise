@@ -1,6 +1,6 @@
 // Finds the Go engine binary this run starts: LOADWISE_ENGINE_BINARY, then the checkout's own build in engine/bin,
 // then the `@loadwise/engine-<platform>-<arch>` package npm installed as an optional dependency of loadwise.
-// bin/go-check.ts and lib/performance/engine/go-binary.ts both ask here, so the launcher and the checkers agree.
+// bin/go-check.ts and lib/shared/system/go-binary.ts both ask here, so the launcher and the checkers agree.
 // The launcher decides before the CLI loads anything else, so only node: built-ins and two helpers without imports of
 // their own are imported.
 //

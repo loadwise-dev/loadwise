@@ -3,7 +3,7 @@
 // finding.
 import fs from 'node:fs';
 import path from 'node:path';
-import { disambiguateFindingIds } from '../../performance/cli/finding-ids.js';
+import { disambiguateFindingIds } from '../../shared/reporting/declared-finding-ids.js';
 import { hashParts } from '../../shared/reporting/finding-id-hash.js';
 import { relativePosix } from '../../shared/system/posix-path.js';
 import type { Finding } from '../../shared/types.js';

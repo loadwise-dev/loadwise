@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { pillars, runChecker } from '../reporting/pillars.js';
+import { pillars } from '../reporting/pillars.js';
+import { runChecker } from '../reporting/run-checker.js';
 import { reportNames } from '../reporting/checker-names.js';
 import { verification } from '../reporting/confidence.js';
 import { decisionCriteria } from '../reporting/triage-criteria.js';

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import os from 'node:os';
 import { applyBaselineOptions, extractBaselineFlags } from '../../../lib/shared/reporting/baseline.js';
-import { assignFindingIds } from '../../../lib/performance/cli/finding-ids.js';
+import { assignFindingIds } from '../../../lib/shared/reporting/declared-finding-ids.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import type { BaselineRunOptions } from '../../../lib/shared/types/baseline.js';
 import type { TestContext } from 'node:test';

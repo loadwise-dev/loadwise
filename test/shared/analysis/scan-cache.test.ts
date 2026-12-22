@@ -8,7 +8,9 @@ import test from 'node:test';
 import { createTempDirectory, removeTempDirectory } from '../temp-project.js';
 import type { TestContext } from 'node:test';
 
-import { runChecker, runPillars, selectPillars } from '../../../lib/shared/reporting/pillars.js';
+import { selectPillars } from '../../../lib/shared/reporting/pillars.js';
+import { runChecker } from '../../../lib/shared/reporting/run-checker.js';
+import { runners, runPillars } from '../../../lib/shared/reporting/pillar-runners.js';
 import { cachedRun, stats, withSharedInputFingerprint } from '../../../lib/shared/analysis/scan-cache.js';
 import { gitFileListing, unmodifiedBlobIds } from '../../../lib/shared/analysis/scan-cache-git.js';
 import { collectObservations, extraInputs } from '../../../lib/shared/analysis/scan-cache-observations.js';
@@ -520,14 +522,14 @@ test('checkers started together hash repository files once and the next check ha
   fs.writeFileSync(path.join(root, '.gitignore'), 'tsconfig.json\n');
   fs.writeFileSync(config, '{}');
   const reads = context.mock.method(fs, 'readFileSync');
-  const scan = () =>
-    runPillars(
-      selectPillars({ only: 'perf,maint' }).map((pillar) => ({
-        ...pillar,
-        run: () => cachedRun([pillar.name, '--json'], root, async () => ({ code: 0, stdout: pillar.name, stderr: '' })),
-      })),
-      () => ({ directory: root, flags: ['--json'], workspaces: [], relative: (target) => target }),
+  const selected = selectPillars({ only: 'perf,maint' });
+  for (const { name } of selected) {
+    context.mock.method(runners, name, () =>
+      cachedRun([name, '--json'], root, async () => ({ code: 0, stdout: name, stderr: '' })),
     );
+  }
+  const scan = () =>
+    runPillars(selected, () => ({ directory: root, flags: ['--json'], workspaces: [], relative: (target) => target }));
   const fileReads = (name: string) =>
     reads.mock.calls.filter(
       ({ arguments: [filename] }) => typeof filename === 'string' && path.basename(filename) === name,

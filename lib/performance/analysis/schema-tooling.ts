@@ -2,7 +2,8 @@ import path from 'node:path';
 import { ts } from '../../shared/analysis/compiler.js';
 import { unwrapExpression as unwrap } from '../../shared/analysis/ast-semantics.js';
 import { noteUnreadable } from '../../shared/reporting/coverage-notes.js';
-import { findProjectRoot, schemaInventory } from '../schema/context.js';
+import { schemaInventory } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import type {
   CallExpression,
   ExportDeclaration,

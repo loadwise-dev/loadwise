@@ -9,9 +9,9 @@ import * as hypopg from './hypopg.js';
 import * as measure from './measure.js';
 import * as snapshot from './snapshot.js';
 import { inspectSqlite, SqliteReadError } from './sqlite-plan.js';
-import { formatImpact } from '../cli/impact.js';
-import { assignFindingIds } from '../cli/finding-ids.js';
-import { findingLabel } from '../cli/finding-text.js';
+import { formatImpact } from '../../shared/reporting/impact-text.js';
+import { assignLineFindingIds } from '../../shared/reporting/finding-ids.js';
+import { findingLabel } from '../../shared/reporting/finding-text.js';
 import { terminalPrinter, terminalSafe } from '../../shared/system/terminal-safe.js';
 import type { Finding } from '../../shared/types.js';
 import type {
@@ -508,7 +508,7 @@ async function executeSqlite(options: DbOptions, dependencies: DbDependencies): 
     ...inspected,
     engine: 'sqlite' as const,
     contextualCount: 0,
-    findings: assignFindingIds(dedupe(inspected.findings), dependencies.cwd).filter(
+    findings: assignLineFindingIds(dedupe(inspected.findings), dependencies.cwd).filter(
       (finding) => !options.ignore.has(finding.ruleId),
     ),
   };
@@ -584,7 +584,7 @@ async function executeWithConnection(
     );
   }
   // Table findings hash their target; findings from --queries hash their file and line text.
-  const identified = assignFindingIds(dedupe(inspected.findings), drivers.findProjectRoot(dependencies.cwd));
+  const identified = assignLineFindingIds(dedupe(inspected.findings), drivers.findProjectRoot(dependencies.cwd));
   const all = identified.filter((finding: Finding) => !options.ignore.has(finding.ruleId));
   const shown = options['include-contextual'] ? all : all.filter((finding: Finding) => !finding.contextualReason);
   const result: DbResult = {

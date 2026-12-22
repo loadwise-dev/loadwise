@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lint } from './helpers.js';
 import { checkSecrets } from '../../lib/security/files/secrets.js';
-import { hasProviderCredential, providerTypeMarker } from '../../lib/security/provider-credentials.js';
+import { hasProviderCredential, providerTypeMarker } from '../../lib/shared/provider-credentials.js';
 import type { Finding } from '../../lib/shared/types.js';
 
 // Fixture tokens are joined at run time so this file holds no token-shaped literal.

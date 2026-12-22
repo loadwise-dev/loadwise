@@ -7,7 +7,7 @@ import { ts } from '../../shared/analysis/compiler.js';
 import { realTarget } from '../../shared/system/real-target.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import { findRepositoryRoot } from '../../shared/formats/finding-location.js';
-import { findProjectRoot } from '../schema/context.js';
+import { findProjectRoot } from '../../shared/nearest-project-root.js';
 import {
   effectiveProperty,
   isUnshadowedGlobal,

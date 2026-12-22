@@ -3,7 +3,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { watchesSourceReads } from '../shared/analysis/scan-cache-sources.js';
 import { snapshotEntries } from '../shared/system/probe-snapshot.js';
-import { goEngineSelected } from './engine/go-binary.js';
+import { goEngineSelected } from '../shared/system/go-binary.js';
 
 export const canonicalFileName = ts.createCompilerHost({}).getCanonicalFileName;
 

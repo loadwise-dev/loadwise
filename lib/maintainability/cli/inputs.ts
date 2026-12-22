@@ -12,7 +12,8 @@ import type {
   StringLiteralLike,
 } from 'typescript';
 import type { MissingBaseNote, ModuleResolver, UnscannedLocation } from '../types/module-resolver.js';
-import { coveringConfig, generatedConfigHint, missingPackageBase } from '../../shared/workspaces.js';
+import { generatedConfigHint } from '../../shared/workspaces.js';
+import { coveringConfig, missingPackageBase } from '../../shared/covering-config.js';
 import { isPathInside } from '../../shared/system/path-inside.js';
 import { toPosixPath } from '../../shared/system/posix-path.js';
 
@@ -271,5 +272,4 @@ function createResolver(
   return resolve;
 }
 
-export { listFiles } from '../../shared/system/project-files.js';
 export { createMissingBaseReporter, createResolver };

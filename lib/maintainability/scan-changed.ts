@@ -5,7 +5,8 @@
 // boundaries and placement rules still run, since they only need the changed files' imports.
 import { goEngineSelected } from '../performance/engine/go-engine.js';
 import { scanInGo } from './engine-scan.js';
-import { listFiles, createResolver } from './cli/inputs.js';
+import { createResolver } from './cli/inputs.js';
+import { listFiles } from '../shared/system/project-files.js';
 import { archivedCopies, createSourceGroups, sourceContext } from './analysis/snapshot-context.js';
 import { checkGraph } from './architecture/architecture.js';
 import { checkPlacement } from './architecture/layout.js';
@@ -15,7 +16,7 @@ import { readSourceFiles, analyzeSource } from './analysis/analyze-source.js';
 import type { Finding, SkippedFile } from '../shared/types.js';
 import { noteFlowSkips } from '../shared/reporting/flow-skips.js';
 import { noteOnce } from '../shared/reporting/coverage-notes.js';
-import { crossFileRules, partiallyCheckedRules } from './rule-ids.js';
+import { crossFileRules, partiallyCheckedRules } from '../shared/rules/maintainability/rule-ids.js';
 import type { ModuleEdge } from './types/module-graph.js';
 import type { MaintainabilityPolicy } from './types/policy.js';
 import type { ScanOptions, SourceScan } from './types/scan-report.js';
