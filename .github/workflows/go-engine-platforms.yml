@@ -94,8 +94,9 @@ jobs:
         env:
           GOFLAGS: -mod=readonly
           CGO_ENABLED: '1'
-        # The detector takes several times the memory, so two packages at a time.
+        # The detector takes several times the memory, so two packages at a time. The recorded cases repeat thousands of
+        # small scans that go-engine.yml runs, too many for it.
         run: >-
-          go test -race -p=2 -vet=off
+          go test -race -p=2 -vet=off -timeout=30m -skip=TestReplayRecordedCases
           ./internal/checkrun ./internal/engine ./internal/finish/sitefix/maint ./internal/observed ./internal/plan/...
           ./internal/replay ./internal/rules/maint/analysismodule
