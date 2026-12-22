@@ -118,14 +118,8 @@ func Verify() error {
 	for _, analyzer := range analyzers {
 		for hook, names := range analyzer.Order {
 			listed[hook] = map[string]bool{}
-			for _, name := range names {
-				if listed[hook][name] {
-					return fmt.Errorf("the order table of %q lists %q twice", hook, name)
-				}
-				listed[hook][name] = true
-				if entry := entries[hook][name]; entry != nil {
-					result[hook] = append(result[hook], entry)
-				}
+			if err := orderHook(result, listed[hook], hook, names); err != nil {
+				return err
 			}
 		}
 	}
@@ -137,6 +131,20 @@ func Verify() error {
 		}
 	}
 	ordered = result
+	return nil
+}
+
+// orderHook appends the registered entries of hook to ordering in the order of names, and records the names in listed.
+func orderHook(ordering map[Hook][]*Entry, listed map[string]bool, hook Hook, names []string) error {
+	for _, name := range names {
+		if listed[name] {
+			return fmt.Errorf("the order table of %q lists %q twice", hook, name)
+		}
+		listed[name] = true
+		if entry := entries[hook][name]; entry != nil {
+			ordering[hook] = append(ordering[hook], entry)
+		}
+	}
 	return nil
 }
 

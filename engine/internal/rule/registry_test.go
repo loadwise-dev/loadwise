@@ -70,3 +70,19 @@ func TestFindingKeepsItsOwnUndefinedKeysOnTheWire(t *testing.T) {
 		t.Errorf("finding on the wire:\n got %s\nwant %s", encoded, want)
 	}
 }
+
+func TestVerifyFailsOnATableThatListsANameTwice(t *testing.T) {
+	previousEntries, previousAnalyzers, previousOrder := entries, analyzers, ordered
+	t.Cleanup(func() {
+		entries, analyzers, ordered = previousEntries, previousAnalyzers, previousOrder
+	})
+	entries = map[Hook]map[string]*Entry{}
+	analyzers = map[string]*Analyzer{}
+	ordered = nil
+	const hook Hook = "test.twice"
+	RegisterAnalyzer(Analyzer{Pillar: "test", Order: map[Hook][]string{hook: {"module#check", "module#check"}}})
+	const want = `the order table of "test.twice" lists "module#check" twice`
+	if err := Verify(); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}

@@ -401,11 +401,13 @@ func (run *fixRun) importerIndexOf(before *baseline) *importerIndex {
 		from := importer{source.FileName(), run.key(source.FileName())}
 		seen := map[tspath.Path]bool{}
 		for _, specifier := range source.Imports() {
-			if target := importTarget(program, source, specifier); target != nil {
-				if key := run.key(target.FileName()); !seen[key] {
-					seen[key] = true
-					index.byTarget[key] = append(index.byTarget[key], from)
-				}
+			target := importTarget(program, source, specifier)
+			if target == nil {
+				continue
+			}
+			if key := run.key(target.FileName()); !seen[key] {
+				seen[key] = true
+				index.byTarget[key] = append(index.byTarget[key], from)
 			}
 		}
 	}
@@ -439,14 +441,22 @@ func (unchecked *uncheckedReasons) set(file, reason string) {
 	unchecked.reasons[file] = reason
 }
 
+// configTrial is the type check of the edits to the files of one config.
+type configTrial struct {
+	path   string
+	before *baseline
+	after  *compiler.Program
+	edited map[tspath.Path]bool
+}
+
 // firstNewImporterError: a removed export breaks the files that import it, not the edited file itself.
-func (run *fixRun) firstNewImporterError(path string, before *baseline, after *compiler.Program, file string,
-	edited map[tspath.Path]bool, unchecked *uncheckedReasons) string {
+func (run *fixRun) firstNewImporterError(trial configTrial, file string, unchecked *uncheckedReasons) string {
+	before, after := trial.before, trial.after
 	if !lostAnExport(before.program, after, file) {
 		return ""
 	}
 	// The owning program does not include downstream projects that may reference this composite project.
-	if parsed := run.config(path); parsed.ParsedConfig.CompilerOptions.Composite == core.TSTrue {
+	if parsed := run.config(trial.path); parsed.ParsedConfig.CompilerOptions.Composite == core.TSTrue {
 		unchecked.set(file, fmt.Sprintf("imports of %s in referencing projects were not checked", file))
 	}
 	// The before-program outlives each trial, so its index is reused; edited files are skipped and the others import
@@ -455,7 +465,7 @@ func (run *fixRun) firstNewImporterError(path string, before *baseline, after *c
 	index := run.importerIndexOf(before)
 	var importers []string
 	for _, candidate := range index.byTarget[editedKey] {
-		if candidate.key != editedKey && !edited[candidate.key] {
+		if candidate.key != editedKey && !trial.edited[candidate.key] {
 			importers = append(importers, candidate.fileName)
 		}
 	}
@@ -531,7 +541,8 @@ func types(input typesInput) (any, error) {
 			diagnostic := firstNewError(before.program, after, file, nil)
 			original := originals[file]
 			if diagnostic == "" && (original == nil || candidates[file] == nil || *candidates[file] != *original) {
-				diagnostic = run.firstNewImporterError(path, before, after, file, edited, unchecked)
+				trial := configTrial{path: path, before: before, after: after, edited: edited}
+				diagnostic = run.firstNewImporterError(trial, file, unchecked)
 			}
 			if diagnostic != "" {
 				result.Refusals = append(result.Refusals, refusal{file, diagnostic})

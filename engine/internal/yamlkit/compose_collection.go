@@ -42,6 +42,36 @@ func appendComment(existing string, comment string) string {
 	return comment
 }
 
+// addComment appends comment to the node's own, if there is one to add.
+func addComment(base *NodeBase, comment string) {
+	if comment != "" {
+		base.Comment = appendComment(base.Comment, comment)
+	}
+}
+
+// checkImplicitKeyPlacement reports a key without ? that is a block sequence or does not start at the map's column.
+func checkImplicitKeyPlacement(key *Token, offset, mapIndent int, onError errorHandler) {
+	if key == nil {
+		return
+	}
+	if key.Type == TypeBlockSeq {
+		onError(offsetPos(offset), CodeBlockAsImplicitKey, "A block sequence may not be used as an implicit map key", false)
+	} else if hasIndent(key) && key.Indent != mapIndent {
+		onError(offsetPos(offset), CodeBadIndent, startColumnMessage, false)
+	}
+}
+
+func checkImplicitKeyLine(key *Token, start []*Token, keyProps props, onError errorHandler) {
+	if keyProps.newlineAfterProp == nil && !containsNewline(key) {
+		return
+	}
+	errorToken := key
+	if errorToken == nil {
+		errorToken = start[len(start)-1]
+	}
+	onError(tokenPos(errorToken), CodeMultilineImplicit, "Implicit keys need to be on a single line", false)
+}
+
 func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler, tag *Tag) *Map {
 	collection := newMapOf(tag)
 	if ctx.atRoot {
@@ -59,27 +89,13 @@ func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler,
 		}, onError)
 		implicitKey := keyProps.found == nil
 		if implicitKey {
-			if key != nil {
-				if key.Type == TypeBlockSeq {
-					onError(offsetPos(offset), CodeBlockAsImplicitKey, "A block sequence may not be used as an implicit map key", false)
-				} else if hasIndent(key) && key.Indent != blockMap.Indent {
-					onError(offsetPos(offset), CodeBadIndent, startColumnMessage, false)
-				}
-			}
+			checkImplicitKeyPlacement(key, offset, blockMap.Indent, onError)
 			if keyProps.anchor == nil && keyProps.tag == nil && separator == nil {
 				commentEnd, hasCommentEnd = keyProps.end, true
-				if keyProps.comment != "" {
-					collection.Comment = appendComment(collection.Comment, keyProps.comment)
-				}
+				addComment(&collection.NodeBase, keyProps.comment)
 				continue
 			}
-			if keyProps.newlineAfterProp != nil || containsNewline(key) {
-				errorToken := key
-				if errorToken == nil {
-					errorToken = start[len(start)-1]
-				}
-				onError(tokenPos(errorToken), CodeMultilineImplicit, "Implicit keys need to be on a single line", false)
-			}
+			checkImplicitKeyLine(key, start, keyProps, onError)
 		} else if keyProps.found.Indent != blockMap.Indent {
 			onError(offsetPos(offset), CodeBadIndent, startColumnMessage, false)
 		}
@@ -90,7 +106,7 @@ func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler,
 		if key != nil {
 			keyNode = composeNode(ctx, key, keyProps, onError)
 		} else {
-			keyNode = composeEmptyNode(ctx, keyStart, start, -1, keyProps, onError)
+			keyNode = composeEmptyNode(ctx, keyStart, start, keyProps, onError)
 		}
 		ctx.atKey = false
 		if keys.includes(ctx.options, keyNode) {
@@ -102,22 +118,22 @@ func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler,
 			parentIndent: blockMap.Indent, startOnNewline: key == nil || key.Type == TypeBlockScalar,
 		}, onError)
 		offset = valueProps.end
-		if valueProps.found != nil {
-			if implicitKey {
-				if value != nil && value.Type == TypeBlockMap && !valueProps.hasNewline {
-					onError(offsetPos(offset), CodeBlockAsImplicitKey, "Nested mappings are not allowed in compact mappings", false)
-				}
-				if ctx.options.Strict && keyProps.start < valueProps.found.Offset-1024 {
-					onError([2]int{keyNode.Base().Range[0], keyNode.Base().Range[1]}, CodeKeyOver1024Chars,
-						"The : indicator must be at most 1024 chars after the start of an implicit block mapping key", false)
-				}
+		if implicitKey && valueProps.found != nil {
+			if value != nil && value.Type == TypeBlockMap && !valueProps.hasNewline {
+				onError(offsetPos(offset), CodeBlockAsImplicitKey, "Nested mappings are not allowed in compact mappings", false)
 			}
+			if ctx.options.Strict && keyProps.start < valueProps.found.Offset-1024 {
+				onError([2]int{keyNode.Base().Range[0], keyNode.Base().Range[1]}, CodeKeyOver1024Chars,
+					"The : indicator must be at most 1024 chars after the start of an implicit block mapping key", false)
+			}
+		}
+		if valueProps.found != nil {
 			// value value
 			var valueNode Node
 			if value != nil {
 				valueNode = composeNode(ctx, value, valueProps, onError)
 			} else {
-				valueNode = composeEmptyNode(ctx, offset, separator, -1, valueProps, onError)
+				valueNode = composeEmptyNode(ctx, offset, separator, valueProps, onError)
 			}
 			offset = valueNode.Base().Range[2]
 			collection.Items = append(collection.Items, &Pair{Key: keyNode, Value: valueNode})
@@ -126,10 +142,7 @@ func resolveBlockMap(ctx *composeContext, blockMap *Token, onError errorHandler,
 			if implicitKey {
 				onError([2]int{keyNode.Base().Range[0], keyNode.Base().Range[1]}, CodeMissingChar, "Implicit map keys need to be followed by map values", false)
 			}
-			if valueProps.comment != "" {
-				keyBase := keyNode.Base()
-				keyBase.Comment = appendComment(keyBase.Comment, valueProps.comment)
-			}
+			addComment(keyNode.Base(), valueProps.comment)
 			collection.Items = append(collection.Items, &Pair{Key: keyNode})
 		}
 	}
@@ -167,26 +180,25 @@ func resolveBlockSeq(ctx *composeContext, blockSeq *Token, onError errorHandler,
 		itemProps := resolveProps(start, propsOptions{
 			indicator: TypeSeqItemInd, next: value, offset: offset, parentIndent: blockSeq.Indent, startOnNewline: true,
 		}, onError)
+		if itemProps.found == nil && itemProps.anchor == nil && itemProps.tag == nil && value == nil {
+			commentEnd, hasCommentEnd = itemProps.end, true
+			if itemProps.comment != "" {
+				collection.Comment = itemProps.comment
+			}
+			continue
+		}
 		if itemProps.found == nil {
-			if itemProps.anchor != nil || itemProps.tag != nil || value != nil {
-				if value != nil && value.Type == TypeBlockSeq {
-					onError(offsetPos(itemProps.end), CodeBadIndent, "All sequence items must start at the same column", false)
-				} else {
-					onError(offsetPos(offset), CodeMissingChar, "Sequence item without - indicator", false)
-				}
+			if value != nil && value.Type == TypeBlockSeq {
+				onError(offsetPos(itemProps.end), CodeBadIndent, "All sequence items must start at the same column", false)
 			} else {
-				commentEnd, hasCommentEnd = itemProps.end, true
-				if itemProps.comment != "" {
-					collection.Comment = itemProps.comment
-				}
-				continue
+				onError(offsetPos(offset), CodeMissingChar, "Sequence item without - indicator", false)
 			}
 		}
 		var node Node
 		if value != nil {
 			node = composeNode(ctx, value, itemProps, onError)
 		} else {
-			node = composeEmptyNode(ctx, itemProps.end, start, -1, itemProps, onError)
+			node = composeEmptyNode(ctx, itemProps.end, start, itemProps, onError)
 		}
 		offset = node.Base().Range[2]
 		collection.Items = append(collection.Items, node)
@@ -233,22 +245,18 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 			flow: flowName, indicator: TypeExplicitKeyInd, next: firstOf(key, separator), offset: offset,
 			parentIndent: flowCollection.Indent, startOnNewline: false,
 		}, onError)
-		if itemProps.found == nil {
-			if itemProps.anchor == nil && itemProps.tag == nil && separator == nil && value == nil {
-				if index == 0 && itemProps.comma != nil {
-					onError(tokenPos(itemProps.comma), CodeUnexpectedToken, "Unexpected , in "+flowName, false)
-				} else if index < len(flowCollection.Items)-1 {
-					onError(offsetPos(itemProps.start), CodeUnexpectedToken, "Unexpected empty item in "+flowName, false)
-				}
-				if itemProps.comment != "" {
-					base.Comment = appendComment(base.Comment, itemProps.comment)
-				}
-				offset = itemProps.end
-				continue
+		if itemProps.found == nil && itemProps.anchor == nil && itemProps.tag == nil && separator == nil && value == nil {
+			if index == 0 && itemProps.comma != nil {
+				onError(tokenPos(itemProps.comma), CodeUnexpectedToken, "Unexpected , in "+flowName, false)
+			} else if index < len(flowCollection.Items)-1 {
+				onError(offsetPos(itemProps.start), CodeUnexpectedToken, "Unexpected empty item in "+flowName, false)
 			}
-			if !isMap && ctx.options.Strict && containsNewline(key) {
-				onError(tokenPos(key), CodeMultilineImplicit, "Implicit keys of flow sequence pairs need to be on a single line", false)
-			}
+			addComment(base, itemProps.comment)
+			offset = itemProps.end
+			continue
+		}
+		if itemProps.found == nil && !isMap && ctx.options.Strict && containsNewline(key) {
+			onError(tokenPos(key), CodeMultilineImplicit, "Implicit keys of flow sequence pairs need to be on a single line", false)
 		}
 		if index == 0 {
 			if itemProps.comma != nil {
@@ -259,24 +267,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 				onError(offsetPos(itemProps.start), CodeMissingChar, "Missing , between "+flowName+" items", false)
 			}
 			if itemProps.comment != "" {
-				previousComment := ""
-			scan:
-				for _, token := range start {
-					switch token.Type {
-					case TypeComma, TypeSpace:
-					case TypeComment:
-						previousComment = token.Source[1:]
-						break scan
-					default:
-						break scan
-					}
-				}
-				if previousComment != "" {
-					previous := lastFlowItemNode(mapCollection, seqCollection)
-					previousBase := previous.Base()
-					previousBase.Comment = appendComment(previousBase.Comment, previousComment)
-					itemProps.comment = sliceFrom(itemProps.comment, len(previousComment)+1)
-				}
+				moveCommentAfterComma(&itemProps, start, mapCollection, seqCollection)
 			}
 		}
 		if !isMap && separator == nil && itemProps.found == nil {
@@ -286,7 +277,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 			if value != nil {
 				valueNode = composeNode(ctx, value, itemProps, onError)
 			} else {
-				valueNode = composeEmptyNode(ctx, itemProps.end, separator, -1, itemProps, onError)
+				valueNode = composeEmptyNode(ctx, itemProps.end, separator, itemProps, onError)
 			}
 			seqCollection.Items = append(seqCollection.Items, valueNode)
 			offset = valueNode.Base().Range[2]
@@ -303,7 +294,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 		if key != nil {
 			keyNode = composeNode(ctx, key, itemProps, onError)
 		} else {
-			keyNode = composeEmptyNode(ctx, keyStart, start, -1, itemProps, onError)
+			keyNode = composeEmptyNode(ctx, keyStart, start, itemProps, onError)
 		}
 		if isBlock(key) {
 			onError(rangeOf(keyNode), CodeBlockInFlow, blockInFlowMessage, false)
@@ -316,19 +307,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 		}, onError)
 		if valueProps.found != nil {
 			if !isMap && itemProps.found == nil && ctx.options.Strict {
-				for _, token := range separator {
-					if token == valueProps.found {
-						break
-					}
-					if token.Type == TypeNewline {
-						onError(tokenPos(token), CodeMultilineImplicit, "Implicit keys of flow sequence pairs need to be on a single line", false)
-						break
-					}
-				}
-				if itemProps.start < valueProps.found.Offset-1024 {
-					onError(tokenPos(valueProps.found), CodeKeyOver1024Chars,
-						"The : indicator must be at most 1024 chars after the start of an implicit flow sequence key", false)
-				}
+				checkFlowSeqPairKey(separator, valueProps.found, itemProps.start, onError)
 			}
 		} else if value != nil {
 			if isSourceTokenStartingWith(value, ':') {
@@ -343,15 +322,14 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 		case value != nil:
 			valueNode = composeNode(ctx, value, valueProps, onError)
 		case valueProps.found != nil:
-			valueNode = composeEmptyNode(ctx, valueProps.end, separator, -1, valueProps, onError)
+			valueNode = composeEmptyNode(ctx, valueProps.end, separator, valueProps, onError)
 		}
 		if valueNode != nil {
 			if isBlock(value) {
 				onError(rangeOf(valueNode), CodeBlockInFlow, blockInFlowMessage, false)
 			}
-		} else if valueProps.comment != "" {
-			keyBase := keyNode.Base()
-			keyBase.Comment = appendComment(keyBase.Comment, valueProps.comment)
+		} else {
+			addComment(keyNode.Base(), valueProps.comment)
 		}
 		pair := &Pair{Key: keyNode, Value: valueNode}
 		if isMap {
@@ -407,9 +385,7 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 	}
 	if len(endTokens) > 0 {
 		comment, end := resolveEnd(endTokens, closingPosition, ctx.options.Strict, onError)
-		if comment != "" {
-			base.Comment = appendComment(base.Comment, comment)
-		}
+		addComment(base, comment)
 		base.Range = [3]int{flowCollection.Offset, closingPosition, end}
 	} else {
 		base.Range = [3]int{flowCollection.Offset, closingPosition, closingPosition}
@@ -419,6 +395,48 @@ func resolveFlowCollection(ctx *composeContext, flowCollection *Token, onError e
 		return mapCollection
 	}
 	return seqCollection
+}
+
+// commentAfterComma is the comment that follows an item's comma on the same line, without its #.
+func commentAfterComma(start []*Token) string {
+	for _, token := range start {
+		switch token.Type {
+		case TypeComma, TypeSpace:
+		case TypeComment:
+			return token.Source[1:]
+		default:
+			return ""
+		}
+	}
+	return ""
+}
+
+// moveCommentAfterComma gives the comment that follows an item's comma to the previous item.
+func moveCommentAfterComma(itemProps *props, start []*Token, mapCollection *Map, seqCollection *Seq) {
+	previousComment := commentAfterComma(start)
+	if previousComment == "" {
+		return
+	}
+	previousBase := lastFlowItemNode(mapCollection, seqCollection).Base()
+	previousBase.Comment = appendComment(previousBase.Comment, previousComment)
+	itemProps.comment = sliceFrom(itemProps.comment, len(previousComment)+1)
+}
+
+// checkFlowSeqPairKey reports the implicit key of a flow sequence pair that spans lines or is too long.
+func checkFlowSeqPairKey(separator []*Token, indicator *Token, keyStart int, onError errorHandler) {
+	for _, token := range separator {
+		if token == indicator {
+			break
+		}
+		if token.Type == TypeNewline {
+			onError(tokenPos(token), CodeMultilineImplicit, "Implicit keys of flow sequence pairs need to be on a single line", false)
+			break
+		}
+	}
+	if keyStart < indicator.Offset-1024 {
+		onError(tokenPos(indicator), CodeKeyOver1024Chars,
+			"The : indicator must be at most 1024 chars after the start of an implicit flow sequence key", false)
+	}
 }
 
 func rangeOf(node Node) [2]int {

@@ -156,10 +156,10 @@ func prettifyAll(source string, lineCounter *LineCounter, docs []*Document) {
 	var units []uint16
 	for _, doc := range docs {
 		for _, list := range [][]*YAMLError{doc.Errors, doc.Warnings} {
+			if units == nil && len(list) > 0 {
+				units = utf16.Encode([]rune(source))
+			}
 			for _, yamlError := range list {
-				if units == nil {
-					units = utf16.Encode([]rune(source))
-				}
 				prettifyError(units, lineCounter, yamlError)
 			}
 		}

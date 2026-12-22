@@ -28,11 +28,17 @@ func Gaps() []Gap {
 		sort.Strings(hooks)
 		for _, hookName := range hooks {
 			hook := Hook(hookName)
-			for _, name := range analyzer.Order[hook] {
-				if entries[hook][name] == nil {
-					gaps = append(gaps, Gap{Hook: hook, Name: name})
-				}
-			}
+			gaps = appendUnregistered(gaps, hook, analyzer.Order[hook])
+		}
+	}
+	return gaps
+}
+
+// appendUnregistered adds a gap for each of the names that hook has no entry for.
+func appendUnregistered(gaps []Gap, hook Hook, names []string) []Gap {
+	for _, name := range names {
+		if entries[hook][name] == nil {
+			gaps = append(gaps, Gap{Hook: hook, Name: name})
 		}
 	}
 	return gaps

@@ -43,7 +43,7 @@ func composeDoc(options *Options, directives *Directives, token *Token, onError 
 	if token.Value != nil {
 		doc.Contents = composeNode(ctx, token.Value, docProps, onError)
 	} else {
-		doc.Contents = composeEmptyNode(ctx, docProps.end, token.Start, -1, docProps, onError)
+		doc.Contents = composeEmptyNode(ctx, docProps.end, token.Start, docProps, onError)
 	}
 	contentEnd := doc.Contents.Base().Range[2]
 	comment, resolvedEnd := resolveEnd(token.End, contentEnd, false, onError)
@@ -101,7 +101,7 @@ func composeNode(ctx *composeContext, token *Token, nodeProps props, onError err
 		onError(tokenPos(token), CodeUnexpectedToken, message, false)
 	}
 	if node == nil {
-		node = composeEmptyNode(ctx, token.Offset, nil, -1, nodeProps, onError)
+		node = composeEmptyNode(ctx, token.Offset, nil, nodeProps, onError)
 	}
 	base := node.Base()
 	if nodeProps.anchor != nil && !IsAlias(node) && base.Anchor == "" {
@@ -134,9 +134,9 @@ func composeNode(ctx *composeContext, token *Token, nodeProps props, onError err
 	return node
 }
 
-// composeEmptyNode composes the empty scalar of a missing key or value; pos -1 stands for null.
-func composeEmptyNode(ctx *composeContext, offset int, before []*Token, pos int, nodeProps props, onError errorHandler) Node {
-	token := &Token{Type: TypeScalar, Offset: emptyScalarPosition(offset, before, pos), Indent: -1, Source: ""}
+// composeEmptyNode composes the empty scalar of a missing key or value.
+func composeEmptyNode(ctx *composeContext, offset int, before []*Token, nodeProps props, onError errorHandler) Node {
+	token := &Token{Type: TypeScalar, Offset: emptyScalarPosition(offset, before, -1), Indent: -1, Source: ""}
 	node := composeScalar(ctx, token, nodeProps.tag, onError)
 	if nodeProps.anchor != nil {
 		node.Anchor = nodeProps.anchor.Source[1:]
@@ -316,23 +316,18 @@ func composeCollection(ctx *composeContext, token *Token, nodeProps props, onErr
 	}
 	if tag == nil {
 		known := ctx.schema.KnownTags[tagName]
-		if known != nil && known.Collection == expectedType {
-			hidden := *known
-			hidden.Default = defaultNever
-			ctx.schema.Tags = append(ctx.schema.Tags, &hidden)
-			tag = known
-		} else {
+		if known == nil || known.Collection != expectedType {
 			if known != nil {
-				kind := known.Collection
-				if kind == "" {
-					kind = "scalar"
-				}
-				onError(tokenPos(tagToken), CodeBadCollectionType, fmt.Sprintf("%s used for %s collection, but expects %s", known.Tag, expectedType, kind), true)
+				reportWrongCollection(known, expectedType, tagToken, onError)
 			} else {
 				onError(tokenPos(tagToken), CodeTagResolveFailed, "Unresolved tag: "+tagName, true)
 			}
 			return resolveCollection(ctx, token, onError, tagName, nil)
 		}
+		hidden := *known
+		hidden.Default = defaultNever
+		ctx.schema.Tags = append(ctx.schema.Tags, &hidden)
+		tag = known
 	}
 	collection := resolveCollection(ctx, token, onError, tagName, tag)
 	node := collection
@@ -347,6 +342,15 @@ func composeCollection(ctx *composeContext, token *Token, nodeProps props, onErr
 	base.HasRange = true
 	base.Tag = tagName
 	return node
+}
+
+// reportWrongCollection reports a known tag used on a collection of another kind than the one it is for.
+func reportWrongCollection(known *Tag, expectedType string, tagToken *Token, onError errorHandler) {
+	kind := known.Collection
+	if kind == "" {
+		kind = "scalar"
+	}
+	onError(tokenPos(tagToken), CodeBadCollectionType, fmt.Sprintf("%s used for %s collection, but expects %s", known.Tag, expectedType, kind), true)
 }
 
 func resolveCollection(ctx *composeContext, token *Token, onError errorHandler, tagName string, tag *Tag) Node {

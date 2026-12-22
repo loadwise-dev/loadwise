@@ -702,25 +702,9 @@ func (lexer *Lexer) parsePlainScalar() lexerState {
 			}
 			end = index
 		} else if isEmpty(char) {
-			next := lexer.at(index + 1)
-			if char == '\r' {
-				if next == '\n' {
-					index++
-					char = '\n'
-					next = lexer.at(index + 1)
-				} else {
-					end = index
-				}
-			}
-			if next == '#' || (inFlow && isFlowIndicatorChar(next)) {
+			var more bool
+			if index, end, more = lexer.plainScalarSpace(index, end, inFlow); !more {
 				break
-			}
-			if char == '\n' {
-				continued := lexer.continueScalar(index + 1)
-				if continued == -1 {
-					break
-				}
-				index = max(index, continued-2) // to advance, but still account for ' #'
 			}
 		} else {
 			if inFlow && isFlowIndicatorChar(char) {
@@ -738,6 +722,33 @@ func (lexer *Lexer) parsePlainScalar() lexerState {
 		return stateFlow
 	}
 	return stateDoc
+}
+
+// plainScalarSpace reads the white space at index inside a plain scalar. It returns the index to go on from and
+// the new end of the scalar; more is false when the scalar stops here.
+func (lexer *Lexer) plainScalarSpace(index, end int, inFlow bool) (nextIndex, nextEnd int, more bool) {
+	char := lexer.at(index)
+	next := lexer.at(index + 1)
+	if char == '\r' {
+		if next == '\n' {
+			index++
+			char = '\n'
+			next = lexer.at(index + 1)
+		} else {
+			end = index
+		}
+	}
+	if next == '#' || (inFlow && isFlowIndicatorChar(next)) {
+		return index, end, false
+	}
+	if char != '\n' {
+		return index, end, true
+	}
+	continued := lexer.continueScalar(index + 1)
+	if continued == -1 {
+		return index, end, false
+	}
+	return max(index, continued-2), end, true // to advance, but still account for ' #'
 }
 
 func (lexer *Lexer) pushCount(n int) int {

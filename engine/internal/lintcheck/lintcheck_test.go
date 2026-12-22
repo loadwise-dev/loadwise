@@ -133,3 +133,11 @@ func TestBinaryHasNoNotPortedCalls(t *testing.T) {
 		t.Fail()
 	}
 }
+
+func TestViolationsAreSortedIntoTheirKind(t *testing.T) {
+	found := []Violation{{Symbol: "os.ReadFile", Line: 1}, {Symbol: notPortedCall, Line: 2}}
+	forbidden, notPorted := appendByKind(nil, nil, found)
+	if len(forbidden) != 1 || forbidden[0].Line != 1 || len(notPorted) != 1 || notPorted[0].Line != 2 {
+		t.Fatalf("forbidden %v, notPorted %v", forbidden, notPorted)
+	}
+}

@@ -157,28 +157,29 @@ var (
 		resolveCollection: func(collection Node, onError func(string)) Node {
 			resolved := resolvePairs(collection, onError)
 			seen := keyPositions{}
-			if seq := AsSeq(resolved); seq != nil {
-				for _, item := range seq.Items {
-					pair, _ := item.(*Pair)
-					if pair == nil {
-						continue
-					}
-					if scalar := AsScalar(pair.Key); scalar != nil {
-						if _, duplicate := seen[positionKey(scalar.Value)]; duplicate {
-							onError("Ordered maps must not include duplicate keys: " + jsString(scalar.Value))
-						} else {
-							seen.add(scalar.Value, len(seen))
-						}
+			seq := AsSeq(resolved)
+			if seq == nil {
+				return resolved
+			}
+			for _, item := range seq.Items {
+				pair, _ := item.(*Pair)
+				if pair == nil {
+					continue
+				}
+				if scalar := AsScalar(pair.Key); scalar != nil {
+					if _, duplicate := seen[positionKey(scalar.Value)]; duplicate {
+						onError("Ordered maps must not include duplicate keys: " + jsString(scalar.Value))
+					} else {
+						seen.add(scalar.Value, len(seen))
 					}
 				}
-				// Object.assign(new YAMLOMap(), pairs): a new node with the own properties of the sequence.
-				copied := *seq
-				copied.Class = SeqClassOMap
-				copied.Tag = "tag:yaml.org,2002:omap"
-				copied.Items = append([]Item(nil), seq.Items...)
-				return &copied
 			}
-			return resolved
+			// Object.assign(new YAMLOMap(), pairs): a new node with the own properties of the sequence.
+			copied := *seq
+			copied.Class = SeqClassOMap
+			copied.Tag = "tag:yaml.org,2002:omap"
+			copied.Items = append([]Item(nil), seq.Items...)
+			return &copied
 		},
 	}
 	pairsTag = &Tag{
@@ -248,42 +249,47 @@ func resolvePairs(collection Node, onError func(string)) Node {
 			continue
 		}
 		if mapItem := AsMap(item); mapItem != nil {
-			if len(mapItem.Items) > 1 {
-				onError("Each pair must have its own sequence indicator")
-			}
-			var pair *Pair
-			if len(mapItem.Items) > 0 {
-				pair = mapItem.Items[0]
-			} else {
-				pair = &Pair{Key: NewScalar(nil)}
-			}
-			if mapItem.CommentBefore != "" {
-				keyBase := pair.Key.Base()
-				if keyBase.CommentBefore != "" {
-					keyBase.CommentBefore = mapItem.CommentBefore + "\n" + keyBase.CommentBefore
-				} else {
-					keyBase.CommentBefore = mapItem.CommentBefore
-				}
-			}
-			if mapItem.Comment != "" {
-				commentNode := pair.Value
-				if commentNode == nil {
-					commentNode = pair.Key
-				}
-				base := commentNode.Base()
-				if base.Comment != "" {
-					base.Comment = mapItem.Comment + "\n" + base.Comment
-				} else {
-					base.Comment = mapItem.Comment
-				}
-			}
-			seq.Items[index] = pair
+			seq.Items[index] = pairOfMap(mapItem, onError)
 			continue
 		}
 		node, _ := item.(Node)
 		seq.Items[index] = &Pair{Key: node}
 	}
 	return collection
+}
+
+// pairOfMap is the single pair of a map in a sequence of pairs, carrying the map's comments.
+func pairOfMap(mapItem *Map, onError func(string)) *Pair {
+	if len(mapItem.Items) > 1 {
+		onError("Each pair must have its own sequence indicator")
+	}
+	var pair *Pair
+	if len(mapItem.Items) > 0 {
+		pair = mapItem.Items[0]
+	} else {
+		pair = &Pair{Key: NewScalar(nil)}
+	}
+	if mapItem.CommentBefore != "" {
+		keyBase := pair.Key.Base()
+		if keyBase.CommentBefore != "" {
+			keyBase.CommentBefore = mapItem.CommentBefore + "\n" + keyBase.CommentBefore
+		} else {
+			keyBase.CommentBefore = mapItem.CommentBefore
+		}
+	}
+	if mapItem.Comment != "" {
+		commentNode := pair.Value
+		if commentNode == nil {
+			commentNode = pair.Key
+		}
+		base := commentNode.Base()
+		if base.Comment != "" {
+			base.Comment = mapItem.Comment + "\n" + base.Comment
+		} else {
+			base.Comment = mapItem.Comment
+		}
+	}
+	return pair
 }
 
 // jsString is `String(value)` for a scalar value.
@@ -336,7 +342,7 @@ func resolveTimestamp(text string, _ func(string), _ *Options) (*Scalar, error) 
 	if year >= 0 && year <= 99 {
 		year += 1900
 	}
-	date := dateUTC(year, month, day, hour, minute, second, millisecond)
+	date := dateUTC(dateParts{year: year, month: month, day: day, hour: hour, minute: minute, second: second, millisecond: millisecond})
 	if zone := match[8]; zone != "" && zone != "Z" {
 		offset := parseSexagesimal(zone)
 		if math.Abs(offset) < 30 {
@@ -347,10 +353,16 @@ func resolveTimestamp(text string, _ func(string), _ *Options) (*Scalar, error) 
 	return NewScalar(Timestamp(date)), nil
 }
 
+// dateParts are the arguments of Date.UTC, with the month counted from 1.
+type dateParts struct {
+	year, month, day, hour, minute, second, millisecond float64
+}
+
 // dateUTC is Date.UTC(year, month - 1, day, hour, minute, second, millisecond) for the integral inputs the regexp allows.
-func dateUTC(year, month, day, hour, minute, second, millisecond float64) float64 {
-	moment := time.Date(int(year), time.Month(int(month)), int(day), int(hour), int(minute), int(math.Trunc(second)), 0, time.UTC)
-	return float64(moment.UnixMilli()) + math.Trunc(millisecond)
+func dateUTC(parts dateParts) float64 {
+	moment := time.Date(int(parts.year), time.Month(int(parts.month)), int(parts.day), int(parts.hour), int(parts.minute),
+		int(math.Trunc(parts.second)), 0, time.UTC)
+	return float64(moment.UnixMilli()) + math.Trunc(parts.millisecond)
 }
 
 // parseSexagesimal is `parseSexagesimal(str, false)` of timestamp.js.

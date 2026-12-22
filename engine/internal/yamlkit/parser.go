@@ -107,14 +107,13 @@ func fixFlowSeqItems(collection *Token) {
 			}
 			item.HasKey = false
 			item.Key = nil
-			if isFlowToken(item.Value) {
-				if item.Value.End != nil {
-					item.Value.End = append(item.Value.End, item.Sep...)
-				} else {
-					item.Value.End = item.Sep
-				}
-			} else {
+			switch {
+			case !isFlowToken(item.Value):
 				item.Start = append(item.Start, item.Sep...)
+			case item.Value.End != nil:
+				item.Value.End = append(item.Value.End, item.Sep...)
+			default:
+				item.Value.End = item.Sep
 			}
 			item.Sep = nil
 		}
@@ -506,6 +505,44 @@ func lastToken(list []*Token) *Token {
 	return list[len(list)-1]
 }
 
+// joinIndentedComment moves a comment indented past its collection, with the blank lines before it, from the last
+// item to the end of the previous item's value. It reports whether it did.
+func (parser *Parser) joinIndentedComment(collection *Token, item *CollectionItem) bool {
+	if !parser.atIndentedComment(item.Start, collection.Indent) || len(collection.Items) < 2 {
+		return false
+	}
+	previous := collection.Items[len(collection.Items)-2]
+	if previous.Value == nil || previous.Value.End == nil {
+		return false
+	}
+	end := append(previous.Value.End, item.Start...)
+	previous.Value.End = append(end, parser.sourceToken())
+	collection.Items = collection.Items[:len(collection.Items)-1]
+	return true
+}
+
+// secondNewline is the index of the second newline of separator that no other content follows, -1 without one.
+func secondNewline(separator []*Token, mapIndent int) int {
+	var newlines []int
+	for index, token := range separator {
+		switch token.Type {
+		case TypeNewline:
+			newlines = append(newlines, index)
+		case TypeSpace:
+		case TypeComment:
+			if token.Indent > mapIndent {
+				newlines = newlines[:0]
+			}
+		default:
+			newlines = newlines[:0]
+		}
+	}
+	if len(newlines) < 2 {
+		return -1
+	}
+	return newlines[1]
+}
+
 func (parser *Parser) blockMap(blockMap *Token) {
 	item := blockMap.Items[len(blockMap.Items)-1]
 	// item.Sep is non-nil if the pair already has a key or : separator
@@ -532,16 +569,8 @@ func (parser *Parser) blockMap(blockMap *Token) {
 		} else if item.Sep != nil {
 			item.Sep = append(item.Sep, parser.sourceToken())
 		} else {
-			if parser.atIndentedComment(item.Start, blockMap.Indent) {
-				if len(blockMap.Items) >= 2 {
-					previous := blockMap.Items[len(blockMap.Items)-2]
-					if previous.Value != nil && previous.Value.End != nil {
-						end := append(previous.Value.End, item.Start...)
-						previous.Value.End = append(end, parser.sourceToken())
-						blockMap.Items = blockMap.Items[:len(blockMap.Items)-1]
-						return
-					}
-				}
+			if parser.joinIndentedComment(blockMap, item) {
+				return
 			}
 			item.Start = append(item.Start, parser.sourceToken())
 		}
@@ -555,22 +584,8 @@ func (parser *Parser) blockMap(blockMap *Token) {
 		// For empty nodes, assign newline-separated not indented empty tokens to following node
 		start := []*Token{}
 		if atNextItem && item.Sep != nil && item.Value == nil {
-			var newlines []int
-			for index, separator := range item.Sep {
-				switch separator.Type {
-				case TypeNewline:
-					newlines = append(newlines, index)
-				case TypeSpace:
-				case TypeComment:
-					if separator.Indent > blockMap.Indent {
-						newlines = newlines[:0]
-					}
-				default:
-					newlines = newlines[:0]
-				}
-			}
-			if len(newlines) >= 2 {
-				start = splice(&item.Sep, newlines[1])
+			if from := secondNewline(item.Sep, blockMap.Indent); from != -1 {
+				start = splice(&item.Sep, from)
 			}
 		}
 		switch parser.tokenType {
@@ -603,70 +618,7 @@ func (parser *Parser) blockMap(blockMap *Token) {
 			parser.onKeyLine = true
 			return
 		case TypeMapValueInd:
-			if item.ExplicitKey {
-				if item.Sep == nil {
-					if includesToken(item.Start, TypeNewline) {
-						item.HasKey = true
-						item.Key = nil
-						item.Sep = []*Token{parser.sourceToken()}
-					} else {
-						itemStart := getFirstKeyStartProps(&item.Start)
-						parser.stack = append(parser.stack, &Token{
-							Type:   TypeBlockMap,
-							Offset: parser.offset,
-							Indent: parser.indent,
-							Items:  []*CollectionItem{{Start: itemStart, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}}},
-						})
-					}
-				} else if item.Value != nil {
-					blockMap.Items = append(blockMap.Items, &CollectionItem{Start: []*Token{}, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}})
-				} else if includesToken(item.Sep, TypeMapValueInd) {
-					parser.stack = append(parser.stack, &Token{
-						Type:   TypeBlockMap,
-						Offset: parser.offset,
-						Indent: parser.indent,
-						Items:  []*CollectionItem{{Start: start, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}}},
-					})
-				} else if isFlowToken(item.Key) && !includesToken(item.Sep, TypeNewline) {
-					itemStart := getFirstKeyStartProps(&item.Start)
-					key := item.Key
-					sep := item.Sep
-					sep = append(sep, parser.sourceToken())
-					item.HasKey = false
-					item.Key = nil
-					item.Sep = nil
-					parser.stack = append(parser.stack, &Token{
-						Type:   TypeBlockMap,
-						Offset: parser.offset,
-						Indent: parser.indent,
-						Items:  []*CollectionItem{{Start: itemStart, HasKey: true, Key: key, Sep: sep}},
-					})
-				} else if len(start) > 0 {
-					// Not actually at next item
-					joined := append(cloneTokens(item.Sep), start...)
-					item.Sep = append(joined, parser.sourceToken())
-				} else {
-					item.Sep = append(item.Sep, parser.sourceToken())
-				}
-			} else {
-				if item.Sep == nil {
-					item.HasKey = true
-					item.Key = nil
-					item.Sep = []*Token{parser.sourceToken()}
-				} else if item.Value != nil || atNextItem {
-					blockMap.Items = append(blockMap.Items, &CollectionItem{Start: start, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}})
-				} else if includesToken(item.Sep, TypeMapValueInd) {
-					parser.stack = append(parser.stack, &Token{
-						Type:   TypeBlockMap,
-						Offset: parser.offset,
-						Indent: parser.indent,
-						Items:  []*CollectionItem{{Start: []*Token{}, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}}},
-					})
-				} else {
-					item.Sep = append(item.Sep, parser.sourceToken())
-				}
-			}
-			parser.onKeyLine = true
+			parser.blockMapValueIndicator(blockMap, item, start, atNextItem)
 			return
 		case TypeAlias, TypeScalar, TypeSingleQuoted, TypeDoubleQuoted:
 			flowScalar := parser.flowScalar(parser.tokenType)
@@ -685,19 +637,17 @@ func (parser *Parser) blockMap(blockMap *Token) {
 		default:
 			blockValue := parser.startBlockValue(blockMap)
 			if blockValue != nil {
-				if blockValue.Type == TypeBlockSeq {
-					if !item.ExplicitKey &&
-						item.Sep != nil &&
-						!includesToken(item.Sep, TypeNewline) {
-						parser.pop(&Token{
-							Type:    TypeError,
-							Offset:  parser.offset,
-							Message: "Unexpected block-seq-ind on same line with key",
-							Source:  parser.source,
-						})
-						return
-					}
-				} else if atMapIndent {
+				isSequence := blockValue.Type == TypeBlockSeq
+				if isSequence && !item.ExplicitKey && item.Sep != nil && !includesToken(item.Sep, TypeNewline) {
+					parser.pop(&Token{
+						Type:    TypeError,
+						Offset:  parser.offset,
+						Message: "Unexpected block-seq-ind on same line with key",
+						Source:  parser.source,
+					})
+					return
+				}
+				if !isSequence && atMapIndent {
 					blockMap.Items = append(blockMap.Items, &CollectionItem{Start: start})
 				}
 				parser.stack = append(parser.stack, blockValue)
@@ -707,6 +657,75 @@ func (parser *Parser) blockMap(blockMap *Token) {
 	}
 	parser.pop(nil)
 	parser.step()
+}
+
+// blockMapValueIndicator handles a : in a block map; item is the map's last one and start holds the tokens of the
+// next item.
+func (parser *Parser) blockMapValueIndicator(blockMap *Token, item *CollectionItem, start []*Token, atNextItem bool) {
+	if item.ExplicitKey {
+		if item.Sep == nil {
+			if includesToken(item.Start, TypeNewline) {
+				item.HasKey = true
+				item.Key = nil
+				item.Sep = []*Token{parser.sourceToken()}
+			} else {
+				itemStart := getFirstKeyStartProps(&item.Start)
+				parser.stack = append(parser.stack, &Token{
+					Type:   TypeBlockMap,
+					Offset: parser.offset,
+					Indent: parser.indent,
+					Items:  []*CollectionItem{{Start: itemStart, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}}},
+				})
+			}
+		} else if item.Value != nil {
+			blockMap.Items = append(blockMap.Items, &CollectionItem{Start: []*Token{}, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}})
+		} else if includesToken(item.Sep, TypeMapValueInd) {
+			parser.stack = append(parser.stack, &Token{
+				Type:   TypeBlockMap,
+				Offset: parser.offset,
+				Indent: parser.indent,
+				Items:  []*CollectionItem{{Start: start, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}}},
+			})
+		} else if isFlowToken(item.Key) && !includesToken(item.Sep, TypeNewline) {
+			itemStart := getFirstKeyStartProps(&item.Start)
+			key := item.Key
+			sep := item.Sep
+			sep = append(sep, parser.sourceToken())
+			item.HasKey = false
+			item.Key = nil
+			item.Sep = nil
+			parser.stack = append(parser.stack, &Token{
+				Type:   TypeBlockMap,
+				Offset: parser.offset,
+				Indent: parser.indent,
+				Items:  []*CollectionItem{{Start: itemStart, HasKey: true, Key: key, Sep: sep}},
+			})
+		} else if len(start) > 0 {
+			// Not actually at next item
+			joined := append(cloneTokens(item.Sep), start...)
+			item.Sep = append(joined, parser.sourceToken())
+		} else {
+			item.Sep = append(item.Sep, parser.sourceToken())
+		}
+	} else {
+		if item.Sep == nil {
+			item.HasKey = true
+			item.Key = nil
+			item.Sep = []*Token{parser.sourceToken()}
+		} else if item.Value != nil || atNextItem {
+			blockMap.Items = append(blockMap.Items, &CollectionItem{Start: start, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}})
+		} else if includesToken(item.Sep, TypeMapValueInd) {
+			parser.stack = append(parser.stack, &Token{
+				Type:   TypeBlockMap,
+				Offset: parser.offset,
+				Indent: parser.indent,
+				Items:  []*CollectionItem{{Start: []*Token{}, HasKey: true, Key: nil, Sep: []*Token{parser.sourceToken()}}},
+			})
+		} else {
+			item.Sep = append(item.Sep, parser.sourceToken())
+		}
+	}
+	parser.onKeyLine = true
 }
 
 func (parser *Parser) blockSequence(sequence *Token) {
@@ -729,16 +748,8 @@ func (parser *Parser) blockSequence(sequence *Token) {
 		if item.Value != nil {
 			sequence.Items = append(sequence.Items, &CollectionItem{Start: []*Token{parser.sourceToken()}})
 		} else {
-			if parser.atIndentedComment(item.Start, sequence.Indent) {
-				if len(sequence.Items) >= 2 {
-					previous := sequence.Items[len(sequence.Items)-2]
-					if previous.Value != nil && previous.Value.End != nil {
-						end := append(previous.Value.End, item.Start...)
-						previous.Value.End = append(end, parser.sourceToken())
-						sequence.Items = sequence.Items[:len(sequence.Items)-1]
-						return
-					}
-				}
+			if parser.joinIndentedComment(sequence, item) {
+				return
 			}
 			item.Start = append(item.Start, parser.sourceToken())
 		}

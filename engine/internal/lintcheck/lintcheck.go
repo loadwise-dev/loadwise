@@ -180,18 +180,24 @@ func Check(packages []Package) (forbidden []Violation, notPorted []Violation, er
 			if scanFailure != nil {
 				return nil, nil, scanFailure
 			}
-			for _, violation := range found {
-				if violation.Symbol == notPortedCall {
-					notPorted = append(notPorted, violation)
-				} else {
-					forbidden = append(forbidden, violation)
-				}
-			}
+			forbidden, notPorted = appendByKind(forbidden, notPorted, found)
 		}
 	}
 	sortViolations(forbidden)
 	sortViolations(notPorted)
 	return forbidden, notPorted, nil
+}
+
+// appendByKind adds each violation to the list of its kind.
+func appendByKind(forbidden, notPorted, found []Violation) ([]Violation, []Violation) {
+	for _, violation := range found {
+		if violation.Symbol == notPortedCall {
+			notPorted = append(notPorted, violation)
+		} else {
+			forbidden = append(forbidden, violation)
+		}
+	}
+	return forbidden, notPorted
 }
 
 func sortViolations(violations []Violation) {

@@ -251,15 +251,7 @@ func (p *literalParser) prefixes() []string {
 				return nil
 			}
 			union = append(union, branch...)
-			for p.more() && p.peek() != '|' && p.peek() != ')' {
-				if _, _, _, ok := p.atom(); !ok {
-					return nil
-				}
-				if _, _, ok := p.quantifier(); !ok {
-					return nil
-				}
-			}
-			if !p.more() {
+			if !p.skipBranchRest() || !p.more() {
 				return nil
 			}
 			separator := p.peek()
@@ -288,6 +280,19 @@ func (p *literalParser) prefixes() []string {
 		return nil
 	}
 	return []string{run.String()}
+}
+
+// skipBranchRest moves to the end of the branch at the parser's position; false when an atom cannot be read.
+func (p *literalParser) skipBranchRest() bool {
+	for p.more() && p.peek() != '|' && p.peek() != ')' {
+		if _, _, _, ok := p.atom(); !ok {
+			return false
+		}
+		if _, _, ok := p.quantifier(); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // isSpace covers everything `\s` matches here; skipping one character too many only lets the engine decide.

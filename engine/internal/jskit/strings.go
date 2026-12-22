@@ -18,22 +18,7 @@ func CompareStrings(left, right string) int {
 		leftRune, leftSize := utf8.DecodeRuneInString(left)
 		rightRune, rightSize := utf8.DecodeRuneInString(right)
 		if leftRune != rightRune {
-			leftAstral, rightAstral := leftRune >= 0x10000, rightRune >= 0x10000
-			if leftAstral != rightAstral {
-				// The astral side starts with a high surrogate: above everything under U+D800, below U+E000 and up.
-				basic := leftRune
-				if leftAstral {
-					basic = rightRune
-				}
-				if leftAstral == (basic >= 0xE000) {
-					return -1
-				}
-				return 1
-			}
-			if leftRune < rightRune {
-				return -1
-			}
-			return 1
+			return compareRunes(leftRune, rightRune)
 		}
 		left, right = left[leftSize:], right[rightSize:]
 	}
@@ -41,6 +26,26 @@ func CompareStrings(left, right string) int {
 	case len(left) == len(right):
 		return 0
 	case len(left) == 0:
+		return -1
+	}
+	return 1
+}
+
+// compareRunes is CompareStrings for the first two characters that differ.
+func compareRunes(leftRune, rightRune rune) int {
+	leftAstral, rightAstral := leftRune >= 0x10000, rightRune >= 0x10000
+	if leftAstral != rightAstral {
+		// The astral side starts with a high surrogate: above everything under U+D800, below U+E000 and up.
+		basic := leftRune
+		if leftAstral {
+			basic = rightRune
+		}
+		if leftAstral == (basic >= 0xE000) {
+			return -1
+		}
+		return 1
+	}
+	if leftRune < rightRune {
 		return -1
 	}
 	return 1
