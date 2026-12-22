@@ -249,7 +249,7 @@
       "reason": "Needs a Git repository with staged changes"
     },
     {
-      "command": "npx loadwise perf companion-demo.ts",
+      "command": "npx loadwise perf companion-demo.ts --all-findings",
       "reason": "Names a file (companion-demo.ts) that the smoke fixture does not contain"
     },
     {
@@ -261,7 +261,7 @@
       "reason": "Needs a database connection, schema snapshot or query file"
     },
     {
-      "command": "npx loadwise perf loadwise-demo.ts",
+      "command": "npx loadwise perf loadwise-demo.ts --all-findings",
       "reason": "Names a file (loadwise-demo.ts) that the smoke fixture does not contain"
     },
     {

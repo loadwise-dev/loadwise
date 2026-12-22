@@ -10,20 +10,19 @@ This project follows the [Code of Conduct](https://github.com/loadwise-dev/loadw
 ## Prerequisites
 
 - **Node.js 22.24+** and **npm**
-- Install dependencies including optional native packages (the `@ast-grep/cli-<platform>` binary and the `@typescript/typescript-*` native compiler binaries):
+- **Go 1.26 or newer**, to build the scan engine in `engine/`
+- Install dependencies including the optional `@ast-grep/cli-<platform>` binary:
 
 ```sh
 npm ci --include=optional
+npm run build:engine
 ```
+
+`npm run build` compiles TypeScript only, so build the engine again after you change Go code. The [engine README](https://github.com/loadwise-dev/loadwise/blob/main/engine/README.md) covers the Go tests and the compiler pin.
 
 The install configures Git hooks only when run from the primary checkout and `core.hooksPath` has no effective value there. It sets `core.hooksPath` to `hooks` in the shared local Git config, so linked worktrees inherit the setting unless they have a worktree-specific override. The pre-commit hook formats and lints staged files. If you installed with scripts disabled, run `npm run prepare` from the primary checkout to enable the hook under the same conditions.
 
 ## Development Loop
-
-When updating the native TypeScript compiler, pin all `@typescript/typescript-*` optional dependencies
-in `package.json` to the same published version and refresh the lockfile. After building, run
-`node dist/scripts/vendor-native.js <path-to-typescript-package>` with the matching upstream
-`typescript` package to regenerate the bindings. Update the pins, lockfile, and vendored bindings together.
 
 Build the TypeScript sources (`npm run build` emits `.js` / `.cjs` files into `dist/`, mirroring the source folders) and run targeted tests while iterating:
 
@@ -74,7 +73,7 @@ foreach ($shard in 1..4) {
 }
 ```
 
-File-link tests need a writable temporary directory on a filesystem that supports the requested link type. Windows symlink creation may require Developer Mode or a user with link privileges. The native compiler also needs its optional binary and permission to open local named pipes. Record blocked and skipped tests separately, then repeat them on a capable runner. Keep the CI requirements intact.
+File-link tests need a writable temporary directory on a filesystem that supports the requested link type. Windows symlink creation may require Developer Mode or a user with link privileges. Record blocked and skipped tests separately, then repeat them on a capable runner. Keep the CI requirements intact.
 
 ## Source conventions
 
@@ -103,7 +102,7 @@ The [repository map](/repository-map) lists where the CLI entry points, each che
 
 ```sh
 npm run build
-node dist/bin/loadwise.js perf examples/slow.ts --json
+node dist/bin/loadwise.js perf examples/slow.ts --all-findings --json
 node dist/bin/loadwise.js explain array-repeated-membership
 ```
 
@@ -138,10 +137,11 @@ PASS [perf/array-repeated-membership] perf-array-repeated-membership (index.js:1
 Recall: 1/1 (100.0%)
 ```
 
-Then check the user-facing output on the example. The scan exits 1 because it reports findings:
+Then check the user-facing output on the example. The rule is hidden by default, so the scan needs `--all-findings`:
 
 ```text
-$ node dist/bin/loadwise.js perf examples/slow.ts
+$ node dist/bin/loadwise.js perf examples/slow.ts --all-findings
+Needs review (lower confidence): 3 finding(s)
 examples/slow.ts:6:50 [array-repeated-membership #b6e872450d12] medium: Each includes() can rescan this array, so many lookups cost quadratic time. Build `const lookup = new Set(values)` once outside the iteration and call `lookup.has(value)` if membership is stable.
   Fix (examples/slow.ts:6):
     - const visible = orders.filter(order => allowed.includes(order.customerId));
@@ -165,14 +165,13 @@ Before opening the pull request, run `npm run check` (format, lint, build and th
 
 For everyday development, use the focused regression tests above and run `npm run check` before submitting a change. Benchmarks run locally when a change raises a specific question.
 
-| Question                                                         | Local command                                                                                                                                                                                                            |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Did a rule change affect a reviewed upstream location?           | Run `npm run bench:holdout -- --strict` on the cached pinned files. Add `--fetch` when hydrating a new manifest.                                                                                                         |
-| Did the rule miss a known bug or mishandle a specialized input?  | Use `npm run bench:recall -- --case <id>` for a known bug, or `npm run bench:evidence` for migrations, API contracts and query plans.                                                                                    |
-| How did accuracy change across projects?                         | Start with `npm run bench:corpus -- --rules <rule-id>`, which scans only the repositories with labels for that rule, with only its checker. Use the full corpus for broad detector changes or a release accuracy review. |
-| Did the scanner slow down?                                       | Use `npm run bench:scan` for the scanner. Add `-- --large` for the 3,200-file workload. The `bench:security` and `bench:traces` commands isolate those subsystems.                                                       |
-| Do the two engines agree, or does a suggested optimization help? | Use `npm run bench:parity -- <projectDir>` to compare the JavaScript and native engines on one project. Use `npm run bench:patterns` to compare application patterns with equal outputs.                                 |
-| Do automatic fixes keep real projects compiling?                 | Run `npm run bench:fix-sweep -- --repos juice-shop` after changing a fix builder. Use the full corpus before a release.                                                                                                  |
+| Question                                                        | Local command                                                                                                                                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Did a rule change affect a reviewed upstream location?          | Run `npm run bench:holdout -- --strict` on the cached pinned files. Add `--fetch` when hydrating a new manifest.                                                                                                         |
+| Did the rule miss a known bug or mishandle a specialized input? | Use `npm run bench:recall -- --case <id>` for a known bug, or `npm run bench:evidence` for migrations, API contracts and query plans.                                                                                    |
+| How did accuracy change across projects?                        | Start with `npm run bench:corpus -- --rules <rule-id>`, which scans only the repositories with labels for that rule, with only its checker. Use the full corpus for broad detector changes or a release accuracy review. |
+| Did the scanner slow down?                                      | Use `npm run bench:scan` for the scanner. Add `-- --large` for the 3,200-file workload. The `bench:security` and `bench:traces` commands isolate those subsystems.                                                       |
+| Do automatic fixes keep real projects compiling?                | Run `npm run bench:fix-sweep -- --repos juice-shop` after changing a fix builder. Use the full corpus before a release.                                                                                                  |
 
 The per-rule detection set, which CI runs as `npm run bench:detection -- --expected bench/detection/known-failures.json`, reads `bench/detection/manifest*.json` and `known-failures.json` together with every file in `bench/detection/manifest.d/` and `bench/detection/known-failures.d/`. A pull request that adds a rule, projects or detection cases puts its entries in new fragment files named after the change, such as `manifest.d/cors-framework-coverage.json` (`{ "rules": [...] }`, the shape of a manifest) and `known-failures.d/cors-framework-coverage.json` (`{ "failures": [], "inventory": {...} }`), instead of editing the shared files, so open pull requests do not conflict there. A fragment may also extend a rule another file lists: a manifest entry with the same `ruleId` and `pillar` (and `highImpact`, if given) adds its `projects`, and an inventory entry adds its `expect` and `clean` cases. Files load in sorted name order, and a project, case or known failure listed twice fails the run, so removing or changing an existing case edits the file that holds it.
 
@@ -190,8 +189,6 @@ Fix regressions and repeat the measurement before updating the public snapshot. 
 
 The corpus expects pinned checkouts from `bench/corpus/manifest.json` under `../loadwise-corpus/<name>`; pass `--corpus <dir>` when they live elsewhere. Check the run's skipped-project list before interpreting results. The corpus run also prints the wall time of each repository and checker scan (`timings` with `--json`); add `--concurrency 1` when comparing them. The four largest repositories run one at a time after the others; on a machine with memory to spare, `--heavy-concurrency 2` runs them two at a time alongside the rest, which shortens a full run. A full run whose timings were recorded by `--write-scores` with the same scheduling prints `SLOWER` for any repository scan that took more than half again as long as recorded and at least 30 seconds more, so a slow detector shows up before it ships. The existing precision floor is 80% for default-level rules with at least ten reported findings, subject to the recorded exceptions. See [PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) for the timing methodology.
 
-`npm run bench:parity` with no arguments scans every corpus checkout. It compares `perf`, `rel` and `sec` on every project and adds `a11y` when it detects frontend sources. The engines must agree on exit status, scanned file counts, skipped files, finding locations and duplicate counts. For each finding, the comparison also checks contextual visibility, fix eligibility, the fix selection key and the proposed edits in order.
-
 `npm run bench:fix-sweep` copies the tracked files of each pinned checkout to a temporary directory, so the checkout is never edited. It scans the copy with `loadwise check`, applies `loadwise fix --all` and scans again. Each changed file is type-checked against its original text with the nearest `tsconfig.json` or `jsconfig.json`, and files without one are listed as not type-checked. The report lists applied fixes per rule, review-marked and refused fixes, and each new type error with its `file:line` and the rule whose hunk touched that line. A fix whose own finding is still reported afterwards is listed as `still reported after its fix`. It exits 1 when a fix adds a type error or a finding, and 2 when a repository cannot be swept. Each checker is fixed in its own run, so one checker that cannot run leaves the others' fixes in the report. Add `--no-verify-types` to bypass the fix command's own type check and surface edits it would refuse, and `--keep` to inspect the fixed copies. The corpus checkouts have no installed dependencies, so errors that need package types are out of reach.
 
 The **scanner benchmark trends** workflow runs the scanner, security, trace and pattern benchmarks weekly on main and on manual dispatch, and compares each run with the previous successful one on the same branch. Two measurement notes record decisions that are not repeated in CI: [bench/maintainability-syntax.md](https://github.com/loadwise-dev/loadwise/blob/main/bench/maintainability-syntax.md) covers the native syntax pilot for the maintainability scanner, and [bench/ci-apple-silicon.md](https://github.com/loadwise-dev/loadwise/blob/main/bench/ci-apple-silicon.md) covers the macOS jobs in full CI.
@@ -201,7 +198,7 @@ To repeat the optional six-package ORM declaration integration, run the commands
 ```sh
 npm run build
 npm --prefix test/performance/integration/orms install --ignore-scripts --omit=optional --no-audit --no-fund
-npm --prefix test/performance/integration/orms run verify -- --native
+npm --prefix test/performance/integration/orms run verify
 ```
 
 Earlier integration checks used PostgreSQL 18.0, MongoDB 8.2.3 and Redis 7.2.16: PostgreSQL and MongoDB each reported a scan of 20,000 records for one match, a deep page that walked 15,010 entries to return ten and a disk sort, and the indexed and keyset equivalents passed. Redis reported a real `KEYS` call, a batching finding for eight redacted `GET` reads and a request-local reuse finding for eight reads of a visible key.

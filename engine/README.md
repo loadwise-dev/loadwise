@@ -29,19 +29,6 @@ A release runs [go-engine.yml](../.github/workflows/go-engine.yml) for the tagge
 
 The CLI looks for the binary in [engine-binary.ts](../lib/shared/system/engine-binary.ts): `LOADWISE_ENGINE_BINARY`, then `engine/bin`, then the installed package for the platform. `npm run build` compiles TypeScript only, so a checkout has an engine after `npm run build:engine`.
 
-## Replay a JavaScript reference
-
-From the repository root, build the CLI and engine first. The example expects the pinned Rallly checkout in `../loadwise-corpus/rallly`. Use a fresh directory for a new reference.
-
-```sh
-node dist/scripts/go-parity.js --prepare --snapshot .scratch/reference/pin.json --repo rallly --checker perf --checker rel --checker maint --checker a11y
-node dist/scripts/go-parity.js --snapshot .scratch/reference/pin.json --repo rallly --checker perf --checker rel --checker maint --checker a11y
-```
-
-Preparation runs JavaScript on clean Git checkouts and writes a local pin and a compressed NDJSON archive. Keep both files together. Replay checks the archive digest, each job digest and the checkout revisions before comparing the selected Go runs. It checks complete reports, job outcomes, fix plans, coverage, diagnostics and exit codes. A missing run or an uncommitted change in a corpus checkout stops the comparison. Use a fresh path for any `--json` comparison output.
-
-Each snapshot covers the repositories and checkers supplied on the command line. Keep experimental snapshots outside the published corpus results and review changes to findings and coverage before replacing a reference.
-
 ## Development checks
 
 From this directory, use the relevant package paths for focused work. The commands below cover the engine, registry and shared worker pool.
@@ -55,6 +42,6 @@ go test -count=1 ./internal/engine/... ./internal/rule ./internal/shared/paralle
 go test -race -count=1 ./internal/engine/... ./internal/rule ./internal/shared/parallel
 ```
 
-The [race detector](https://go.dev/doc/articles/race_detector) needs cgo and a supported C compiler. Release builds disable cgo. Keep a regression test for each observable behavior change and compare complete reports before accepting a speed improvement. Measure a fresh scan separately from a verified cache hit.
+The [race detector](https://go.dev/doc/articles/race_detector) needs cgo and a supported C compiler. Release builds disable cgo. Keep a regression test for each observable behavior change and compare complete reports before accepting a speed improvement.
 
 CI checks module consistency and formatting before vet and tests. The filesystem check in `internal/lintcheck` always fails on forbidden calls. Set `LOADWISE_LINT_STRICT=1` to also fail on remaining migration placeholders. Use `go fix -diff` on the packages you changed to review suggested updates against the Go version in `go.mod`.

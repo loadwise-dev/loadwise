@@ -8,13 +8,13 @@ npm install --save-dev loadwise
 node -e "const fs = require('node:fs'); fs.mkdirSync('loadwise-demo'); fs.cpSync('node_modules/loadwise/examples', 'loadwise-demo', { recursive: true })"
 ```
 
-If Loadwise is already installed in your disposable project, start with the copy command. After installation, the scans work offline. Commands that find a problem exit with code 1. The clean controls exit with code 0.
+If Loadwise is already installed in your disposable project, start with the copy command. After installation, the scans work offline. Commands that show a finding that can fail a run exit with code 1. The clean controls exit with code 0. Several rules used here are [hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default), so those commands add `--all-findings`, and hidden findings do not change the exit code.
 
 ## Performance
 
 ```sh
-npx loadwise perf loadwise-demo/slow.ts
-npx loadwise perf loadwise-demo/indexed.ts
+npx loadwise perf loadwise-demo/slow.ts --all-findings
+npx loadwise perf loadwise-demo/indexed.ts --all-findings
 ```
 
 The first scan reports three findings. `array-repeated-membership` flags the repeated search through allowed IDs, `array-repeated-find` flags the repeated customer lookup and `reduce-copy-accumulator` flags copying the growing list of names. The control uses a `Set` for membership, a `Map` for customer lookups and appends each visible name to one output array.
@@ -35,8 +35,8 @@ The trace has five similar MongoDB calls. The default threshold reports `repeate
 ## Reliability, maintainability, security, and accessibility
 
 ```sh
-npx loadwise check loadwise-demo/findings --only rel,maint,sec,a11y
-npx loadwise check loadwise-demo/clean --only rel,maint,sec,a11y
+npx loadwise check loadwise-demo/findings --only rel,maint,sec,a11y --all-findings
+npx loadwise check loadwise-demo/clean --only rel,maint,sec,a11y --all-findings
 ```
 
 | Checker         | Finding                         | Clean control                              |
@@ -51,8 +51,8 @@ The accessibility input is plain HTML. The scan examines the image tag without f
 ## Python
 
 ```sh
-npx loadwise perf polyglot loadwise-demo/labels.py
-npx loadwise perf polyglot loadwise-demo/labels-clean.py
+npx loadwise perf polyglot loadwise-demo/labels.py --all-findings
+npx loadwise perf polyglot loadwise-demo/labels-clean.py --all-findings
 ```
 
 The first scan reports `python-copy-growing-list` because it rebuilds the list on every iteration. The control appends each label in place. This scan needs Loadwise's optional ast-grep dependency (`@ast-grep/cli-<platform>`), which npm installs by default on supported platforms.

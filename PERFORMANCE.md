@@ -1,24 +1,10 @@
 # Checker performance
 
-The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements). Use the commands below to measure on your own code and hardware.
+Loadwise 0.13 scans with an engine written in Go. Every measurement on this page was taken with an earlier release, on the JavaScript or native TypeScript engines, and does not describe 0.13. The Windows x64 measurements below include multi-file fix timings for 0.8.0 and [scan benchmarks from 0.11.0 development](#version-0110-development-measurements).
 
-## Profiling checker processes and reliability checks
+## Limiting memory and workers
 
-Run `npm run build` and then `npm run bench:profile -- --files 12`. The benchmark generates 12 TypeScript services and one JSX component in a temporary directory. It runs all five checkers, appends a comment to one service and scans again in a fresh CLI process. The first run starts with an empty scan cache. The OS file cache can be warm. Both runs must cover every generated source, skip no files and produce the same sorted diagnostic signature, including duplicate counts, rule IDs, paths, lines and columns. The benchmark removes its fixture and raw profiles on exit.
-
-Use `npm --silent run bench:profile -- --files 12` for JSON suitable for redirection. Record the commit, Node and compiler versions, worker settings and machine limits. Repeat at each input size on the same runner. Check that signatures match across revisions before comparing medians or investigating a traversal.
-
-- Each Node process reports its lifetime peak resident memory in MiB, including worker threads. `sampledTreeMiB` sums the last RSS reading for each process in the same 25 ms window and reports the largest observed sum. Synchronous analysis can delay samples, shared pages can be counted more than once and non-Node tools are outside this measurement. Use a runner or container memory monitor for hard limits.
-- V8 samples CPU stacks every 250 microseconds and heap allocations at a 16 KiB interval. The report attributes samples to the outermost `check*` function under `lib/reliability`, including its callees. One function can implement several rules. `cpuUs` estimates sampled time. `retainedBytes` estimates sampled allocations still present at profile capture. Short calls can receive no samples. Profiling adds overhead, so use the ordinary timing benchmarks for throughput.
-- `LOADWISE_MAINT_WORKERS` sets a positive upper bound for maintainability workers. The default parallel path starts at 600 JavaScript or TypeScript sources and uses up to eight workers, subject to available CPUs. The small fixture exercises the sequential path. `NODE_OPTIONS=--max-old-space-size=4096` limits V8 old space per process. Total resident memory can exceed that setting.
-
-## Checking cache reuse and compiler agreement
-
-After `npm run build`, run `npm run bench:incremental` to compare six edits in a temporary Git project. The edits add a finding, introduce a dependency cycle, delete and rename files, change TypeScript coverage and disable a rule. Each edit must invalidate both the shared source scan and the maintainability scan. An unchanged repeat must hit both caches. Both runs must match the clean scan's JSON output and exit status.
-
-The benchmark also compares `check --uncommitted` with the clean scan's findings on changed lines. It lists findings excluded because a rule was skipped or only partly covered. Read that column alongside the timings. Pass `-- --keep` to inspect the fixture afterward.
-
-With the optional native compiler installed, run `npm run bench:parity:fixtures` for the small CI comparison or `npm run bench:parity -- --require-scanned-files <projectDir>` for your project. The harness compares performance, reliability and security on each project and adds accessibility when it detects frontend sources. It checks file counts, skipped paths, exit status, duplicate findings, locations, contextual status, fix eligibility, selection keys and ordered edits. The flag requires each selected checker to scan at least one file with each engine.
+`GOMEMLIMIT`, for example `8GiB`, gives the engine a soft memory limit. `--concurrency <n|auto|off>` sets how many TypeScript programs are built in parallel. `LOADWISE_MAINT_WORKERS` sets an upper bound for maintainability workers.
 
 ## Multi-file fix verification
 

@@ -21,6 +21,8 @@ npx loadwise check --only perf,rel,sec --min-impact high
 
 Loadwise recognizes specific typed APIs for each ORM. A wrapper, a custom method with the same name or a raw query often has different semantics, and the rule may skip it.
 
+Many rules in this guide are [hidden by default](/false-positives#rules-hidden-by-default), so a default check does not show them. Run `npx loadwise check --all-findings` to see them, or set the rules you care about to `"warn"` under `rules` in `loadwise.config.json`.
+
 ## Rules that matter most
 
 | Rule                                                                                      | Checker     | Applies to                 | What it catches                                                                                                           |

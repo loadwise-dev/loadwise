@@ -40,7 +40,7 @@ The performance, reliability and security checkers use a strict default. Their d
 
 Rules you ask for by name are never hidden: the migration rules of `loadwise rel migrations`, the API contract rules of the contract scans, and the rules `--fail-on contract` gates. Neither are rules the config cannot name, such as rule packs and the database and trace rules, which report measured runtime evidence.
 
-Every other finding of these checkers is still detected but contextual: it appears with `--all-findings` (or `includeContextual: true` in the Node API, or `include-contextual` in the GitHub Action), and it never affects the exit code, even when listed. `npx loadwise agent triage --include-review-first` lists the findings hidden only by this default for review; a finding with its own contextual reason, such as one in a test file, is not listed there. A pull request or CI run therefore fails only on findings of admitted rules, the two exceptions above, or a rule you opted in.
+Every other finding of these checkers is contextual. A default `check` does not run the rules whose findings it would all hide; its report says so and JSON sets `skippedUnprovenRules: true`. A contextual finding appears with `--all-findings` (or `includeContextual: true` in the Node API, or `include-contextual` in the GitHub Action), and it never affects the exit code, even when listed. `npx loadwise agent triage --include-review-first` lists the findings hidden only by this default for review; a finding with its own contextual reason, such as one in a test file, is not listed there. A pull request or CI run therefore fails only on findings of admitted rules, the two exceptions above, or a rule you opted in.
 
 To show every rule as before the strict default, set `"showUnprovenRules": true` in `loadwise.config.json` (or `LOADWISE_SHOW_UNPROVEN_RULES=1` for one run or CI job). Unproven performance, reliability and security rules then show at their normal level and count toward the exit code; rules hidden because they are usually wrong without project context, such as `node-callback-api`, still need a `rules` entry.
 
@@ -190,7 +190,7 @@ Recall was 98.88% to 100% across the five checkers on the reviewed sites. Three 
 
 ### Cross-file analysis has limits
 
-Loadwise loads the whole project with the TypeScript compiler and follows calls between files. That works best when the compiler can resolve your imports and types.
+Loadwise loads the whole project with TypeScript's Go compiler and follows calls between files. That works best when the compiler can resolve your imports and types.
 
 - Install dependencies before you scan, and generate any ORM client, so types resolve. Rules for Prisma, TypeORM, Drizzle and other libraries recognize specific typed APIs. A custom method with the same name, a raw query or a wrapper often has different behavior, and the rule may skip it or misjudge it.
 - Static analysis cannot follow every call. A call resolved at run time, such as through a dependency-injection container or code generated at build time, may hide a cost or a risk from the checks.
