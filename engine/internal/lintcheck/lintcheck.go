@@ -88,6 +88,7 @@ var directDiskPackages = []string{
 	"/internal/checkrun",
 	"/internal/engine",
 	"/internal/finish",
+	"/internal/machine",
 	"/internal/migrationscli",
 	"/internal/observed",
 	"/internal/plan",
