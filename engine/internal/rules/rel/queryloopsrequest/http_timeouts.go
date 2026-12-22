@@ -1,4 +1,3 @@
-// Port of lib/performance/request/http-timeouts.ts.
 package queryloopsrequest
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/collection-callers.ts.
 // The functions a collection trace steps into and the call sites that feed a parameter, across the
 // files of the program. Kept apart from the classifier so the provenance walk stays small.
 package collectionanalysis

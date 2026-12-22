@@ -1,4 +1,3 @@
-// Port of lib/maintainability/architecture/layout.ts.
 package rootunused
 
 import (

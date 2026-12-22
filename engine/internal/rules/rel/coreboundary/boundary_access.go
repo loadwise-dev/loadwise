@@ -1,4 +1,3 @@
-// Port of lib/reliability/boundary-access.ts.
 package coreboundary
 
 import (

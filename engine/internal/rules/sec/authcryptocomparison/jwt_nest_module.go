@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/jwt-nest-module.ts.
-//
 // The NestJS JwtModule registration a provider's module makes: what it proves about expiry, pinned
 // verify algorithms and public keys, for JwtService calls on an injected service.
 package authcryptocomparison

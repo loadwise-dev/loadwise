@@ -1,4 +1,3 @@
-// Port of lib/accessibility/document-reference-rules.ts.
 package coreautofocus
 
 import (

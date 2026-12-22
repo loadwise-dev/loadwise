@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/content-disposition.ts.
 package depsexposure
 
 import (

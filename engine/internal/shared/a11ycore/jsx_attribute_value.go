@@ -1,4 +1,3 @@
-// Port of lib/accessibility/jsx-attribute-value.ts.
 package a11ycore
 
 import (

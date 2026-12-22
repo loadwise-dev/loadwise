@@ -1,4 +1,3 @@
-// Port of lib/security/files/server-template-nunjucks.ts.
 package filesci
 
 import (

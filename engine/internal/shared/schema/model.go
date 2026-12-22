@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/model.ts.
 package schema
 
 import (

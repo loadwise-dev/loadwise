@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/xml.ts.
 // xml-external-entities: libxmljs asked to load external entities or the DTD.
 package exposureprototype
 

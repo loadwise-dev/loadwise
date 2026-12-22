@@ -1,4 +1,3 @@
-// Port of lib/performance/engine/reference-checks.ts.
 package perfmisc
 
 import (

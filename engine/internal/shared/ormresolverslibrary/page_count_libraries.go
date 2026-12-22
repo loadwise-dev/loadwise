@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/page-count-libraries.ts.
 package ormresolverslibrary
 
 // count-then-page-serial pairs whose page is not one options object: a Mongoose or MongoDB

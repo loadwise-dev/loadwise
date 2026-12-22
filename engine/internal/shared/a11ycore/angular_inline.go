@@ -1,4 +1,3 @@
-// Port of lib/accessibility/angular-inline.ts.
 // Finds the inline `template:` strings of Angular @Component decorators in a source file.
 package a11ycore
 

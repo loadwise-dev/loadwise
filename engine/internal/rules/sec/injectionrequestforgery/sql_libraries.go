@@ -1,4 +1,3 @@
-// Port of lib/security/injection/sql-libraries.ts.
 // SQL-text sinks of the libraries whose unsafe APIs are few and named: postgres.js `sql.unsafe`,
 // SQLite clients (better-sqlite3, sqlite3, sqlite and node:sqlite), Kysely `sql.raw` and its
 // identifier helpers, MikroORM raw SQL, and Objection `raw`. Each sink needs import or type evidence

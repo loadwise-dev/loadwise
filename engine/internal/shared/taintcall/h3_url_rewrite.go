@@ -1,4 +1,3 @@
-// Port of lib/security/taint/h3-url-rewrite.ts.
 // An h3 request URL can stop describing the request once a local URL is fully replaced.
 // A host setter alone may preserve its previous port.
 package taintcall

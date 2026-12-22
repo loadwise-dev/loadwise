@@ -1,4 +1,3 @@
-// Port of lib/performance/request/server-app-start.ts.
 package requestsql
 
 import (

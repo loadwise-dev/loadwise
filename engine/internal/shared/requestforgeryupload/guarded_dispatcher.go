@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/guarded-dispatcher.ts.
-//
 // A `fetch` call whose `dispatcher` option is an undici Agent built with a custom `connect` function.
 // The connector decides which addresses the request may reach, redirect hops included. Its body is
 // not checked here, so the finding stays visible with a reason.

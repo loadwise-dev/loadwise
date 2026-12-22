@@ -1,4 +1,3 @@
-// Port of lib/reliability/callback-completion.ts.
 // When a callback passed to a call, or an awaited async function, has finished running, and which members are built in.
 package coreresource2
 

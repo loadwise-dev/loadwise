@@ -1,4 +1,3 @@
-// Port of lib/performance/request/payment-raw-http.ts.
 package queryloopsrequest
 
 // Stripe's REST API called without the SDK: a global fetch or default

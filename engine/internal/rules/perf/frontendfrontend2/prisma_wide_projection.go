@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/prisma-wide-projection.ts.
 // A Prisma read without a projection whose local result is only read through fields that leave the
 // model's large columns untouched.
 package frontendfrontend2

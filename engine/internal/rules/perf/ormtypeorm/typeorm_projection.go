@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/typeorm-projection.ts.
 package ormtypeorm
 
 import (

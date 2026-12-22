@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/sort-extreme.ts.
 package collectionsdatastores
 
 import (

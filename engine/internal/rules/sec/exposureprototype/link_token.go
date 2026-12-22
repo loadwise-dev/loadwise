@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/link-token.ts.
 package exposureprototype
 
 import (

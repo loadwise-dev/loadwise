@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/cache-key-context.ts.
 package collectionsjson
 
 import (

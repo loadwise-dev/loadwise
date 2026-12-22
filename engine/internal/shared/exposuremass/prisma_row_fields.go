@@ -1,5 +1,3 @@
-// Port of lib/performance/orm/prisma-row-fields.ts.
-//
 // Which fields of a Prisma row a piece of code reads, for prisma-wide-projection. References are matched
 // by symbol, so a shadowing binding or a delegate with the same name is not taken for the row.
 package exposuremass

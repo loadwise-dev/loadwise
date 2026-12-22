@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/typeorm-row-key.ts.
 package ormresolverslibrary
 
 import (

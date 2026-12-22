@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/polyglot-scan.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

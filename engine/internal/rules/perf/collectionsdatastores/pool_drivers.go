@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/pool-drivers.ts.
 // The clients and pools `pool-created-per-request-or-item` looks for: the module that exports each, how it is created
 // and the packages whose typings must declare it, so a local class or function with the same name is not reported.
 package collectionsdatastores

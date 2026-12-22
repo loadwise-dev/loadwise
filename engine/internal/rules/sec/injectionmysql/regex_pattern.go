@@ -1,4 +1,3 @@
-// Port of lib/security/injection/regex-pattern.ts.
 // The small, conservative regex parser behind `regex-catastrophic-backtracking`, plus the code point
 // range helpers it builds on. Anything it does not fully understand (backreferences, Unicode
 // property escapes, inline modifiers) throws `Unsupported`, and the caller treats the pattern as safe.

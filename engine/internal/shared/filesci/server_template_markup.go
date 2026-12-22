@@ -1,4 +1,3 @@
-// Port of lib/security/files/server-template-markup.ts.
 package filesci
 
 import (

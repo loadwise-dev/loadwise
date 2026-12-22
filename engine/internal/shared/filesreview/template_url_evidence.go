@@ -1,4 +1,3 @@
-// Port of lib/security/files/template-url-evidence.ts.
 package filesreview
 
 import (

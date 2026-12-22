@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/cookies.ts.
 // cookie-missing-security-flags: a session, token or auth cookie set without httpOnly, secure or
 // sameSite.
 package depsexposure

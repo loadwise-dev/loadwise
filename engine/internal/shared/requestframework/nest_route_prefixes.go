@@ -1,4 +1,3 @@
-// Port of lib/performance/request/nest-route-prefixes.ts.
 package requestframework
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/collection-bindings.ts.
 package collections
 
 import (

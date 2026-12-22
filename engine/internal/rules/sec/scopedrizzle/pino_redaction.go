@@ -1,5 +1,3 @@
-// Port of lib/security/exposure/pino-redaction.ts.
-//
 // Pino redacts paths on the child bindings using the effective settings of each possible logger.
 package scopedrizzle
 

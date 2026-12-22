@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/type-safety-hygiene.ts.
 package quality
 
 import (

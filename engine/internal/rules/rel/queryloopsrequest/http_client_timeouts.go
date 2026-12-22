@@ -1,4 +1,3 @@
-// Port of lib/performance/request/http-client-timeouts.ts.
 // http-call-without-timeout for the clients beside global fetch and axios. DescribeCall stays
 // fetch/axios only because sequential-http-in-loop and retry-without-backoff rely on that.
 package queryloopsrequest

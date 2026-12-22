@@ -1,4 +1,3 @@
-// Port of lib/accessibility/frame-head.ts.
 package coreautofocus
 
 import (

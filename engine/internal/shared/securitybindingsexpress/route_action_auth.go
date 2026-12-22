@@ -1,4 +1,3 @@
-// Port of lib/security/route-action-auth.ts.
 // server-action-missing-auth for file-routed form actions: Remix / React Router `action` exports and
 // SvelteKit `actions` objects that update or delete data without any sign of an auth check.
 package securitybindingsexpress

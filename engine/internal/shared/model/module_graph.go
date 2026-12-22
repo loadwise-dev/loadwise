@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/module-graph.ts.
 package model
 
 import (

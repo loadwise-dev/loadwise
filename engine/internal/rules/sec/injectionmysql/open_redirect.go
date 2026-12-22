@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/open-redirect.ts.
 // open-redirect: a response redirect whose target site a link can choose.
 package injectionmysql
 

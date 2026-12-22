@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/nuxt-globals.ts.
 package frontendseo
 
 import (

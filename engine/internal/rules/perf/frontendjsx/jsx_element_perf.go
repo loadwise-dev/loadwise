@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/jsx-element-perf.ts.
 package frontendjsx
 
 // Frontend rules that read one JSX element and its attributes:

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/unscanned-javascript.ts.
 // A tsconfig without `allowJs` leaves the project's JavaScript out of its program, while the maintainability check
 // still reads it. A config the scan found itself has those files checked in a program of their own, so a missing
 // `allowJs` never hides code from the performance and security checks; a config named on the command line is scanned

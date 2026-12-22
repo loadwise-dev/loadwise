@@ -1,4 +1,3 @@
-// Port of lib/performance/models/index.ts.
 package perfanalysis
 
 import (

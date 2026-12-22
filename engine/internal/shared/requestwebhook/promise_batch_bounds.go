@@ -1,4 +1,3 @@
-// Port of lib/performance/request/promise-batch-bounds.ts.
 package requestwebhook
 
 import (

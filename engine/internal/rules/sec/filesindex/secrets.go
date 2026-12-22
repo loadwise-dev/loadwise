@@ -1,5 +1,3 @@
-// Port of lib/security/files/secrets.ts.
-//
 // committed-secret: credentials in tracked files. Messages name the key and, for a recognized provider token, its
 // public type marker; never a character of any other value.
 package filesindex

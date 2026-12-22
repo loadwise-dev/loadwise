@@ -1,4 +1,3 @@
-// Port of lib/security/scope/knex-raw-sql.ts.
 package scopedrizzle
 
 import (

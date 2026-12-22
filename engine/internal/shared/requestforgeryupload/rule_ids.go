@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/rule-ids.ts.
-//
 // Rule id -> { needs }: the weakest recognition the rule accepts ('syntax', 'import' or 'types';
 // see bindings.cjs).
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.

@@ -1,4 +1,3 @@
-// Port of lib/reliability/react-state-setter.ts.
 package corejsonworking
 
 import (

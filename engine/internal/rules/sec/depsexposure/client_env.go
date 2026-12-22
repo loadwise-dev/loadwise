@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/client-env.ts.
 // client-env-secret-exposed: a secret-named environment variable read under a prefix the build
 // inlines into the browser bundle (`process.env.NEXT_PUBLIC_*`, `import.meta.env.VITE_*`,
 // `$env/static/public`). The prefix, not the code that reads it, decides the exposure, so the

@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/postgres-js-paging.ts.
 // unbounded-list-query and orm-deep-offset for postgres.js queries, which are tagged templates
 // (sql`select ...`) that the call-based checks never see.
 

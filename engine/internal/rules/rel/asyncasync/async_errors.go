@@ -1,4 +1,3 @@
-// Port of lib/performance/async/async-errors.ts.
 // Package asyncasync ports the async rules of lib/performance/async (unit R-rel-async-async).
 package asyncasync
 

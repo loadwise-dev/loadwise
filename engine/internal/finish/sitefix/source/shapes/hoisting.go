@@ -7,8 +7,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/hoisting.ts.
-
 type freeCheck func(*ast.Node) bool
 
 var (

@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-attributes.ts.
 // Turns the attribute spellings of HTML, Vue, Svelte and Angular templates into the one name and value shape the
 // rules read (see markup.ts).
 package template

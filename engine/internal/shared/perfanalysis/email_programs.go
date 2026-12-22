@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/email-programs.ts.
 package perfanalysis
 
 import (

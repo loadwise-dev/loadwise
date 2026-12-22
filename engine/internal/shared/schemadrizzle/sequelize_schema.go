@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/sequelize-schema.ts.
 package schemadrizzle
 
 import (

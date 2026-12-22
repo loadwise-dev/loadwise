@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/supabase.ts.
 package requestnode
 
 import (

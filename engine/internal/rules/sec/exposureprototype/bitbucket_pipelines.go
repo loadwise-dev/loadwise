@@ -1,4 +1,3 @@
-// Port of lib/security/files/bitbucket-pipelines.ts.
 package exposureprototype
 
 import (

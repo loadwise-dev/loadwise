@@ -1,4 +1,3 @@
-// Port of lib/performance/request/json-stringify-iteration.ts.
 package requestwebhook
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-source.ts.
 // The text of one file as the tokenizer sees it: a read-only region with offset lookups, plus the small character
 // predicates the markup and attribute scanners share.
 package template

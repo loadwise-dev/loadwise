@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/prisma-aggregates.ts.
 package ormcartesian2
 
 import (

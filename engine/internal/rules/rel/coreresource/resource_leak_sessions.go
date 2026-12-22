@@ -1,5 +1,3 @@
-// Port of lib/reliability/resource-leak-sessions.ts.
-
 // Database connections held by something other than a pool checkout, for `db-pool-client-not-released`: unmanaged
 // transactions (Knex, Sequelize, Kysely), postgres.js reserved connections and MongoDB sessions. Each holds a pooled
 // connection or server session until its owner ends it, so the leak analysis in resource-leaks.ts applies unchanged.

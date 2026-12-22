@@ -1,4 +1,3 @@
-// Port of lib/reliability/key-test-callee.ts.
 // Which callees test whether a key is present, as `'user' in req.body` does.
 package coreboundary
 

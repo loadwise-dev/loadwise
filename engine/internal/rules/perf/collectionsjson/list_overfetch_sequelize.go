@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-overfetch-sequelize.ts.
 // list-query-overfetch for Sequelize: `findAll` / `findAndCountAll` without `attributes` on a model
 // with JSON, BLOB or TEXT columns.
 package collectionsjson

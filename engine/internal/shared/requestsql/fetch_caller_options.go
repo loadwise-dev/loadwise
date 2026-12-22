@@ -1,4 +1,3 @@
-// Port of lib/performance/request/fetch-caller-options.ts.
 package requestsql
 
 import (

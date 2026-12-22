@@ -1,4 +1,3 @@
-// Port of lib/security/injection/xpath.ts.
 // `xpath-injection`: request data concatenated into the expression text of the `xpath` package, which
 // lets a caller rewrite the predicate (`' or '1'='1`) and read other nodes of the document.
 package injectionrequestforgery

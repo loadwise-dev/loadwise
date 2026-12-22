@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/contained-helper.ts.
-//
 // A path from a same-file helper that returns null outside the base directory: every non-nullish
 // return is contained, and the caller checks the result before using it.
 package requestforgerycollection

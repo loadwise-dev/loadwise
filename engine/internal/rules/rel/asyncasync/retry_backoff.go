@@ -1,4 +1,3 @@
-// Port of lib/performance/async/retry-backoff.ts.
 package asyncasync
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/reliability/crlf-references.ts.
 package coreboundary
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/operator-references.ts.
 package analysismodule
 
 import (

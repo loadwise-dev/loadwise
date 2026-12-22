@@ -1,4 +1,3 @@
-// Port of lib/security/files/component-markup.ts.
 package filesindex
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/reflected-xss-frameworks.ts.
 // reflected-xss-response for Hono, the Web `Response`, h3 and NestJS: request data placed into markup
 // that these frameworks send back as HTML.
 package secexposureunit

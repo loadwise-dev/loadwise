@@ -1,5 +1,3 @@
-// Port of lib/performance/request/unbounded-promise-all.ts.
-
 package ormdrizzle
 
 import (

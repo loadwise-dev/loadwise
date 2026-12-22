@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/random.ts.
-//
 // Math.random() output that ends up as a token, code or secret.
 package authcryptoplaintext
 

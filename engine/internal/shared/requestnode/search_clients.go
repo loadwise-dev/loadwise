@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/search-clients.ts.
 package requestnode
 
 import (

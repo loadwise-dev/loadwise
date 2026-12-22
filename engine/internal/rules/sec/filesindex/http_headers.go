@@ -1,4 +1,3 @@
-// Port of lib/security/files/http-headers.ts.
 package filesindex
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/request-sources.ts.
 package requestsources
 
 import (

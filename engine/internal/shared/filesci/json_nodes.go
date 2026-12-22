@@ -1,4 +1,3 @@
-// Port of lib/security/files/json-nodes.ts.
 package filesci
 
 import (

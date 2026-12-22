@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/pg-session-release.ts.
 package requestnode
 
 import (

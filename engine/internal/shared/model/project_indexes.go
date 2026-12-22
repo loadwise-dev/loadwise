@@ -1,4 +1,3 @@
-// Port of lib/performance/types/project-indexes.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

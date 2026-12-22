@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/node-require.ts.
 package maintanalysis
 
 import (

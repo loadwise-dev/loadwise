@@ -1,4 +1,3 @@
-// Port of lib/security/injection/nosql.ts.
 // `nosql-operator-injection`: request data that can arrive as an object (`{ "$ne": null }`) used as
 // a MongoDB filter or filter value on a Mongoose model, a MongoDB collection, a MikroORM entity
 // manager or repository or a TypeORM Mongo repository, and request text used as a `$where`

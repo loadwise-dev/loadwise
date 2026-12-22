@@ -1,4 +1,3 @@
-// Port of lib/performance/request/json-stringify-rule.ts.
 package requestnode2
 
 import (

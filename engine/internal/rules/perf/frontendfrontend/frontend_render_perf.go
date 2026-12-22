@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/frontend-render-perf.ts.
 // Frontend render-cost rules that read the shape of a component rather than one call:
 // - react-component-defined-in-component
 // - angular-ngfor-missing-trackby

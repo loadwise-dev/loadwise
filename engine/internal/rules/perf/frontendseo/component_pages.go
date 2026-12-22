@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/component-pages.ts.
 package frontendseo
 
 import (

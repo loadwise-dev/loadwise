@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/backend-security-mastery.ts.
 package depsexposure
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/security/cookie-csrf-frameworks.ts.
-//
 // express-cookie-auth-missing-csrf for Koa, Hono and NestJS: a state-changing route whose own handler
 // reads the cookie session identity or a credential cookie without a CSRF defence on the route.
 // Express and Fastify middleware chains are followed in cookie-csrf.ts.

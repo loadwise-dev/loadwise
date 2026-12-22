@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/frontend-helpers.ts.
 // Constants and helpers shared by the frontend performance rule modules: where a name comes from
 // (its import, or the lib.dom declaration behind it) and the AST walks the rules use.
 package collections

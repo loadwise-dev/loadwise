@@ -1,4 +1,3 @@
-// Port of lib/security/files/project-files.ts.
 package filesci
 
 import (

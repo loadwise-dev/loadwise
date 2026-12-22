@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/environment-list.ts.
 package collectionscollection
 
 import (

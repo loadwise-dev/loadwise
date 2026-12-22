@@ -1,4 +1,3 @@
-// Port of lib/performance/request/backend-mastery.ts.
 // Backend mastery rules, each decided from the receiver's package rather than from names:
 // - sql-select-star-in-query
 // - sequential-http-in-loop

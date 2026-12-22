@@ -1,4 +1,3 @@
-// Port of lib/reliability/types/parse-failure.ts.
 package model
 
 import (

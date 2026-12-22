@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/storage-acl-libraries.ts.
 // storage-object-public-acl beyond upload options: S3 ACL, bucket policy and Block Public Access commands, Google Cloud
 // Storage makePublic, ACL and IAM grants, Azure Blob container access and MinIO bucket policies and ACL metadata.
 // Every call needs import or type evidence of its library.

@@ -12,8 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/transaction-io.ts.
-
 const (
 	movedAfterNote  = "The call now runs after the transaction commits, so a failure no longer rolls back the writes, and it no longer runs when the transaction fails. If the writes must not stay without it, record it in an outbox table inside the transaction instead."
 	movedBeforeNote = "The call now runs just before the transaction opens. It can run even when the transaction fails to start, and a callback retry no longer repeats it. Review those failure and retry semantics before applying."

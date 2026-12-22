@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/transport-and-ciphers.ts.
-//
 // Disabled TLS verification; Node cipher checks live in node-ciphers.ts.
 package authcryptosecrets
 

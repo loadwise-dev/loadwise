@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/array-drains.ts.
 package ormcartesian2
 
 import (

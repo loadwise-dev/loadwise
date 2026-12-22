@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-overfetch-shared.ts.
 // What the Drizzle and MikroORM checks of list-query-overfetch share.
 package collectionslist
 

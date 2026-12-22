@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-mutation-lifecycle.ts.
 package coresignal
 
 import (

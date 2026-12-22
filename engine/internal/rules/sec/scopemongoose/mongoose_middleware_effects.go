@@ -1,4 +1,3 @@
-// Port of lib/security/scope/mongoose-middleware-effects.ts.
 package scopemongoose
 
 import (

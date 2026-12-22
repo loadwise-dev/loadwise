@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/cli-caller-reachability.ts.
 package architecture
 
 import (

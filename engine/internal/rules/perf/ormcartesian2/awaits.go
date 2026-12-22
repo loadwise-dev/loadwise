@@ -1,4 +1,3 @@
-// Port of lib/performance/async/awaits.ts.
 package ormcartesian2
 
 import (

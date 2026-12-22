@@ -1,4 +1,3 @@
-// Port of lib/security/taint/sink-alphabets.ts.
 package taintpath
 
 import (

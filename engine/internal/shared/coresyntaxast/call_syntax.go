@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/call-syntax.ts.
 package coresyntaxast
 
 import (

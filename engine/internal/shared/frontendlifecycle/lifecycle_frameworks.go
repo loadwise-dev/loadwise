@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/lifecycle-frameworks.ts.
 package frontendlifecycle
 
 // Where Svelte, Solid, Lit and React Native lifecycle code comes from: the modules, the hooks that start

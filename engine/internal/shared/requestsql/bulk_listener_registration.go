@@ -1,4 +1,3 @@
-// Port of lib/performance/request/bulk-listener-registration.ts.
 package requestsql
 
 import (

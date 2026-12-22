@@ -1,5 +1,3 @@
-// Port of lib/performance/orm/find-then-create-fields.ts.
-
 package ormdrizzle
 
 import (

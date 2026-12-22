@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/stable-const-value.ts.
 package maintanalysis
 
 import (

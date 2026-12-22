@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/library-transactions.ts.
 package queryloopstransaction
 
 import (

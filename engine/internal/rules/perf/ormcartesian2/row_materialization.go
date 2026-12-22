@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/row-materialization.ts.
 package ormcartesian2
 
 import (

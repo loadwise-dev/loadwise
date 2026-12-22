@@ -1,4 +1,3 @@
-// Port of lib/performance/request/framework-request-handlers.ts.
 // Request handlers of Koa, SvelteKit, Remix / React Router, Nuxt (h3) and AdonisJS. The shared
 // detector in request-handlers.ts asks here after its own shapes. Each framework needs its own
 // evidence: a registration call, a framework file location, or an import.

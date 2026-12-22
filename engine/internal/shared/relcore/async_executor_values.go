@@ -1,4 +1,3 @@
-// Port of lib/reliability/async-executor-values.ts.
 package relcore
 
 import (

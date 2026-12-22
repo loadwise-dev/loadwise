@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/stray-console.ts.
 package quality
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/injection/prisma-operators.ts.
 // `prisma-operator-injection`: request data that can arrive as an object used as a field value in a
 // Prisma `where`. Prisma reads `{ "not": "" }` or `{ "startsWith": "" }` there as a filter, so a
 // lookup by a secret value can match any row.

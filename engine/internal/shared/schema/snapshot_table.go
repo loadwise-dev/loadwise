@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/snapshot-table.ts.
 package schema
 
 import (

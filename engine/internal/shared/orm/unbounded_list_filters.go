@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/unbounded-list-filters.ts.
 // The filters that keep an ORM list query to one row or to a list of ids: a unique key matched
 // against a single value, or a unique key matched against a list whose length decides the rows.
 

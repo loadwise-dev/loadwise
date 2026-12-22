@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/name-shadowing.ts.
 package frontendseo
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/prototype-pollution.ts.
 // prototype-pollution: request-controlled keys written into an object without filtering.
 package exposureprototype
 

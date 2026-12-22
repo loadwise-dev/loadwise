@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/zip-slip.ts.
 package requestforgeryrootcookie
 
 import (

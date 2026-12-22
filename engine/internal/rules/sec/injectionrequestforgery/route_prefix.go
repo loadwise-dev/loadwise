@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/route-prefix.ts.
 // Whether the route that serves a request handler starts with a fixed literal path segment, so the
 // request's own path begins with `/` and that segment and cannot name another host. A first segment
 // that is a parameter, wildcard or pattern, or a prefix that cannot be resolved to a string, says

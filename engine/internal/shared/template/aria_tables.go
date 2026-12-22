@@ -1,4 +1,3 @@
-// Port of lib/accessibility/aria-tables.ts.
 // The WAI-ARIA names the invalid-aria rule accepts: ARIA 1.2 plus the 1.3 additions browsers already support.
 package template
 

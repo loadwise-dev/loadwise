@@ -1,4 +1,3 @@
-// Port of lib/maintainability/architecture/architecture-nest.ts.
 // Nest `forwardRef` module cycles: finds the module specifiers a cycle reaches only through
 // forwardRef.
 package architecture

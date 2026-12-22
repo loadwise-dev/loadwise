@@ -1,5 +1,3 @@
-// Port of lib/performance/request/request-handlers.ts.
-//
 // Shared by the rules that only matter when the work happens for a request: which function is a
 // request handler, and whether a value ends up in its response.
 package requestsources

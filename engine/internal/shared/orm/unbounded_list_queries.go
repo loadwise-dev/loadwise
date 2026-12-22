@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/unbounded-list-queries.ts.
 // A list query with no row limit whose rows are returned from a request handler: the response grows
 // with the table.
 

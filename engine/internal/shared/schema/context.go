@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/context.ts.
 package schema
 
 import (

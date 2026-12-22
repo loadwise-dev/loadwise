@@ -1,5 +1,3 @@
-// Port of lib/security/exposure/react-version.ts.
-//
 // Whether JSX in a file renders `javascript:` URLs as written. React 19 replaces them in `href`,
 // `xlinkHref`, `src`, `action` and `formAction` itself; React 18 and older only warn, and Preact
 // never checks. The answer comes from the nearest package.json that declares react-dom, react or

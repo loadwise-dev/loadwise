@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/rule-ids.ts.
 package secexposure
 
 // RuleNeeds is one entry of the rule id -> { needs } table: the weakest recognition the rule accepts ('syntax',

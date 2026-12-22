@@ -1,5 +1,3 @@
-// Port of lib/security/project-model-barriers.ts.
-//
 // Whether a traced sink value is covered by the sanitizers and validators `security.models`
 // declares. The taint engine is left as it is: a finding is reported exactly as without the
 // declarations, and this check then asks whether every traced part of the sink value passes a

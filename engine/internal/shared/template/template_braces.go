@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-braces.ts.
 package template
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/reliability/logged-failure-context.ts.
 package coreresource2
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/storage-acl.ts.
 // storage-object-public-acl: an S3 or Google Cloud Storage upload makes the object readable by
 // everyone. Bucket-level and other library calls live in storage-acl-libraries.ts.
 package exposureprototype

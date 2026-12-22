@@ -1,4 +1,3 @@
-// Port of lib/reliability/swallowed-storage.ts.
 // The browser-storage exemption of the swallowed-error rule: storage access throws in private mode or when it is
 // blocked, and a page that cannot persist still works.
 package coreresource2

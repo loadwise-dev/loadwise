@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/orm-result-uses.ts.
 package ormresolverslibrary
 
 import (

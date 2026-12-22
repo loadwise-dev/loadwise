@@ -1,5 +1,3 @@
-// Port of lib/performance/orm/find-then-create-builders.ts.
-
 package ormdrizzle
 
 import (

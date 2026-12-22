@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/h3-create-error.ts.
 package exposurecors
 
 import (

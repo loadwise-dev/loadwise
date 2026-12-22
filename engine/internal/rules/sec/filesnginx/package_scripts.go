@@ -1,5 +1,3 @@
-// Port of lib/security/files/package-scripts.ts.
-//
 // package.json script checks: install lifecycle scripts that download code and run it, and scripts that turn off TLS
 // certificate verification.
 package filesnginx

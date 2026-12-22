@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/list-identity.ts.
 // Shared pieces of the template list-identity rules (svelte-each-missing-key, svelte-index-as-key, vue-index-as-key,
 // angular-track-by-index): reading loop headers and recognizing lists whose position is their identity. The rules
 // report only rows holding state the DOM keeps per row: form controls, two-way bindings and transitions. Components

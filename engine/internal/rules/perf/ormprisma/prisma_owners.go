@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/prisma-owners.ts.
 package ormprisma
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/membership-gate.ts.
-//
 // A path built from a request value that a project lookup helper has already matched against a
 // collection the caller does not supply, with an early exit when the lookup found nothing (see
 // `memberOnlyParameters` in lib/shared/analysis/function-summaries.ts). The collection's entries are

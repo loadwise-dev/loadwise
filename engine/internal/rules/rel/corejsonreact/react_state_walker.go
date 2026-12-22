@@ -1,4 +1,3 @@
-// Port of lib/reliability/react-state-walker.ts.
 package corejsonreact
 
 import (

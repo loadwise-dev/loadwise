@@ -1,4 +1,3 @@
-// Port of lib/security/files/server-template-text.ts.
 package filesci
 
 import (

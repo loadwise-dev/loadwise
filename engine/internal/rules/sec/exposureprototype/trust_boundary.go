@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/trust-boundary.ts.
 // `trust-boundary-violation`: request data written into application-wide state that every request and every rendered
 // view trusts: Express `app.locals` (also through `req.app` / `res.app`) and Koa `app.context`. Per-user stores such
 // as the session are left alone: storing the caller's own input there is routine.

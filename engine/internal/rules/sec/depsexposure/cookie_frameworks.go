@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/cookie-frameworks.ts.
 // cookie-missing-security-flags: the cookie writers of Next.js, SvelteKit, Hono, h3/Nuxt and
 // Remix/React Router. Each framework's own defaults decide which flags count as missing, and each
 // writer needs import, type or file-route evidence, because `.cookies.set` and `setCookie` are

@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/upload-client-names.ts.
-//
 // upload-client-filename beyond multer: busboy, formidable, @fastify/multipart, h3, express-fileupload,
 // Web `File` and AdonisJS uploads written to disk under the name the client sent.
 package requestforgeryupload

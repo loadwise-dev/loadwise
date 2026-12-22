@@ -1,4 +1,3 @@
-// Port of lib/security/site-fixes/error-responses.ts.
 package secexposure
 
 import (

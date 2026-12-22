@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/logger-libraries.ts.
 // Calls on a logging library's logger, recognised by where the called method is declared rather
 // than by what the receiver is named, so `this.pino.error(...)` and `appLog.info(...)` count too.
 package loggerconfig

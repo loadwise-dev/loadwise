@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/raw-sql-sites.ts.
 package ormprisma
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/graphql-error-options.ts.
 package exposurecors
 
 import (

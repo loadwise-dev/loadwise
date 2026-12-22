@@ -1,4 +1,3 @@
-// Port of lib/security/injection/nosql-orms.ts.
 // `nosql-operator-injection` receivers beyond Mongoose and the MongoDB driver: MikroORM entity
 // managers and repositories (every driver, SQL included, reads `$ne`, `$gt` and `$or` keys in a
 // filter as operators) and TypeORM's `MongoRepository` and `MongoEntityManager`.

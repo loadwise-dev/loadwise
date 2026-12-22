@@ -1,4 +1,3 @@
-// Port of lib/reliability/test-cleanup-after-await.ts.
 package coresuspicious
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/security/scope/sequelize-policy.ts.
-//
 // `sequelize-scope-unverified`: a static Sequelize model call on a model that `sequelizeScopes`
 // protects must pin the configured attribute to the trusted authorization helper. A model with a
 // `defaultScope`, or a call through `Model.scope(...)`, is trusted to carry the scope. Needs resolved

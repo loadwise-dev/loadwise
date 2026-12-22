@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/logger-options.ts.
 // The options a logger was created with, read from its visible creations: the creating call, the
 // parents of child loggers, `const` aliases, imports, destructurings and object-literal properties,
 // and every write to a class logger property.

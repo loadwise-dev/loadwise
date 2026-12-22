@@ -1,5 +1,3 @@
-// Port of lib/reliability/switch-fallthrough.ts.
-
 package corejsonworking
 
 import (

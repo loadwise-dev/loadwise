@@ -1,4 +1,3 @@
-// Port of lib/shared/reporting/flow-skips.ts.
 package flowskips
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/injection/ldap.ts.
 // `ldap-filter-injection`: request-derived data reaches the filter slot of a resolved LDAP search
 // call without RFC 4515 filter escaping or a filter builder.
 package filesinjection

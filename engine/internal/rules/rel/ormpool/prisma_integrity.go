@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/prisma-integrity.ts.
 package ormpool
 
 import (

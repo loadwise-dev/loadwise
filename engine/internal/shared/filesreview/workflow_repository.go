@@ -1,4 +1,3 @@
-// Port of lib/security/files/workflow-repository.ts.
 package filesreview
 
 import (

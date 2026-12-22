@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/json-clone.ts.
 package collectionsjson
 
 import (

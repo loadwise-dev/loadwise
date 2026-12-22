@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/session-store.ts.
 package datastoresevidence
 
 import (

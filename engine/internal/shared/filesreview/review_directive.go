@@ -1,4 +1,3 @@
-// Port of lib/security/files/review-directive.ts.
 package filesreview
 
 import (

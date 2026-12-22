@@ -1,4 +1,3 @@
-// Port of lib/accessibility/jsx-style-text.ts.
 package a11ycore
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/collection-additions.ts.
 // The syntax around a collection that changes its size after declaration: loops and iteration callbacks
 // that repeat a statement, and the pushes, assignments and hand-offs that fill a local collection.
 package collectionanalysis

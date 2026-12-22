@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/cartesian-includes.ts.
 package ormcartesian2
 
 // orm-cartesian-include: one SQL query that joins two or more collection relations returns one row

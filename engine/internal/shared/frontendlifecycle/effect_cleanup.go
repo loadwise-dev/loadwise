@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/effect-cleanup.ts.
 package frontendlifecycle
 
 import (

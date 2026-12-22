@@ -12,8 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/queue-loops.ts.
-
 var (
 	queueAddWrappedFix = fixkit.RequireReview(
 		"Jobs are added concurrently or in one bulk call, so their ordering and a partial failure differ from the serial loop.",

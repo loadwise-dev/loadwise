@@ -1,4 +1,3 @@
-// Port of lib/performance/request/phase5-ast.ts.
 package requestsql
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/cors-origin-regex.ts.
 package exposurecors
 
 import (

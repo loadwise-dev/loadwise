@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/parallel-reads.ts.
 package requestnode2
 
 import (

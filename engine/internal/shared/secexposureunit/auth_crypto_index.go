@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/index.ts.
 // Keyed by ts.SyntaxKind name; each check is (node, context) => void and reports through
 // context.report.
 package secexposureunit

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/framework-error-responses.ts.
 // error-stack-in-response and database-error-in-response through framework response helpers: Hono
 // context writers, SvelteKit and Remix/React Router `json`/`data`/`error`, h3 `createError` and
 // handler results, and values returned from Next server actions.

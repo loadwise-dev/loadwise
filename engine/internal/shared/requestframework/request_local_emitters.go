@@ -1,4 +1,3 @@
-// Port of lib/performance/request/request-local-emitters.ts.
 // node-event-listener-leak: an emitter that a request handler creates for itself and never lets escape,
 // such as `const child = spawn(...)` or `const job = new EventEmitter()`, is collected with its listeners
 // once the request is done, so nothing accumulates across requests.

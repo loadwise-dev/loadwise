@@ -1,5 +1,3 @@
-// Port of lib/reliability/react-effect-bindings.ts.
-
 package corejsonworking
 
 import (

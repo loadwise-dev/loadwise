@@ -1,4 +1,3 @@
-// Port of lib/security/injection/code.ts.
 // `code-injection`: request data evaluated as JavaScript or loaded as a module.
 // `template-injection`: request data compiled as a server-side template, whose expressions run with
 // the server's privileges.

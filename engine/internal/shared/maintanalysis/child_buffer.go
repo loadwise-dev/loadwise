@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/child-buffer.ts.
 package maintanalysis
 
 import (

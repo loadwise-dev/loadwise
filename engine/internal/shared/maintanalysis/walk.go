@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/walk.ts.
 package maintanalysis
 
 import (

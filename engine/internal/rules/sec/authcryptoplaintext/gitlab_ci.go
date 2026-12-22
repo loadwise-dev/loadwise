@@ -1,4 +1,3 @@
-// Port of lib/security/files/gitlab-ci.ts.
 package authcryptoplaintext
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/reflected-hono-route.ts.
 // Recognize same-file named handlers only for the reflected response rule.
 package secexposureunit
 

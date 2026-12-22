@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-counts.ts.
 // list-count-per-request: a request handler that counts every matching row on each list request and
 // puts the total in the response. A serial count then page pair is already reported by
 // count-then-page-serial, which wins.

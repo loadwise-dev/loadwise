@@ -1,4 +1,3 @@
-// Port of lib/security/route-action-predicates.ts.
 package securitybindingsexpress
 
 import (

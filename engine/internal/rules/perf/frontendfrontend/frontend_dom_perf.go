@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/frontend-dom-perf.ts.
 // DOM and bundle-size performance rules for browser code:
 // - dom-layout-thrashing
 // - dom-listener-without-cleanup

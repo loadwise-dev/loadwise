@@ -1,4 +1,3 @@
-// Port of lib/security/analyze.ts.
 // Runs every registered security check over one source file: one full syntax walk, dispatched by
 // node kind.
 package secexposureunit

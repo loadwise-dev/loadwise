@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/mongoose-schema.ts.
 package schemadrizzle
 
 import (

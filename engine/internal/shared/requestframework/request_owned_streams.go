@@ -1,4 +1,3 @@
-// Port of lib/performance/request/request-owned-streams.ts.
 package requestframework
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/performance/orm/drizzle-write-preflight.ts.
-
 package ormdrizzle
 
 import (

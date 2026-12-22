@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-angular-blocks.ts.
 // Angular control-flow blocks (`@if`, `@switch`, `@for`, `@defer` and their branches) render one branch at a time, or
 // not at all, so the element model marks the markup inside one as conditional, as it does for Svelte's `{#if}`.
 package template

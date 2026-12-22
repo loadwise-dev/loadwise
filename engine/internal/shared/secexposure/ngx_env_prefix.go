@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/ngx-env-prefix.ts.
 // Whether @ngx-env/builder still embeds an `NG_APP_` variable. A custom `ngxEnv.prefix` in angular.json
 // is a regular expression that replaces the default, so `NG_APP_` reads count only when it matches them.
 // Any configured build of the project that owns the file can expose the value. A file outside

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/size-limits.ts.
 package quality
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/console-tooling.ts.
 package architecture
 
 import (

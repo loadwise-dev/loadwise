@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/config-folder-scope.ts.
 // What visiting one project config decides about its folder, shared by the TypeScript and native scans.
 package perfanalysis
 

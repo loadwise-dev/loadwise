@@ -1,4 +1,3 @@
-// Port of lib/security/bindings.ts.
 // Recognises which library a call goes to. The import tier reads only project-local syntax (import
 // and require bindings, type annotations), so it works when node_modules is missing; the type tier
 // needs installed packages. The import tier is tried first: with types installed a call is

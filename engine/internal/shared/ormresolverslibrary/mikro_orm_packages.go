@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/mikro-orm-packages.ts.
 package ormresolverslibrary
 
 import (

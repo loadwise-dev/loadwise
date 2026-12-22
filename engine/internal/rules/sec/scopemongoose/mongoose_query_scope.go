@@ -1,4 +1,3 @@
-// Port of lib/security/scope/mongoose-query-scope.ts.
 package scopemongoose
 
 import (

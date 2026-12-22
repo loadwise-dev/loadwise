@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/typeorm-schema.ts.
 package schemadrizzle
 
 import (

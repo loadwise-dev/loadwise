@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/credential-verification.ts.
 // Whether a credential route's handler checks a password or one-time code it receives: a password-hash compare,
 // a key derivation compared with a stored hash, a constant-time compare of a submitted secret, an OTP check or
 // passport's local strategy. Those are what a brute-force attacker guesses against, so auth-route-without-rate-limit

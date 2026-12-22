@@ -1,4 +1,3 @@
-// Port of lib/security/taint/shape-flows.ts.
 // Taint through local shapes that hide a plain assignment: elements appended to an array, getters
 // and constructor-assigned fields, and values a nested function captured from its creator. Each
 // resolves through the engine's own `resolve`, so sanitizers and pruned types apply unchanged.

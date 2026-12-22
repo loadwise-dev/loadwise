@@ -1,4 +1,3 @@
-// Port of lib/accessibility/angular-styles.ts.
 package template
 
 import (

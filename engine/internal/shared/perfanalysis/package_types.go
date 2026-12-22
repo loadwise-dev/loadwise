@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/package-types.ts.
 package perfanalysis
 
 import (

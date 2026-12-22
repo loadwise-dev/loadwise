@@ -1,4 +1,3 @@
-// Port of lib/security/types/project-files.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

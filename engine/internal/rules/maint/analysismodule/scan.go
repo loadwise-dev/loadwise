@@ -1,4 +1,3 @@
-// Port of lib/maintainability/scan.ts.
 package analysismodule
 
 import (

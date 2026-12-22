@@ -1,5 +1,3 @@
-// Port of lib/reliability/parse-failure-files.ts.
-
 // Find writes that can replace a file, including writes through supported wrappers.
 package corejsonworking
 

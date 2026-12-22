@@ -1,4 +1,3 @@
-// Port of lib/reliability/crlf-line-split.ts.
 package coreboundary
 
 // File text split on a literal '\n' keeps the '\r' of every CRLF line ending, which can change the result of an exact comparison

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-count-libraries.ts.
 // list-count-per-request count sites for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver. Each needs type evidence that the call belongs to the library.
 package collectionsjson

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/duplicates.ts.
 package analysis
 
 import (

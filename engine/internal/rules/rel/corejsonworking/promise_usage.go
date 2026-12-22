@@ -1,5 +1,3 @@
-// Port of lib/reliability/promise-usage.ts.
-
 package corejsonworking
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/injection/redos.ts.
 // `regex-catastrophic-backtracking`: a fixed regular expression that can backtrack exponentially or
 // polynomially runs on request text. The pattern check is a small, conservative parser: anything it
 // does not fully understand (backreferences, Unicode property escapes, the `v` flag, inline

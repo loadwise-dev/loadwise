@@ -1,4 +1,3 @@
-// Port of lib/performance/types/page-count-pair.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"

@@ -1,4 +1,3 @@
-// Port of lib/reliability/json-cast-bindings.ts.
 // Lexical lookups the JSON-cast check uses to resolve a name to its declaring scope without a type checker,
 // so the check also works on a source file read in isolation.
 package coreresource2

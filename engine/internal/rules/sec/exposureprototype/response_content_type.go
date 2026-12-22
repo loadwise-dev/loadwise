@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/response-content-type.ts.
 package exposureprototype
 
 import (

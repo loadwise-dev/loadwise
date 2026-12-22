@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/declarative-imports.ts.
 package analysis
 
 import (

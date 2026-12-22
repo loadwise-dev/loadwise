@@ -1,4 +1,3 @@
-// Port of lib/reliability/route-validators.ts.
 package coreresource2
 
 import (

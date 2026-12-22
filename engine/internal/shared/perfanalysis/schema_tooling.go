@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/schema-tooling.ts.
 package perfanalysis
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/metadata-reduce.ts.
 package collectionscollection
 
 import (

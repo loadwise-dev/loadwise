@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/missing-packages.ts.
 package perfanalysis
 
 import (

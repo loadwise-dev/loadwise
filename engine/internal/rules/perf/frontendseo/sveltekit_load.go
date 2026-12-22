@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/sveltekit-load.ts.
 package frontendseo
 
 // svelte-load-fetch-waterfall: a SvelteKit `load` function awaits one GET before starting another with an

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/collection-provenance.ts.
 // Where a collection at a finding site comes from, so size-dependent rules can tell a table, request
 // payload or file listing (large) from a literal or a capped slice (bounded) and everything else
 // (unknown). Tracing follows local consts, destructuring and awaits, one hop into a project helper's

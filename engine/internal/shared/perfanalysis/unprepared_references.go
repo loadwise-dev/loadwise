@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/unprepared-references.ts.
 package perfanalysis
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/repeated.ts.
 package collections
 
 import (

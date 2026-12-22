@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/message-listeners.ts.
 package exposurecors
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/reliability/parse-failure-paths.ts.
 // Resolve filesystem imports, reads, path identities and callers for the parse-failure rule.
 package coreboundary
 

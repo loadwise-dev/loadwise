@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/service-loop-source.ts.
 package servicecallsservice
 
 import (

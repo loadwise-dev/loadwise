@@ -1,4 +1,3 @@
-// Port of lib/accessibility/angular-literal.ts.
 package a11ycore
 
 import (

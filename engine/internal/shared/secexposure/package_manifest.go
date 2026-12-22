@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/package-manifest.ts.
 // The nearest package.json that answers a question about a file's project, read fresh on every
 // call. Callers ask only after a candidate finding, so the walk is rare, and nothing goes stale
 // when the editor's long-lived process sees a manifest change.

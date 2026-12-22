@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/upload-name-values.ts.
-//
 // upload-client-filename value shapes shared by the multer and the other upload checks: aliases,
 // a constant suffix after the client's name, `path.basename(name)`, and callbacks declared apart
 // from the call they are passed to.

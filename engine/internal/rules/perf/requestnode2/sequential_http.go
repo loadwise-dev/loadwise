@@ -1,4 +1,3 @@
-// Port of lib/performance/request/sequential-http.ts.
 package requestnode2
 
 import (

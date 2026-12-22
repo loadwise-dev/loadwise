@@ -1,4 +1,3 @@
-// Port of lib/performance/site-fixes/passive-listener.ts.
 package frontend
 
 import (

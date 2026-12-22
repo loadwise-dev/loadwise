@@ -1,4 +1,3 @@
-// Port of lib/reliability/callback-loop-overrides.ts.
 package coreresource2
 
 import (

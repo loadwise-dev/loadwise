@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/seo-rules.ts.
 // SEO rules for frontend projects: the route head (title, description, robots) and server-rendered
 // content. Each runs once per file; frontend-navigation-without-link runs per JSX element from the
 // frontend node walk.

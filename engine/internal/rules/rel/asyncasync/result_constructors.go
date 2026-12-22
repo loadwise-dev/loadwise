@@ -1,4 +1,3 @@
-// Port of lib/performance/async/result-constructors.ts.
 package asyncasync
 
 import (

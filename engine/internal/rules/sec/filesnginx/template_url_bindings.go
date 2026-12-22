@@ -1,5 +1,3 @@
-// Port of lib/security/files/template-url-bindings.ts.
-//
 // template-javascript-url: a bound value at the start of a Vue or Svelte link, form action or frame source decides its
 // scheme, so a `javascript:` URL runs script. Neither framework rewrites these URLs. The markup parser finds the
 // elements; their opening tags are re-read here for the raw values.

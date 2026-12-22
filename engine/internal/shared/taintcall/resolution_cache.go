@@ -1,4 +1,3 @@
-// Port of lib/security/taint/resolution-cache.ts.
 package taintcall
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/compiler.ts.
 package reportcontextunit
 
 import (

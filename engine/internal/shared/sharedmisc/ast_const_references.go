@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/ast-const-references.ts.
 package sharedmisc
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/reliability/lossy-text-rewrite.ts.
-
 package corejsonworking
 
 import (

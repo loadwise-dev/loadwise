@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/unbounded-list-builders.ts.
 // Without a schema a filter on a unique column cannot be told apart from a list
 // filter, so these findings are contextual.
 package ormtypeorm

@@ -1,4 +1,3 @@
-// Port of lib/security/taint/sanitizers.ts.
 package taintpath
 
 import (

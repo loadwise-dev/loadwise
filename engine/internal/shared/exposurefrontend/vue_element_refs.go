@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/vue-element-refs.ts.
 // A Vue template ref, `const el = ref<HTMLElement | null>(null)`, holds a DOM element. Without `vue` installed `ref`
 // returns `any`, so `el.value.innerHTML` resolves to no DOM declaration; the explicit type argument still names the
 // element type, and it resolves from the compiler's DOM library.

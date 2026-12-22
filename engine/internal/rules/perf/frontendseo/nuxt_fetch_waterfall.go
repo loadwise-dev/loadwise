@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/nuxt-fetch-waterfall.ts.
 package frontendseo
 
 import (

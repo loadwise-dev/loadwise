@@ -1,4 +1,3 @@
-// Port of lib/accessibility/jsx-prevent-default.ts.
 package a11ycore
 
 import (

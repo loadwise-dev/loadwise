@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/advisory-context.ts.
 package maintanalysis
 
 import (

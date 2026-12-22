@@ -1,4 +1,3 @@
-// Port of lib/performance/request/superagent-agents.ts.
 package requestsql
 
 import (

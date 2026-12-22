@@ -1,4 +1,3 @@
-// Port of lib/performance/request/llm-max-tokens.ts.
 package evidencefrontendseo
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/performance/query-loops/query-policy.ts.
-
 package orm
 
 import (

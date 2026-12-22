@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/stored-query.ts.
 // Track local lazy query handles only through immutable bindings in the same block.
 package perfanalysis
 

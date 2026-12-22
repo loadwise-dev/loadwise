@@ -1,4 +1,3 @@
-// Port of lib/accessibility/rule-utilities.ts.
 package template
 
 import (

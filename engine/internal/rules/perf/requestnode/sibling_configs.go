@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/sibling-configs.ts.
 // Finds the tsconfig.json / jsconfig.json programs beside the scanned one, so a caller search can see callers that
 // another config compiles. Probes stay inside the Git top level when there is one.
 package requestnode

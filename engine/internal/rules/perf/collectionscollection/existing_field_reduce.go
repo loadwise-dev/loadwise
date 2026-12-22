@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/existing-field-reduce.ts.
 package collectionscollection
 
 import (

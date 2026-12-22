@@ -1,4 +1,3 @@
-// Port of lib/security/taint/guard-boundary.ts.
 package taint
 
 import (

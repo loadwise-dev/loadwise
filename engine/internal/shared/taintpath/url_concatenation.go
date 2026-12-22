@@ -1,4 +1,3 @@
-// Port of lib/security/taint/url-concatenation.ts.
 package taintpath
 
 import (

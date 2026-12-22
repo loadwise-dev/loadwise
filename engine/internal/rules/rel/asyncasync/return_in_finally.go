@@ -1,4 +1,3 @@
-// Port of lib/performance/async/return-in-finally.ts.
 package asyncasync
 
 import (

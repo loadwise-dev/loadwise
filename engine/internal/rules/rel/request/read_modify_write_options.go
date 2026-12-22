@@ -1,4 +1,3 @@
-// Port of lib/performance/request/read-modify-write-options.ts.
 // Whether an options argument of a `check-then-update-race` read or write runs it on a transaction
 // or holds a pessimistic lock, written inline or held in a variable.
 package request

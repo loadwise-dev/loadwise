@@ -1,5 +1,3 @@
-// Port of lib/security/project-model-coverage.ts.
-//
 // Whether a route a rule reported is covered by a rate limiter, CSRF protection or authentication
 // check that `security.models` declares. The rules keep their own recognition; this accepts a
 // declared function only where it runs before the route's own work on every path: registered as

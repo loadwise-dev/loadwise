@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/rxjs-subscriptions.ts.
 package frontendlifecycle
 
 // RxJS subscription lifetimes: whether a `.subscribe()` source ends on its own (HttpClient, `take`,

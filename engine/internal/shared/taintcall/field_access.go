@@ -1,4 +1,3 @@
-// Port of lib/security/taint/field-access.ts.
 // Helpers the taint resolver uses to project a traced value: the field of a tainted value, the field
 // of an object literal result, binary-operator operand selection and sanitizing-helper calls.
 package taintcall

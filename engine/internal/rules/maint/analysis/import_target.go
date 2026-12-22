@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/import-target.ts.
 // What an import names: a scanned project file, something outside the project, or nothing the scan can see.
 package analysis
 

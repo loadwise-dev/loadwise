@@ -1,4 +1,3 @@
-// Port of lib/performance/request/webhook-claim-origin.ts.
 // Request-origin checks for webhook claim keys when no explicit request parameter symbol is known.
 package requestframework
 

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/deprecated-apis.ts.
 package architecturequalitydata
 
 import (

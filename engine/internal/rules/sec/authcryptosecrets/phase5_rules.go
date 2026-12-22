@@ -1,5 +1,3 @@
-// Port of lib/security/phase5-rules.ts.
-//
 // Phase 5 security rules: Next.js Server Actions, SSRF redirect bypass, VM sandbox escape,
 // weak JWT secret literals, unbounded GraphQL batching, and cookie auth without CSRF.
 package authcryptosecrets

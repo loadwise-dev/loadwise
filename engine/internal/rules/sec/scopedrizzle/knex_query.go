@@ -1,4 +1,3 @@
-// Port of lib/security/scope/knex-query.ts.
 package scopedrizzle
 
 import (

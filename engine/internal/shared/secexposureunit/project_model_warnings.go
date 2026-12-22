@@ -1,4 +1,3 @@
-// Port of lib/security/project-model-warnings.ts.
 // Warns about `security.models` declarations that cannot do anything in the scan: a module or export
 // that does not exist in the project, or (on a full scan) a declaration no code uses. Each program
 // reports what it saw and the warnings are written once, when the process exits, so a declaration

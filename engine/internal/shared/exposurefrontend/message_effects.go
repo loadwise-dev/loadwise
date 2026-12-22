@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/message-effects.ts.
 package exposurefrontend
 
 import (

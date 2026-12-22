@@ -1,4 +1,3 @@
-// Port of lib/performance/request/mikroorm-identity-map.ts.
 package requestnode2
 
 import (

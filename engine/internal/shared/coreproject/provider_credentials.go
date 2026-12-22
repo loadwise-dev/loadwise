@@ -1,5 +1,3 @@
-// Port of lib/security/provider-credentials.ts.
-//
 // The one table of provider token formats, shared by the tracked-file scanner and the source-code
 // scanner. Each entry has a fixed public `marker` (the token type, safe to show in a finding) and an
 // ERE-safe `body` for the Git candidate scan.

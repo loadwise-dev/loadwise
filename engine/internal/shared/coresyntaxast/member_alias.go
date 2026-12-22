@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/member-alias.ts.
 package coresyntaxast
 
 import (

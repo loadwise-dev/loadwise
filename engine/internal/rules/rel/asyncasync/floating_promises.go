@@ -1,4 +1,3 @@
-// Port of lib/performance/async/floating-promises.ts.
 package asyncasync
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/next-routes.ts.
 package frontendlifecycle
 
 // Where a file sits in a Next.js app: an App Router page, the App Router root layout, a Pages Router

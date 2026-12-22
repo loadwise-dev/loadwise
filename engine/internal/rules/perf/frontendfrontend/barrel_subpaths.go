@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/barrel-subpaths.ts.
 package frontendfrontend
 
 import (

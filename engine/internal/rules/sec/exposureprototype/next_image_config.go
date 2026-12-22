@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/next-image-config.ts.
 // next-image-any-remote-host: `images.remotePatterns` in a Next.js config lets `hostname: '**'`
 // match every host, so `/_next/image?url=...` fetches and serves images from any host an attacker
 // names within the entry's protocol, port and pathname: a proxy that bills the app for the bandwidth.

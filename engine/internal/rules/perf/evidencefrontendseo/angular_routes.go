@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/angular-routes.ts.
 package evidencefrontendseo
 
 // angular-route-missing-title: an Angular route that renders a page without a title while other routes in the

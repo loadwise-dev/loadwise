@@ -1,4 +1,3 @@
-// Port of lib/security/declarations.ts.
 // Small readers of declaration nodes shared by the security rules.
 package securitybindings
 

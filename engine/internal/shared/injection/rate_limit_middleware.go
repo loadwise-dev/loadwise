@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/rate-limit-middleware.ts.
-//
 // Rate limits applied in framework middleware: Next `middleware.ts`/`proxy.ts`, SvelteKit
 // `hooks.server.ts`, Nuxt `server/middleware/**` and `nuxt-security`, Adonis `start/kernel.ts`. Such a
 // limit cannot be tied to one route, so it covers every file-routed or Adonis route of the project.

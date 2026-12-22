@@ -1,4 +1,3 @@
-// Port of lib/accessibility/astro-template.ts.
 package template
 
 import (

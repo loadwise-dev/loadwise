@@ -1,5 +1,3 @@
-// Port of lib/security/files/nginx.ts.
-//
 // Web server configuration checks for Nginx (nginx.conf, *.conf under nginx/ or conf.d/) and Apache (httpd.conf,
 // apache2.conf, .htaccess). Directive names of the two servers do not overlap, so every candidate file is read with
 // both grammars.

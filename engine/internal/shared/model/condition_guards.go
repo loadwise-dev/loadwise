@@ -1,4 +1,3 @@
-// Port of lib/security/types/condition-guards.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"

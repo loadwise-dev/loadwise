@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/collection-small-lists.ts.
 package collectionscollection
 
 import (

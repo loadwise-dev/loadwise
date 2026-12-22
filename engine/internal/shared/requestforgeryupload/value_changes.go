@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/value-changes.ts.
-//
 // Whether a cipher IV or option held in a variable can change before the call that uses it, shared
 // by the Node `crypto` and the library cipher checks.
 package requestforgeryupload

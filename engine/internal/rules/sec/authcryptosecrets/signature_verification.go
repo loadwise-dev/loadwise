@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/signature-verification.ts.
 package authcryptosecrets
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/throw-on-miss-loops.ts.
 package queryloopstransaction
 
 import (

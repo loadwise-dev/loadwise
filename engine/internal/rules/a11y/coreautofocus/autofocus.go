@@ -1,4 +1,3 @@
-// Port of lib/accessibility/autofocus.ts.
 package coreautofocus
 
 import (

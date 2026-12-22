@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/tsconfig-strict.ts.
 package quality
 
 import (

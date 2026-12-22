@@ -1,4 +1,3 @@
-// Port of lib/security/files/dockerfile-dynamic-base.ts.
 package filesci
 
 import (

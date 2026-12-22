@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/parallel-reads-policy.ts.
 package queryloopsguard
 
 import (

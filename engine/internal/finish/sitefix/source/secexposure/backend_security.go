@@ -1,4 +1,3 @@
-// Port of lib/security/site-fixes/backend-security-fixes.ts.
 package secexposure
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/member-chain.ts.
 package secmisc
 
 import (

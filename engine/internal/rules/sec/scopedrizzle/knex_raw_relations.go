@@ -1,4 +1,3 @@
-// Port of lib/security/scope/knex-raw-relations.ts.
 package scopedrizzle
 
 import (

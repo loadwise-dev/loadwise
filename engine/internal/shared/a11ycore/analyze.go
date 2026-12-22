@@ -1,4 +1,3 @@
-// Port of lib/accessibility/analyze.ts.
 package a11ycore
 
 import (

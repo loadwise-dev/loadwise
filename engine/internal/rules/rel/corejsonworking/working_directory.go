@@ -1,5 +1,3 @@
-// Port of lib/reliability/working-directory.ts.
-
 package corejsonworking
 
 import (

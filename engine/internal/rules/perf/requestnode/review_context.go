@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/review-context.ts.
 package requestnode
 
 import (

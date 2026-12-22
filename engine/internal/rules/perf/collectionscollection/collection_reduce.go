@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/collection-reduce.ts.
 package collectionscollection
 
 import (

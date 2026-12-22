@@ -1,4 +1,3 @@
-// Port of lib/security/taint/limits.ts.
 package taintpath
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/whole-payload.ts.
 // Whole files or bodies held in memory only to be written out again.
 package collectionsdatastores
 

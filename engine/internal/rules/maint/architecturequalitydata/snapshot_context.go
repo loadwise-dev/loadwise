@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/snapshot-context.ts.
 package architecturequalitydata
 
 import (

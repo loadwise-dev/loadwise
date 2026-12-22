@@ -1,4 +1,3 @@
-// Port of lib/security/taint/array-writes.ts.
 // `const parts = []; for (...) parts.push(value)`: the elements a local array literal receives
 // through `push` and `unshift` calls in its own function, so `parts.join(',')` carries their taint.
 package taintcall

@@ -1,4 +1,3 @@
-// Port of lib/security/files/github-actions.ts.
 package filesindex
 
 // GitHub Actions checks for workflow files (.github/workflows/*.yml) and composite action metadata (action.yml):

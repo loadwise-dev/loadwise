@@ -1,4 +1,3 @@
-// Port of lib/reliability/standalone-images.ts.
 package relmisc
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/site-fixes/exposure.ts.
 package secexposure
 
 import (

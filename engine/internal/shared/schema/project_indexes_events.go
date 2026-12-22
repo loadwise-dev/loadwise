@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/project-indexes-events.ts.
 // Reads index, table and column events out of migration text for project-indexes.
 package schema
 

@@ -1,4 +1,3 @@
-// Port of lib/performance/async/express-dependency.ts.
 package perfmisc
 
 import (

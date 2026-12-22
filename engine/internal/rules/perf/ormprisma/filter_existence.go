@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/filter-existence.ts.
 package ormprisma
 
 import (

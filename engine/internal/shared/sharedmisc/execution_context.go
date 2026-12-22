@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/execution-context.ts.
 package sharedmisc
 
 import (

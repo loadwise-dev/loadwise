@@ -1,4 +1,3 @@
-// Port of lib/performance/request/read-modify-write-redis.ts.
 // Redis read-modify-write evidence, including transaction execution, WATCH and stable key identity.
 package requestframework
 

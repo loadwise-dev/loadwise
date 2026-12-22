@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/knex-loop-operations.ts.
 package relcore
 
 import (

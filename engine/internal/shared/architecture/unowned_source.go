@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/unowned-source.ts.
 package architecture
 
 import (

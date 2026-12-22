@@ -1,4 +1,3 @@
-// Port of lib/security/taint/record-writes.ts.
 // Ordering rules for the field writes to a local record (`record.name = value`): which write a read
 // can see, and how a write changes the field taint of the record.
 package taintcall

@@ -1,4 +1,3 @@
-// Port of lib/accessibility/form-context.ts.
 package template
 
 import (

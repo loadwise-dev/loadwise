@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-element-model.ts.
 // The values the template parser reads one element into: the frame of an element that is still open, the attributes
 // of one start tag, and the observers a caller can supply while the region is parsed.
 package template

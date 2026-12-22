@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/rule-ids.ts.
 package secmisc
 
 // RuleIdsDefault2 lists the entries in insertion order (`default` of request-forgery/rule-ids.ts).

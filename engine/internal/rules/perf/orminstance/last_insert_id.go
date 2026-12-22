@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/last-insert-id.ts.
 package orminstance
 
 import (

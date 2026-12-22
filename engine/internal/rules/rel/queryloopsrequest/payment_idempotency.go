@@ -1,4 +1,3 @@
-// Port of lib/performance/request/payment-idempotency.ts.
 package queryloopsrequest
 
 // A payment SDK call that moves money with no idempotency key can charge,

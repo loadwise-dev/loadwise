@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/unbounded-list-page-size.ts.
 package ormtypeorm
 
 import (

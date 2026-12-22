@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/template-autoescape.ts.
 // template-autoescape-disabled: a template engine configured to stop HTML-escaping every value it renders.
 package exposureprototype
 

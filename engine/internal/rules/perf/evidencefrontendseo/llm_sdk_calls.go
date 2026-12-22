@@ -1,4 +1,3 @@
-// Port of lib/performance/request/llm-sdk-calls.ts.
 package evidencefrontendseo
 
 import (

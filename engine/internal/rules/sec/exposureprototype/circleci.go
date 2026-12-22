@@ -1,4 +1,3 @@
-// Port of lib/security/files/circleci.ts.
 package exposureprototype
 
 import (

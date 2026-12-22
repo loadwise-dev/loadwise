@@ -1,5 +1,3 @@
-// Port of lib/security/injection/mysql-object-placeholder.ts.
-//
 // `mysql-object-placeholder-injection`: request data that can arrive as an object bound to a `?`
 // placeholder in `mysql` or `mysql2` `query()`. Their escaping expands an object into
 // “ `key` = 'value' “ pairs, so `WHERE password = ?` given `{ "password": 1 }` compares a column

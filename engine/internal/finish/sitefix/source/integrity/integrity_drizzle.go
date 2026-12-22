@@ -10,8 +10,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/integrity-drizzle.ts.
-
 var (
 	drizzleScopeUnverifiedWrapped = fixkit.RequireReview(
 		"Adds a filter to the query, so it returns or changes fewer rows.",

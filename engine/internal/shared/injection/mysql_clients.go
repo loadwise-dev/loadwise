@@ -1,4 +1,3 @@
-// Port of lib/security/injection/mysql-clients.ts.
 package injection
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/framework-handler-imports.ts.
 // Import, require, export, and local-binding resolution helpers for framework request handlers.
 package request
 

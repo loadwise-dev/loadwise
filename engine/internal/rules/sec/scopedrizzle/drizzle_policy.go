@@ -1,5 +1,3 @@
-// Port of lib/security/scope/drizzle-policy.ts.
-//
 // `drizzle-scope-unverified`: an executed Drizzle query over a table that the performance
 // policy protects must constrain the configured column to the trusted authorization function. Needs
 // resolved drizzle-orm types.

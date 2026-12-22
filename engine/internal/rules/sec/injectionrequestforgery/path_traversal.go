@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/path-traversal.ts.
 // path-traversal: a file-system path built from request data.
 package injectionrequestforgery
 

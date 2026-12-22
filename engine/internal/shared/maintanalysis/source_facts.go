@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/source-facts.ts.
 package maintanalysis
 
 import (

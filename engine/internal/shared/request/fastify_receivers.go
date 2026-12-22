@@ -1,4 +1,3 @@
-// Port of lib/performance/request/fastify-receivers.ts.
 package request
 
 import (

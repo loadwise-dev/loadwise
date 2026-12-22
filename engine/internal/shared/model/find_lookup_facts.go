@@ -1,4 +1,3 @@
-// Port of lib/performance/types/find-lookup-facts.ts.
 package model
 
 // FindLookupFacts is what the site fix for array-repeated-find needs to index `receiver.find(...)` with a typed Map.

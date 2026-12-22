@@ -1,5 +1,3 @@
-// Port of lib/performance/request/webhook-idempotency.ts.
-//
 // webhook-missing-idempotency-check: a webhook handler that inserts a row has to claim the event
 // identity atomically and give up when the delivery is a duplicate.
 package requestwebhook

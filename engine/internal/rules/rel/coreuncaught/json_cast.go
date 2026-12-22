@@ -1,4 +1,3 @@
-// Port of lib/reliability/json-cast.ts.
 package coreuncaught
 
 import (

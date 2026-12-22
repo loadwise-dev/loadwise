@@ -1,4 +1,3 @@
-// Port of lib/accessibility/table-headers.ts.
 package corerules
 
 import (

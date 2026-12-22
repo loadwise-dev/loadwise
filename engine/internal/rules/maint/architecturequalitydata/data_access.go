@@ -1,4 +1,3 @@
-// Port of lib/maintainability/architecture/data-access.ts.
 package architecturequalitydata
 
 import (

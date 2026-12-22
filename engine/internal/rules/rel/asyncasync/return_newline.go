@@ -1,4 +1,3 @@
-// Port of lib/performance/async/return-newline.ts.
 package asyncasync
 
 import (

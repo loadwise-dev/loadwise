@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/vue-mounted-cleanup.ts.
 package frontendjsx
 
 // Vue `onMounted` and options-API `mounted` cleanup: reports resources started on mount that no unmount hook releases.

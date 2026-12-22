@@ -1,4 +1,3 @@
-// Port of lib/performance/request/webhook-claims.ts.
 // webhook-missing-idempotency-check: the early return that makes an atomic event claim a guard.
 package requestframework
 

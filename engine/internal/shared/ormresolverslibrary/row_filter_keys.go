@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/row-filter-keys.ts.
 package ormresolverslibrary
 
 import (

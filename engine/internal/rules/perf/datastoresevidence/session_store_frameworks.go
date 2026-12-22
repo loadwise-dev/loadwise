@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/session-store-frameworks.ts.
 // session-memory-store for framework session storages: Remix / React Router
 // `createMemorySessionStorage()` and AdonisJS `defineConfig({ store: 'memory' })`.
 package datastoresevidence

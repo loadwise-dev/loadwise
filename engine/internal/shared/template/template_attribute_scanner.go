@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-attribute-scanner.ts.
 // Reads the attributes of one start tag, and the template statements that can stand among them, into the element
 // model: plain attributes, spreads, conditional directives and the names a binding element introduces.
 package template

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/h3-create-error-options.ts.
 // The effective data and status of an h3 createError options object literal: spreads are replayed
 // entry by entry, and the last writable definition of each key wins.
 package exposurecors

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/loop-domain.ts.
 // What a per-item loop walks, in the terms the loop rules report: a small fixed set (the finding
 // moves to review), a proven N+1 source such as database rows or request input (the finding is
 // confirmed), or anything else (left as it was). Sentry's N+1 detector likewise needs a source

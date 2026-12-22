@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/rate-limits.ts.
-//
 // auth-route-without-rate-limit: a credential endpoint is registered with no rate limiter in sight.
 package authcryptoplaintext
 

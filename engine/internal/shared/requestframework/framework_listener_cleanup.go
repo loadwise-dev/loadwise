@@ -1,4 +1,3 @@
-// Port of lib/performance/request/framework-listener-cleanup.ts.
 // Framework-specific cleanup that node-event-listener-leak accepts: a React Native subscription released
 // with `.remove()`, and a target a Svelte or Solid hook creates and never lets escape.
 package requestframework

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/ky-calls.ts.
 package requestsql
 
 import (

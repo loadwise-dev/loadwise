@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/open-redirect-host-lead.ts.
 // The values of a redirect target that decide where it points. Request data later in the target, such as a path
 // remainder or a query string after a value read from the database, cannot move the redirect to another site, so
 // only request data in these positions confirms an open redirect.

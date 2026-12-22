@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/orm-unused-count.ts.
 package ormormloop
 
 // orm-unused-count: the Sequelize, MikroORM and Objection counterparts of typeorm-unused-count. A

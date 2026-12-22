@@ -1,4 +1,3 @@
-// Port of lib/security/files/secret-values.ts.
 package filesci
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/vm-module-members.ts.
 package coreproject
 
 import (

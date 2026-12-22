@@ -1,5 +1,3 @@
-// Port of lib/performance/request/multipart-readers.ts.
-
 // upload-without-size-limit for body readers that buffer a whole multipart request and take no
 // size option: h3 `readMultipartFormData(event)`, imported by name or through `import * as h3`.
 package ormdrizzle

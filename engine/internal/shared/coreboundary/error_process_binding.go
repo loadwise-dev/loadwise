@@ -1,4 +1,3 @@
-// Port of lib/reliability/error-process-binding.ts.
 package coreboundary
 
 import (

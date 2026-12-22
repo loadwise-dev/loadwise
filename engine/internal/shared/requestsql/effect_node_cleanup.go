@@ -1,4 +1,3 @@
-// Port of lib/performance/request/effect-node-cleanup.ts.
 package requestsql
 
 import (

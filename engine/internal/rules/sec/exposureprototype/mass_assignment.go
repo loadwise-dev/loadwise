@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/mass-assignment.ts.
 // mass-assignment: the whole request body is written to the database.
 package exposureprototype
 

@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/instance-save-configuration.ts.
 package orminstance
 
 import (

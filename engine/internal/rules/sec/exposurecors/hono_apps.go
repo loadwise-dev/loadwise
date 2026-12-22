@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/hono-apps.ts.
 package exposurecors
 
 import (

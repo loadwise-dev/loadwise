@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-elements.ts.
 // The public surface of the template element parser: the markup factories the accessibility and security rules call,
 // the errors they handle, the tag tables they read and the position helper the line-based rules need. The tokenizer
 // itself lives in template-parser.ts.

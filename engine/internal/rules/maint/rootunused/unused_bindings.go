@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/unused-bindings.ts.
 package rootunused
 
 import (

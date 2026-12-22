@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/collection-orm-lists.ts.
 // Recognises a query call (or a builder chain ending in one) that returns a list of rows, and the limit
 // it was given: a small literal bounds the list, a page size leaves it unknown, no limit makes it large.
 package ormprisma

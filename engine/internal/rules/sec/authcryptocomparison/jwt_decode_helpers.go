@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/jwt-decode-helpers.ts.
 package authcryptocomparison
 
 import (

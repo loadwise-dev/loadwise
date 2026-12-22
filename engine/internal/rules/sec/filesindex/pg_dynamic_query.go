@@ -1,4 +1,3 @@
-// Port of lib/security/pg-dynamic-query.ts.
 package filesindex
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/taint/validators.ts.
 // Runtime validation that narrows request data: class-validator DTOs behind NestJS's
 // ValidationPipe, and schemas bound to known validation packages. Everything is read from project syntax and
 // import bindings, never from package types, so a project without node_modules gets the same

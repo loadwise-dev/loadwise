@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/pg-fragments.ts.
 package requestnode
 
 import (

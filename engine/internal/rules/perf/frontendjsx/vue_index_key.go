@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/vue-index-key.ts.
 package frontendjsx
 
 // vue-index-as-key: `<li v-for="(row, index) in rows" :key="index"><input v-model="row.name"></li>`. An index key

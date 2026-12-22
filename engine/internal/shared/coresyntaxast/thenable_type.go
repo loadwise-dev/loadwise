@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/thenable-type.ts.
 package coresyntaxast
 
 import (

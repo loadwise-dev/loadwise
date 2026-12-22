@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-updater-flow.ts.
 package coreboundary
 
 import (

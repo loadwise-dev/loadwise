@@ -1,5 +1,3 @@
-// Port of lib/reliability/resource-leak-acquisitions.ts.
-
 // Resources that must be given back on every path: file handles, TypeORM query runners, and browsers.
 // Each rule only fires for a resource held in a local, so a
 // resource that is returned, stored or passed on is never reported: its new owner decides when it ends.

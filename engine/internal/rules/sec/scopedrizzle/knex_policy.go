@@ -1,5 +1,3 @@
-// Port of lib/security/scope/knex-policy.ts.
-//
 // `knex-scope-unverified`: an awaited Knex query on a table that `knexScopes` protects must pin the
 // configured column to the trusted authorization helper with `.where({ column: value })`,
 // `.where(column, value)` or `.where(column, '=', value)`. Needs resolved knex types.

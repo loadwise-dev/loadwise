@@ -1,4 +1,3 @@
-// Port of lib/accessibility/frame-children.ts.
 package corerules
 
 import (

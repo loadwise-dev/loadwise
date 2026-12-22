@@ -1,5 +1,3 @@
-// Port of lib/security/files/terraform.ts.
-//
 // Terraform checks for *.tf files: firewall rules that open an administration or database port to the whole internet,
 // public storage buckets, publicly reachable databases, encryption explicitly turned off, and literal credentials.
 // Only literal values count; references, variables and interpolated strings are skipped because their value is not

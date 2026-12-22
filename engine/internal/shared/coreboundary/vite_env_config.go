@@ -1,4 +1,3 @@
-// Port of lib/reliability/vite-env-config.ts.
 // What a vite.config tells vite-env-missing-prefix about `import.meta.env`: the `envPrefix` list and
 // the names `define` publishes. The config is parsed with bundled TypeScript, which native scans lack
 // a parser for.

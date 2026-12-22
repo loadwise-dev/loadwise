@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/template-tracking.ts.
 package frontendfrontend
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/typeorm-unused-count.ts.
 package ormtypeorm
 
 import (

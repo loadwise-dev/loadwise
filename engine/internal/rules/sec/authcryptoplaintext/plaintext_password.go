@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/plaintext-password.ts.
-//
 // plaintext-password-storage: a request-supplied password is written to the database without being
 // hashed. Only writes are judged; a bare password column proves nothing because the hash may be
 // applied in a service.

@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/component-scripts.ts.
 package sharedmisc
 
 import (

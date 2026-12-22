@@ -1,4 +1,3 @@
-// Port of lib/security/lexical-declaration.ts.
 // Lexical lookup of the declaration an identifier refers to, so constants resolve through real scoping.
 package securitybindings
 

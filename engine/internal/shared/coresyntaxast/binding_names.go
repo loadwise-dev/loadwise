@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/binding-names.ts.
 package coresyntaxast
 
 import (

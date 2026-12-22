@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/transaction-context-routing.ts.
 package queryloopstransaction
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/finding-comparison.ts.
 package model
 
 // ComparisonLanguage is the language of a before/after rewrite.

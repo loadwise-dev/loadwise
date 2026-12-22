@@ -1,4 +1,3 @@
-// Port of lib/accessibility/frame-spread-shape.ts.
 package corerules
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/collection-lookups.ts.
 package collectionscollection
 
 import (

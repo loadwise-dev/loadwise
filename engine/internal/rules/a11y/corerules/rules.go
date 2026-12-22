@@ -1,4 +1,3 @@
-// Port of lib/accessibility/rules.ts.
 package corerules
 
 import (

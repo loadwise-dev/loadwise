@@ -1,4 +1,3 @@
-// Port of lib/performance/request/http-options-writes.ts.
 // Whether code may change the time limit of a const options object after its literal.
 package requestnode
 

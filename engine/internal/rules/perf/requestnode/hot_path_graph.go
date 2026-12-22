@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/hot-path-graph.ts.
 package requestnode
 
 import (

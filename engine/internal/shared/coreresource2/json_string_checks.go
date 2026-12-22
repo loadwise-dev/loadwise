@@ -1,4 +1,3 @@
-// Port of lib/reliability/json-string-checks.ts.
 package coreresource2
 
 import (

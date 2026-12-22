@@ -1,4 +1,3 @@
-// Port of lib/performance/request/sql-select-star-builders.ts.
 // Query-builder forms of sql-select-star-in-query: Knex `.select('*')`, `.select()`, `.columns('*')` and
 // a read that never picks columns, and Kysely `.selectAll()` on a `selectFrom` chain. The chain must
 // start at a recognised client; anything else stays quiet.

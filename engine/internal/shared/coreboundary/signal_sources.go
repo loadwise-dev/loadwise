@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-sources.ts.
 // Where a Solid, Angular, Vue or Svelte reactive value comes from, so the signal rules can tell a reactive read from an
 // ordinary call or property access. Each source is recognised by its import, or for Svelte runes by the rune call in a
 // rune-enabled file, never by name alone.

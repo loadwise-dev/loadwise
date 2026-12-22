@@ -1,4 +1,3 @@
-// Port of lib/performance/models/client-imports.ts.
 package perfanalysis
 
 import (

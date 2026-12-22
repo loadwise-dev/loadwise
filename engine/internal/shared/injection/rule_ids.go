@@ -1,4 +1,3 @@
-// Port of lib/security/injection/rule-ids.ts.
 package injection
 
 // RuleNeeds is one entry of the rule id -> { needs } table: the weakest recognition the rule accepts ('syntax',

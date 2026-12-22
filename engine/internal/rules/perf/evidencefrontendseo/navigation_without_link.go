@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/navigation-without-link.ts.
 package evidencefrontendseo
 
 // frontend-navigation-without-link: an onClick handler whose only work is navigating to an internal

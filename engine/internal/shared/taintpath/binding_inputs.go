@@ -1,4 +1,3 @@
-// Port of lib/security/taint/binding-inputs.ts.
 package taintpath
 
 import (

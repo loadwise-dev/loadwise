@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/instance-load-then-save.ts.
 package orminstance
 
 import (

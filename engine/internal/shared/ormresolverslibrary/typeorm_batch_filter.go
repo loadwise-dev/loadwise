@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/typeorm-batch-filter.ts.
 package ormresolverslibrary
 
 import (

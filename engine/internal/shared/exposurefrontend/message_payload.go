@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/message-payload.ts.
 package exposurefrontend
 
 import (

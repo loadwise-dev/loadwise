@@ -1,4 +1,3 @@
-// Port of lib/security/scope/object-filter.ts.
 package secmisc
 
 import (

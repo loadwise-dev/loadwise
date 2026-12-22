@@ -1,5 +1,3 @@
-// Port of lib/security/sample-credential-path.ts.
-//
 // Where a credential sits decides whether its format alone confirms it: a token or key under an example, demo,
 // sample, test or fixture path is usually a documented or revoked value, so it is reported but not confirmed. Both
 // secret scanners judge the same path, taken from the repository root, so a project kept in a folder named like a

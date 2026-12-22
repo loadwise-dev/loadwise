@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/module-usage.ts.
 package model
 
 // What the unused-module rules know about one source file's imports and exports.

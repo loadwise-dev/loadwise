@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/react-html.ts.
 package exposurefrontend
 
 import (

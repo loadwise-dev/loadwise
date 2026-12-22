@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/module-usage-dynamic.ts.
 // Helpers that read dynamic import specifiers, worker and URL module references, and constant
 // paths.
 package architecture

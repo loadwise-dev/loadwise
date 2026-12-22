@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/file-facts-cache.ts.
 // A per-file cache for the part of the source analysis that depends only on one file's text, never on how
 // imports resolve (see `FileFacts`). A rescan of a mostly unchanged project re-analyses only the changed
 // files' facts. Resolution-dependent results (edges, usages, data access, unused bindings) and every

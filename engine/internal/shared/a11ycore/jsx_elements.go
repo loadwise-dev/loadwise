@@ -1,4 +1,3 @@
-// Port of lib/accessibility/jsx-elements.ts.
 // Translates the JSX of a TypeScript or JavaScript source file into the element model.
 package a11ycore
 

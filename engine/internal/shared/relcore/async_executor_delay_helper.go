@@ -1,4 +1,3 @@
-// Port of lib/reliability/async-executor-delay-helper.ts.
 package relcore
 
 import (

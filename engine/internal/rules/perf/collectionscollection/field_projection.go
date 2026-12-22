@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/field-projection.ts.
 package collectionscollection
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-overfetch-mikroorm.ts.
 // MikroORM list reads with no projection: `em.find(Entity, where)` or `em.findAll(Entity)` without
 // `fields` or `exclude`, for an entity with large properties.
 package collectionslist

@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/typeorm-transaction-loops.ts.
 package ormtypeorm
 
 import (

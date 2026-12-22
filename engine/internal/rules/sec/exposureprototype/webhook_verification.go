@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/webhook-verification.ts.
 // webhook-body-without-verification: a webhook route writes request-body data to a database before a visible
 // signature check.
 package exposureprototype

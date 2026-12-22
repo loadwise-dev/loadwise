@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/traversal-context.ts.
 package architecture
 
 import (

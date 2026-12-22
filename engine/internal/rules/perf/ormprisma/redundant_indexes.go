@@ -1,4 +1,3 @@
-// Port of lib/performance/index-rules/redundant-indexes.ts.
 package ormprisma
 
 import (

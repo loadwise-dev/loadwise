@@ -1,4 +1,3 @@
-// Port of lib/performance/request/server-jsx-code.ts.
 package requestsql
 
 import (

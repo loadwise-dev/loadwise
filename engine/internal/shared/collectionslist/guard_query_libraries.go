@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/guard-query-libraries.ts.
 // guard-query-per-request queries for MikroORM, Knex, Kysely, Objection, mysql2 and the MongoDB
 // driver, recognized by where the called method is declared.
 package collectionslist

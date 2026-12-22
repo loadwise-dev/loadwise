@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-binding-scope.ts.
 package template
 
 import (

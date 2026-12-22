@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/predicate-values.ts.
 package ormresolverslibrary
 
 import (

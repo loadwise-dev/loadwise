@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/package-declarations.ts.
 package requestnode
 
 import (

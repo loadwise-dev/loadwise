@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/ssrf-options-hazards.ts.
-//
 // Whether an options object a client call reads can be rewritten or escape before the call, so a filtering
 // agent or fixed address proven at one point may no longer hold.
 package requestforgeryrootcookie

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/frontend-assessment.ts.
 // How far a value reaching a DOM, framework or storage sink is from a trusted one: traces it through
 // declarations, calls, members and templates to the URL, the referrer, a postMessage payload or a form field.
 package exposurefrontend

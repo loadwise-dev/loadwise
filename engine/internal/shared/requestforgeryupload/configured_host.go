@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/configured-host.ts.
-//
 // `https://${CONFIGURED_HOST}${requestPath}`: the scheme and host come from untainted values, and a
 // request-derived value follows the host directly. Only a leading slash on that value keeps it out of
 // the host, which this check does not prove, so the finding stays visible with a reason.

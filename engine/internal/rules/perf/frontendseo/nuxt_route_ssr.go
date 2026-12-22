@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/nuxt-route-ssr.ts.
 package frontendseo
 
 import (

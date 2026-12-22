@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/cors-frameworks.ts.
 // cors-credentials-any-origin for Hono, h3 and AdonisJS options, and for headers given to `new
 // Response`.
 package secexposureunit

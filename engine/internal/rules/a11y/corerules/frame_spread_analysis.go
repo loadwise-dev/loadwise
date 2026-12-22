@@ -1,4 +1,3 @@
-// Port of lib/accessibility/frame-spread-analysis.ts.
 package corerules
 
 import (

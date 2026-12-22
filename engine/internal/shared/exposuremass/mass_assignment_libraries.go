@@ -1,5 +1,3 @@
-// Port of lib/security/exposure/mass-assignment-libraries.ts.
-//
 // mass-assignment: the written data of query builders and drivers (Drizzle, Knex, Kysely, MikroORM,
 // Objection, the MongoDB driver, mysql/mysql2 and postgres.js). Each call is recognised from the
 // package its chain starts at, through imports, require() calls, const initialisers or installed

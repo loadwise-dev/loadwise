@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/module-usage-signatures.ts.
 package analysismodule
 
 import (

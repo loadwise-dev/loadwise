@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/ts-helpers.ts.
 package perfanalysis
 
 import (

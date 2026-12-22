@@ -1,4 +1,3 @@
-// Port of lib/security/injection/escape-preserving.ts.
 // Transformations that cannot undo a backslash escape already applied to a string. The escape-replace
 // rule uses them to keep following the escaped value across a map callback or a conditional rewrite.
 package filesinjection

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-overfetch.ts.
 // A list query with no projection that drags large columns or deeply nested relations along with
 // every row.
 package collectionsjson

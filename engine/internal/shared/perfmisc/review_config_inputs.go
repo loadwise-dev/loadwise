@@ -1,4 +1,3 @@
-// Port of lib/performance/engine/review-config-inputs.ts.
 package perfmisc
 
 import (

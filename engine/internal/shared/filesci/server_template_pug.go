@@ -1,4 +1,3 @@
-// Port of lib/security/files/server-template-pug.ts.
 package filesci
 
 import (

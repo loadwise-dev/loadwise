@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/angular-template-calls.ts.
 // angular-template-method-call: a template binding that calls a component method (or reads a
 // getter) whose body loops over a collection. Angular re-evaluates every binding on each change
 // detection pass, so the loop reruns even when nothing it reads has changed.

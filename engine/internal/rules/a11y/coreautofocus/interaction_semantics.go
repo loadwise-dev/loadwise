@@ -1,4 +1,3 @@
-// Port of lib/accessibility/interaction-semantics.ts.
 package coreautofocus
 
 import (

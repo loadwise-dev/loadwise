@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/client-downloads.ts.
 // whole-payload-in-memory for downloads through HTTP clients whose bodies are not typed as a fetch
 // `Response`: axios and got with a buffer `responseType`, got's `.buffer()`, undici `request` bodies and ky.
 package collectionslist

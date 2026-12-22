@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/report.ts.
 package exposuremass
 
 import (

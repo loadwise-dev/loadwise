@@ -1,5 +1,3 @@
-// Port of lib/reliability/react-state-paths.ts.
-
 // The paths running code can take: what each one holds, and where a jump carries it.
 package corejsonworking
 

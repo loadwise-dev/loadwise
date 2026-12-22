@@ -1,4 +1,3 @@
-// Port of lib/reliability/callback-status.ts.
 package relcore
 
 import (

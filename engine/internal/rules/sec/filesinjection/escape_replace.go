@@ -1,4 +1,3 @@
-// Port of lib/security/injection/escape-replace.ts.
 // Detect incomplete literal string replacements used for escaping.
 package filesinjection
 

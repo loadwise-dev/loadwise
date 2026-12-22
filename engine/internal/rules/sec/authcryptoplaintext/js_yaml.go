@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/js-yaml.ts.
 package authcryptoplaintext
 
 import (

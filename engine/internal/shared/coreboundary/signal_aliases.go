@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-aliases.ts.
 // What a stable local still denotes at a given source position: a `const` or a `let` that is never written again,
 // followed through its initializer up to the expression the binding was created from.
 package coreboundary

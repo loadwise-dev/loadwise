@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/dependent-writes.ts.
 package queryloopsrequest
 
 import (

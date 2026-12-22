@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/client-env-config.ts.
 // client-env-secret-exposed in config objects the build ships to the browser whole: Nuxt's
 // `runtimeConfig.public` in nuxt.config, every key of Nuxt's app.config, and the exported object of
 // an Angular `src/environments/environment*.ts`. Only the key name is reported, never its value.

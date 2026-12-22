@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/parsed-host-guard.ts.
-//
 // A URL whose parsed host passed a fixed allowlist before the sink:
 //
 //	let host = ''; try { host = new URL(String(target)).hostname } catch { return }

@@ -1,4 +1,3 @@
-// Port of lib/security/cookie-csrf.ts.
 package requestforgeryrootcookie
 
 import (

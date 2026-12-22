@@ -1,4 +1,3 @@
-// Port of lib/security/cookie-credentials.ts.
 package coreproject
 
 import (

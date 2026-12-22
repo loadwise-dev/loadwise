@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/request-target-helpers.ts.
 package secmisc
 
 import (

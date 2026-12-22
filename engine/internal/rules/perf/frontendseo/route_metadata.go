@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/route-metadata.ts.
 package frontendseo
 
 import (

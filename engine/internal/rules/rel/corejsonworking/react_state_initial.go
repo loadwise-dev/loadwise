@@ -1,5 +1,3 @@
-// Port of lib/reliability/react-state-initial.ts.
-
 package corejsonworking
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/exercise-snapshot.ts.
 package analysismodule
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/scope-evidence.ts.
 package perfanalysis
 
 import (

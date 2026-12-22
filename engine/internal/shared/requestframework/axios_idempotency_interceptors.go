@@ -1,4 +1,3 @@
-// Port of lib/performance/request/axios-idempotency-interceptors.ts.
 package requestframework
 
 import (

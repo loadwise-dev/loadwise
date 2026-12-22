@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/package-inventory.ts.
 package frontendlifecycle
 
 import (

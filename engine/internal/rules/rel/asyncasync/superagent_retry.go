@@ -1,4 +1,3 @@
-// Port of lib/performance/async/superagent-retry.ts.
 // retry-without-backoff for superagent's own `.retry(count)`, which resends a failed request at once:
 // superagent has no retry delay option.
 package asyncasync

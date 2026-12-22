@@ -1,4 +1,3 @@
-// Port of lib/security/express-router-factories.ts.
 package securitybindingsexpress
 
 import (

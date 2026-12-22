@@ -1,4 +1,3 @@
-// Port of lib/security/vm-xml-parser.ts.
 package coreproject
 
 import (

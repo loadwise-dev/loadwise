@@ -1,5 +1,3 @@
-// Port of lib/security/project-model-mutations.ts.
-//
 // Whether a value a declared sanitizer or validator covered can have changed before the sink reads
 // it. Coverage follows a binding back to where its value was made or checked, which holds only when
 // nothing in between can put other data into it: a write to a field or an element, a method that

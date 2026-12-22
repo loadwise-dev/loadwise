@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/sequential-loops.ts.
 package ormorm
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/entry-points.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

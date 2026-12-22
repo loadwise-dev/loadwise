@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/ast-helpers.ts.
 package coresyntaxast
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/axios-timeout-defaults.ts.
 package requestsql
 
 import (

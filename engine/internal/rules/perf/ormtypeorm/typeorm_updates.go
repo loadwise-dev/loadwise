@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/typeorm-updates.ts.
 package ormtypeorm
 
 import (

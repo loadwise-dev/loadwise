@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/unfiltered-writes.ts.
 // orm-unfiltered-write: an UPDATE or DELETE with no filter rewrites or removes every row. Only a
 // statement written in one expression is read: a builder kept in a variable may gain its filter
 // later, so it stays quiet.

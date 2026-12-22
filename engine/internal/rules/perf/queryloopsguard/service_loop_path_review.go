@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/service-loop-path-review.ts.
 package queryloopsguard
 
 import (

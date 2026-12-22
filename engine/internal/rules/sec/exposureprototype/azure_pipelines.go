@@ -1,4 +1,3 @@
-// Port of lib/security/files/azure-pipelines.ts.
 package exposureprototype
 
 import (

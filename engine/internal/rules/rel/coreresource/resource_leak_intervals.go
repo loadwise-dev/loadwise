@@ -1,5 +1,3 @@
-// Port of lib/reliability/resource-leak-intervals.ts.
-
 // The interval rule of the resource-leak checker: a `setInterval` whose handle is dropped or never cleared.
 package coreresource
 

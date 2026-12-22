@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/drizzle-schema.ts.
 package schemadrizzle
 
 import (

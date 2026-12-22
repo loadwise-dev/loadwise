@@ -1,4 +1,3 @@
-// Port of lib/security/taint/summaries.ts.
 package queryloopsguard
 
 import (

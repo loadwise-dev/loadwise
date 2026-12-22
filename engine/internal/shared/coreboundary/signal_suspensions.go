@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-suspensions.ts.
 package coreboundary
 
 import (

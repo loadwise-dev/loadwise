@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/offset-pagination-libraries.ts.
 package orminstance
 
 // orm-deep-offset for libraries that take the offset in another place than a same-named chain step:

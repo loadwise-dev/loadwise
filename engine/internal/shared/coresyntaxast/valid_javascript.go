@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/valid-javascript.ts.
 package coresyntaxast
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/taint/original-string-validation.ts.
 package taintcall
 
 import (

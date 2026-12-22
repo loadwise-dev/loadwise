@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/functions.ts.
 package architecturequalitydata
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/entry-points/framework-entry-points.ts.
 package analysismodule
 
 import (

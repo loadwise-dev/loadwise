@@ -1,4 +1,3 @@
-// Port of lib/reliability/boundary-validation.ts.
 package coreboundary
 
 import (

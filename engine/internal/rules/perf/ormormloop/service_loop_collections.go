@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/service-loop-collections.ts.
 package ormormloop
 
 import (

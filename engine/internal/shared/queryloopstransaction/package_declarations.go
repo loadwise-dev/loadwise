@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/package-declarations.ts.
 package queryloopstransaction
 
 import (

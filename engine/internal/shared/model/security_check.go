@@ -1,4 +1,3 @@
-// Port of lib/security/types/security-check.ts.
 package model
 
 import (

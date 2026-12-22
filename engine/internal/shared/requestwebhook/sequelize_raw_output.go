@@ -1,5 +1,3 @@
-// Port of lib/performance/request/sequelize-raw-output.ts.
-//
 // Where a Sequelize read result ends up, for sequelize-missing-raw: returned or serialized directly,
 // nested in a returned or serialized literal, through a const alias, an indexed element, a `.map`
 // projection or a `.then` callback. Any other use that could need a model instance keeps the rule quiet.

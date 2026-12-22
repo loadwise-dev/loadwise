@@ -1,4 +1,3 @@
-// Port of lib/accessibility/language-tags.ts.
 // RFC 5646 §2.1 defines well-formed syntax independently of the current IANA registry. Its reserved and registered
 // 4 to 8 letter primary subtags are left out: none is registered, so `lang="english"` is a mistake, not a language.
 package template

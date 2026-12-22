@@ -1,4 +1,3 @@
-// Port of lib/security/injection/sql.ts.
 // The SQL-text rules share one detector. The text argument is assembled here (a template, a `+`
 // concatenation, or a local variable built from them) and some runtime part is neither a constant
 // fragment (`analyzeFragment`), a number-like value, nor an identifier validated against an

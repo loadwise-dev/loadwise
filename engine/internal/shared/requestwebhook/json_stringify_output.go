@@ -1,4 +1,3 @@
-// Port of lib/performance/request/json-stringify-output.ts.
 package requestwebhook
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/instance-save-overrides.ts.
 package orminstance
 
 import (

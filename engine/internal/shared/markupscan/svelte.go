@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/svelte-each-keys.ts.
 package markupscan
 
 import (

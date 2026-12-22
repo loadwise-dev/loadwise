@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/library-transaction-loops.ts.
 package ormresolverslibrary
 
 import (

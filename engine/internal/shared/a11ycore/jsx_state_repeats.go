@@ -1,4 +1,3 @@
-// Port of lib/accessibility/jsx-state-repeats.ts.
 // Detects wrappers whose click only repeats a state change that a nested child already performs.
 package a11ycore
 

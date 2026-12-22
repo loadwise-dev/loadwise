@@ -1,4 +1,3 @@
-// Port of lib/performance/request/sql-select-star-callbacks.ts.
 // How a Kysely `$if`/`$call` callback changes the column projection of the query builder it is handed.
 // Builder methods are immutable, so only the builder the callback returns decides the projection: one
 // that continues the builder it was given keeps the earlier `selectAll()`, while one that clears the

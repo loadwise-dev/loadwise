@@ -13,8 +13,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/writes.ts.
-
 var (
 	prismaReadModifyWriteFix = fixkit.RequireReview(
 		"The update becomes an atomic increment, so concurrent writers add up instead of overwriting each other.",

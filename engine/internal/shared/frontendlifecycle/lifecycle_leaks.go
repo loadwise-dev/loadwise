@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/lifecycle-leaks.ts.
 package frontendlifecycle
 
 // The resources a component lifecycle hook can start and must release: timers, global listeners,

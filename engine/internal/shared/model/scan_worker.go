@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/scan-worker.ts.
 package model
 
 // ScanWorkerData is what the scan hands each worker thread when it starts it.

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/analyze-source.ts.
 package analysismodule
 
 import (

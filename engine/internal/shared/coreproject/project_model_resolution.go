@@ -1,5 +1,3 @@
-// Port of lib/security/project-model-resolution.ts.
-//
 // Ties the functions `security.models` declares to the code that uses them. A use matches through
 // the type checker: the import it came from, the file that import resolves to, or the declaration
 // its symbol leads to, so aliases, namespace imports and re-exports all reach the same declaration.

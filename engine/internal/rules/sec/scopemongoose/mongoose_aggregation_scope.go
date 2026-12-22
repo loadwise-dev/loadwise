@@ -1,4 +1,3 @@
-// Port of lib/security/scope/mongoose-aggregation-scope.ts.
 package scopemongoose
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/collection-copy.ts.
 package collectionscollection
 
 import (

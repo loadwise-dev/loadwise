@@ -1,4 +1,3 @@
-// Port of lib/performance/request/fresh-mapped-elements.ts.
 package requestframework
 
 import (

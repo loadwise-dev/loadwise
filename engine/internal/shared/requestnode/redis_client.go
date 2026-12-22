@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/redis-client.ts.
 package requestnode
 
 import (

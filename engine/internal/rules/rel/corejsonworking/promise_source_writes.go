@@ -1,5 +1,3 @@
-// Port of lib/reliability/promise-source-writes.ts.
-
 package corejsonworking
 
 import (

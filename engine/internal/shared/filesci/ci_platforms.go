@@ -1,4 +1,3 @@
-// Port of lib/security/files/ci-platforms.ts.
 package filesci
 
 import (

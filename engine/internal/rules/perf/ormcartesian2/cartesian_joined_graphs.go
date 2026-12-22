@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/cartesian-joined-graphs.ts.
 // orm-cartesian-include for MikroORM and Objection. A MikroORM `populate` under the joined load
 // strategy and an Objection `withGraphJoined` expression load every relation with SQL joins in one
 // query, so two sibling collections multiply each other's rows. Only sibling collections count: a

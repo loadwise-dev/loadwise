@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/ast-semantics.ts.
 package coresyntaxast
 
 import (

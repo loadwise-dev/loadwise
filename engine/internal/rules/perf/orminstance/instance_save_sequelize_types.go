@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/instance-save-sequelize-types.ts.
 package orminstance
 
 import (

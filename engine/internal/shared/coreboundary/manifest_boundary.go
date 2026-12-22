@@ -1,4 +1,3 @@
-// Port of lib/reliability/manifest-boundary.ts.
 package coreboundary
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/framework-sinks.ts.
 // Framework-specific receivers for the frontend security rules: Angular `ElementRef`, `Renderer2`
 // and `@HostListener`, Solid JSX, Lit's unsafe directives and React Native AsyncStorage. Each one is
 // recognised by its import or declared type, never by a variable name.

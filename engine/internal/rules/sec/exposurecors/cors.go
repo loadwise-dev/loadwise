@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/cors.ts.
 package exposurecors
 
 import (

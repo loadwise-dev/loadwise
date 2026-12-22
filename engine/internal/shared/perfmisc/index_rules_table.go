@@ -1,4 +1,3 @@
-// Port of lib/performance/index-rules/index-rules-table.ts.
 package perfmisc
 
 import (

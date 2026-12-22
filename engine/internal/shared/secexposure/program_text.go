@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/program-text.ts.
 // "Does a project file mention X" scans shared by the rules that look for a library or a setting
 // anywhere in the program. Each pattern reads every project source once per program.
 package secexposure

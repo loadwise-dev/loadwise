@@ -1,4 +1,3 @@
-// Port of lib/reliability/cloned-error-stack.ts.
 package coreboundary
 
 import (

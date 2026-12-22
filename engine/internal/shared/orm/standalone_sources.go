@@ -1,4 +1,3 @@
-// Port of lib/reliability/standalone-sources.ts.
 // The swallowed-error rule only reads syntax, so it can also check the project's source files that no
 // TypeScript program analyzed (plain JavaScript without `allowJs`, scripts outside `include`)
 // without building a second program. The scan runs this once, after every program has run.

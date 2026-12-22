@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/mount-paths.ts.
 package secexposure
 
 import (

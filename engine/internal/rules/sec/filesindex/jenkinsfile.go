@@ -1,5 +1,3 @@
-// Port of lib/security/files/jenkinsfile.ts.
-//
 // The TypeScript indexes UTF-16 units; this port indexes UTF-8 bytes. Every character the scanner reacts to is ASCII,
 // so the two walk the same tokens, except that a non-ASCII character is one punctuation token in TypeScript (two for
 // a character outside the BMP) and the port emits the same number of tokens. Columns convert back to UTF-16 units.

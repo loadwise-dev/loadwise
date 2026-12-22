@@ -1,4 +1,3 @@
-// Port of lib/security/unsafe-eval-libraries.ts.
 package filesindex
 
 import (

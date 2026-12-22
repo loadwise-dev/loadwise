@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/password-response.ts.
 // password-hash-in-response: a request handler sends a record read from the ORM without a field
 // selection, and the record's type still holds a password or hash field. The read may sit one hop
 // away, in a constructor-injected service method that returns it whole.

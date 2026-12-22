@@ -1,4 +1,3 @@
-// Port of lib/performance/async/request-number-check.ts.
 // request-number-unvalidated: a number parsed from request input reaches a query or calculation unchecked.
 package asyncasync
 

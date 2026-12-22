@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/unbounded-list-guards.ts.
 // What a handler or service method does to keep a list query bounded: a guard on the length of the
 // id list, or a paging parameter it is assumed to apply.
 

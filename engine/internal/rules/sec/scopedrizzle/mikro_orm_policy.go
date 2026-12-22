@@ -1,5 +1,3 @@
-// Port of lib/security/scope/mikro-orm-policy.ts.
-//
 // `mikro-orm-scope-unverified`: an EntityManager or EntityRepository call on an entity that
 // `mikroOrmScopes` protects must pin the configured property to the trusted authorization helper. An
 // entity's default `@Filter` can provide the same evidence unless the call overrides `filters`.

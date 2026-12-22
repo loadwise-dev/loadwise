@@ -1,4 +1,3 @@
-// Port of lib/reliability/source-helpers.ts.
 package coreresource
 
 import (

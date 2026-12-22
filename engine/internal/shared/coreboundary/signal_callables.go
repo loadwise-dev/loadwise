@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-callables.ts.
 // Which function body an updater expression hands to a setter — an inline arrow, a named function, or a method the
 // class really calls — and whether that body hands the same reference back. A member a subclass can override, or
 // that the class assigns over, is not that body.

@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-svelte-scopes.ts.
 // The Svelte block scopes one template region opens: which names each `{#each}`, `{#await}`, `{#snippet}` or `{@const}`
 // binds, when a block sits in content that may not render, and the scope snapshot the rules read for one element.
 package template

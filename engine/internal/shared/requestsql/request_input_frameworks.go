@@ -1,4 +1,3 @@
-// Port of lib/performance/request/request-input-frameworks.ts.
 package requestsql
 
 import (

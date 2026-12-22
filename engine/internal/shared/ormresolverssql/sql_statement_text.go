@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/sql-statement-text.ts.
 package ormresolverssql
 
 import (

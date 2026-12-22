@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/mongo-identity.ts.
 package ormresolverslibrary
 
 import (

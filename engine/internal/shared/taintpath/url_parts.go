@@ -1,4 +1,3 @@
-// Port of lib/security/taint/url-parts.ts.
 package taintpath
 
 import (

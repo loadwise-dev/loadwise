@@ -1,4 +1,3 @@
-// Port of lib/performance/async/await-before-early-exit.ts.
 package ormcartesian2
 
 import (

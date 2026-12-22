@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/node-ciphers.ts.
-//
 // Weak or misused Node `crypto` ciphers: deprecated `createCipher`, broken algorithms, ECB and fixed IVs.
 package authcryptocomparison
 

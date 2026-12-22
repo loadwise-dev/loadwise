@@ -1,4 +1,3 @@
-// Port of lib/security/credential-entropy.ts.
 package coreproject
 
 import (

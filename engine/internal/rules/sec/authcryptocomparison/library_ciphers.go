@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/library-ciphers.ts.
-//
 // Weak ciphers through crypto-js and node-forge, and fixed IVs passed to WebCrypto `subtle.encrypt`.
 package authcryptocomparison
 

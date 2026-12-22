@@ -1,4 +1,3 @@
-// Port of lib/performance/types/collections.ts.
 package model
 
 import (

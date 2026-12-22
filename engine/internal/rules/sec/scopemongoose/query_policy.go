@@ -1,5 +1,3 @@
-// Port of lib/security/scope/query-policy.ts.
-//
 // `prisma-scope-unverified`: a Prisma delegate call on a model that the performance policy
 // protects must prove its scope with the configured field and trusted authorization function. Needs
 // resolved Prisma client types.

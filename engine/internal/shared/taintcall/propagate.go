@@ -1,4 +1,3 @@
-// Port of lib/security/taint/propagate.ts.
 // Calls that carry taint from an input to their result (design section 2.3). Any call not listed
 // here, and not a project-local function with a return summary, returns a clean value:
 // under-tainting is the precision lever.

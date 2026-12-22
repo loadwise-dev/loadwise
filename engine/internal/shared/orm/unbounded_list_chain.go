@@ -1,5 +1,3 @@
-// Port of lib/performance/orm/unbounded-list-chain.ts.
-
 package orm
 
 import (

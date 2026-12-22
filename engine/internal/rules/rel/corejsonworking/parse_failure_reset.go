@@ -1,5 +1,3 @@
-// Port of lib/reliability/parse-failure-reset.ts.
-
 package corejsonworking
 
 import (

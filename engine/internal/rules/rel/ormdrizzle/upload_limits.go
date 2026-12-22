@@ -1,5 +1,3 @@
-// Port of lib/performance/request/upload-limits.ts.
-
 package ormdrizzle
 
 import (

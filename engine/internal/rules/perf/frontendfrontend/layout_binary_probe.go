@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/layout-binary-probe.ts.
 package frontendfrontend
 
 import (

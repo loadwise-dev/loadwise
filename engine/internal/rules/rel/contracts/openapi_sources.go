@@ -1,4 +1,3 @@
-// Port of lib/performance/contracts/openapi-sources.ts.
 package contracts
 
 import (

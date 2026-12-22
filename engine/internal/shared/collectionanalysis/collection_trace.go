@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/collection-trace.ts.
 // Shared vocabulary of the collection-provenance trace: the result types, the size limits and the small
 // helpers every classifier needs, kept apart from the recursive classifier so the helper modules can
 // use them without importing it back.

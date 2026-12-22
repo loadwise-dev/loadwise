@@ -1,5 +1,3 @@
-// Port of lib/performance/orm/mongodb-uncast-id.ts.
-
 // The driver does not cast string operands to ObjectId. Infer the collection's ID type before
 // checking its filters so that collections using string IDs stay quiet.
 package ormdrizzle

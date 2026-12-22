@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/source-analysis.ts.
 package model
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/read-modify-write-libraries.ts.
 // Database read-modify-write shapes, including record reads, writes and transaction evidence.
 // The package declaring each method determines the library.
 package requestframework

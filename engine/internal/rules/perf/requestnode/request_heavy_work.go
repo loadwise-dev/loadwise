@@ -1,4 +1,3 @@
-// Port of lib/performance/request/request-heavy-work.ts.
 // Express, NestJS, Fastify, Koa or Hono (on Node) server app without compression middleware registered in the project.
 // CPU-heavy image (sharp) or PDF rendering inside an HTTP request handler.
 package requestnode

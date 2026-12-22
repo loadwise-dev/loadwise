@@ -1,4 +1,3 @@
-// Port of lib/maintainability/entry-points/runtime-directories.ts.
 package maintanalysis
 
 import (

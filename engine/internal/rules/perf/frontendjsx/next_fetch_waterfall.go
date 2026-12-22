@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/next-fetch-waterfall.ts.
 package frontendjsx
 
 import (

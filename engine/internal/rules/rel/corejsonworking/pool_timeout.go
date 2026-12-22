@@ -1,5 +1,3 @@
-// Port of lib/reliability/pool-timeout.ts.
-
 // A `pg` pool or client created without `connectionTimeoutMillis`. node-postgres defaults it to 0, which waits for a
 // connection forever, so a saturated pool or an unreachable database hangs every request instead of failing. Libraries
 // whose defaults already time out (mysql2 and mysql `connectTimeout`, knex `acquireConnectionTimeout`, mongodb,

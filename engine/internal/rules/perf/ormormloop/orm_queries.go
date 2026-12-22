@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/orm-queries.ts.
 package ormormloop
 
 import (

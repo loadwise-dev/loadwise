@@ -1,4 +1,3 @@
-// Port of lib/security/project-models.ts.
 // The security analyzer's view of `security.models`: one set of resolved declarations per program,
 // and the reason a finding gets when a declared function covers it. The rules run unchanged; a
 // covered finding is still reported and only gains a contextual reason, so a declaration can hide a

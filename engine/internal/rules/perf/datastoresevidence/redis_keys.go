@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/redis-keys.ts.
 // KEYS walks the whole keyspace in one command.
 package datastoresevidence
 

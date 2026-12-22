@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/random-libraries.ts.
-//
 // Predictable id generators (`nanoid/non-secure`, shortid) whose output becomes a token or secret.
 package authcryptoplaintext
 

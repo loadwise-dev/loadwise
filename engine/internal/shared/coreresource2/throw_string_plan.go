@@ -1,4 +1,3 @@
-// Port of lib/reliability/throw-string-plan.ts.
 package coreresource2
 
 import (

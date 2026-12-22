@@ -1,4 +1,3 @@
-// Port of lib/security/trusted-bindings.ts.
 package securitybindings
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/webhook-providers.ts.
 package exposuremass
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

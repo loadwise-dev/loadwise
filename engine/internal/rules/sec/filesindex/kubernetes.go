@@ -1,4 +1,3 @@
-// Port of lib/security/files/kubernetes.ts.
 package filesindex
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/security/taint/archive-sources.ts.
 package taintpath
 
 import (

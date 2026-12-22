@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/ssrf.ts.
-//
 // ssrf-request-url: an outgoing HTTP request whose host a caller chooses.
 package requestforgeryrootcookie
 

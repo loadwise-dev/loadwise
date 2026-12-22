@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/jsx-factories.ts.
 package maintanalysis
 
 import (

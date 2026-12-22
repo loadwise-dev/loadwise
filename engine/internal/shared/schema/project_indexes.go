@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/project-indexes.ts.
 package schema
 
 import (

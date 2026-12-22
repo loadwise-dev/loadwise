@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/loop-library-operations.ts.
 package ormormloop
 
 // Per-item operations of the ORMs and drivers whose loop calls orm-query-in-loop learned after its

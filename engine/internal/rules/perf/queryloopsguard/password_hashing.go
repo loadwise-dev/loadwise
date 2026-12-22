@@ -1,4 +1,3 @@
-// Port of lib/performance/request/password-hashing.ts.
 package queryloopsguard
 
 import (

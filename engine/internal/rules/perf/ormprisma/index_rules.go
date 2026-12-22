@@ -1,4 +1,3 @@
-// Port of lib/performance/index-rules/index-rules.ts.
 package ormprisma
 
 import (

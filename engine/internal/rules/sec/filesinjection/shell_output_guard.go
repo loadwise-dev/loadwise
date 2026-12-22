@@ -1,4 +1,3 @@
-// Port of lib/security/injection/shell-output-guard.ts.
 package filesinjection
 
 import (

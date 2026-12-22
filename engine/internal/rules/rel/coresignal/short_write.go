@@ -1,4 +1,3 @@
-// Port of lib/reliability/short-write.ts.
 package coresignal
 
 import (

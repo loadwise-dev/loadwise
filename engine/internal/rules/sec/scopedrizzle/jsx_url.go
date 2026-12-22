@@ -1,5 +1,3 @@
-// Port of lib/security/exposure/jsx-url.ts.
-//
 // jsx-javascript-url: an untrusted value at the start of a JSX link, form action or frame source
 // decides its scheme, so a `javascript:` URL runs script. Only React 18 and older, Preact and Solid
 // render these URLs as written; react-version.ts reads the React or Preact version the project uses.

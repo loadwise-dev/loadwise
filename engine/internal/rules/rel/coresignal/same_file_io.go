@@ -1,4 +1,3 @@
-// Port of lib/reliability/same-file-io.ts.
 package coresignal
 
 import (

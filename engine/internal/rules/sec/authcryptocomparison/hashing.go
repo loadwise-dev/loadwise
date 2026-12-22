@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/hashing.ts.
-//
 // Password storage: fast unsalted hashes and bcrypt work factors that are cheap to brute-force.
 package authcryptocomparison
 

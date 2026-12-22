@@ -1,5 +1,3 @@
-// Port of lib/security/rule-ids.ts.
-//
 // Plain data, so every command can validate --ignore against security ids without loading rule
 // code. Each group lists its own ids in <group>/rule-ids.cjs; this file only merges them.
 package coreproject

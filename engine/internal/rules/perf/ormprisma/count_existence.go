@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/count-existence.ts.
 package ormprisma
 
 import (

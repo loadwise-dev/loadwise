@@ -1,4 +1,3 @@
-// Port of lib/security/site-fixes/jwt.ts.
 package secexposure
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/shared/system/html-source.ts.
 package system
 
 import (

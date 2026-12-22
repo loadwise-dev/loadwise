@@ -1,4 +1,3 @@
-// Port of lib/reliability/suspicious-logic.ts.
 package coresuspicious
 
 import (

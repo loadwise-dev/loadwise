@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/pool-last-insert-id.ts.
 // mysql-last-insert-id-on-pool: `SELECT LAST_INSERT_ID()` right after an INSERT on a mysql2 pool, a
 // Knex instance or a Kysely instance. LAST_INSERT_ID() is per connection and each pool query may check
 // out a different one, so the lookup can return another request's ID. Transactions, checked-out

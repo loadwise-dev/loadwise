@@ -1,4 +1,3 @@
-// Port of lib/security/taint/path-rewrites.ts.
 package taintpath
 
 import (

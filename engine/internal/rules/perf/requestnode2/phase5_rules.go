@@ -1,4 +1,3 @@
-// Port of lib/performance/request/phase5-rules.ts.
 package requestnode2
 
 import (

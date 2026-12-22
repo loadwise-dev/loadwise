@@ -1,4 +1,3 @@
-// Port of lib/performance/async/promise-return-escapes-catch.ts.
 package asyncasync
 
 import (

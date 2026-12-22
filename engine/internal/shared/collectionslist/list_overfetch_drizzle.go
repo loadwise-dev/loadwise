@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-overfetch-drizzle.ts.
 // Drizzle list reads with no projection, `db.select().from(table)` and `db.query.<table>.findMany()`
 // without `columns`, against a table whose definition has large columns.
 package collectionslist

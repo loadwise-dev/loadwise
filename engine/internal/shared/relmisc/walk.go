@@ -1,4 +1,3 @@
-// Port of lib/reliability/walk.ts.
 package relmisc
 
 import (

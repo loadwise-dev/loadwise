@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/error-responses.ts.
 package exposurecors
 
 import (

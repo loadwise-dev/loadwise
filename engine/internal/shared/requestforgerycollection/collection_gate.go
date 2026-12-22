@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/collection-gate.ts.
-//
 // A path built from a request value that an earlier check found in a collection the request does not
 // supply (`registered.files.includes(name)`, `ALLOWED.has(name)`), with an exit when it is absent.
 // The collection's entries are not checked here, so the finding stays visible with a reason.

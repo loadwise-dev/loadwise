@@ -1,4 +1,3 @@
-// Port of lib/maintainability/architecture/graph.ts.
 package analysis
 
 import (

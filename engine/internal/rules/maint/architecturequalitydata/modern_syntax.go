@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/modern-syntax.ts.
 package architecturequalitydata
 
 import (

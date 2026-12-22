@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/unresolved-project-paths.ts.
 // Relative and aliased imports the module resolver could not follow. Files they name lose usage
 // evidence, so findings there carry a reason instead of reading as certain.
 package architecture

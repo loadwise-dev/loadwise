@@ -1,4 +1,3 @@
-// Port of lib/reliability/client-env-unavailable.ts.
 // vite-env-missing-prefix and expo-env-missing-prefix: an env variable the build never puts in the
 // bundle, so the read is always undefined. Vite fills `import.meta.env` with `VITE_` (or `envPrefix`)
 // variables plus its built-ins, in client and SSR code alike; Expo's Babel preset inlines only

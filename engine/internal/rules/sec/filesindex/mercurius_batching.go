@@ -1,4 +1,3 @@
-// Port of lib/security/mercurius-batching.ts.
 package filesindex
 
 import (

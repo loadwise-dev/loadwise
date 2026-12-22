@@ -1,4 +1,3 @@
-// Port of lib/security/files/hcl.ts.
 package filesci
 
 import (

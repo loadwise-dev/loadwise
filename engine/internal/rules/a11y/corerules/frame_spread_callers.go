@@ -1,4 +1,3 @@
-// Port of lib/accessibility/frame-spread-callers.ts.
 package corerules
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/reliability/swallowed-rejections.ts.
 package coresuspicious
 
 import (

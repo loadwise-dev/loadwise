@@ -1,4 +1,3 @@
-// Port of lib/performance/request/promise-schedulers.ts.
 package requestwebhook
 
 import (

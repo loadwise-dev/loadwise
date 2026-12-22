@@ -1,5 +1,3 @@
-// Port of lib/security/exposure/logging.ts.
-//
 // secret-in-log: a credential-like value passed to a logger call.
 package scopedrizzle
 

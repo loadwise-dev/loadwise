@@ -1,4 +1,3 @@
-// Port of lib/reliability/swallowed-error-helpers.ts.
 package coreresource2
 
 import (

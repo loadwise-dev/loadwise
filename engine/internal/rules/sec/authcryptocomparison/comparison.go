@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/comparison.ts.
-//
 // Secrets compared with ===, which stops at the first differing character.
 package authcryptocomparison
 

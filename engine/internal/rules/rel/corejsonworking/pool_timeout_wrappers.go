@@ -1,5 +1,3 @@
-// Port of lib/reliability/pool-timeout-wrappers.ts.
-
 // Libraries that build a `pg` pool from their own options for `pool-without-connection-timeout`: a TypeORM postgres
 // data source and Drizzle's node-postgres driver given a connection string. Both pass no `connectionTimeoutMillis`
 // unless the caller sets one, so the pool keeps pg's default of 0 and waits for a connection forever.

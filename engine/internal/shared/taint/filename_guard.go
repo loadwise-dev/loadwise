@@ -1,4 +1,3 @@
-// Port of lib/security/taint/filename-guard.ts.
 package taint
 
 import (

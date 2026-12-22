@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/json-parse-context.ts.
 package coreresource
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/node-event-listener-leak.ts.
 package requestnode2
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/rate-limit-coverage.ts.
-//
 // Where rate limiters are applied in a program: which apps and routers carry one, how routers are mounted, and
 // which files connect a route to a limiter.
 package injection

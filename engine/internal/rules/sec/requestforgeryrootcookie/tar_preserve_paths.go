@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/tar-preserve-paths.ts.
-//
 // zip-slip-extraction for node-tar: it strips `..` and absolute paths from entry names unless the
 // extraction turns that off with `preservePaths: true` (alias `P`), so the option is the hole.
 package requestforgeryrootcookie

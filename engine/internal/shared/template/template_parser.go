@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-parser.ts.
 // The tolerant tokenizer that reads HTML files and Vue, Svelte and Angular templates into the element model: it never
 // throws, ignores end tags that match nothing and closes elements left open at the end of the region.
 package template

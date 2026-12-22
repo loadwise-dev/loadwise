@@ -1,4 +1,3 @@
-// Port of lib/reliability/signal-effects.ts.
 package coresignal
 
 import (

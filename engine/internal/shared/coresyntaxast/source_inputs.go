@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/source-inputs.ts.
 package coresyntaxast
 
 import (

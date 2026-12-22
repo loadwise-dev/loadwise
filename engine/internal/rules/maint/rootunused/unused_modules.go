@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/unused-modules.ts.
 package rootunused
 
 import (

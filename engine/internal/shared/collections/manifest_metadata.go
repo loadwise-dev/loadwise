@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/manifest-metadata.ts.
 package collections
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/repeated-reads.ts.
 package requestnode
 
 import (

@@ -1,5 +1,3 @@
-// Port of lib/security/scope/mongoose-policy.ts.
-//
 // `mongoose-scope-unverified`: verify the configured row scope for Mongoose model operations.
 package scopemongoose
 

@@ -1,5 +1,3 @@
-// Port of lib/security/scope/knex-stored-query.ts.
-//
 // A Knex builder stored in a `const` and awaited or returned later in the same block:
 // `const q = db('invoice'); if (status) q.where('status', status); return await q;`.
 package scopedrizzle

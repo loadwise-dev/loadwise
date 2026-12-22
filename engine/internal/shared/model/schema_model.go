@@ -1,4 +1,3 @@
-// Port of lib/performance/types/schema-model.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

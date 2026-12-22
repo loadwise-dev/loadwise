@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/open-redirect-frameworks.ts.
 // open-redirect targets of SvelteKit, h3/Nitro, Next's `permanentRedirect` and AdonisJS's redirect
 // builder.
 package injectionrequestforgery

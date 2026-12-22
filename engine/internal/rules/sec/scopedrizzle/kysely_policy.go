@@ -1,4 +1,3 @@
-// Port of lib/security/scope/kysely-policy.ts.
 package scopedrizzle
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/sql-select-star.ts.
 package requestsql
 
 import (

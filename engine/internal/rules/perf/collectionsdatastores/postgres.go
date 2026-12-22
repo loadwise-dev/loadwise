@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/postgres.ts.
 package collectionsdatastores
 
 import (

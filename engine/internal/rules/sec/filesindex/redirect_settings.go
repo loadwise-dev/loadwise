@@ -1,4 +1,3 @@
-// Port of lib/security/redirect-settings.ts.
 package filesindex
 
 import (

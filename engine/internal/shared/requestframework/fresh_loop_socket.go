@@ -1,4 +1,3 @@
-// Port of lib/performance/request/fresh-loop-socket.ts.
 package requestframework
 
 import (

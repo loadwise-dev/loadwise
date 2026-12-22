@@ -1,4 +1,3 @@
-// Port of lib/security/scope/mongo-operations.ts.
 package secmisc
 
 import (

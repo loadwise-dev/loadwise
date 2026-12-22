@@ -1,4 +1,3 @@
-// Port of lib/security/files/dockerfile.ts.
 package filesindex
 
 import (

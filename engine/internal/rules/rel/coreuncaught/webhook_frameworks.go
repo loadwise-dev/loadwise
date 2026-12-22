@@ -1,4 +1,3 @@
-// Port of lib/performance/request/webhook-frameworks.ts.
 // webhook-missing-idempotency-check for handlers whose route is not an `app.post('/webhook', fn)`
 // call: NestJS controller methods, file-routed handlers (Next.js, Remix and React Router, SvelteKit,
 // Nuxt) and AdonisJS controller actions named in `router.post('/webhooks/...', [Controller, 'method'])`.

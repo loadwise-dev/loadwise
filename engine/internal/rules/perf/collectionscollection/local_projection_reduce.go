@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/local-projection-reduce.ts.
 package collectionscollection
 
 import (

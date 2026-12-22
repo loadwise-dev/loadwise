@@ -1,4 +1,3 @@
-// Port of lib/security/route-action-routes.ts.
 package authcryptoplaintext
 
 import (

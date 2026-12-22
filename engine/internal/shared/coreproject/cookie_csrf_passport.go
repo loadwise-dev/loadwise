@@ -1,5 +1,3 @@
-// Port of lib/security/cookie-csrf-passport.ts.
-//
 // Whether a passport route authenticates without the cookie a forged cross-site request would carry. CodeQL's
 // MissingCsrfMiddleware treats `passport.authenticate(..., { session: false })` as immune; that holds only when
 // the token comes from a header. passport-jwt often reads it from a cookie (`jwtFromRequest: (req) =>

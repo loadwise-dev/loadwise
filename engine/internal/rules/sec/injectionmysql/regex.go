@@ -1,4 +1,3 @@
-// Port of lib/security/injection/regex.ts.
 // `regex-from-input`: request text compiled as a regular expression, by `RegExp`, by a string
 // method that converts its argument to a pattern, or as a MongoDB `$regex` operand.
 package injectionmysql

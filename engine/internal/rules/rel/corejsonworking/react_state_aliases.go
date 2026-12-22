@@ -1,5 +1,3 @@
-// Port of lib/reliability/react-state-aliases.ts.
-
 package corejsonworking
 
 import (

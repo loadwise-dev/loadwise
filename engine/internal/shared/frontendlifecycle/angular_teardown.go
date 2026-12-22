@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/angular-teardown.ts.
 package frontendlifecycle
 
 import (

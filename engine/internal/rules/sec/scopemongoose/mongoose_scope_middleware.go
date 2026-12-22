@@ -1,4 +1,3 @@
-// Port of lib/security/scope/mongoose-scope-middleware.ts.
 package scopemongoose
 
 import (

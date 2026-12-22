@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/upload-filename.ts.
-//
 // upload-client-filename: multer disk storage that saves each upload under the file name the client
 // sent.
 package authcryptoplaintext

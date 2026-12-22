@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/query-write-context.ts.
 package queryloopsquery
 
 import (

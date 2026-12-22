@@ -1,4 +1,3 @@
-// Port of lib/maintainability/types/scan-report.ts.
 package model
 
 import (

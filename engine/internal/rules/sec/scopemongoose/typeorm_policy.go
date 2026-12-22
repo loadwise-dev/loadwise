@@ -1,5 +1,3 @@
-// Port of lib/security/scope/typeorm-policy.ts.
-//
 // `typeorm-scope-unverified`: a Repository, EntityManager or select QueryBuilder call on an entity
 // that `typeormScopes` protects must pin the configured property to the trusted authorization
 // helper. Needs resolved typeorm types.

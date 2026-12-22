@@ -1,4 +1,3 @@
-// Port of lib/shared/types/function-summaries.ts.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"

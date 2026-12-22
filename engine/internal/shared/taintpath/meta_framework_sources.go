@@ -1,4 +1,3 @@
-// Port of lib/security/taint/meta-framework-sources.ts.
 package taintpath
 
 import (

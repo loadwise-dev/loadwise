@@ -1,4 +1,3 @@
-// Port of lib/reliability/required-member.ts.
 package coreboundary
 
 import (

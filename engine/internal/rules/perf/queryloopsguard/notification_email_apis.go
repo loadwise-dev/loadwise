@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/notification-email-apis.ts.
 package queryloopsguard
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

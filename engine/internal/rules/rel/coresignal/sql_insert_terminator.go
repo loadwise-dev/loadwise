@@ -1,4 +1,3 @@
-// Port of lib/reliability/sql-insert-terminator.ts.
 package coresignal
 
 import (

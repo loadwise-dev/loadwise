@@ -1,4 +1,3 @@
-// Port of lib/security/injection/command.ts.
 // `command-injection`: a value reaches a command line that a shell parses. `exec` always uses a
 // shell; `spawn`,
 // `execFile`, execa and cross-spawn only with a `shell` option or an explicit `sh -c`. Argument

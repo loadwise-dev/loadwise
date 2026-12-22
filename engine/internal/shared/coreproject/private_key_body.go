@@ -1,5 +1,3 @@
-// Port of lib/security/private-key-body.ts.
-//
 // Decides whether a private key block holds a complete key, so that only a usable key is confirmed. Documentation,
 // form placeholders and truncated excerpts keep the header and some base64 but not a whole key structure, and a
 // public key or unrelated data under a private key header holds no private key material.

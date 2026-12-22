@@ -1,5 +1,3 @@
-// Port of lib/reliability/parse-failure-flow.ts.
-
 // Decide whether an identified write can run after the parse fallback.
 package corejsonworking
 

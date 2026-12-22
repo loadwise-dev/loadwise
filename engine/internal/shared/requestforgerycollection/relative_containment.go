@@ -1,5 +1,3 @@
-// Port of lib/security/request-forgery/relative-containment.ts.
-//
 // A path joined onto a fixed root and then checked with `path.relative(root, target)` stays inside the
 // root once the check rejects every relative path that climbs out of it:
 //

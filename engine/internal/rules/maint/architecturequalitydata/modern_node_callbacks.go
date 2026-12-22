@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/modern-node-callbacks.ts.
 package architecturequalitydata
 
 import (

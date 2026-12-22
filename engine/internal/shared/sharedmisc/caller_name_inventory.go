@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/caller-name-inventory.ts.
 package sharedmisc
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/accessibility/media-rules.ts.
 package coreautofocus
 
 import (

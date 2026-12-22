@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/list-overfetch-mongoose.ts.
 // list-query-overfetch for Mongoose: an awaited `Model.find()` without a projection or `.select()`
 // on a schema with Buffer, Mixed, Map or subdocument-array fields.
 package collectionsjson

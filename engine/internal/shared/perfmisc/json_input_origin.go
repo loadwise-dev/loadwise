@@ -1,4 +1,3 @@
-// Port of lib/performance/async/json-input-origin.ts.
 package perfmisc
 
 import (

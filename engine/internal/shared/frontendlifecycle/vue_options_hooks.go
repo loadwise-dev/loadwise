@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/vue-options-hooks.ts.
 package frontendlifecycle
 
 // Vue Options API hooks for vue-watch-missing-cleanup: which `mounted` and teardown hooks are in effect after spreads,

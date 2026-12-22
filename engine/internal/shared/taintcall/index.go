@@ -1,4 +1,3 @@
-// Port of lib/security/taint/index.ts.
 // Demand-driven backward taint: a rule finds a sink, then asks whether the sink argument traces to
 // request data. The interface is frozen (security design section 2.1); rule groups depend on
 // exactly these three functions.

@@ -1,4 +1,3 @@
-// Port of lib/accessibility/heading-order.ts.
 package coreautofocus
 
 import (

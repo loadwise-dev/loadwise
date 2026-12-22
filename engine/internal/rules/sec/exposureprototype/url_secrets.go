@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/url-secrets.ts.
 // secret-in-url-query: a credential is read from, or sent in, a URL query string.
 package exposureprototype
 

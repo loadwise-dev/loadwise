@@ -1,4 +1,3 @@
-// Port of lib/security/taint/call-inputs.ts.
 package taintcall
 
 import (

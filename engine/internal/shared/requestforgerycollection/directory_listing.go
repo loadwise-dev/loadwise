@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/directory-listing.ts.
 package requestforgerycollection
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/generic-assertion-target.ts.
 package architecture
 
 import (

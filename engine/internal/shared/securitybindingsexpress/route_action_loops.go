@@ -1,4 +1,3 @@
-// Port of lib/security/route-action-loops.ts.
 // Loop analysis for the route action walk: iteration guards and the do-loop analysis that keeps a
 // condition guard only on the paths that actually reach the condition.
 package securitybindingsexpress

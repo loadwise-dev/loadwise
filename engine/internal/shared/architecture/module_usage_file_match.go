@@ -1,4 +1,3 @@
-// Port of lib/maintainability/unused/module-usage-file-match.ts.
 // Bundler calls that load every file matching a literal pattern: Vite's `import.meta.glob(...)` and
 // webpack's `require.context(...)`. The matching files are used even though no specifier names them.
 package architecture

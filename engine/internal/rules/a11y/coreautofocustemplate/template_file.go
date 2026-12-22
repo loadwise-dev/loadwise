@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-file.ts.
 // The accessibility findings of one markup file outside the TypeScript program: .html, .vue or .svelte.
 package coreautofocustemplate
 

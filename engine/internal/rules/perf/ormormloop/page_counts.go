@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/page-counts.ts.
 package ormormloop
 
 // A total count and the page of rows for the same filter, awaited one after another.

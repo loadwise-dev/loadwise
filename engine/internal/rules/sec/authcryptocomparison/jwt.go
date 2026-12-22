@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/jwt.ts.
-//
 // jsonwebtoken, @nestjs/jwt, jwt-decode, jose, fast-jwt and passport-jwt misuse: unverified payloads,
 // unpinned algorithms, `none`, no expiry.
 package authcryptocomparison

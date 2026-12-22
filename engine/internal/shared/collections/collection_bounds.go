@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/collection-bounds.ts.
 package collections
 
 import (

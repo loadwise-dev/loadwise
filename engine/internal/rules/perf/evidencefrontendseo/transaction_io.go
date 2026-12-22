@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/transaction-io.ts.
 package evidencefrontendseo
 
 import (

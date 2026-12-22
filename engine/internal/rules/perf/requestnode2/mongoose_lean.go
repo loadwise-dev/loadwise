@@ -1,4 +1,3 @@
-// Port of lib/performance/request/mongoose-lean.ts.
 package requestnode2
 
 import (

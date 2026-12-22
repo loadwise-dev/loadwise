@@ -1,4 +1,3 @@
-// Port of lib/security/taint/trace-nodes.ts.
 package taintpath
 
 import (

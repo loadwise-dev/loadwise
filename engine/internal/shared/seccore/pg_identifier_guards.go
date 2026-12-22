@@ -1,4 +1,3 @@
-// Port of lib/security/pg-identifier-guards.ts.
 package seccore
 
 import (

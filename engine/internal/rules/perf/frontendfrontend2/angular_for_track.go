@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/angular-for-track.ts.
 // angular-track-by-index: `@for (item of items; track $index) { <input [(ngModel)]="item.name"> }`. Tracking by
 // position makes Angular reuse each row's view for whatever item now sits there, so form input, bound values and leave
 // animations stay with the position. Reported only when the rows hold such state and the list is not fixed.

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/exercise-source-context.ts.
 package analysismodule
 
 import (

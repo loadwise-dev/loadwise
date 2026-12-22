@@ -1,4 +1,3 @@
-// Port of lib/security/file-context.ts.
 package seccore
 
 import (

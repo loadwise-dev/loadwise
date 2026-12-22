@@ -1,4 +1,3 @@
-// Port of lib/accessibility/markup.ts.
 // The element model the accessibility rules read. JSX and markup templates are both translated into it, so each rule is
 // written once and applies to React, Vue, Svelte, Angular and plain HTML alike.
 package template

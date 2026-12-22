@@ -1,4 +1,3 @@
-// Port of lib/accessibility/template-tag-tables.ts.
 // HTML element classification and tag-closure tables used by the template parser.
 package template
 

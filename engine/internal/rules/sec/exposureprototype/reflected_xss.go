@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/reflected-xss.ts.
 // reflected-xss-response: request data interpolated into an HTML string that is sent back
 // unescaped.
 package exposureprototype

@@ -1,5 +1,3 @@
-// Port of lib/reliability/async-executor-race.ts.
-
 package corejsonworking
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/reliability/error-values.ts.
 package coreboundary
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/source-exclusions.ts.
 package maintanalysis
 
 import (

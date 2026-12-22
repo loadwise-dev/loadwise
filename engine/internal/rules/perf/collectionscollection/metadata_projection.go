@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/metadata-projection.ts.
 package collectionscollection
 
 import (

@@ -12,8 +12,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/guard-queries.ts.
-
 const (
 	cacheTTLSeconds  = 30
 	maxCachedLookups = "10_000"

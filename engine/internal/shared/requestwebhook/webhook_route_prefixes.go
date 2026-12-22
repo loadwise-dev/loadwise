@@ -1,4 +1,3 @@
-// Port of lib/performance/request/webhook-route-prefixes.ts.
 package requestwebhook
 
 import (

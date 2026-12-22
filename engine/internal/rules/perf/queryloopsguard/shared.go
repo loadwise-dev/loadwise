@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/shared.ts.
 package queryloopsguard
 
 import (

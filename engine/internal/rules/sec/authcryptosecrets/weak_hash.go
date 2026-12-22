@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/weak-hash.ts.
-//
 // `weak-hash`: a request credential (session token, Authorization header, API key) hashed with MD5
 // or SHA-1. Checksums, ETags and cache keys over other data stay quiet: only the credential source
 // makes the digest security-relevant. Passwords belong to weak-password-hash.

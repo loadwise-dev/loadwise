@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/lifecycle-cleanup.ts.
 package frontendjsx
 
 // Component cleanup rules for Angular, Lit, Solid and Svelte: a setup hook starts a timer, socket,

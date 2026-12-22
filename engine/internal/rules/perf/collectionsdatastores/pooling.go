@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/pooling.ts.
 package collectionsdatastores
 
 import (

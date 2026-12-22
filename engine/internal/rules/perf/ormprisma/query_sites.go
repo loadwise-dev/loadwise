@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/query-sites.ts.
 package ormprisma
 
 import (

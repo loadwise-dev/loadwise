@@ -1,4 +1,3 @@
-// Port of lib/performance/types/model-fallback.ts.
 package model
 
 // ModelFamily is the ORM a project-model receiver is recognised as when the ORM package's own types are missing.

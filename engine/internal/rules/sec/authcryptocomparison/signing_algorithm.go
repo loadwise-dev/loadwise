@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/signing-algorithm.ts.
 package authcryptocomparison
 
 import (

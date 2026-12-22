@@ -1,4 +1,3 @@
-// Port of lib/reliability/child-process.ts.
 package coreboundary
 
 import (

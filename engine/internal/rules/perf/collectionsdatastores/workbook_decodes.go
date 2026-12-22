@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/workbook-decodes.ts.
 package collectionsdatastores
 
 import (

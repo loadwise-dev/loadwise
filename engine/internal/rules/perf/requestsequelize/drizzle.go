@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/drizzle.ts.
 package requestsequelize
 
 import (

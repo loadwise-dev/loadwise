@@ -1,5 +1,3 @@
-// Port of lib/performance/request/read-result-uses.ts.
-//
 // How a database read result is used after the query: returned, serialized into a response, or read
 // field by field. Shared by mongoose-missing-lean and sequelize-missing-raw.
 package requestwebhook

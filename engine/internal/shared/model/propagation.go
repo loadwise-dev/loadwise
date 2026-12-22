@@ -1,4 +1,3 @@
-// Port of lib/security/types/propagation.ts.
 package model
 
 // PropagationSource says which argument of a taint-carrying call the result copies: 'keep' and 'keep-any' also keep the

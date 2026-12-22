@@ -1,4 +1,3 @@
-// Port of lib/reliability/resource-leak-paths.ts.
 package coreresource
 
 import (

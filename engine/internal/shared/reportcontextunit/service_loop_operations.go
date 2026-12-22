@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/service-loop-operations.ts.
 package reportcontextunit
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

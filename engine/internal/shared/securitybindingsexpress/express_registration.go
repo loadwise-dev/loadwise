@@ -1,4 +1,3 @@
-// Port of lib/security/express-registration.ts.
 package securitybindingsexpress
 
 import (

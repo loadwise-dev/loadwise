@@ -1,4 +1,3 @@
-// Port of lib/performance/schema/query-site-support.ts.
 package schemadrizzle
 
 import (

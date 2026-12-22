@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/function-summaries.ts.
 package queryloopsguard
 
 import (

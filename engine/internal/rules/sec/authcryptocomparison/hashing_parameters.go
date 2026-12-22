@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/hashing-parameters.ts.
-//
 // weak-password-hash, parameter half: a password hashing function (argon2, PBKDF2, scrypt) whose
 // work factors are set below the OWASP Password Storage Cheat Sheet minimums.
 package authcryptocomparison

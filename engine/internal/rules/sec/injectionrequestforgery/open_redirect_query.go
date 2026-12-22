@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/open-redirect-query.ts.
 package injectionrequestforgery
 
 import (

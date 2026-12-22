@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/client-fetched-content.ts.
 package evidencefrontendseo
 
 import (

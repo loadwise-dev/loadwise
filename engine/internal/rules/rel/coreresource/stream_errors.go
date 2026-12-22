@@ -1,5 +1,3 @@
-// Port of lib/performance/async/stream-errors.ts.
-
 // Three correctness rules about outside data and streams that fail at runtime: `.pipe()` without
 // error handling,
 // `JSON.parse` of outside input outside a try block, and request numbers used with no NaN or range

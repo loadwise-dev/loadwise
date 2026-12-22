@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/jwt-libraries.ts.
-//
 // Call shapes of the JWT libraries beyond jsonwebtoken: jose builders, fast-jwt factories and
 // passport-jwt strategies. Each shape needs import evidence; an unknown receiver matches nothing.
 package requestforgeryupload

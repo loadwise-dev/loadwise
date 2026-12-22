@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/validation-pipe.ts.
 // nest-validation-without-whitelist: a ValidationPipe that keeps properties the DTO does not
 // declare.
 package exposureprototype

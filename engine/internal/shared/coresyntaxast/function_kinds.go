@@ -1,4 +1,3 @@
-// Port of lib/performance/analysis/function-kinds.ts.
 package coresyntaxast
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/analysis/checklist-context.ts.
 package architecture
 
 import (

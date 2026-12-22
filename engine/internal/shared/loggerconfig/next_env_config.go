@@ -1,4 +1,3 @@
-// Port of lib/shared/analysis/next-env-config.ts.
 package loggerconfig
 
 import (

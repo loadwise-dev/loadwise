@@ -1,4 +1,3 @@
-// Port of lib/security/injection/sql-fixed-text.ts.
 package injection
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/sitewide-noindex.ts.
 package frontendseo
 
 import (

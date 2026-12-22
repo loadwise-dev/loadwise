@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/open-redirect-request-path.ts.
 // A redirect target that starts with the request's own path stays on this site when something fixed comes
 // before it or the matched route begins with a literal segment. These checks recognise that shape.
 package injectionrequestforgery

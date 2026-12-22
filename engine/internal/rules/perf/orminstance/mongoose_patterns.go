@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/mongoose-patterns.ts.
 package orminstance
 
 // mongoose-aggregate-uncast-id: Mongoose does not auto-cast strings to ObjectId inside aggregate()

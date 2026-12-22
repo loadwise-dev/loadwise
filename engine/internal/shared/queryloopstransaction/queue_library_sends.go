@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/queue-library-sends.ts.
 package queryloopstransaction
 
 import (

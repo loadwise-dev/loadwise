@@ -1,4 +1,3 @@
-// Port of lib/security/constant-text.ts.
 package coreproject
 
 import (

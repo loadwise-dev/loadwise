@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/seo/sveltekit-routes.ts.
 package frontendseo
 
 // SvelteKit page rules, read from the script of a `src/routes/**/+page.svelte`:

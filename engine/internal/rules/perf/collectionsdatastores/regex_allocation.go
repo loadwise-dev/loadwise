@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/regex-allocation.ts.
 package collectionsdatastores
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/program-batches.ts.
 package perfcore
 
 import (

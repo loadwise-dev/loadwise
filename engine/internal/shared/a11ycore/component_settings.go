@@ -1,4 +1,3 @@
-// Port of lib/accessibility/component-settings.ts.
 // The "accessibility" section of loadwise.config.json: `components` maps a design-system component to the native
 // element it renders, so the JSX rules read `<Image>` as `<img>`.
 package a11ycore

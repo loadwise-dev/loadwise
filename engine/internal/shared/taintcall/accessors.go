@@ -1,4 +1,3 @@
-// Port of lib/security/taint/accessors.ts.
 // Property reads that run project code: a getter (`get value() { return input; }`) and a field a
 // class constructor assigns (`this.input = input`) on an instance created in view (`new Box(x)`).
 package taintcall

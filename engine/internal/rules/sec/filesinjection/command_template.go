@@ -1,4 +1,3 @@
-// Port of lib/security/injection/command-template.ts.
 // `command-injection` for the execa and zx `$` templates. Both pass each interpolated value as one
 // quoted argument, so a value only reaches a shell parser as the script after `sh -c`
 // (“ $`sh -c ${script}` “), or, in execa, once the `shell` option joins the arguments into one

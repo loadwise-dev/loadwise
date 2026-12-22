@@ -1,4 +1,3 @@
-// Port of lib/security/files/hosting-config.ts.
 package filesindex
 
 import (

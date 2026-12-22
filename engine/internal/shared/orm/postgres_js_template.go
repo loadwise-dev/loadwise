@@ -1,4 +1,3 @@
-// Port of lib/performance/datastores/postgres-js.ts.
 // The file is not named postgres_js.go: the _js suffix is a GOOS build constraint that would exclude it.
 
 package orm

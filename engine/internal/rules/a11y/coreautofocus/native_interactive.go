@@ -1,4 +1,3 @@
-// Port of lib/accessibility/native-interactive.ts.
 package coreautofocus
 
 import (

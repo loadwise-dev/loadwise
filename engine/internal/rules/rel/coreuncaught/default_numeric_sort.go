@@ -1,4 +1,3 @@
-// Port of lib/reliability/default-numeric-sort.ts.
 // numeric-array-default-sort: `sort()` or `toSorted()` without a comparator orders numbers as strings. The array and
 // number type proofs live with the performance sort analysis, which this rule shares.
 package coreuncaught

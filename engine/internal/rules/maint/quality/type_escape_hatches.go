@@ -1,4 +1,3 @@
-// Port of lib/maintainability/quality/type-escape-hatches.ts.
 package quality
 
 import (

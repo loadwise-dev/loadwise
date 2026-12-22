@@ -1,4 +1,3 @@
-// Port of lib/performance/request/graphql-list-lookups.ts.
 package requestnode2
 
 import (

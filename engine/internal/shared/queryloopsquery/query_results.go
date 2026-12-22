@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/query-results.ts.
 package queryloopsquery
 
 import (

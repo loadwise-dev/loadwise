@@ -11,8 +11,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Port of performance/site-fixes/redis-keys.ts.
-
 const (
 	scanBatchSize = 100
 	scanNote      = "SCAN reads the keyspace over multiple cursor steps. Check that callers tolerate duplicates, unspecified ordering and a changing keyspace. Deduplication alone cannot provide a point-in-time result."

@@ -1,4 +1,3 @@
-// Port of lib/maintainability/architecture/architecture.ts.
 package architecture
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/pure-js-hashing.ts.
 package requestnode2
 
 import (

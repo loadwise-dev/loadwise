@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/angular-bootstrap.ts.
 package frontendfrontend
 
 import (

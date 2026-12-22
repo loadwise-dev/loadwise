@@ -1,4 +1,3 @@
-// Port of lib/performance/request/unbounded-collection.ts.
 package requestwebhook
 
 import (

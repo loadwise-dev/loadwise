@@ -1,4 +1,3 @@
-// Port of lib/performance/request/commonjs-bindings.ts.
 // Module bindings as older CommonJS code writes them: `var fs = require('fs')`, or a `require` of a
 // package whose types are not installed.
 package requestnode

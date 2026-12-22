@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/html-render-blocking.ts.
 package markupscan
 
 import (

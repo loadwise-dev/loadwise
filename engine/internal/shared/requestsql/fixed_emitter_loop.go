@@ -1,4 +1,3 @@
-// Port of lib/performance/request/fixed-emitter-loop.ts.
 package requestsql
 
 import (

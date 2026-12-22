@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/memory-growth.ts.
 // Memory that grows with traffic or payload size: caches that never evict, and whole files or
 // bodies held in memory only to be written out again.
 package frontendfrontend2

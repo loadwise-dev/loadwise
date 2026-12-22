@@ -1,4 +1,3 @@
-// Port of lib/security/taint/assignment-index.ts.
 // Indexes of the writes to a variable and to its fields inside a scope, shared by the guard and
 // provenance analyses so each scope is walked once per checker.
 package taint

@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/literals.ts.
 package secexposure
 
 import (

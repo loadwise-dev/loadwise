@@ -1,5 +1,3 @@
-// Port of lib/performance/datastores/mysql-session.ts.
-
 // `mysql-session-on-pool`: session-scoped MySQL statements sent through a mysql2 or mysql pool. Each `pool.query()`
 // borrows any idle connection and returns it at once, so a transaction, a named lock or a table lock started that way
 // lives on a connection the next caller gets, and the statement that should end it may run somewhere else.

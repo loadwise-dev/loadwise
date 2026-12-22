@@ -1,4 +1,3 @@
-// Port of lib/security/files/rule-ids.ts.
 package secmisc
 
 // RuleIdsDefault lists the entries in insertion order. These rules read project files, not TypeScript syntax, so they need

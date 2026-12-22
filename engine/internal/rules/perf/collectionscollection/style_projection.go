@@ -1,4 +1,3 @@
-// Port of lib/performance/collections/style-projection.ts.
 package collectionscollection
 
 import (

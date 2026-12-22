@@ -1,4 +1,3 @@
-// Port of lib/security/request-forgery/rewritten-origin.ts.
 package requestforgeryrootcookie
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/request/sequelize-raw.ts.
 // sequelize-missing-raw: a Sequelize read whose model instances are only returned or serialized,
 // where raw: true would skip building them. Modeled on mongoose-missing-lean.
 package requestnode2

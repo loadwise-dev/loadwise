@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/shared.ts.
 package secexposure
 
 import (

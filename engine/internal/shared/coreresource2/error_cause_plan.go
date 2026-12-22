@@ -1,4 +1,3 @@
-// Port of lib/reliability/error-cause-plan.ts.
 package coreresource2
 
 import (

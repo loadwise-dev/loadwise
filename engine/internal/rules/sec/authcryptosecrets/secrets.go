@@ -1,5 +1,3 @@
-// Port of lib/security/auth-crypto/secrets.ts.
-//
 // Credentials written into source: known token shapes, signing keys and named secret values.
 package authcryptosecrets
 

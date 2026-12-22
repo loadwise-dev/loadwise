@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/offset-pagination.ts.
 package orminstance
 
 // orm-deep-offset: a list query whose offset comes from request input with no upper bound, or a

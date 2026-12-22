@@ -1,4 +1,3 @@
-// Port of lib/security/taint/source-containers.ts.
 package taintpath
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/orm/orm-owners.ts.
 package relcore
 
 import (

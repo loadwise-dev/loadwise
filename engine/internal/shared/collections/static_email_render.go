@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/static-email-render.ts.
 package collections
 
 import (

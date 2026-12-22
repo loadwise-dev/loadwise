@@ -1,4 +1,3 @@
-// Port of lib/reliability/react-bugs.ts.
 package corejsonreact
 
 // Hooks are recognised by their import from react, never by name alone.

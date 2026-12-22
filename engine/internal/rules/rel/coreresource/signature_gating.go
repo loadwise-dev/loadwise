@@ -1,5 +1,3 @@
-// Port of lib/performance/async/signature-gating.ts.
-
 // Whether the text a JSON.parse reads was checked against a signature or HMAC first, so a failed check stops
 // every path to the parse.
 package coreresource

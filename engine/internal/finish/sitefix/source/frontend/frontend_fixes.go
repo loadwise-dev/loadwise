@@ -1,4 +1,3 @@
-// Port of lib/performance/site-fixes/frontend-fixes.ts.
 package frontend
 
 import (

@@ -1,4 +1,3 @@
-// Port of lib/performance/async/function-scope.ts.
 package perfmisc
 
 import (

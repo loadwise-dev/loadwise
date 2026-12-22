@@ -1,4 +1,3 @@
-// Port of lib/performance/query-loops/query-loop-pagination.ts.
 package queryloopsquery
 
 import (

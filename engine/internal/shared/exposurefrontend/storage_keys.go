@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/storage-keys.ts.
 // Which storage keys name a credential, for frontend-storage-secret-token and for postMessage payloads.
 package exposurefrontend
 

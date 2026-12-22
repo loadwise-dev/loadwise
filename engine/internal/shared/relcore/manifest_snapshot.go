@@ -1,4 +1,3 @@
-// Port of lib/reliability/manifest-snapshot.ts.
 package relcore
 
 import (

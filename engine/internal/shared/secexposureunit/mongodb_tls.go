@@ -1,4 +1,3 @@
-// Port of lib/security/auth-crypto/mongodb-tls.ts.
 // MongoDB driver and Mongoose TLS options, and connection-string parameters, that skip certificate
 // or hostname verification.
 package secexposureunit

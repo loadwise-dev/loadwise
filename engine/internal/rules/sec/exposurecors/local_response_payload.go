@@ -1,4 +1,3 @@
-// Port of lib/security/exposure/local-response-payload.ts.
 package exposurecors
 
 import (

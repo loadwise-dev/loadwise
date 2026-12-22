@@ -1,4 +1,3 @@
-// Port of lib/performance/request/node-fs-context.ts.
 package requestnode
 
 import (

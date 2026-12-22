@@ -1,4 +1,3 @@
-// Port of lib/performance/frontend/frontend-perf.ts.
 // Frontend performance rules covering React, Angular and Vue; the DOM and bundle-size rules live in
 // frontend-dom-perf.cjs and the shared helpers in frontend-helpers.cjs:
 // - react-missing-cleanup

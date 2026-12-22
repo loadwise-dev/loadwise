@@ -1,4 +1,3 @@
-// Port of lib/reliability/uncaught-exception.ts.
 package coreuncaught
 
 // A process that keeps running after an uncaught exception is in an unknown state

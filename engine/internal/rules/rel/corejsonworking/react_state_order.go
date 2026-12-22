@@ -1,5 +1,3 @@
-// Port of lib/reliability/react-state-order.ts.
-
 package corejsonworking
 
 import (

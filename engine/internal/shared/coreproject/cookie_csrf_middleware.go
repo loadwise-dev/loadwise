@@ -1,5 +1,3 @@
-// Port of lib/security/cookie-csrf-middleware.ts.
-//
 // Recognizes what middleware mounted ahead of a cookie-authenticated route does: package cookie, session and CSRF
 // middleware by import, and project middleware by what it reads from the request or what its factory returns.
 package coreproject
