@@ -603,7 +603,7 @@ test('parallel source failure preserves verified API contract findings in reliab
 
   fs.writeFileSync(
     path.join(root, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: { module: 'definitely-bad' }, include: ['*.ts'] }),
+    JSON.stringify({ compilerOptions: { module: 7 }, include: ['*.ts'] }),
   );
   const partialRun = loadwise(root, 'check', '--only', 'perf,rel', '--changed-since', 'HEAD', '--json');
   assert.equal(partialRun.code, 2, partialRun.stderr);

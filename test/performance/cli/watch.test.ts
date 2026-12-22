@@ -247,8 +247,8 @@ export type Labels = string[];`;
     assert.match(await watch.error(), /route\.ts/);
     edit('route.ts', freshRoute);
     assert.deepEqual(await snapshot(), { scannedFiles: 2, findings: [] });
-    edit('tsconfig.json', '{ "compilerOptions": { "badOption": true } }');
-    assert.match(await watch.error(), /badOption/);
+    edit('tsconfig.json', '{ "compilerOptions": { "strict": "yes" } }');
+    assert.match(await watch.error(), /strict/);
     edit(
       'tsconfig.json',
       JSON.stringify({

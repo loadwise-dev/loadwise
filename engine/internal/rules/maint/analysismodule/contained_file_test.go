@@ -94,8 +94,7 @@ func TestAFaultInOneFileLeavesTheOthersReported(test *testing.T) {
 
 // A fault while the facts of a parsed file are turned into findings, on the owner or on its worker.
 func TestAFaultFinishingOneFileLeavesTheOthersReported(test *testing.T) {
-	failing := func(files vfs.FS, root string, sources, declarations []string) model.ModuleResolver {
-		resolver := maintinputs.CreateResolver(files, root, sources, declarations, nil)
+	failing := func(resolver model.ModuleResolver) model.ModuleResolver {
 		optionsFor := resolver.OptionsFor
 		resolver.OptionsFor = func(name string) *core.CompilerOptions {
 			if strings.HasSuffix(name, brokenFile) {
@@ -107,13 +106,13 @@ func TestAFaultFinishingOneFileLeavesTheOthersReported(test *testing.T) {
 	}
 	shared := vfstest.FromMap(oneBrokenFile, true)
 	create := func(root string, sources, declarations []string) model.ModuleResolver {
-		return failing((&preparationFS{FS: shared}).withProgram(), root, sources, declarations)
+		return failing(maintinputs.CreateResolver((&preparationFS{FS: shared}).withProgram(), root, sources, declarations, nil))
 	}
 	checkContained(test, scanOneBroken(test, 1, ScanHost{CreateResolver: create}))
 	if runtime.GOMAXPROCS(0) >= 2 {
 		bind := func(root string, sources []string) (model.ModuleResolver, func(string) model.ModuleResolver) {
-			resolver := create(root, sources, nil)
-			return resolver, func(string) model.ModuleResolver { return resolver }
+			resolver, forFile := maintinputs.CreateFileResolver((&preparationFS{FS: shared}).withProgram(), root, sources, nil)
+			return resolver, func(file string) model.ModuleResolver { return failing(forFile(file)) }
 		}
 		checkContained(test, scanOneBroken(test, 2, ScanHost{CreateResolver: create, CreateFileResolver: bind}))
 	}
