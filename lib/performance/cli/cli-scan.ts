@@ -37,6 +37,7 @@ import { enableCompileCache } from 'node:module';
 import { notifyEditor } from '../../shared/agent/notify-editor.js';
 import { sourceHistoryProject } from '../../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from './fix-cli.js';
+import { noteMovedReliabilityIds } from '../../shared/fix/checker-fix-source.js';
 import { loadSnapshot, useSnapshot } from '../schema/context.js';
 import { appendPrismaSchemaFindings } from './prisma-schema-findings.js';
 import { noteTaintLimits, withTaintLimits } from '../../security/taint-limit-note.js';
@@ -475,12 +476,7 @@ function applySourceFixes(
   const historyProject = sourceHistoryProject(values.projectDirectory, files);
   const roots = project ? [project] : files.length ? files : ['.'];
   const moved = pillar.command === 'perf' ? movedReliabilityIds(result.findings, onlyIds) : [];
-  if (moved.length) {
-    const ids = moved.map(({ id }) => id).join(', ');
-    console.error(
-      `Note: ${ids} now belong to the reliability checker; fixing them anyway. Use \`loadwise rel --fix --only\` from now on.`,
-    );
-  }
+  noteMovedReliabilityIds(moved.map(({ id }) => id ?? ''));
   result.findings = [...takePillar(result.findings, pillar.jsonKey), ...takePillar(moved, 'reliability')];
   // Named ids are explicit, so they reach contextual and ignored findings too.
   if (onlyIds.length) {

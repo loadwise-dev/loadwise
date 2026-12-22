@@ -6,7 +6,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import { checkTypeSafetyHygiene } from '../../../lib/maintainability/quality/type-safety-hygiene.js';
 import { attachSiteFixes } from '../../../lib/maintainability/cli/site-fix.js';
-import { applyFix as applyDirectFix } from '../../../lib/maintainability/cli/apply-fix.js';
+import { applyFix as applyDirectFix } from '../../../lib/shared/fix/apply-line-fix.js';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
 import { tempDirectory, tempProject } from '../../shared/temp-project.js';
 

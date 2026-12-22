@@ -7,7 +7,7 @@ import { applyBulkFixes } from '../../../lib/shared/fix.js';
 import { introducedSyntaxError } from '../../../lib/shared/fix/fix-safety.js';
 import { closeEngineSession } from '../../../lib/shared/system/engine-session.js';
 import * as performance from '../../../lib/performance/cli/fix-cli.js';
-import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
+import * as maintainability from '../../../lib/shared/fix/checker-fix-maint.js';
 import type { TestContext } from 'node:test';
 import type { FixableFinding } from '../../types/findings.js';
 import type { FileMap } from '../../types/project-files.js';

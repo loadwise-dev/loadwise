@@ -93,6 +93,8 @@ type standaloneArgs struct {
 	format  string
 	staged  bool
 	changed bool
+	// fixScan accepts --fix: the caller applies the edits.
+	fixScan bool
 }
 
 func (args *standaloneArgs) value(name string) *string {
@@ -116,7 +118,7 @@ func plain(message string) error { return lwconfig.NewError(message) }
 
 // parseStandalone reads the arguments after the command, in the order the command checks them. A --help command line
 // is accepted as soon as it parses.
-func parseStandalone(command string, argv []string) (*standaloneArgs, error) {
+func parseStandalone(command string, argv []string, fixScan bool) (*standaloneArgs, error) {
 	rest, baseline, err := lwconfig.ExtractBaselineFlags(argv)
 	if err != nil {
 		return nil, err
@@ -126,7 +128,7 @@ func parseStandalone(command string, argv []string) (*standaloneArgs, error) {
 		return nil, unknownOptionError(command, err)
 	}
 	args := &standaloneArgs{command: command, ParsedArgs: parsed, baseline: baseline,
-		staged: parsed.Booleans["staged"]}
+		staged: parsed.Booleans["staged"], fixScan: fixScan}
 	_, since := parsed.Strings["changed-since"]
 	args.changed = args.staged || since
 	if parsed.Booleans["help"] {
@@ -170,6 +172,21 @@ func (args *standaloneArgs) checkFixOptions(fail func(string) error) error {
 		return fail("--yes is only valid with --fix.")
 	case (args.Booleans["comments"] || args.Booleans["no-comments"] || args.Booleans["no-format"]) && !args.Booleans["fix"]:
 		return fail("--comments, --no-comments and --no-format are only valid with --fix.")
+	}
+	return nil
+}
+
+// checkFixFormat refuses the reports --fix cannot print.
+func (args *standaloneArgs) checkFixFormat(fail func(string) error) error {
+	structured := args.format == "sarif" || args.format == "github"
+	source := args.command == perfCommand || args.command == relCommand || args.command == a11yCommand
+	switch {
+	case source && structured && (args.Booleans["fix"] || args.Booleans["watch"]):
+		return fail("--format sarif and github cannot be combined with --watch or --fix.")
+	case args.Booleans["fix"] && structured:
+		return fail("--format sarif and github cannot be combined with --fix.")
+	case args.Booleans["fix"] && args.format == "json" && len(args.onlyIds()) == 0:
+		return fail("--fix prints a report with --json only with --only.")
 	}
 	return nil
 }
@@ -227,7 +244,7 @@ func (args *standaloneArgs) checkNamedProject() error {
 
 func (args *standaloneArgs) handOver() error {
 	switch {
-	case args.Booleans["fix"]:
+	case args.Booleans["fix"] && !args.fixScan:
 		return unsupported("--fix")
 	case args.Booleans["watch"]:
 		return unsupported("--watch")
@@ -263,6 +280,8 @@ func (args *standaloneArgs) checkSource() error {
 	}
 	fixOrWatch := args.Booleans["fix"] || args.Booleans["watch"]
 	switch {
+	case args.Booleans["fix"] && args.Booleans["watch"]:
+		return usage("--fix cannot be combined with --watch.")
 	case args.baselineGiven() && fixOrWatch:
 		return usage(baselineWithFix)
 	case args.baseline.WriteBaseline != nil && args.changed:
@@ -272,6 +291,9 @@ func (args *standaloneArgs) checkSource() error {
 		return err
 	}
 	if err := args.resolveFormat(); err != nil {
+		return err
+	}
+	if err := args.checkFixFormat(usage); err != nil {
 		return err
 	}
 	if args.Booleans["online"] && args.command != secCommand {
@@ -298,7 +320,8 @@ func (args *standaloneArgs) checkSecurity() error {
 		return plain("--fail-on must be all or contract.")
 	}
 	for _, check := range []func() error{args.checkEngine, func() error { return args.checkOnly(plain) },
-		args.resolveFormat, args.checkMinImpact, func() error { return args.checkFixOptions(plain) }} {
+		args.resolveFormat, args.checkMinImpact, func() error { return args.checkFixFormat(plain) },
+		func() error { return args.checkFixOptions(plain) }} {
 		if err := check(); err != nil {
 			return err
 		}
@@ -355,7 +378,7 @@ func (args *standaloneArgs) checkMaint() error {
 		return plain("--baseline and --write-baseline cannot be combined with --fix.")
 	case args.baseline.WriteBaseline != nil && args.changed:
 		return plain(writeBaselineScoped)
-	case fix:
+	case fix && !args.fixScan:
 		return unsupported("--fix")
 	case args.value("fix-selection") != nil:
 		return unsupported("--fix-selection")

@@ -66,12 +66,15 @@ function rulesCheckOptions(options: CheckOptions, ruleIds: ReadonlySet<string>):
   return { ...options, selected: options.selected.filter(({ jsonKey }) => owners.has(jsonKey)) };
 }
 
-function startEngineCheck(args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+function startEngine(
+  args: readonly string[],
+  variables: Record<string, string> = {},
+): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const engine = spawn(engineBinary(), args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      env: childEnvironment({ LOADWISE_PACKAGE_ROOT: packageRoot }),
+      env: childEnvironment({ LOADWISE_PACKAGE_ROOT: packageRoot, ...variables }),
     });
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -114,7 +117,7 @@ async function scanWithEngine(
   repeated: boolean,
 ): Promise<FixScan | undefined> {
   if (!options.selected.length) return { runs: [], hasProjectConfig: true };
-  const { code, stdout, stderr } = await startEngineCheck([
+  const { code, stdout, stderr } = await startEngine([
     'check',
     '--runs',
     '--json',
@@ -225,5 +228,5 @@ async function scanForFixes(
   });
 }
 
-export { inferredProjectFixGuidance, printScanScope, projectPath, scanForFixes };
+export { handedOverCode, inferredProjectFixGuidance, printScanScope, projectPath, scanForFixes, startEngine };
 export type { FixScan };

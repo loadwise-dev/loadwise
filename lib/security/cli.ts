@@ -9,9 +9,8 @@ import { loadSettings, loadSourceSettings } from '../shared/config.js';
 import { resolveFormat } from '../shared/formats/index.js';
 import { parseMinImpact } from '../shared/reporting/impact-levels.js';
 import { fixPresentation } from '../shared/fix/fix-presentation.js';
-import { terminalSafe } from '../shared/system/terminal-safe.js';
 import { exitCodeWithSkips } from '../performance/cli/scan-outcome.js';
-import type { Finding, ScanResult } from '../shared/types.js';
+import type { ScanResult } from '../shared/types.js';
 import type { LoadwiseSettings } from '../shared/types/settings.js';
 import type { ChangedLines, SourceReportPillar, SourceReportResult } from '../shared/types/source-report.js';
 import type { SourceAnalyzer } from '../performance/types/source-analyzer.js';
@@ -51,6 +50,7 @@ import * as report from '../shared/reporting/source-report.js';
 import { selectSkippedRules } from '../shared/reporting/skipped-rules.js';
 import { sourceHistoryProject } from '../shared/fix/fix-history.js';
 import { applyChosenFixes, applyFixes } from '../performance/cli/fix-cli.js';
+import { refuseIncompleteSecurityFix, splitValidationReview } from '../shared/fix/checker-fix-source.js';
 import type * as Projects from '../performance/projects.js';
 
 const usage = `Usage:
@@ -431,10 +431,7 @@ function runFixMode(
     });
   }
   const findings = report.selectFindings(result, { ...values, projectDirectory: directory });
-  const validationReview = ({ ruleId }: Finding) => ruleId === 'nest-validation-without-whitelist';
-  const withheld = values.yes ? findings.filter(validationReview) : [];
-  const applicable = withheld.length ? findings.filter((finding: Finding) => !validationReview(finding)) : findings;
-  if (withheld.length) console.log(`${withheld.length} validation whitelist finding(s) require individual review.`);
+  const { applicable, withheld } = splitValidationReview(findings, values.yes);
   return applyFixes(applicable, {
     all: values.yes,
     checker: 'sec',
@@ -536,10 +533,7 @@ async function main(args: readonly string[], dependencyScanOptions?: Vulnerabili
     // Named IDs explicitly authorize independent edits. Keep the coverage loss in their receipt.
     const skipped = values.onlyIds.length ? undefined : fileReport.skippedFiles?.[0];
     const incomplete = incompleteDependencyCoverage(result) ?? (skipped && `the scan skipped ${skipped.file}`);
-    if (incomplete) {
-      console.error(terminalSafe(`Cannot apply security fixes because ${incomplete}. No fixes applied.`));
-      return 2;
-    }
+    if (incomplete) return refuseIncompleteSecurityFix(incomplete);
     return exitCodeWithSkips(result, await runFixMode({ result, project, directory }, values, positionals, format));
   }
   const fixCommand = report.fixAllCommand('sec', project, positionals, { ...values, readOnly: workspace?.readOnly });

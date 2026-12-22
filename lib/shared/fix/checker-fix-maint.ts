@@ -1,23 +1,23 @@
-// `--fix`: shows each available site fix as a diff and applies the ones the user accepts.
+// `maint --fix`: shows each fix as a diff and applies the ones the user accepts.
 import path from 'node:path';
-import { askChoice, labelledLines } from '../../shared/fix/fix-terminal.js';
-import { applyFix } from './apply-fix.js';
+import { askChoice, diffLines, labelledLines } from './fix-terminal.js';
+import { holdDoubtfulFixes } from './fix-hidden.js';
+import { applyFix } from './apply-line-fix.js';
 import { relocatedChanges, relocationNote } from '../../editor/apply-fix.js';
 import type { RelocatedChange } from '../../editor/apply-fix.js';
-import { combineApprovedBindings, isExplicitExportRemoval } from '../unused/module-usage-named-exports.js';
-import type { WrittenByFile } from './apply-fix.js';
-import { applyFixSafely, needsFixReview } from '../../shared/fix/fix-safety.js';
-import { projectFileAccess, UnrestoredFixError } from '../../shared/fix/project-file-access.js';
-import { diffLines } from './fix-text.js';
-import { createWriteTracker, withoutComments } from '../../shared/fix/fix-presentation.js';
-import type { Finding, FindingFix, FixChange } from '../../shared/types.js';
+import { combineApprovedBindings } from './fix-interactive.js';
+import type { WrittenByFile } from './apply-line-fix.js';
+import { applyFixSafely, needsFixReview } from './fix-safety.js';
+import { projectFileAccess, UnrestoredFixError } from './project-file-access.js';
+import { createWriteTracker, withoutComments } from './fix-presentation.js';
+import type { Finding, FindingFix, FixChange } from '../types.js';
 import type { ChangeCapture, FixRunOptions } from '../types/fix-files.js';
-import { applyBulkFixes } from '../../shared/fix.js';
-import { fixScopeGuard, type FixScopeGuard } from '../../shared/fix/fix-scope.js';
-import { checkerHistory } from '../../shared/fix/fix-history.js';
-import type * as FixHistory from '../../shared/fix/fix-history.js';
-import { printTerminalLine } from '../../shared/system/terminal-safe.js';
-import { errorMessage } from '../../shared/system/error-code.js';
+import { applyBulkFixes } from '../fix.js';
+import { fixScopeGuard, type FixScopeGuard } from './fix-scope.js';
+import { checkerHistory } from './fix-history.js';
+import type * as FixHistory from './fix-history.js';
+import { printTerminalLine } from '../system/terminal-safe.js';
+import { errorMessage } from '../system/error-code.js';
 
 type WriteTracker = ReturnType<typeof createWriteTracker>;
 type CheckerHistory = NonNullable<ReturnType<typeof FixHistory.checkerHistory>>;
@@ -306,13 +306,20 @@ Applied ${applied} of ${automatic} automatic fix(es)` +
   if (failed.length) console.log('Run the same scan again to generate fixes against the current files.');
 }
 
+// An export removal that had to be selected by itself waits to be combined with the others of its list.
+function isExplicitExportRemoval({ ruleId, fix }: FixableFinding): boolean {
+  return ruleId === 'unused-export' && Boolean(fix.requiresExplicitSelection);
+}
+
 // Findings must already carry their site fixes. Several fixes can touch one function; a later fix
 // whose lines an earlier one changed is skipped as stale and reappears, rebuilt, on the next run.
 async function applyFixes(
-  findings: Finding[],
+  reported: Finding[],
   root: string,
   { all = false, comments, format, scope }: FixRunOptions & { all?: boolean } = {},
 ): Promise<number> {
+  // An unattended run leaves a doubtful finding's edit to `--only` or an individual approval.
+  const findings = all ? holdDoubtfulFixes(reported, root).findings : reported;
   if (!all && !process.stdin.isTTY)
     throw new Error('--fix asks before each change; use --fix --yes without a terminal.');
   const history = checkerHistory(root, root, 'maint');
@@ -349,7 +356,7 @@ async function applyFixes(
       approved.push(finding);
     else applyApproved(finding);
   }
-  await combineApprovedBindings(approved);
+  combineApprovedBindings(approved);
   if (guard) {
     const batch = applyScoped(approved, { root, guard, reviewReservations: findings, format, history });
     tally.applied = batch.applied.length;

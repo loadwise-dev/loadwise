@@ -75,15 +75,19 @@ func (s *standaloneRun) maint() (*Result, error) {
 		s.note(scan.Stderr...)
 		return nil, scan.Err
 	}
+	s.showEveryNamedFinding()
 	finished, err := c.maintRun(&child)
 	if err != nil {
 		return nil, err
+	}
+	if s.fix != nil {
+		s.maintFixOutput(root, scan.Report, finished)
 	}
 	result, err := s.result(finished)
 	if err != nil {
 		return nil, err
 	}
-	if args.value("graph") == nil && scope == nil {
+	if args.value("graph") == nil && scope == nil && s.fix == nil {
 		s.notifyEditor(root)
 	}
 	return result, nil
@@ -112,6 +116,11 @@ func (s *standaloneRun) maintChanges(root string) (*plan.ChangedScope, error) {
 // maintWithoutChangedFiles is reportEmptyChanges of maintainability/cli.ts.
 func (s *standaloneRun) maintWithoutChangedFiles(root string) (*Result, error) {
 	run := &text.ChildRun{}
+	if s.fix != nil && len(s.args.onlyIds()) > 0 {
+		s.fix.findings, s.fix.noChangedFiles = []*jsv.Object{}, true
+		s.maintFixOutput(root, jsv.NewObject(), run)
+		return s.result(run)
+	}
 	switch s.args.format {
 	case "json":
 		run.Stdout = `{"mode":"source","scannedFiles":0,"findings":[],"contractFindingCount":0}` + "\n"

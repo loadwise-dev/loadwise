@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { findAstGrepBinary } from '../lib/shared/system/ast-grep-binary.js';
+import { checkerSubcommands } from '../lib/shared/system/checker-subcommands.js';
 import { childEnvironment } from '../lib/shared/system/child-environment.js';
 import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 
@@ -15,14 +16,7 @@ const signalExitBase = 128;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // Options that select another engine, or that only the Node CLI runs.
 const nodeOnlyOptions = new Set(['--native', '--watch']);
-// What a standalone checker leaves to the Node CLI: its other commands, and the modes the engine does not have.
-const checkerNodeCommands = new Map([
-  ['perf', new Set(['db', 'traces', 'plan', 'polyglot', 'agent', 'editor', 'migrations', 'contracts'])],
-  ['rel', new Set(['migrations', 'contracts', 'polyglot'])],
-  ['maint', new Set(['agent'])],
-  ['sec', new Set(['deps', 'dockerfile', 'polyglot'])],
-  ['a11y', new Set<string>()],
-]);
+// The modes of a standalone checker that the engine does not have. A --fix starts in Node, which has the engine scan.
 const checkerNodeOptions = new Set(['--native', '--watch', '--fix']);
 
 // Commands other than check that the engine runs whole, help and errors included, by their first two arguments.
@@ -73,7 +67,7 @@ function goCheck(
 ): GoCheck | undefined {
   const isCheck = argv[0] === 'check';
   const command = isCheck ? 'check' : standaloneCommands.get(argv.slice(0, 2).join(' '));
-  const isChecker = !command && checkerNodeCommands.get(argv[0] ?? '')?.has(argv[1] ?? '') === false;
+  const isChecker = !command && checkerSubcommands.get(argv[0] ?? '')?.has(argv[1] ?? '') === false;
   if (!command && !isChecker) return undefined;
   if (env.LOADWISE_GO_CHECK === '0' || env.LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS === '1') return undefined;
   const selected = env.LOADWISE_ENGINE;

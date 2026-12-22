@@ -226,7 +226,7 @@ function parseScanOptions(args: string[]): HelpRequest | ParsedScanOptions {
 
 async function reportEmptyChanges(root: string, format: OutputFormat, onlyIds: string[]): Promise<number> {
   if (onlyIds.length) {
-    const { applyChosenFixes } = await import('./cli/fix-cli.js');
+    const { applyChosenFixes } = await import('../shared/fix/checker-fix-maint.js');
     return applyChosenFixes([], onlyIds, root, {
       json: format === 'json',
     });
@@ -536,7 +536,7 @@ async function main(args: string[]): Promise<number> {
   if (onlyIds.length) {
     const [{ attachSiteFixes }, { applyChosenFixes }, { fixPresentation }, { shareListRemovals }] = await Promise.all([
       import('./cli/site-fix.js'),
-      import('./cli/fix-cli.js'),
+      import('../shared/fix/checker-fix-maint.js'),
       import('../shared/fix/fix-presentation.js'),
       import('./unused/unused-modules.js'),
     ]);
@@ -562,7 +562,7 @@ async function main(args: string[]): Promise<number> {
   await prepareScanFixes(scan, root, values);
   if (values.fix) {
     const [{ applyFixes }, { fixPresentation }] = await Promise.all([
-      import('./cli/fix-cli.js'),
+      import('../shared/fix/checker-fix-maint.js'),
       import('../shared/fix/fix-presentation.js'),
     ]);
     const fixCode = await applyFixes(report.findings, root, {

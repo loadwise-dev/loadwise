@@ -1,5 +1,5 @@
-import type { Finding, FixChange } from '../../shared/types.js';
-import type { FixScope } from '../../shared/fix/fix-scope.js';
+import type { Finding, FixChange } from '../types.js';
+import type { FixScope } from '../fix/fix-scope.js';
 
 /** How a fix reads and writes the project files it changes. */
 export interface FileAccessors {

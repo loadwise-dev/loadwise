@@ -115,6 +115,8 @@ function combineApprovedBindings(approved: readonly FixableFinding[]): void {
   }
 }
 
+export { combineApprovedBindings };
+
 export async function applyInteractiveFixes(
   classified: InteractiveInput,
   directory: string,

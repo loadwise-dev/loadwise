@@ -81,6 +81,10 @@ export async function dispatch(args: readonly string[], checkUsage: string): Pro
   ) {
     nodeModule.enableCompileCache?.();
   }
+  if (rest.includes('--fix')) {
+    const code = await (await import('./fix/checker-fix.js')).runCheckerFix(command, rest);
+    if (code !== undefined) return code;
+  }
   const main = await commandMain(command);
   if (main) return runExplained(command, rest, main);
   await rejectMissingFirstArgument(command);

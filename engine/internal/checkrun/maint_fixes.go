@@ -30,6 +30,15 @@ import (
 // boundaries. A requested fix (--fix-selection) also selects the imports to rewrite, previews strictness and shares
 // the edit of a list's unused exports.
 func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(findings []*jsv.Object) {
+	selection := selectedFixes(c.check.FixSelection)
+	if c.standalone != nil && c.standalone.fix != nil {
+		return c.standalone.maintFixScan(c.attachMaintFixes(scan, options, c.standalone.fixSelection()))
+	}
+	return c.attachMaintFixes(scan, options, selection)
+}
+
+// attachMaintFixes attaches the edits of the findings `selection` pays for.
+func (c *Context) attachMaintFixes(scan *plan.MaintScan, options *fixOptions, selection fixSelection) func(findings []*jsv.Object) {
 	return func(findings []*jsv.Object) {
 		root := c.Env.Resolve(scan.Root)
 		var sessionFS vfs.FS
@@ -40,7 +49,6 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 		if sessionFS != nil {
 			maintFS = sessionFS
 		}
-		selection := selectedFixes(c.check.FixSelection)
 		loader := newMaintLoader(c.Env.Path, root, sessionFS, c.Session)
 		projectFiles := scan.ProjectFiles
 		if selection.requested {
@@ -50,7 +58,7 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 		maint.Attach(findings, loader, maint.Options{
 			ImportSelection:     selection.ids,
 			ImportSelectionAll:  selection.all,
-			StrictnessPreview:   selection.requested,
+			StrictnessPreview:   selection.strictness,
 			IdentifierIndex:     scan.IdentifierIndex,
 			IdentifierWitnesses: scan.IdentifierWitnesses,
 			ProjectFiles:        projectFiles,
@@ -59,7 +67,7 @@ func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(fin
 			FS:                  maintFS,
 			Boundaries:          scan.Boundaries,
 		})
-		if selection.requested {
+		if selection.share {
 			shareListRemovals(sharable(findings, selection), loader, selection.ids)
 		}
 	}
@@ -78,8 +86,11 @@ func sharable(findings []*jsv.Object, selection fixSelection) []*jsv.Object {
 
 // fixSelection is the parsed --fix-selection: ids is nil for "all" and for no selection.
 type fixSelection struct {
+	// requested lists the project's files again, so new ones can still veto a rewrite.
 	requested, all bool
 	ids            map[string]bool
+	// strictness previews the strict compiler options; share gives one list's unused exports one edit.
+	strictness, share bool
 }
 
 func selectedFixes(value *string) fixSelection {
@@ -87,13 +98,13 @@ func selectedFixes(value *string) fixSelection {
 	case value == nil:
 		return fixSelection{}
 	case *value == "all":
-		return fixSelection{requested: true, all: true}
+		return fixSelection{requested: true, all: true, strictness: true, share: true}
 	}
 	ids := map[string]bool{}
 	for _, id := range strings.Split(*value, ",") {
 		ids[id] = true
 	}
-	return fixSelection{requested: true, ids: ids}
+	return fixSelection{requested: true, ids: ids, strictness: true, share: true}
 }
 
 // shareListRemovals is shareListRemovals of unused-modules.ts for the report's findings. The engine's report carries

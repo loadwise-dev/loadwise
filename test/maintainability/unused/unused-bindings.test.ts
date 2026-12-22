@@ -9,7 +9,7 @@ import ts from 'typescript';
 import { checkUnusedBindings } from '../../../lib/maintainability/unused/unused-bindings.js';
 import { attachSiteFixes, buildFix } from '../../../lib/maintainability/cli/site-fix.js';
 import { combineImportRemovals } from '../../../lib/maintainability/site-fixes/unused-bindings.js';
-import { applyFix } from '../../../lib/maintainability/cli/apply-fix.js';
+import { applyFix } from '../../../lib/shared/fix/apply-line-fix.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const cli = path.join(import.meta.dirname, '../../../bin/loadwise.js');

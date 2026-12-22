@@ -5,7 +5,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import { checkSizeLimits } from '../../lib/maintainability/quality/size-limits.js';
 import { buildFix, createFileCache } from '../../lib/maintainability/cli/site-fix.js';
-import { applyFix } from '../../lib/maintainability/cli/apply-fix.js';
+import { applyFix } from '../../lib/shared/fix/apply-line-fix.js';
 import type { FindingFix, FixChange, SiteFixInput } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../types/project-files.js';

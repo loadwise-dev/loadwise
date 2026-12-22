@@ -3,9 +3,9 @@
 // refuses instead of guessing.
 
 import { buildReplacement, isChangeApplied, locateChange, splitLinesWithEndings } from '../../editor/apply-fix.js';
-import { sourceSnapshotMatches, staleSourceSnapshot } from '../../shared/fix/fix-source-snapshot.js';
+import { sourceSnapshotMatches, staleSourceSnapshot } from './fix-source-snapshot.js';
 import type { ApplyResult, TextResult } from '../../editor/apply-fix.js';
-import type { FindingFix, FixChange } from '../../shared/types.js';
+import type { FindingFix, FixChange } from '../types.js';
 import type { FileAccessors, CaptureChange } from '../types/fix-files.js';
 
 function splitLines(text: string): string[] {

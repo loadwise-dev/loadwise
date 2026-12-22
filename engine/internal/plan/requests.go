@@ -51,7 +51,8 @@ func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob)
 	w.raw(jskit.JSONStringify(policy))
 	w.key("reviewFixes")
 	// `loadwise sec` alone never asks for the fixes that need review.
-	w.boolean(run.check.Format != "text" && !run.securityAlone())
+	fix := run.check.Standalone != nil && run.check.Standalone.Fix
+	w.boolean((run.check.Format != "text" || fix) && !run.securityAlone())
 	w.key("separatesAnalyzerSkips")
 	w.boolean(run.sharedPillars)
 	writeSnapshot(w, run.check)

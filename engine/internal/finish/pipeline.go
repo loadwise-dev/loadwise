@@ -94,6 +94,8 @@ type SourceRun struct {
 	Baseline ApplyBaseline
 	// AttachFixes is attachSiteFixes over the shown findings; it returns what the builders wrote to stderr.
 	AttachFixes func(findings []*jsv.Object) string
+	// Replace, when set, finishes the report in place of printResult: the scan --fix takes its edits from.
+	Replace func(run SourceRun) Outcome
 	// NeedsJavaScriptFix reports a rule whose fix builder is not ported; nil when every builder is.
 	NeedsJavaScriptFix func(ruleID string) bool
 	// Output is how the report prints; its Baseline, ChangedLines and Incomplete are set here.
@@ -165,6 +167,9 @@ func (e *Env) attachFixesAndExamples(run SourceRun, findings []*jsv.Object, outc
 // FinishSourcePillar is performance/cli/cli-output printResult for the performance, reliability and accessibility
 // checkers.
 func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
+	if run.Replace != nil {
+		return run.Replace(run)
+	}
 	result := run.Result
 	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
 	findings := e.SelectSourceFindings(result, run.Skipped, run.selectOptions())
@@ -200,6 +205,9 @@ func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
 
 // FinishSecurity is shared/reporting/source-report printResult for the security checker.
 func (e *Env) FinishSecurity(run SourceRun) Outcome {
+	if run.Replace != nil {
+		return run.Replace(run)
+	}
 	result := run.Result
 	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
 	findings := e.SelectSecurityFindings(result, run.Skipped, run.selectOptions())

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import ts from 'typescript';
 import { applyFix } from '../../lib/editor/apply-fix.js';
-import { applyAllChangesToText } from '../../lib/maintainability/cli/apply-fix.js';
+import { applyAllChangesToText } from '../../lib/shared/fix/apply-line-fix.js';
 import { buildFix, createFileCache, attachSiteFixes } from '../../lib/maintainability/cli/site-fix.js';
 import { scan } from '../../lib/maintainability/scan.js';
 import { defaultLimits } from '../../lib/maintainability/quality/limits.js';

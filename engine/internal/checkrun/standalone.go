@@ -39,6 +39,8 @@ type standaloneRun struct {
 	renderFailure error
 	// watch is set for one refresh of a --watch command.
 	watch *watchScan
+	// fix is set for the scan of a --fix command, whose edits the Node CLI applies.
+	fix *fixScan
 }
 
 // RunStandalone runs `loadwise perf|rel|maint|sec|a11y` as Options describe; Argv starts with the checker. A
@@ -83,11 +85,15 @@ func (s *standaloneRun) run() (*Result, error) {
 	if len(argv) == 0 || standaloneUsage[argv[0]] == "" {
 		return nil, unsupported("the command %v", s.options.Argv)
 	}
-	args, err := parseStandalone(argv[0], argv[1:])
+	fixScanning := s.getenv(fixScanVariable) == "1"
+	args, err := parseStandalone(argv[0], argv[1:], fixScanning)
 	if err != nil {
 		return nil, err
 	}
 	s.args = args
+	if fixScanning && args.Booleans["fix"] {
+		s.fix = &fixScan{}
+	}
 	s.setup = newScanContext(s.options, s.getenv)
 	s.context = s.setup.context
 	s.context.standalone = s
@@ -168,8 +174,9 @@ func (s *standaloneRun) checkOptions(directory string) *lwconfig.CheckOptions {
 		Selected:   []string{args.command},
 		Baseline:   args.baseline,
 		Cwd:        s.options.Cwd,
-		Standalone: &lwconfig.StandaloneOptions{},
+		Standalone: &lwconfig.StandaloneOptions{Fix: s.fix != nil},
 	}
+	check.FixSelection = s.namedIDs()
 	s.context.check = check
 	return check
 }
@@ -321,7 +328,7 @@ func (s *standaloneRun) source() (*Result, error) {
 		return nil, err
 	}
 	// A refresh does not ask editors to rescan.
-	if command != secCommand && s.watch == nil {
+	if command != secCommand && s.watch == nil && s.fix == nil {
 		s.notifyEditor(project)
 	}
 	return result, nil
@@ -364,7 +371,8 @@ func (s *standaloneRun) childArgv() []string {
 func (s *standaloneRun) result(run *text.ChildRun) (*Result, error) {
 	c := s.context
 	stderr := s.stderr.String() + run.Stderr
-	if c.promptsReview() {
+	// The Node CLI adds the prompt once it has applied a --fix.
+	if s.fix == nil && c.promptsReview() {
 		stderr += reviewPrompt + "\n"
 	}
 	return &Result{Stdout: run.Stdout, Stderr: s.setup.verdicts.Announcement() + stderr, Code: run.Code,
@@ -427,6 +435,9 @@ func (s *standaloneRun) adjustSource(run *finish.SourceRun) {
 	run.HasProject = run.Project != ""
 	run.Output.Format = s.args.format
 	run.Output.Render = s.render
+	if s.fix != nil {
+		run.Replace = s.sourceFixScan
+	}
 	// A watch report names no fix command and no engine.
 	if s.watch != nil {
 		run.Output.FixCommand = ""

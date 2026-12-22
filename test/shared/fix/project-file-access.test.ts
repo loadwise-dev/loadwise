@@ -8,7 +8,7 @@ import { projectFileAccess, writeFixUpdates } from '../../../lib/shared/fix/proj
 import { closeEngineSession } from '../../../lib/shared/system/engine-session.js';
 import { fileKey } from '../../../lib/shared/system/file-key.js';
 import { ReversalLockBusy } from '../../../lib/shared/fix/reversal-lock.js';
-import * as maintainability from '../../../lib/maintainability/cli/fix-cli.js';
+import * as maintainability from '../../../lib/shared/fix/checker-fix-maint.js';
 import * as performance from '../../../lib/performance/cli/fix-cli.js';
 import type { TestContext } from 'node:test';
 import type { FixableFinding } from '../../types/findings.js';

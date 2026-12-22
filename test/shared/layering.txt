@@ -20,10 +20,6 @@ accessibility/frame-viewport.ts -> security/bindings.ts
 accessibility/template-file.ts -> performance/analysis/review-context.ts
 maintainability/analysis/file-facts-cache.ts -> security/deps/osv.ts
 maintainability/cli.ts -> performance/cli/scan-outcome.ts
-maintainability/cli/apply-fix.ts -> editor/apply-fix.ts
-maintainability/cli/apply-fix.ts -> editor/apply-fix.ts
-maintainability/cli/fix-cli.ts -> editor/apply-fix.ts
-maintainability/cli/fix-cli.ts -> editor/apply-fix.ts
 maintainability/engine-scan.ts -> performance/engine/go-engine.ts
 maintainability/polyglot.ts -> performance/polyglot.ts
 maintainability/polyglot.ts -> performance/types/ast-grep-match.ts
@@ -41,9 +37,6 @@ performance/cli/cli-markup.ts -> accessibility/engine-markup.ts
 performance/cli/cli-markup.ts -> accessibility/markup-files.ts
 performance/cli/cli-scan.ts -> security/cli.ts
 performance/cli/cli-scan.ts -> security/taint-limit-note.ts
-performance/cli/fix-cli.ts -> accessibility/media-rules.ts
-performance/cli/fix-cli.ts -> editor/apply-fix.ts
-performance/cli/fix-cli.ts -> editor/apply-fix.ts
 performance/cli/scan-outcome.ts -> security/cli.ts
 performance/cli/shared-security-inputs.ts -> security/cli.ts
 performance/cli/shared-security-inputs.ts -> security/deps/cli.ts
@@ -351,6 +344,12 @@ shared/explain.ts -> editor/performance-examples.ts
 shared/explain.ts -> editor/reliability-examples.ts
 shared/explain.ts -> editor/security-examples.ts
 shared/explain.ts -> editor/types/fix-example.ts
+shared/fix/apply-line-fix.ts -> editor/apply-fix.ts
+shared/fix/apply-line-fix.ts -> editor/apply-fix.ts
+shared/fix/checker-fix-maint.ts -> editor/apply-fix.ts
+shared/fix/checker-fix-maint.ts -> editor/apply-fix.ts
+shared/fix/checker-fix-source.ts -> editor/apply-fix.ts
+shared/fix/checker-fix-source.ts -> editor/apply-fix.ts
 shared/fix/fix-polyglot-preview.ts -> performance/polyglot.ts
 shared/fix/fix-polyglot-preview.ts -> performance/types/ast-grep-match.ts
 shared/fix/fix-presentation-style.ts -> performance/sql/locations.ts

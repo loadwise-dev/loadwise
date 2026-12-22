@@ -3,7 +3,7 @@ import test from 'node:test';
 import ts from 'typescript';
 import { checkDeprecatedApis } from '../../../lib/maintainability/quality/deprecated-apis.js';
 import { buildFix } from '../../../lib/maintainability/cli/site-fix.js';
-import { applyFix } from '../../../lib/maintainability/cli/apply-fix.js';
+import { applyFix } from '../../../lib/shared/fix/apply-line-fix.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 function scan(text: string, file = 'sample.ts') {

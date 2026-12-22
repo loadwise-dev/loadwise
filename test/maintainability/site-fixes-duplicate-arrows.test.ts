@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import ts from 'typescript';
-import { applyFix } from '../../lib/maintainability/cli/apply-fix.js';
+import { applyFix } from '../../lib/shared/fix/apply-line-fix.js';
 import { buildFix, createFileCache } from '../../lib/maintainability/cli/site-fix.js';
 
 const body = `{

@@ -9,7 +9,7 @@ import { applyReviewDirectives } from '../../lib/maintainability/cli/review-dire
 import type { TestContext } from 'node:test';
 import { parseReport } from '../types/cli-report.js';
 import type { Finding } from '../../lib/shared/types.js';
-import { applyFixes, applyChosenFixes } from '../../lib/maintainability/cli/fix-cli.js';
+import { applyFixes, applyChosenFixes } from '../../lib/shared/fix/checker-fix-maint.js';
 import { printChangedFindings } from '../../lib/maintainability/cli/changed-output.js';
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 // Deep control flow with an else after a return, which has a fix.

@@ -22,7 +22,7 @@ import {
 
 import { attachSiteFixes as attachMaintainabilityFixes } from '../../lib/maintainability/cli/site-fix.js';
 import { scan as scanMaintainability } from '../../lib/maintainability/scan.js';
-import { applyFix as applyMaintainabilityFix } from '../../lib/maintainability/cli/apply-fix.js';
+import { applyFix as applyMaintainabilityFix } from '../../lib/shared/fix/apply-line-fix.js';
 import { applyBulkFixes } from '../../lib/shared/fix.js';
 import { checkRedundantSchemaIndexes } from '../../lib/performance/index-rules/redundant-indexes.js';
 import { checkSchemaFile as checkPrismaSchemaFile } from '../../lib/performance/schema/prisma-schema.js';
@@ -34,7 +34,7 @@ import type { PerformancePolicy } from '../../lib/performance/types/performance-
 import type { SourceAnalyzer } from '../../lib/performance/types/source-analyzer.js';
 import type { MaintainabilityPolicy } from '../../lib/maintainability/types/policy.js';
 import { defaultLimits } from '../../lib/maintainability/quality/limits.js';
-import type { FileAccessors } from '../../lib/maintainability/types/fix-files.js';
+import type { FileAccessors } from '../../lib/shared/types/fix-files.js';
 import type { FileMap } from '../types/project-files.js';
 import { hasFix } from '../types/findings.js';
 import type { FixableFinding } from '../types/findings.js';

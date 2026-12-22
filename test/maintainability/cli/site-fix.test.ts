@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
-import { applyAllChangesToText, applyFix } from '../../../lib/maintainability/cli/apply-fix.js';
+import { applyAllChangesToText, applyFix } from '../../../lib/shared/fix/apply-line-fix.js';
 import { buildFix, createFileCache } from '../../../lib/maintainability/cli/site-fix.js';
 import type { Finding, FindingFix, FixChange } from '../../../lib/shared/types.js';
 import type { FunctionWithBody } from '../../../lib/maintainability/types/site-fix-nodes.js';

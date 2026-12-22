@@ -7,7 +7,7 @@ import ts from 'typescript';
 import { checkSizeLimits } from '../../lib/maintainability/quality/size-limits.js';
 import parameters from '../../lib/maintainability/site-fixes/parameters.js';
 import { buildFix, createFileCache } from '../../lib/maintainability/cli/site-fix.js';
-import { applyFix } from '../../lib/maintainability/cli/apply-fix.js';
+import { applyFix } from '../../lib/shared/fix/apply-line-fix.js';
 import { recordWrite } from '../types/recorded-write.js';
 
 const signature = 'const draw = (a: number, b: number, c: number, d: number, e: number, scale = 1) =>';

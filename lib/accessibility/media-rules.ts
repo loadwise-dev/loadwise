@@ -1,9 +1,9 @@
-import type { Finding } from '../shared/types.js';
 import { attributeNamed, staticAttributeText, walkElements } from './markup.js';
 import type { MarkupDocument, MarkupElement } from './markup.js';
 import { finding, hasAttribute, isCertainlyHidden, isPossiblyHidden, mayPreventTabFocus } from './rule-utilities.js';
 import { decodeCharacterReferences } from './template-binding-scope.js';
 import type { ElementRule, RuleContext } from './rules.js';
+import { controlledAutoplayReview, isControlledAutoplayReview } from '../shared/rules/accessibility/autoplay-review.js';
 
 const stylesheetToken = /(?:^|[\t\n\f\r ])stylesheet(?=$|[\t\n\f\r ])/i;
 
@@ -56,12 +56,6 @@ function hasPageScriptingOrStyles(document: MarkupDocument): boolean {
 // computed values dynamic, so only statically enabled autoplay is reported.
 function isSwitchedOn(element: MarkupElement, name: string): boolean {
   return staticAttributeText(element, name) !== undefined;
-}
-
-const controlledAutoplayReview = 'Playback controls are present. Review whether the media should start by itself.';
-
-function isControlledAutoplayReview({ ruleId, contextualReason }: Finding): boolean {
-  return ruleId === 'a11y-media-autoplay' && contextualReason === controlledAutoplayReview;
 }
 
 function uncertainMediaMarkup(element: MarkupElement): boolean {

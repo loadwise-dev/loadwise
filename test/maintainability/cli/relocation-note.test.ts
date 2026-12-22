@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { applyChosenFixes } from '../../../lib/maintainability/cli/fix-cli.js';
+import { applyChosenFixes } from '../../../lib/shared/fix/checker-fix-maint.js';
 import { tempDirectory } from '../../shared/temp-project.js';
 
 function fixAt(root: string, text: string, line: number) {

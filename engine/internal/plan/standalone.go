@@ -42,6 +42,7 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 		Workspaces:  check.Values.Workspace,
 		Files:       request.Named,
 		Policy:      check.Standalone.PolicyFile,
+		Fix:         check.Standalone.Fix,
 		Lister:      &lister{tree: tree, source: files.WorkspaceSource(check.Directory, tree)},
 		Directories: tree.Directories(),
 	}

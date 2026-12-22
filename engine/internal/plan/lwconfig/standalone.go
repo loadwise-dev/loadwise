@@ -26,6 +26,8 @@ type StandaloneOptions struct {
 	ProgramsOnly bool
 	// Snapshot is the --schema snapshot as written, validated; nil without one.
 	Snapshot json.RawMessage
+	// Fix is set for --fix: review fixes are asked for, and a scan that leaves sources unread is refused.
+	Fix bool
 }
 
 // errInvalidPolicyJSON is the SyntaxError of a strict JSON policy file.
