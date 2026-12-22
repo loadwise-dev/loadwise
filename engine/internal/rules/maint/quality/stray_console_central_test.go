@@ -12,6 +12,10 @@ func TestStrayConsoleAllowsMigrationsAndCentralErrorHandlers(test *testing.T) {
 		name, text string
 		want       int
 	}{
+		{"src/preview.ts", "console.log();", 0},
+		{"src/preview.ts", "console.error();", 0},
+		{"src/preview.ts", "console.trace();", 1},
+		{"src/preview.ts", "console.log('');", 1},
 		{"src/migrations.ts", "console.log('done');", 0},
 		{"src/data-migration.ts", "console.log('done');", 0},
 		{"src/migration-runs/service.ts", "console.warn('the rest run on the next boot');", 1},

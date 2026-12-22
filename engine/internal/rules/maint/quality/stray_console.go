@@ -3,6 +3,7 @@ package quality
 import (
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -830,8 +831,15 @@ func oxlintConsoleExceptions(sourceFile *ast.SourceFile) map[int]bool {
 	return lines
 }
 
+// `console.log()` prints an empty line, which carries nothing a logger would record. `trace`, `dir` and `table`
+// have no logger level and are left as they are.
+func isBlankLine(node *ast.Node, method string) bool {
+	return fixableMethods(method) != "" && len(tsx.Arguments(node)) == 0
+}
+
 func isReportable(hoisted hoistedBindingCache, node *ast.Node, sourceFile *ast.SourceFile, method string) bool {
-	return !isInDevGuard(hoisted, node, sourceFile) &&
+	return !isBlankLine(node, method) &&
+		!isInDevGuard(hoisted, node, sourceFile) &&
 		!isInsideLoggerImplementationOrBoundary(node) &&
 		!(method == "error" && (isLastResortReport(node, sourceFile) || isCentralErrorHandler(node))) &&
 		!isFailFastReport(node, method)
@@ -873,6 +881,9 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_CONSOLE_RULES, false)
 	oxlintExceptions := oxlintConsoleExceptions(sourceFile)
 	isTooling := architecture.ToolingConsoleContext(fileSystem, sourceFile)
+	lacksLogger := sync.OnceValue(func() bool {
+		return !importsLogger(sourceFile) && lacksProjectLogger(fileSystem, sourceFile.FileName())
+	})
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
 		method, ok := consoleMethodOf(hoisted, node)
@@ -883,7 +894,11 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		if isDisabled(line+1) || oxlintExceptions[line+1] || isTooling(node) {
 			return
 		}
-		findings = append(findings, rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method)))
+		finding := rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method))
+		if problemReportMethods[method] && LoggerReplacementOf(sourceFile, node) == nil && lacksLogger() {
+			finding.Set("contextualReason", noLoggerReason)
+		}
+		findings = append(findings, finding)
 	})
 	if len(findings) > 0 && architecture.IsCliOnlyReachableHelper(fileSystem, sourceFile, file, policy.ScanResolver) {
 		return []*rule.Finding{}
