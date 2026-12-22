@@ -223,9 +223,31 @@ func (build *builder) target(real string, name string, hops int) (string, bool) 
 		return "", false
 	}
 	if !filepath.IsAbs(target) {
-		target = filepath.Join(real, target)
+		target = real + string(separator) + target
 	}
-	return filepath.Clean(target), true
+	return build.parentSteps(target, hops)
+}
+
+// parentSteps is a link's target without its "..", each taken as the system takes it: Unix follows the links before
+// one first, so it leads to the parent of where they end, while Windows drops the pair by name. false: what is before
+// a ".." is no folder, so the link leads nowhere.
+func (build *builder) parentSteps(target string, hops int) (string, bool) {
+	if runtime.GOOS == "windows" {
+		return filepath.Clean(target), true
+	}
+	resolved := string(separator)
+	for _, element := range strings.Split(target, string(separator)) {
+		if element != ".." {
+			resolved = filepath.Join(resolved, element)
+			continue
+		}
+		before := build.directory(resolved, hops+1)
+		if !before.exists {
+			return "", false
+		}
+		resolved = filepath.Dir(before.real)
+	}
+	return resolved, true
 }
 
 // observe adds one observed path and returns what it leads to. A path that leads nowhere also returns the real
