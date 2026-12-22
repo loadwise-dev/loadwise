@@ -197,7 +197,7 @@ func (reader *configReader) parseProjectConfig(config string) *parsedConfig {
 	}
 	parsed, readable := reader.parse(config, componentExtensions())
 	if !readable {
-		throw("Cannot read file '" + filepath.ToSlash(config) + "'.")
+		throw("Cannot read file '" + config + "'.")
 	}
 	reader.mutex.Lock()
 	reader.projects[config] = parsed

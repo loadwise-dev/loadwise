@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 //go:embed rules.json
@@ -757,7 +758,7 @@ func findPackage(from string, name string) string {
 		if filepath.Base(directory) != "node_modules" {
 			candidate := filepath.Join(directory, "node_modules", filepath.FromSlash(name))
 			if info, err := os.Stat(filepath.Join(candidate, "package.json")); err == nil && !info.IsDir() {
-				if real, err := filepath.EvalSymlinks(candidate); err == nil {
+				if real, err := nativepath.Realpath(candidate); err == nil {
 					return real
 				}
 				return candidate

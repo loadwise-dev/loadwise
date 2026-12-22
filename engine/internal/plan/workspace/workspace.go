@@ -42,11 +42,18 @@ type ListRequest struct {
 type Listing struct {
 	Files        []string
 	SkippedFiles []SkippedFile
+	// Notes are the lines listFiles prints for the folders SkippedFiles names.
+	Notes []string
 }
 
 // Lister lists project files with the Git-aware rules of listFiles; it may share one Git listing across requests.
 type Lister interface {
 	List(request ListRequest) (Listing, error)
+}
+
+// Prober is a Lister that can tell which notes a presence probe prints, which stops at its first match.
+type Prober interface {
+	ProbeNotes(request ListRequest, matches func(file string) bool) []string
 }
 
 // Options are the `loadwise check` selections Discover plans for.
@@ -95,10 +102,8 @@ type Source struct {
 	// Markup is the payload of the child's first markup request; nil when it sends none.
 	Markup *MarkupPayload
 	// AccessibilityMarkup is the payload of the a11y markup scan the child's accessibility report runs; nil when it
-	// sends none. MarkupIncomplete says a markup listing skipped files or failed, which the child reports as skipped
-	// files that neither payload carries.
+	// sends none.
 	AccessibilityMarkup *MarkupPayload
-	MarkupIncomplete    bool
 	Notes               []string
 }
 
@@ -109,11 +114,15 @@ type Target struct {
 	// Notes are the parent's stderr notes in order.
 	Notes  []string
 	Source *Source
+	// SourceError is what ended the replay of the source child, which fails that child alone.
+	SourceError string
 }
 
 type frontendListing struct {
 	listing Listing
 	err     string
+	// noted are the note lists that already have the listing's lines: each stands for one Node process.
+	noted map[*[]string]bool
 }
 
 type planner struct {
@@ -127,6 +136,7 @@ type planner struct {
 	boundaries       map[string]func(string) bool
 	discovered       map[string]workspaceList
 	packagesByRoot   map[string][][2]string
+	probed           map[string]bool
 	rootByDirectory  map[string]string
 	notes            *[]string
 }
@@ -143,6 +153,7 @@ func newPlanner(cwd string, options Options) *planner {
 		boundaries:       map[string]func(string) bool{},
 		discovered:       map[string]workspaceList{},
 		packagesByRoot:   map[string][][2]string{},
+		probed:           map[string]bool{},
 		rootByDirectory:  map[string]string{},
 	}
 }
@@ -207,8 +218,10 @@ func Discover(cwd string, options Options) (*Target, error) {
 		if commands != nil {
 			source := &Source{Commands: commands, Project: p.checkRelative(target.Directory), Notes: []string{}}
 			p.notes = &source.Notes
-			p.planSource(source)
 			target.Source = source
+			if failure := run(func() { p.planSource(source) }); failure != nil {
+				target.SourceError = failure.Error()
+			}
 		}
 	})
 	return target, err
@@ -282,10 +295,17 @@ func (p *planner) planSource(source *Source) {
 	}
 	withPerformance := slices.Contains(commands, "perf")
 	if withPerformance && len(p.options.Files) == 0 {
-		source.Markup = p.markupPayload("perf", workspace, isPerfMarkupFile, &source.MarkupIncomplete)
+		source.Markup = p.markupPayload("perf", workspace, isPerfMarkupFile)
 	}
 	if slices.Contains(commands, "a11y") && len(p.options.Files) == 0 {
-		source.AccessibilityMarkup = p.markupPayload("a11y", workspace, isMarkupFile, &source.MarkupIncomplete)
+		printed := len(source.Notes)
+		source.AccessibilityMarkup = p.markupPayload("a11y", workspace, isMarkupFile)
+		// Beside another checker, the child lists these files when it makes the accessibility report, so what a
+		// first listing notes is printed then.
+		if primary != "a11y" && source.AccessibilityMarkup != nil {
+			source.AccessibilityMarkup.Notes = append(slices.Clone(source.Notes[printed:]), source.AccessibilityMarkup.Notes...)
+			source.Notes = source.Notes[:printed]
+		}
 	}
 	markupOnly := withPerformance && len(p.options.Files) == 0 && workspace == nil && source.InferredFiles == nil &&
 		p.isConfiglessDirectory(source.Project) && p.mayHavePerfMarkup(source.Directory)

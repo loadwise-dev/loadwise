@@ -228,7 +228,8 @@ func (run *sourceRun) prepare() {
 	run.host = tsconfig.OSHostSharingFS(run.cwd, run.directories, run.options.FS)
 	run.fileSystem = cachedvfs.From(files.EntriesFS(baseFS, run.directories))
 	run.skipped = &coveragenotes.SkippedFiles{Entries: []model.SkippedFile{}}
-	run.components = sharedmisc.NewComponentScripts(run.fileSystem, &run.skipped.Entries, func(file string) string {
+	// The components name their skipped files relative to the working directory, which only the carrier knows.
+	run.components = sharedmisc.NewComponentScripts(componentFiles{run.newCarrier()}, &run.skipped.Entries, func(file string) string {
 		return canonicalFileName(filepath.ToSlash(file))
 	})
 	run.parsed = map[string]parsedConfig{}

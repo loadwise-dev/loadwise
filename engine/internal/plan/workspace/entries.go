@@ -195,7 +195,7 @@ func (planner *programPlanner) visit(entry ScanEntry) {
 		if missing && isGeneratedConfigPath(reference) {
 			continue
 		}
-		planner.visit(ScanEntry{Config: p.resolveConfig(filepath.FromSlash(reference)), Scope: entry.Scope, Explicit: entry.Explicit})
+		planner.visit(ScanEntry{Config: p.resolveConfig(reference), Scope: entry.Scope, Explicit: entry.Explicit})
 	}
 	isNew := func(filename string) bool {
 		return !entry.Companion || !planner.scanned[fileKey(filepath.Clean(filename))]

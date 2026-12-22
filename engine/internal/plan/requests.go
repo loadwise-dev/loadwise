@@ -222,9 +222,9 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 	for _, parsed := range documents {
 		encoded := json.RawMessage(defaultAstroDocumentValue)
 		if run.options.AstroDocument != nil {
-			var err error
-			if encoded, err = run.options.AstroDocument(parsed.file, parsed.text); err != nil {
-				return "", err
+			// A compiler failure leaves the document null, as astroDocument of engine-markup.ts.
+			if document, err := run.options.AstroDocument(parsed.file, parsed.text); err == nil {
+				encoded = document
 			}
 		}
 		w.beginObject()

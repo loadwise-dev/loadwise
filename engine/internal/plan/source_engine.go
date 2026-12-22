@@ -88,6 +88,13 @@ type scanCarrier struct {
 func (carrier *scanCarrier) LoadwiseScan() *rule.Scan       { return carrier.scan }
 func (carrier *scanCarrier) LoadwiseProgram() *rule.Program { return carrier.program }
 
+// componentFiles is a carrier that reads the bytes of a component as the file system under it does.
+type componentFiles struct{ *scanCarrier }
+
+func (files componentFiles) ReadFileBytes(path string) ([]byte, bool) {
+	return rule.ReadFileBytes(files.FS, path)
+}
+
 func (run *sourceRun) newCarrier() *scanCarrier {
 	scan := &rule.Scan{CurrentDirectory: strings.ReplaceAll(run.cwd, `\`, "/"), FS: run.fileSystem}
 	return &scanCarrier{FS: run.fileSystem, scan: scan, program: &rule.Program{Scan: scan}}

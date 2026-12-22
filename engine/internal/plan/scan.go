@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // scan is scan of scanSources: the program jobs of one config's roots, or of the standalone sweep when config is "".
@@ -18,8 +19,9 @@ func (run *sourceRun) scan(configRoots []string, options *tsconfig.Object, analy
 	started := time.Now()
 	componentSkips := len(run.skipped.Entries)
 	selection := run.components.Select(configRoots, analyzes, isSourceInput)
-	if run.options.Engine != nil && len(run.skipped.Entries) > componentSkips {
-		stopUnsupported("a Vue or Svelte component whose scripts cannot be extracted")
+	// recordSkippedFile prints each new skip as it records it.
+	for _, skipped := range run.skipped.Entries[componentSkips:] {
+		run.note(system.TerminalSafe("Note: " + skipped.Reason + " Skipped the script blocks of that component."))
 	}
 	if len(selection.Inputs) == 0 {
 		run.timings.Batching += time.Since(started)

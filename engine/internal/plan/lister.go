@@ -42,11 +42,20 @@ func (l *lister) List(request workspace.ListRequest) (workspace.Listing, error) 
 	}
 	listing := workspace.Listing{Files: listed}
 	if coverage != nil {
+		listing.Notes = coverage.Notes
 		for _, skipped := range coverage.SkippedFiles {
 			listing.SkippedFiles = append(listing.SkippedFiles, workspace.SkippedFile{File: skipped.File, Reason: skipped.Reason})
 		}
 	}
 	return listing, nil
+}
+
+// ProbeNotes are the lines someProjectFile prints on its way to the first match.
+func (l *lister) ProbeNotes(request workspace.ListRequest, matches func(file string) bool) []string {
+	coverage := &files.Coverage{}
+	// A probe that fails is one the listing before it reports.
+	_, _ = files.SomeFile(request.Dir, matches, request.IsIgnored, coverage, l.tree)
+	return coverage.Notes
 }
 
 // discoveryOptions are the check selections workspace.Discover plans the children for.

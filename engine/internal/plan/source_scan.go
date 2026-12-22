@@ -13,8 +13,9 @@ import (
 type SourceScan struct {
 	// Unsupported says why this port does not reproduce the child's output; "" when it does.
 	Unsupported string
-	// Failure is the error that ends the child before it prints a report; Unsupported is set with it.
-	Failure *Error
+	// Failure is what ends the child before it prints a report; nil when it runs to its end. Unsupported is set
+	// beside it.
+	Failure *ChildFailure
 	// Source is the discovery the scan ran for.
 	Source *workspace.Source
 	// Pillars are the analyzers of the scan (sharedAnalyzers), in order.
@@ -45,6 +46,13 @@ type SourceScan struct {
 	SchemaFindings SchemaFindings
 	// NoteKeys are the noteOnce keys the child has printed, for the notes its reports print after the scan.
 	NoteKeys map[string]bool
+}
+
+// ChildFailure is a source child that failed.
+type ChildFailure struct {
+	Message string
+	// Internal marks a failure of Loadwise itself, which no project content should reach.
+	Internal bool
 }
 
 // TaintTotals are the counts of takeTaintLimitNote of lib/security/taint/limits.ts.

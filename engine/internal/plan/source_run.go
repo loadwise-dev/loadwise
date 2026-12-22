@@ -2,6 +2,7 @@ package plan
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,31 +38,24 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		case nil:
 		case notReproduced:
 			scan.Unsupported = recovered.reason
+			scan.Failure = &ChildFailure{Message: recovered.reason, Internal: true}
 		case *Error:
-			scan.Failure = recovered
 			scan.Unsupported = "a source checker that fails (" + recovered.Message + ")"
+			scan.Failure = &ChildFailure{Message: recovered.Message}
 		default:
-			panic(recovered)
+			message := fmt.Sprint(recovered)
+			scan.Unsupported = "a source checker that panicked (" + message + ")"
+			scan.Failure = &ChildFailure{Message: message, Internal: true}
 		}
 	}()
 	// The project listings of the sweeps run git, as the Node child does.
 	defer scanservice.EnableGit()()
-	if source.MarkupIncomplete {
-		stopUnsupported("a markup listing that skipped files")
-	}
-	// Both markup scans' Astro checks run first, so a check the Node CLI must run stops before the programs.
-	if slices.Contains(source.Commands, "a11y") {
-		run.checkAstro(source.AccessibilityMarkup)
-	}
-	if markup := source.Markup; markup != nil && len(markup.Files) > 0 {
-		run.checkAstro(markup)
-	}
 	scan.SecurityFiles = run.startSecurityFiles()
 	// `loadwise sec` reads no schema files.
 	if start := run.options.StartSchemaScan; start != nil && !run.securityAlone() {
 		scan.SchemaFindings = start(run.argv, source)
 	}
-	if markup := source.Markup; markup != nil && len(markup.Files) > 0 {
+	if markup := source.Markup; markup != nil {
 		scan.PerformanceMarkup = run.runMarkup(markup)
 		for _, line := range scan.PerformanceMarkup.Notes {
 			run.note(line)
@@ -109,25 +103,14 @@ func (run *sourceRun) accessibilityMarkup() *MarkupResult {
 	return run.runMarkup(markup)
 }
 
-// checkAstro stops a scan whose markup payload has Astro components this run cannot reproduce.
-func (run *sourceRun) checkAstro(markup *workspace.MarkupPayload) {
-	if markup == nil {
-		return
-	}
-	if len(markup.AstroErrors) > 0 {
-		stopUnsupported("an Astro component that cannot be read")
-	}
-	if len(markup.AstroSources) > 0 && run.options.AstroDocument == nil {
-		stopUnsupported("Astro components without their parsed documents")
-	}
-}
-
 // runMarkup is scanMarkupInGo of engine-markup.ts for a payload discovery planned.
 func (run *sourceRun) runMarkup(markup *workspace.MarkupPayload) *MarkupResult {
-	run.checkAstro(markup)
+	if len(markup.Files) == 0 {
+		return withInventorySkips(&MarkupResult{Result: json.RawMessage(`{"scannedFiles":0,"findings":[]}`), Notes: markup.Notes}, markup.Skipped)
+	}
 	request, err := run.markupRequest(markup)
 	if err != nil {
-		stopUnsupported("an Astro component the compiler fails on (%v)", err)
+		stopUnsupported("a markup request (%v)", err)
 	}
 	replies, err := run.options.Engine([]byte(request))
 	if err != nil {
@@ -140,10 +123,34 @@ func (run *sourceRun) runMarkup(markup *workspace.MarkupPayload) *MarkupResult {
 		if reply.Kind != "scan" || len(reply.Result) == 0 || string(reply.Result) == "null" {
 			stopUnsupported("a markup scan the engine failed (%s)", reply.Message)
 		}
-		return &MarkupResult{Result: reply.Result, Notes: run.noteLines(reply.Notes, nil)}
+		return withInventorySkips(&MarkupResult{Result: reply.Result, Notes: append(slices.Clone(markup.Notes), run.noteLines(reply.Notes, nil)...)}, markup.Skipped)
 	}
 	stopUnsupported("a markup scan the engine returned no result for")
 	return nil
+}
+
+// withInventorySkips is `result.skippedFiles = [...inventorySkips, ...(result.skippedFiles ?? [])]`.
+func withInventorySkips(markup *MarkupResult, skipped []workspace.SkippedFile) *MarkupResult {
+	if len(skipped) == 0 {
+		return markup
+	}
+	result := map[string]json.RawMessage{}
+	entries := []json.RawMessage{}
+	for _, entry := range skipped {
+		encoded, _ := json.Marshal(protocol.SkippedFile{File: entry.File, Reason: entry.Reason})
+		entries = append(entries, encoded)
+	}
+	var scanned []json.RawMessage
+	err := json.Unmarshal(markup.Result, &result)
+	if existing, ok := result["skippedFiles"]; err == nil && ok {
+		err = json.Unmarshal(existing, &scanned)
+	}
+	if err != nil {
+		stopUnsupported("a markup result that does not parse (%v)", err)
+	}
+	result["skippedFiles"], _ = json.Marshal(append(entries, scanned...))
+	markup.Result, _ = json.Marshal(result)
+	return markup
 }
 
 // finishScan is the end of scanSources (projects.ts) once every program ran: the package notes, the merged and
@@ -265,6 +272,8 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 			files = append(files, absolute)
 		}
 	}
+	// A folder the sweep could not list is noted as it is listed.
+	run.printCarrierNotes()
 	if len(files) == 0 {
 		return nil
 	}

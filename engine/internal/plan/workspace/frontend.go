@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
 var (
@@ -105,22 +107,25 @@ func isFrontendCandidate(root string, file string) bool {
 // frontendCandidates is listFrontendCandidateFiles: one inventory per root, shared by detection and the markup pass.
 func (p *planner) frontendCandidates(root string) Listing {
 	resolved := resolveFrom(p.cwd, root)
-	if known, ok := p.frontendListings[resolved]; ok {
-		if known.err != "" {
-			throw(known.err)
+	known, ok := p.frontendListings[resolved]
+	if !ok {
+		listing, err := p.lister.List(ListRequest{Dir: resolved, Exclude: []string{}, IsIgnored: isGeneratedPath, CollectSkipped: true})
+		known = frontendListing{listing: listing, noted: map[*[]string]bool{}}
+		if err != nil {
+			known.err = err.Error()
 		}
-		return known.listing
+		p.frontendListings[resolved] = known
 	}
-	listing, err := p.lister.List(ListRequest{Dir: resolved, Exclude: []string{}, IsIgnored: isGeneratedPath, CollectSkipped: true})
-	result := frontendListing{listing: listing}
-	if err != nil {
-		result = frontendListing{err: err.Error()}
+	if known.err != "" {
+		throw(known.err)
 	}
-	p.frontendListings[resolved] = result
-	if result.err != "" {
-		throw(result.err)
+	if !known.noted[p.notes] {
+		known.noted[p.notes] = true
+		for _, line := range known.listing.Notes {
+			p.note(line)
+		}
 	}
-	return listing
+	return known.listing
 }
 
 func (p *planner) mayHavePerfMarkup(root string) bool {
@@ -143,9 +148,23 @@ func (p *planner) hasFrontendSources(directory string) bool {
 		slices.ContainsFunc(listing.Files, func(file string) bool { return isFrontendCandidate(resolved, file) })
 }
 
-// probeFrontend is the parent's probe; it lists the same files the child's inventory does.
+// probeFrontend is the parent's probe; it lists the same files the child's inventory does, but stops at the first
+// frontend file, so it notes only the unreadable folders it met before that.
 func (p *planner) probeFrontend(root string) bool {
-	return p.hasFrontendSources(root)
+	resolved := resolveFrom(p.cwd, root)
+	notes := p.notes
+	p.notes = nil
+	found := p.hasFrontendSources(resolved)
+	p.notes = notes
+	prober, probes := p.lister.(Prober)
+	if probes && len(p.frontendListings[resolved].listing.Notes) > 0 && !p.probed[resolved] {
+		p.probed[resolved] = true
+		request := ListRequest{Dir: resolved, IsIgnored: isGeneratedPath}
+		for _, line := range prober.ProbeNotes(request, func(file string) bool { return isFrontendCandidate(resolved, file) }) {
+			p.note(line)
+		}
+	}
+	return found
 }
 
 func (p *planner) hasFrontendSourcesInWorkspaces(directory string, selectors []string) bool {
@@ -171,21 +190,24 @@ type MarkupPayload struct {
 	Files        []string          `json:"files"`
 	AstroSources map[string]string `json:"astroSources"`
 	AstroErrors  map[string]string `json:"astroErrors"`
+	// Skipped are the files the listings left out, and Notes the lines their failures print; neither is sent.
+	Skipped []SkippedFile `json:"-"`
+	Notes   []string      `json:"-"`
 }
 
 // markupFiles is planMarkupFiles of markup-files.ts for the folders of a markup scan, as absolute native paths.
 // incomplete is set when a listing skipped files or failed.
-func (p *planner) markupFiles(roots []string, accepts func(string) bool, incomplete *bool) []string {
+func (p *planner) markupFiles(roots []string, accepts func(string) bool, checker string, payload *MarkupPayload) []string {
 	seen := map[string]bool{}
 	files := []string{}
 	for _, root := range roots {
 		var listing Listing
-		if caught(func() { listing = p.frontendCandidates(root) }) {
-			*incomplete = true
+		if message, failed := thrownMessage(func() { listing = p.frontendCandidates(root) }); failed {
+			p.skipMarkupRoot(payload, root, checker, "Could not list markup files: "+message)
 			continue
 		}
-		if len(listing.SkippedFiles) > 0 {
-			*incomplete = true
+		for _, skipped := range listing.SkippedFiles {
+			payload.Skipped = append(payload.Skipped, SkippedFile{File: system.RelativePosix(p.cwd, skipped.File), Reason: skipped.Reason})
 		}
 		for _, file := range listing.Files {
 			if sharedmisc.IsVendoredMinified(file) {
@@ -204,6 +226,19 @@ func (p *planner) markupFiles(roots []string, accepts func(string) bool, incompl
 	return files
 }
 
+// skipMarkupRoot is recordSkippedFile of listedMarkupFiles for a root that cannot be listed.
+func (p *planner) skipMarkupRoot(payload *MarkupPayload, root, checker, reason string) {
+	file := system.RelativePosix(p.cwd, root)
+	if file == "" {
+		file = "."
+	}
+	skipped := SkippedFile{File: file, Reason: reason}
+	if !slices.Contains(payload.Skipped, skipped) {
+		payload.Skipped = append(payload.Skipped, skipped)
+		payload.Notes = append(payload.Notes, system.TerminalSafe("Note: The "+checker+" analysis of "+file+" was incomplete ("+reason+")."))
+	}
+}
+
 // markupRoots are the folders markupScan of cli-markup.ts lists: the selected packages, or the project folder.
 func (p *planner) markupRoots(workspace *Workspace) []string {
 	if workspace != nil && len(p.options.Workspaces) > 0 {
@@ -220,26 +255,26 @@ func (p *planner) markupRoots(workspace *Workspace) []string {
 	return []string{filepath.Dir(project)}
 }
 
-// markupPayload builds the payload the source child sends, or nil when it lists no file and sends none.
-// incomplete is set when a listing skipped files or failed.
-func (p *planner) markupPayload(mode string, workspace *Workspace, accepts func(string) bool, incomplete *bool) *MarkupPayload {
-	files := p.markupFiles(p.markupRoots(workspace), accepts, incomplete)
-	if len(files) == 0 {
+// markupPayload builds the payload the source child sends, or nil when it lists no file and skips none.
+func (p *planner) markupPayload(mode string, workspace *Workspace, accepts func(string) bool) *MarkupPayload {
+	payload := &MarkupPayload{Mode: mode, Files: []string{}, AstroSources: map[string]string{}, AstroErrors: map[string]string{}}
+	checker := map[string]string{"perf": "performance", "a11y": "accessibility"}[mode]
+	files := p.markupFiles(p.markupRoots(workspace), accepts, checker, payload)
+	if len(files) == 0 && len(payload.Skipped) == 0 {
 		return nil
 	}
-	payload := &MarkupPayload{Mode: mode, Files: []string{}, AstroSources: map[string]string{}, AstroErrors: map[string]string{}}
 	for _, absolute := range files {
 		file := filepath.ToSlash(absolute)
 		payload.Files = append(payload.Files, file)
 		if strings.ToLower(nodeExtension(file)) != ".astro" {
 			continue
 		}
-		text, err := os.ReadFile(absolute)
+		text, err := system.ReadComponentSource(osvfs.FS(), absolute, "Astro")
 		if err != nil {
 			payload.AstroErrors[file] = err.Error()
 			continue
 		}
-		payload.AstroSources[file] = string(text)
+		payload.AstroSources[file] = text
 	}
 	return payload
 }

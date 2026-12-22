@@ -31,8 +31,20 @@ type nodeError struct {
 	err     error
 }
 
+// nodeErrorDescriptions are libuv's texts of the codes a project's permissions and shape can cause.
+var nodeErrorDescriptions = map[string]string{
+	"EACCES": "permission denied", "ENOENT": "no such file or directory", "ENOTDIR": "not a directory",
+	"EPERM": "operation not permitted",
+}
+
 func (failure *nodeError) Error() string {
-	return failure.code + ": " + failure.syscall + " '" + failure.path + "'"
+	code := failure.code
+	if description, ok := nodeErrorDescriptions[code]; ok {
+		code += ": " + description + ","
+	} else {
+		code += ":"
+	}
+	return code + " " + failure.syscall + " '" + failure.path + "'"
 }
 
 func (failure *nodeError) Unwrap() error { return failure.err }
