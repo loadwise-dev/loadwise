@@ -195,7 +195,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	tree := files.NewWorkingTree()
 
 	var maint *maintRun
-	if slices.Contains(check.Selected, "maint") {
+	if slices.Contains(check.Selected, "maint") && !plan.ChangedLines.skipsMaint() {
 		maint = startMaint(options, check, check.Directory, tree, getenv)
 	}
 
@@ -203,6 +203,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	phase = time.Now()
 	discovery := discoveryOptions(check, lister, getenv)
 	discovery.Directories = tree.Directories()
+	discovery.HasInfrastructureFiles = infrastructureProbe(options.FS, cwd)
 	target, err := workspace.Discover(cwd, discovery)
 	timings.Discovery = time.Since(phase) - lister.elapsed
 	timings.Listing += lister.elapsed
@@ -264,6 +265,8 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 		case started:
 		case isMaint(child):
 			planned = planMaint(child)
+		case target.Source != nil && isSourceChild(child, target.Source) && plan.ChangedLines.skipsSource():
+			planned.Source = &SourceScan{Source: target.Source}
 		case target.Source != nil && isSourceChild(child, target.Source):
 			source := &sourceRun{
 				options:     options,

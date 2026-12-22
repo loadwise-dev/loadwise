@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,11 +15,13 @@ import (
 // modeCase is one `loadwise check` of the Node CLI on a small project, recorded from the JavaScript engine with the
 // project folder written as <project>.
 type modeCase struct {
-	Files  map[string]string `json:"files"`
-	Args   []string          `json:"args"`
-	Code   int               `json:"code"`
-	Stdout string            `json:"stdout"`
-	Stderr string            `json:"stderr"`
+	Files map[string]string `json:"files"`
+	// Committed are the files whose text in the project's only commit differs from Files; nil without a repository.
+	Committed map[string]string `json:"committed"`
+	Args      []string          `json:"args"`
+	Code      int               `json:"code"`
+	Stdout    string            `json:"stdout"`
+	Stderr    string            `json:"stderr"`
 	// Baseline is the loadwise-baseline.json the run wrote.
 	Baseline string `json:"baseline"`
 }
@@ -58,6 +61,27 @@ func writeProject(t *testing.T, files map[string]string) string {
 	return project
 }
 
+// commitProject commits the project with the Committed texts and leaves Files as uncommitted changes.
+func commitProject(t *testing.T, project string, recorded modeCase) {
+	t.Helper()
+	write := func(files map[string]string) {
+		for name, contents := range files {
+			if err := os.WriteFile(filepath.Join(project, filepath.FromSlash(name)), []byte(contents), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write(recorded.Committed)
+	for _, arguments := range [][]string{{"init", "-q"}, {"add", "-A"},
+		{"-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "--no-gpg-sign", "-m", "base"}} {
+		command := exec.Command("git", append([]string{"-C", project, "-c", "core.autocrlf=false", "-c", "core.hooksPath="}, arguments...)...)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", arguments, err, output)
+		}
+	}
+	write(recorded.Files)
+}
+
 func runMode(t *testing.T, project string, args []string) *Result {
 	t.Helper()
 	packageRoot, err := filepath.Abs("../../..")
@@ -83,7 +107,9 @@ func failureOf(err error) (*plan.Error, bool) {
 
 func neutralPaths(text, project string) string {
 	escaped := strings.ReplaceAll(project, `\`, `\\`)
-	return strings.ReplaceAll(strings.ReplaceAll(text, escaped, "<project>"), project, "<project>")
+	text = strings.ReplaceAll(strings.ReplaceAll(text, escaped, "<project>"), project, "<project>")
+	// The scan notes name files with forward slashes.
+	return strings.ReplaceAll(text, filepath.ToSlash(project), "<project>")
 }
 
 // The recordings were made on Windows, whose separators the expected output holds.
@@ -106,6 +132,9 @@ func TestCheckModesMatchNode(t *testing.T) {
 		}
 		t.Run(strings.TrimSuffix(filepath.Base(recording), ".json"), func(t *testing.T) {
 			project := writeProject(t, recorded.Files)
+			if recorded.Committed != nil {
+				commitProject(t, project, recorded)
+			}
 			result := runMode(t, project, recorded.Args)
 			if result.Code != recorded.Code {
 				t.Errorf("exit code %d, want %d", result.Code, recorded.Code)

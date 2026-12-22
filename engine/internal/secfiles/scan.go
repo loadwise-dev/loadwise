@@ -155,6 +155,27 @@ func ScanProjectFiles(options Options) Result {
 	return s.scanFiles(entries, unverifiedPaths, repositories)
 }
 
+// HasInfrastructureFiles is hasInfrastructureFiles of lib/security/files: whether security has files to check in a
+// folder whose sources it cannot. Of options it reads FS and CurrentDirectory.
+func HasInfrastructureFiles(options Options, root string) bool {
+	s := &scanner{options: options, fileSystem: newCwdFS(options.FS, options.CurrentDirectory)}
+	listed := filesci.ListProjectFiles(s.fileSystem, root, nil, false)
+	return slices.ContainsFunc(slices.Concat(listed.Files, listed.TopLevelFiles, listed.UnverifiedTrackedFiles), func(file string) bool {
+		if isSkippedFile(file) {
+			return false
+		}
+		absolute := tspath.GetNormalizedAbsolutePath(file, options.CurrentDirectory)
+		if s.isNamedConfigFile(absolute) || isMarkupFile(absolute) {
+			return true
+		}
+		if !yamlFile.Test(absolute) {
+			return false
+		}
+		text, _ := readScannedFile(absolute, func(string) {}, "")
+		return filesindex.IsKubernetesCandidate(text)
+	})
+}
+
 func (s *scanner) reportPath(absolute string) string {
 	return system.RelativePosix(filepath.FromSlash(s.options.CurrentDirectory), filepath.FromSlash(absolute))
 }

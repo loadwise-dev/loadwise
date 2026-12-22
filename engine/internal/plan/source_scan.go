@@ -13,6 +13,8 @@ import (
 type SourceScan struct {
 	// Unsupported says why this port does not reproduce the child's output; "" when it does.
 	Unsupported string
+	// Failure is the error that ends the child before it prints a report; Unsupported is set with it.
+	Failure *Error
 	// Source is the discovery the scan ran for.
 	Source *workspace.Source
 	// Pillars are the analyzers of the scan (sharedAnalyzers), in order.

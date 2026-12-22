@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
 )
 
@@ -26,6 +27,18 @@ var kubernetesFile = jsre.MustCompile(`\.ya?ml$`, "i")
 // SecurityFiles is the project-file scan of a source child with a security report: its result, or the error it
 // throws, once the scan has finished.
 type SecurityFiles func() (secfiles.Result, error)
+
+// infrastructureProbe is hasInfrastructureFiles of lib/security/files for a check run in cwd.
+func infrastructureProbe(fileSystem vfs.FS, cwd string) func(directory string) bool {
+	if fileSystem == nil {
+		fileSystem = osvfs.FS()
+	}
+	options := secfiles.Options{FS: fileSystem, CurrentDirectory: system.NormalizeSlashes(cwd)}
+	return func(directory string) bool {
+		defer scanservice.EnableGit()()
+		return secfiles.HasInfrastructureFiles(options, system.NormalizeSlashes(directory))
+	}
+}
 
 // childFlagValues are the values of a child's option, in order: `--name value` and `--name=value`.
 func childFlagValues(argv []string, name string) []string {

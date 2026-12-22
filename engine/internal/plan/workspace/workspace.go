@@ -83,7 +83,10 @@ type Source struct {
 	// InferredFiles are the sources of a package without a config; nil when it has a config.
 	InferredFiles []string
 	SkipProgram   bool
-	Entries       []ScanEntry
+	// FilesOnly is true for `loadwise sec` alone on a folder without a project config, whose project-file counts
+	// join its report.
+	FilesOnly bool
+	Entries   []ScanEntry
 	// StandaloneFiles are checked with the standalone defaults; StandaloneScope is nil when unset.
 	StandaloneFiles    []string
 	StandaloneScope    []string
@@ -237,7 +240,8 @@ func (p *planner) isConfiglessDirectory(project string) bool {
 	return p.fs.isDirectory(input) && p.projectConfig(input, nil) == "" && p.coveringConfig(input) == ""
 }
 
-// planSource replays runCodeCheck and checkWithPillars of cli-scan.ts up to the engine requests.
+// planSource replays runCodeCheck and checkWithPillars of cli-scan.ts, or scanProjectSources of security/cli.ts for
+// security alone, up to the engine requests.
 func (p *planner) planSource(source *Source) {
 	p.options.Project = source.Project
 	commands := source.Commands
@@ -255,10 +259,12 @@ func (p *planner) planSource(source *Source) {
 	if coverage != nil && len(coverage.sources) > 0 {
 		source.InferredFiles = coverage.sources
 	}
+	source.FilesOnly = slices.Equal(commands, []string{"sec"}) && workspace == nil && len(p.options.Files) == 0 &&
+		p.isConfiglessDirectory(source.Project)
 	switch {
 	case workspace != nil:
 		source.Directory = workspace.Directory
-	case source.InferredFiles != nil || readsMarkupOnly:
+	case source.InferredFiles != nil || readsMarkupOnly || source.FilesOnly:
 		source.Directory = input
 	case len(p.options.Files) > 0:
 		source.Directory = p.cwd
@@ -271,6 +277,9 @@ func (p *planner) planSource(source *Source) {
 		}
 		p.noteConfiglessCoverage(input, coverage.skippedSources)
 	}
+	if source.FilesOnly && coverage == nil {
+		p.noteUnconfiguredSources(input)
+	}
 	withPerformance := slices.Contains(commands, "perf")
 	if withPerformance && len(p.options.Files) == 0 {
 		source.Markup = p.markupPayload("perf", workspace, isPerfMarkupFile, &source.MarkupIncomplete)
@@ -282,7 +291,7 @@ func (p *planner) planSource(source *Source) {
 		p.isConfiglessDirectory(source.Project) && p.mayHavePerfMarkup(source.Directory)
 	securityProjectScope := markupOnly && slices.Contains(commands, "sec") && primary == "a11y" &&
 		!p.isConfiglessDirectory(source.Project)
-	source.SkipProgram = markupOnly && !securityProjectScope
+	source.SkipProgram = markupOnly && !securityProjectScope || source.FilesOnly && source.InferredFiles == nil
 	if source.SkipProgram {
 		return
 	}

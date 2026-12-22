@@ -29,39 +29,36 @@ var reportNames = map[string]string{"perf": "performance", "rel": "reliability",
 
 const taintLimitsNoteKey = "taint-limits"
 
-// sourceRuns is checkWithPillars of cli-scan.ts from the finished shared pass to the envelope the parent splits: one
-// run per pillar of the source child, keyed by checker name (perf, rel, sec, a11y), as runSharedSourceCheck of
-// pillars.ts hands them on: the child's stderr and its fix signal go with its first report.
+// sourceRuns is the source child from its finished scan to what the parent receives, one run per checker of it,
+// keyed by checker name (perf, rel, sec, a11y). Two or more checkers are checkWithPillars of cli-scan.ts and the
+// envelope runSharedSourceCheck of pillars.ts splits, the child's stderr and fix signal going with its first report;
+// one checker is a plain `loadwise perf`, `rel` (runCodeCheck of cli-scan.ts) or `sec` (security/cli.ts).
 func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, error) {
 	scan := child.Source
 	// A change without source files, such as a renamed file or a contract document, scans nothing.
 	if scope := c.Plan.ChangedLines; scope != nil && scope.Source != nil && scope.SourceEmpty {
 		runs := map[string]*text.ChildRun{}
 		for _, command := range scan.Source.Commands {
-			run, err := c.emptySourceRun(command)
-			if err != nil {
-				return nil, err
-			}
-			runs[command] = run
+			runs[command] = c.emptySourceRun()
 		}
 		return runs, nil
 	}
-	// Node's shared child then prints no report, and its parent fails every checker of it.
-	if scan.Unsupported == sourceNoSourcesReason && len(scan.Source.Commands) >= 2 && c.check.Baseline.WriteBaseline == nil {
+	// Node's child then prints no report, and its parent fails every checker of it.
+	if scan.Failure != nil && scan.Failure.Message == plan.NoSourceFiles &&
+		(len(scan.Source.Commands) == 1 || c.check.Baseline.WriteBaseline == nil) {
 		runs := map[string]*text.ChildRun{}
 		for _, command := range scan.Source.Commands {
 			runs[command] = &text.ChildRun{Code: invalidInputExitCode}
 		}
-		runs[scan.Source.Commands[0]] = failedRun(child.Notes, noSourceFiles)
+		runs[scan.Source.Commands[0]] = failedRun(child.Notes, plan.NoSourceFiles)
 		return runs, nil
 	}
 	if scan.Unsupported != "" {
 		return nil, unsupported("%s", scan.Unsupported)
 	}
 	commands := scan.Source.Commands
-	if len(commands) < 2 {
-		return nil, unsupported("a source checker run without --with")
-	}
+	shared := len(commands) > 1
+	securityAlone := !shared && commands[0] == "sec"
 	values, err := parseSourceArgv(child.Argv)
 	if err != nil {
 		return nil, err
@@ -102,7 +99,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			project = "."
 		}
 	}
-	if slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
+	if !securityAlone && slices.ContainsFunc(commands, func(command string) bool { return command != "a11y" }) {
 		projects := []string{project}
 		if workspace != nil {
 			projects = workspace.Configs
@@ -119,7 +116,13 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			return nil, err
 		}
 	}
-	if workspace != nil {
+	// `loadwise sec` records its taint coverage on the scan, ahead of the packages; the shared child on its report.
+	if securityAlone && taintCoverage != nil {
+		result.Set("taintCoverage", taintCoverage)
+		taintCoverage = nil
+	}
+	// A single perf or rel report lists packages only when there are several.
+	if workspace != nil && (shared || securityAlone || len(workspace.Packages) > 1) {
 		packages := make([]any, len(workspace.Packages))
 		for index, directory := range workspace.Packages {
 			entry := jsv.NewObject()
@@ -139,10 +142,16 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			return nil, unsupported("a security file scan that fails (%v)", err)
 		}
 		securityFiles = found
-		stderr = append(stderr, found.Stderr...)
+		// Changed-line scans leave the dependency note out; `loadwise sec` prints it ahead of the file scan's notes.
+		var offline []string
 		directory := system.NormalizeSlashes(c.Env.Resolve(scan.Source.Directory))
-		if secfiles.HasLockfile(c.Session.FS(), directory) {
-			stderr = append(stderr, secfiles.OfflineNote)
+		if c.Plan.ChangedLines == nil && secfiles.HasLockfile(c.Session.FS(), directory) {
+			offline = []string{secfiles.OfflineNote}
+		}
+		if securityAlone {
+			stderr = slices.Concat(stderr, offline, found.Stderr)
+		} else {
+			stderr = slices.Concat(stderr, found.Stderr, offline)
 		}
 	}
 
@@ -155,6 +164,11 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 		reports[index], reportNotes[index] = report, notes
 	}
+	if !shared && !withSecurity {
+		if note := c.emptyIgnoredNote(reports[0]); note != "" {
+			stderr = append(stderr, note)
+		}
+	}
 	readOnly := workspace != nil && workspace.ReadOnly
 	outcomes := make([]finish.Outcome, len(commands))
 	var group sync.WaitGroup
@@ -162,7 +176,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		group.Go(func() {
 			fixCommand := ""
 			if !readOnly {
-				fixCommand = c.fixAllCommand(command, project, values)
+				fixCommand = c.fixAllCommand(command, project, shared, values)
 			}
 			outcomes[index] = c.finishPillar(command, reports[index], project, scan.Source.Directory, fixCommand, values)
 		})
@@ -172,7 +186,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	runs := map[string]*text.ChildRun{}
 	writingBaseline := check.Baseline.WriteBaseline != nil
 	// Node writes a baseline with one child per checker, whose own notes this shared scan cannot tell apart.
-	if writingBaseline && len(child.Notes) > 0 {
+	if writingBaseline && shared && len(child.Notes) > 0 {
 		return nil, unsupported("--write-baseline with notes of the source scan")
 	}
 	var childStderr, failures strings.Builder
@@ -185,7 +199,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		if len(outcome.Fallback) > 0 {
 			return nil, unsupported("%s fixes only JavaScript builds (%s)", reportNames[command], strings.Join(outcome.Fallback, ", "))
 		}
-		if writingBaseline && command != "sec" && (len(outcome.Stderr) > 0 || command != "a11y" && len(reportNotes[index]) > 0) {
+		if writingBaseline && shared && command != "sec" && (len(outcome.Stderr) > 0 || command != "a11y" && len(reportNotes[index]) > 0) {
 			return nil, unsupported("--write-baseline with notes of the %s report", reportNames[command])
 		}
 		for _, line := range reportNotes[index] {
@@ -197,7 +211,10 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 			if err != nil {
 				return nil, err
 			}
-			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
+			if shared {
+				message = "The " + reportNames[command] + " checker failed: " + message
+			}
+			failures.WriteString(text.TerminalSafe(message) + "\n")
 		}
 		code := outcome.Code
 		if skipped, _ := reports[index].Get("skippedFiles").([]any); len(skipped) > 0 {
@@ -215,7 +232,7 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	// The reports fail in a later turn of Node's event loop, after every report has printed its notes.
 	childStderr.WriteString(failures.String())
 	first.Stderr = childStderr.String()
-	if writingBaseline {
+	if writingBaseline && shared {
 		// Each checker's own child would print these: the security scan's notes, and the markup notes.
 		first.Stderr = ""
 		for index, command := range commands {
@@ -230,15 +247,6 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		}
 	}
 	first.HasAutomaticFixes = hasAutomaticFixes
-	if scope := c.Plan.ChangedLines; scope != nil && scope.Contracts != nil && runs["rel"] != nil {
-		contractRun, err := c.contractRun(scope.Contracts, scope.Ref, scan.Source.Directory, values)
-		if err != nil {
-			return nil, err
-		}
-		if runs["rel"], err = mergeContractRun(runs["rel"], contractRun, values.json); err != nil {
-			return nil, err
-		}
-	}
 	return runs, nil
 }
 
@@ -535,6 +543,18 @@ func pillarOfFinding(finding *jsv.Object) string {
 	return "performance"
 }
 
+// emptyIgnoredNote is noteEmptyIgnoredScan of scan-outcome.ts, which only a single perf or rel child runs.
+func (c *Context) emptyIgnoredNote(report *jsv.Object) string {
+	settings := c.Plan.Check.Settings
+	if !settings.HasIgnore() {
+		return ""
+	}
+	if scanned, _ := report.Get("scannedFiles").(float64); scanned != 0 {
+		return ""
+	}
+	return fmt.Sprintf(`Note: every source file matches "ignore" in %s; no files were left to check.`, settings.Filename)
+}
+
 // pillarReport is reportPillar of checkWithPillars up to printResult: pillarReport of source-pillars.ts and what each
 // report adds (security's files and taint coverage, the markup scans). It returns the lines the report printed.
 func (c *Context) pillarReport(scan *plan.SourceScan, result *jsv.Object, command string, taintCoverage *jsv.Object, securityFiles secfiles.Result) (*jsv.Object, []string, error) {
@@ -580,6 +600,11 @@ func (c *Context) pillarReport(scan *plan.SourceScan, result *jsv.Object, comman
 	case "sec":
 		if taintCoverage != nil {
 			report.Set("taintCoverage", taintCoverage)
+		}
+		// `loadwise sec` on a folder without a config counts the project files, and keeps the source count beside it.
+		if sources := scanned(); scan.Source.FilesOnly && securityFiles.ScannedFiles > 0 {
+			report.Set("scannedFiles", sources+float64(securityFiles.ScannedFiles))
+			report.Set("sourceScannedFiles", sources)
 		}
 		if err := appendRuleFindings(report, securityFiles.Findings); err != nil {
 			return nil, nil, err
@@ -739,9 +764,9 @@ func (c *Context) finishPillar(command string, report *jsv.Object, project, dire
 }
 
 // fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files,
-// and the child names no engine, so perf and rel add `--engine js` beside --with. A changed-line scope is repeated by
+// and the child names no engine, so perf and rel add `--engine js` only beside --with. A changed-line scope is repeated by
 // the unified `fix` command, whose project is the folder the child was given.
-func (c *Context) fixAllCommand(command string, project string, values sourceValues) string {
+func (c *Context) fixAllCommand(command string, project string, shared bool, values sourceValues) string {
 	if values.staged || values.changedSince != "" {
 		return c.changedFixCommand(command, project, values)
 	}
@@ -752,7 +777,7 @@ func (c *Context) fixAllCommand(command string, project string, values sourceVal
 	if values.loadwiseConfig != "" {
 		inputs = append(inputs, "--loadwise-config", values.loadwiseConfig)
 	}
-	if command == "perf" || command == "rel" {
+	if shared && (command == "perf" || command == "rel") {
 		inputs = append(inputs, "--engine", "js")
 	}
 	parts := []string{"npx loadwise " + command}

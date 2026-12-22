@@ -56,6 +56,7 @@ func (run *maintRun) answer(options Options, planned *maintPlanned) {
 		scan.Unsupported = "a maint engine request without an answer"
 		return
 	case answer.Kind == "error":
+		scan.Failure = answer.Message
 		scan.Unsupported = "a maint scan the engine failed (" + answer.Message + ")"
 		return
 	}

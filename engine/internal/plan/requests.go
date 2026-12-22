@@ -25,7 +25,12 @@ func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob)
 		}
 		workers = goWorkerCount(run.concurrency, sizes, run.resources)
 	}
-	policy, err := lwconfig.SourcePolicy(lwconfig.SourcePolicyInputFor(run.check, run.source.Commands, run.source.Directory))
+	input := lwconfig.SourcePolicyInputFor(run.check, run.source.Commands, run.source.Directory)
+	// The security analyzer skips what --min-impact hides, and only `loadwise sec` hands it the flag.
+	if run.securityAlone() && run.check.Values.MinImpact != nil {
+		input.MinImpact = *run.check.Values.MinImpact
+	}
+	policy, err := lwconfig.SourcePolicy(input)
 	if err != nil {
 		throw(err.Error())
 	}
@@ -45,7 +50,8 @@ func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob)
 	w.key("policy")
 	w.raw(jskit.JSONStringify(policy))
 	w.key("reviewFixes")
-	w.boolean(run.check.Format != "text")
+	// `loadwise sec` alone never asks for the fixes that need review.
+	w.boolean(run.check.Format != "text" && !run.securityAlone())
 	w.key("separatesAnalyzerSkips")
 	w.boolean(run.sharedPillars)
 	w.key("sqlParser")

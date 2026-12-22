@@ -224,7 +224,8 @@ func (p *planner) sourceChild(command string, directory string) *Child {
 }
 
 // planChildren is runPillars of pillars.ts: the children `loadwise check` starts, in report order of their first
-// pillar. sourceCommands is the commands of the source child whose discovery Discover replays, if any.
+// pillar. sourceCommands is the commands of the source child whose discovery Discover replays, if any: the shared
+// child's, else those of the only source checker that reads source files.
 func (p *planner) planChildren(directory string, selected []string) (children []Child, sourceCommands []string) {
 	sources := []string{}
 	for _, pillar := range selected {
@@ -284,10 +285,17 @@ func (p *planner) planChildren(directory string, selected []string) (children []
 					extra = append(extra, "--online")
 				}
 				add(&Child{Pillars: []string{"sec"}, Argv: p.checkerArgv("sec", directory, flags, extra...)})
+				if sourceCommands == nil {
+					sourceCommands = []string{"sec"}
+				}
 				continue
 			}
 			if child := p.fileSecurity(directory); child != nil {
 				add(child)
+				// `sec deps` reads lockfiles alone; `sec -p` also reports the infrastructure files.
+				if sourceCommands == nil && child.Argv[1] == "-p" {
+					sourceCommands = []string{"sec"}
+				}
 				continue
 			}
 			p.childNote("Note: no tsconfig.json or jsconfig.json in " + directory + p.missingSourcesDetail(directory) +
@@ -356,6 +364,10 @@ func (p *planner) withoutSourceConfig(directory string, shared []string, add fun
 		switch pillar {
 		case "sec":
 			add(fileSecurity)
+			// Without markup for perf to check this `sec -p` is the only child that reads files, so it is replayed.
+			if fileSecurity != nil && fileSecurity.Argv[1] == "-p" && !markupPerformance {
+				sourceCommands = []string{"sec"}
+			}
 		case "rel":
 			add(p.contractsChild())
 		case "a11y":

@@ -125,6 +125,14 @@ type parsedConfig struct {
 	err    error
 }
 
+// NoSourceFiles is what a source checker fails with when it finds nothing to scan.
+const NoSourceFiles = "No JavaScript or TypeScript source files to check."
+
+// securityAlone is true for `loadwise sec`, which reads less than a shared child with a security report does.
+func (run *sourceRun) securityAlone() bool {
+	return slices.Equal(run.source.Commands, []string{"sec"})
+}
+
 // stopScan unwinds the replay once the first program request is sent.
 type stopScan struct{}
 

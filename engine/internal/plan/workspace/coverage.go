@@ -96,6 +96,15 @@ func (p *planner) configlessCoverage(directory string, list inventory) *looseCov
 	return coverage
 }
 
+// noteUnconfiguredSources is noteUnconfiguredSources of security/cli.ts: without a manifest no source is inferred.
+func (p *planner) noteUnconfiguredSources(directory string) {
+	if p.fs.isFile(joinPath(directory, "package.json")) ||
+		!slices.ContainsFunc(p.listFiles(directory, nil), implementationSource.MatchString) {
+		return
+	}
+	p.note("Note: " + directory + " has no tsconfig.json, jsconfig.json or package.json, so its JavaScript and TypeScript sources were not checked. Pass source files explicitly or add a tsconfig.json.")
+}
+
 func (p *planner) configlessSources(directory string) []string {
 	if coverage := p.configlessCoverage(directory, nil); coverage != nil && len(coverage.sources) > 0 {
 		return coverage.sources

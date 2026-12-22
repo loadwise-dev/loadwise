@@ -352,7 +352,7 @@ func (c *Context) childRuns() ([]*text.ChildRun, error) {
 	for index, pillar := range c.Plan.Check.Selected {
 		runs[index] = byPillar[pillar]
 	}
-	return runs, nil
+	return runs, c.addContracts(runs)
 }
 
 // childRun is the runs of one child by pillar; none for a child without a run.
@@ -368,8 +368,11 @@ func (c *Context) childRun(child *plan.Child) (map[string]*text.ChildRun, error)
 			runs[pillar] = run
 		}
 		return runs, nil
-	case len(child.Argv) == 0:
+	case len(child.Argv) == 0 || c.comparesContracts(child):
 		return nil, nil
+	// Nothing is scanned for a change without a file maintainability reads.
+	case child.Argv[0] == "maint" && child.Maint == nil:
+		return map[string]*text.ChildRun{"maint": c.maintWithoutChanges()}, nil
 	case child.Source != nil:
 		return c.sourceRuns(child)
 	case child.Maint != nil:

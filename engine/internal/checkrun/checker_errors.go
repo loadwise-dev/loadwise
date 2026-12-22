@@ -19,18 +19,9 @@ var cliUsageErrors = map[string]bool{
 	"LOADWISE_MAINT_WORKERS must be a positive integer.": true,
 }
 
-const noSourceFiles = "No JavaScript or TypeScript source files to check."
-
 func isExpectedCheckerError(message string) bool {
 	return cliUsageErrors[message] || expectedErrorMessage.MatchString(strings.TrimSpace(message))
 }
-
-// The engine's maint and source scans report these failures only as the text of what they do not cover.
-const (
-	maintNoSourcesReason = "a maint scan the engine failed (No supported source files or placement rules in this " +
-		"directory. Use --graph for a dependency graph from another language.)"
-	sourceNoSourcesReason = "a source checker that fails (" + noSourceFiles + ")"
-)
 
 // reportsCrashes is crashReportingRequested of bin/loadwise.ts.
 func reportsCrashes(argv []string, getenv func(string) string) bool {

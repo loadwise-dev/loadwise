@@ -392,8 +392,11 @@ func detectIgnoredAllSources(fileSystem vfs.FS, root string, policy model.Mainta
 	if ignoredAllSources {
 		return true, nil
 	}
-	return false, errors.New("No supported source files or placement rules in this directory. Use --graph for a dependency graph from another language.")
+	return false, errors.New(NoSupportedSources)
 }
+
+// NoSupportedSources is what a maintainability scan fails with when it has nothing to check.
+const NoSupportedSources = "No supported source files or placement rules in this directory. Use --graph for a dependency graph from another language."
 
 func completeRootScope(skippedLink bool, inScope func(file string) bool, policy model.MaintainabilityPolicy) bool {
 	return !skippedLink && inScope == nil && policy.IsIgnored == nil && len(policy.Exclude) == 0

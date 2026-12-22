@@ -2,6 +2,8 @@ package plan
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -32,6 +34,23 @@ type ChangedScope struct {
 	ShortCircuit bool
 }
 
+// skipsMaint is true when the change leaves maintainability nothing to scan, or cannot be read.
+func (scope *ChangedScope) skipsMaint() bool {
+	return scope != nil && (scope.MaintErr != nil || scope.MaintEmpty)
+}
+
+// skipsSource is true when the change has no file a source checker reads.
+func (scope *ChangedScope) skipsSource() bool {
+	return scope != nil && scope.Source != nil && scope.SourceEmpty
+}
+
+func hasProjectConfig(directory string) bool {
+	return slices.ContainsFunc([]string{"tsconfig.json", "jsconfig.json"}, func(name string) bool {
+		info, err := os.Stat(filepath.Join(directory, name))
+		return err == nil && !info.IsDir()
+	})
+}
+
 func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*ChangedScope, bool, error) {
 	values := check.Values
 	if !values.Staged && !values.Uncommitted && values.ChangedSince == nil {
@@ -48,10 +67,12 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 		return nil, false, &UnsupportedError{Reason: "a changed-lines check"}
 	}
 	noticed := make(map[string]bool)
-	hasSource := slices.ContainsFunc(check.Selected, func(name string) bool { return name != "maint" })
-	hasRel := slices.Contains(check.Selected, "rel")
 	hasMaint := slices.Contains(check.Selected, "maint")
-	allFiles := hasSource && (len(check.Selected) > 1 || slices.Contains(check.Selected, "sec") || slices.Contains(check.Selected, "a11y"))
+	// A shared source child, security and accessibility read more than source files.
+	sourceCheckers := slices.DeleteFunc(slices.Clone(check.Selected), func(name string) bool { return name == "maint" })
+	allFiles := len(sourceCheckers) > 1 || slices.Contains(sourceCheckers, "sec") || slices.Contains(sourceCheckers, "a11y")
+	hasSource := len(sourceCheckers) > 0
+	hasRel := slices.Contains(check.Selected, "rel")
 
 	if hasSource {
 		source, notices, err := changes.CollectProjectChangedLines(changes.SourceChangeOptions{
@@ -102,11 +123,12 @@ func prepareChangedLines(check *lwconfig.CheckOptions, hasEngine bool) (*Changed
 		}
 	}
 
-	allEmptyOrErr := (!hasSource || scope.SourceErr != nil || scope.SourceEmpty) &&
-		(!hasMaint || scope.MaintErr != nil || scope.MaintEmpty)
-	// The accessibility checker says when a project has no frontend sources, which only the full plan finds out.
-	listsFrontend := slices.Contains(check.Selected, "a11y") && scope.SourceErr == nil && scope.MaintErr == nil
-	if allEmptyOrErr && !listsFrontend {
+	allEmptyOrErr := (!hasSource || scope.SourceErr != nil || scope.SourceEmpty) && (!hasMaint || scope.skipsMaint())
+	// A checker says when the folder has no source it could check, which only the full plan finds out: always for
+	// accessibility (no frontend sources), and for the others in a folder without its own config.
+	needsPlan := hasSource && scope.SourceErr == nil && scope.MaintErr == nil &&
+		(slices.Contains(check.Selected, "a11y") || !hasProjectConfig(check.Directory))
+	if allEmptyOrErr && !needsPlan {
 		scope.ShortCircuit = true
 		return scope, true, nil
 	}

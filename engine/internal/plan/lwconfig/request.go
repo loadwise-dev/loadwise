@@ -148,6 +148,8 @@ type SourcePolicyInput struct {
 	ExplicitConfig *string
 	// Ignore are the child's --ignore ids.
 	Ignore []string
+	// MinImpact is the --min-impact the analyzers read; "" leaves them unnarrowed.
+	MinImpact string
 	// RunsPerformance is true when performance is the child's command or in its --with list.
 	RunsPerformance bool
 	// CompleteScan is true without --staged, --changed-since, --workspace or named files.
@@ -200,6 +202,9 @@ func SourcePolicy(input SourcePolicyInput) (*rule.Object, error) {
 		data.Set("accessibility", ordered(settings.Accessibility))
 	}
 	data.Set("ignoredRules", stringItems(input.Ignore))
+	if input.MinImpact != "" {
+		data.Set("minImpact", input.MinImpact)
+	}
 	data.Set("completeScan", input.CompleteScan)
 
 	performanceRules := rule.NewObject().

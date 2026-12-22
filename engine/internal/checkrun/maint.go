@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysismodule"
 )
 
 // showUnprovenRulesVariable is the variable createSettings reads (LOADWISE_SHOW_UNPROVEN_RULES).
@@ -27,20 +28,14 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		return failedRun(scan.Stderr, scan.Err.Message), nil
 	case scan.Err != nil:
 		return nil, unsupported("a checker that fails before it scans (%s)", scan.Err.Message)
-	case scan.Unsupported == maintNoSourcesReason:
-		return failedRun(scan.Stderr, strings.TrimSuffix(strings.TrimPrefix(scan.Unsupported, "a maint scan the engine failed ("), ")")), nil
+	case scan.Failure == analysismodule.NoSupportedSources:
+		return failedRun(scan.Stderr, scan.Failure), nil
 	case scan.Unsupported != "":
 		return nil, unsupported("%s", scan.Unsupported)
 	}
 	check := c.check
 	values := check.Values
 	changed := values.Staged || values.ChangedSince != nil
-	// A full run may finish before the plan is done, so only a changed-lines run may read it here.
-	if changed {
-		if run := c.maintWithoutChanges(); run != nil {
-			return run, nil
-		}
-	}
 	format := "text"
 	if check.Format != "text" {
 		format = "json"

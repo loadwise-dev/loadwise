@@ -1,6 +1,7 @@
 package checkrun
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
@@ -56,36 +57,49 @@ func (c *Context) changedShortCircuitRuns() ([]*text.ChildRun, error) {
 			continue
 		}
 
-		run, err := c.emptySourceRun(pillar)
-		if err != nil {
-			return nil, err
-		}
-		runs[i] = run
+		runs[i] = c.emptySourceRun()
 	}
-	return runs, nil
+	return runs, c.addContracts(runs)
 }
 
 // emptySourceRun is what a source checker prints for a change without a file it reads (printEmptyChangedReport of
-// cli-output.ts). The reliability report still carries the contracts child, whose documents are not source files.
-func (c *Context) emptySourceRun(pillar string) (*text.ChildRun, error) {
-	check := c.Plan.Check
-	scope := c.Plan.ChangedLines
-	isText := check.Format == "text"
-	run := &text.ChildRun{Stdout: `{"scannedFiles":0,"findings":[]}` + "\n"}
-	if isText {
+// cli-output.ts); `loadwise sec` alone also names its engine.
+func (c *Context) emptySourceRun() *text.ChildRun {
+	if c.Plan.Check.Format == "text" {
 		zero := 0
-		run = &text.ChildRun{Stdout: "No changed files to check.\n", FindingCount: &zero}
+		return &text.ChildRun{Stdout: "No changed files to check.\n", FindingCount: &zero}
 	}
-	if pillar != "rel" || scope.Contracts == nil {
-		return run, nil
+	sourceCheckers := slices.DeleteFunc(slices.Clone(c.Plan.Check.Selected), func(name string) bool { return name == "maint" })
+	if slices.Equal(sourceCheckers, []string{"sec"}) {
+		return &text.ChildRun{Stdout: `{"scannedFiles":0,"findings":[],"engine":"go"}` + "\n"}
 	}
-	values := sourceValues{json: !isText, ignore: check.Values.Ignore}
+	return &text.ChildRun{Stdout: `{"scannedFiles":0,"findings":[]}` + "\n"}
+}
+
+// addContracts merges the contract comparison of a changed-lines check into the reliability run of the selected
+// checkers' runs, or makes it that run when no source was scanned: contract documents are not source files.
+func (c *Context) addContracts(runs []*text.ChildRun) error {
+	check, scope := c.Plan.Check, c.Plan.ChangedLines
+	reliability := slices.Index(check.Selected, "rel")
+	if scope == nil || scope.Contracts == nil || reliability < 0 {
+		return nil
+	}
+	values := sourceValues{json: check.Format != "text", ignore: check.Values.Ignore}
 	if check.Values.MinImpact != nil {
 		values.minImpact = *check.Values.MinImpact
 	}
 	compared, err := c.contractRun(scope.Contracts, scope.Ref, check.Directory, values)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return mergeContractRun(run, compared, values.json)
+	if runs[reliability] != nil {
+		compared, err = mergeContractRun(runs[reliability], compared, values.json)
+	}
+	runs[reliability] = compared
+	return err
+}
+
+// comparesContracts is true for the `rel contracts` child whose comparison addContracts reports.
+func (c *Context) comparesContracts(child *plan.Child) bool {
+	return c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Contracts != nil && len(child.Argv) > 1 && child.Argv[1] == "contracts"
 }

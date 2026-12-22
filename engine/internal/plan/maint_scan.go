@@ -39,7 +39,9 @@ type MaintScan struct {
 	// the child does something this port does not reproduce. Neither leaves the other fields set.
 	Err         *Error
 	Unsupported string
-	Timings     MaintTimings
+	// Failure is the message of a scan the engine failed, with Unsupported.
+	Failure string
+	Timings MaintTimings
 
 	tree *files.WorkingTree
 }

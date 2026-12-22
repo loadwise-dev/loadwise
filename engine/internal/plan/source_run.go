@@ -38,6 +38,7 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		case notReproduced:
 			scan.Unsupported = recovered.reason
 		case *Error:
+			scan.Failure = recovered
 			scan.Unsupported = "a source checker that fails (" + recovered.Message + ")"
 		default:
 			panic(recovered)
@@ -56,7 +57,8 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		run.checkAstro(markup)
 	}
 	scan.SecurityFiles = run.startSecurityFiles()
-	if start := run.options.StartSchemaScan; start != nil {
+	// `loadwise sec` reads no schema files.
+	if start := run.options.StartSchemaScan; start != nil && !run.securityAlone() {
 		scan.SchemaFindings = start(run.argv, source)
 	}
 	if markup := source.Markup; markup != nil && len(markup.Files) > 0 {
@@ -176,7 +178,7 @@ func (run *sourceRun) finishScan() {
 	flowskips.NoteFlowSkips(childSink{run}, run.skipped)
 	checked := merged.scanned.Len() + run.components.Size() + coverage.Checked
 	if checked == 0 && run.onlyFiles == nil && len(run.skipped.Entries) == 0 && !run.allowNoSources {
-		throw("No JavaScript or TypeScript source files to check.")
+		throw(NoSourceFiles)
 	}
 	if len(run.skipped.Entries) > firstStandaloneSkip {
 		merged.analyzerSkips["standaloneReliability"] = append(merged.analyzerSkips["standaloneReliability"],
