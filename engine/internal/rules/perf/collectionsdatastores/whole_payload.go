@@ -276,6 +276,15 @@ func addObjectBindingSymbols(
 	}
 }
 
+func anyElementMentions(elements []*ast.Node, symbols map[*ast.Symbol]bool, mentions mentionsFunction) bool {
+	for _, element := range elements {
+		if mentions(element, symbols) {
+			return true
+		}
+	}
+	return false
+}
+
 func addArrayBindingSymbols(
 	name *ast.Node,
 	value *ast.Node,
@@ -305,11 +314,8 @@ func addArrayBindingSymbols(
 			if !spreadSeen {
 				rest = valueElements[min(index, len(valueElements)):]
 			}
-			for _, restElement := range rest {
-				if mentions(restElement, symbols) {
-					addAllBindingSymbols(element.Name(), symbols, typeChecker)
-					break
-				}
+			if anyElementMentions(rest, symbols, mentions) {
+				addAllBindingSymbols(element.Name(), symbols, typeChecker)
 			}
 			continue
 		}

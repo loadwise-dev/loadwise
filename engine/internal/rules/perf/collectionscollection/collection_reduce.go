@@ -704,6 +704,16 @@ func exitsReducer(statement *ast.Node) bool {
 	return ast.IsReturnStatement(statement) || ast.IsThrowStatement(statement)
 }
 
+// The first entry of a literal that spreads the accumulator into it.
+func accumulatorSpread(entries []*ast.Node, isSpread, isAccumulator func(*ast.Node) bool) *ast.Node {
+	for _, entry := range entries {
+		if isSpread(entry) && isAccumulator(tsx.Unreparse(entry.Expression())) {
+			return entry
+		}
+	}
+	return nil
+}
+
 func returnedCopies(callback model.CallbackFunction, typeChecker *checker.Checker) []*ast.Node {
 	reducerParameters := tsx.Parameters(callback)
 	if len(reducerParameters) == 0 || !ast.IsIdentifier(reducerParameters[0].Name()) {
@@ -733,28 +743,20 @@ func returnedCopies(callback model.CallbackFunction, typeChecker *checker.Checke
 			return nil
 		}
 		if ast.IsArrayLiteralExpression(result) {
-			for _, entry := range result.Elements() {
-				if ast.IsSpreadElement(entry) && isAccumulator(tsx.Unreparse(entry.Expression())) {
-					if addsAnotherItem(result.Elements(), entry) {
-						return entry
-					}
-					return nil
-				}
+			entry := accumulatorSpread(result.Elements(), ast.IsSpreadElement, isAccumulator)
+			if entry == nil || !addsAnotherItem(result.Elements(), entry) {
+				return nil
 			}
-			return nil
+			return entry
 		}
 		if !ast.IsObjectLiteralExpression(result) {
 			return nil
 		}
-		for _, entry := range result.Properties() {
-			if ast.IsSpreadAssignment(entry) && isAccumulator(tsx.Unreparse(entry.Expression())) {
-				if addsDynamicKey(result.Properties(), varies, typeChecker) {
-					return entry
-				}
-				return nil
-			}
+		entry := accumulatorSpread(result.Properties(), ast.IsSpreadAssignment, isAccumulator)
+		if entry == nil || !addsDynamicKey(result.Properties(), varies, typeChecker) {
+			return nil
 		}
-		return nil
+		return entry
 	}
 
 	var copies []*ast.Node

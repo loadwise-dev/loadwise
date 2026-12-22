@@ -224,6 +224,41 @@ func frameworkLeakOf(node *ast.Node, framework cleanupFramework, context *rule.C
 	return nil
 }
 
+func hasShorthandCapture(options *ast.Node) bool {
+	if options == nil || !ast.IsObjectLiteralExpression(options) {
+		return false
+	}
+	for _, property := range options.Properties() {
+		if ast.IsShorthandPropertyAssignment(property) && property.Name().Text() == "capture" {
+			return true
+		}
+	}
+	return false
+}
+
+// True when a `once` or `signal` option may release the listener, or the options cannot be read.
+func releasesItself(options *ast.Node) bool {
+	if options == nil || !ast.IsObjectLiteralExpression(options) {
+		return false
+	}
+	for _, property := range options.Properties() {
+		if ast.IsShorthandPropertyAssignment(property) {
+			if property.Name().Text() == "once" || property.Name().Text() == "signal" {
+				return true
+			}
+			continue
+		}
+		if !ast.IsPropertyAssignment(property) || ast.IsComputedPropertyName(property.Name()) {
+			return true
+		}
+		if property.Name().Text() == "signal" ||
+			(property.Name().Text() == "once" && callsyntax.SkipOuterExpressions(property.Initializer()).Kind != ast.KindFalseKeyword) {
+			return true
+		}
+	}
+	return false
+}
+
 // Inline handlers are dom-listener-without-cleanup's; a named handler leaks only when the class never
 // removes a listener for that event from that target.
 func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checker.Checker) bool {
@@ -247,40 +282,16 @@ func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checke
 	}
 	options := frontendlifecycle.ListenerOptions(optionsArgument, typeChecker)
 	capture, captureKnown := frontendlifecycle.ListenerCapture(options)
-	if !captureKnown {
-		hasCaptureShorthand := false
-		if options != nil && ast.IsObjectLiteralExpression(options) {
-			for _, property := range options.Properties() {
-				if ast.IsShorthandPropertyAssignment(property) && property.Name().Text() == "capture" {
-					hasCaptureShorthand = true
-					break
-				}
-			}
-		}
-		if !hasCaptureShorthand {
-			return false
-		}
+	if !captureKnown && !hasShorthandCapture(options) {
+		return false
 	}
 	// A signal or once-only registration can release itself.
-	if options != nil && ast.IsObjectLiteralExpression(options) {
-		for _, property := range options.Properties() {
-			if ast.IsShorthandPropertyAssignment(property) {
-				if property.Name().Text() == "once" || property.Name().Text() == "signal" {
-					return false
-				}
-				continue
-			}
-			if !ast.IsPropertyAssignment(property) || ast.IsComputedPropertyName(property.Name()) {
-				return false
-			}
-			if property.Name().Text() == "signal" ||
-				(property.Name().Text() == "once" && callsyntax.SkipOuterExpressions(property.Initializer()).Kind != ast.KindFalseKeyword) {
-				return false
-			}
-		}
+	if releasesItself(options) {
+		return false
 	}
 	// `const target = window; target.removeEventListener(...)` removes from the same target.
 	target := nodeText(requestnode2.ResolveConstAlias(call.Expression().Expression(), typeChecker))
+	registered := listener{event: event.Text(), handler: handler, capture: capture, captureKnown: captureKnown}
 	removed := false
 	for _, scope := range scopes {
 		collections.WalkAll(scope, func(node *ast.Node) {
@@ -288,7 +299,7 @@ func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checke
 				ast.IsPropertyAccessExpression(node.Expression()) &&
 				node.Expression().Name().Text() == "removeEventListener" &&
 				nodeText(requestnode2.ResolveConstAlias(node.Expression().Expression(), typeChecker)) == target &&
-				mayRemoveListener(node, event.Text(), handler, capture, captureKnown, typeChecker) {
+				mayRemoveListener(node, registered, typeChecker) {
 				removed = true
 			}
 		})
@@ -296,9 +307,15 @@ func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checke
 	return !removed
 }
 
-// A computed event name or handler expression could still name this listener. captureKnown is false where the TS
-// capture is undefined.
-func mayRemoveListener(removal *ast.Node, event string, handler *ast.Node, capture bool, captureKnown bool, typeChecker *checker.Checker) bool {
+// listener is one registration. captureKnown is false where the TS capture is undefined.
+type listener struct {
+	event                 string
+	handler               *ast.Node
+	capture, captureKnown bool
+}
+
+// A computed event name or handler expression could still name this listener.
+func mayRemoveListener(removal *ast.Node, registered listener, typeChecker *checker.Checker) bool {
 	arguments := tsx.Arguments(removal)
 	var removedEvent, removedHandler *ast.Node
 	if len(arguments) > 0 {
@@ -307,7 +324,7 @@ func mayRemoveListener(removal *ast.Node, event string, handler *ast.Node, captu
 	if len(arguments) > 1 {
 		removedHandler = callsyntax.SkipOuterExpressions(arguments[1])
 	}
-	if removedEvent != nil && ast.IsStringLiteralLike(removedEvent) && removedEvent.Text() != event {
+	if removedEvent != nil && ast.IsStringLiteralLike(removedEvent) && removedEvent.Text() != registered.event {
 		return false
 	}
 	if removedHandler == nil {
@@ -318,13 +335,13 @@ func mayRemoveListener(removal *ast.Node, event string, handler *ast.Node, captu
 		removedOptionsArgument = arguments[2]
 	}
 	removedCapture, removedCaptureKnown := frontendlifecycle.ListenerCapture(frontendlifecycle.ListenerOptions(removedOptionsArgument, typeChecker))
-	if captureKnown && removedCaptureKnown && removedCapture != capture {
+	if registered.captureKnown && removedCaptureKnown && removedCapture != registered.capture {
 		return false
 	}
-	if !isNamedReference(handler) || !isNamedReference(removedHandler) {
+	if !isNamedReference(registered.handler) || !isNamedReference(removedHandler) {
 		return true
 	}
-	return frontendlifecycle.SameValue(handler, removedHandler, typeChecker)
+	return frontendlifecycle.SameValue(registered.handler, removedHandler, typeChecker)
 }
 
 // `onScroll`, `this.onScroll` or `this.handlers.scroll`: a reference whose identity can be compared.
@@ -452,6 +469,19 @@ func extendsBase(current *ast.Node) *ast.Node {
 	return nil
 }
 
+func classDeclarationOf(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	symbol := typeChecker.GetTypeAtLocation(expression).Symbol()
+	if symbol == nil {
+		return nil
+	}
+	for _, candidate := range symbol.Declarations {
+		if ast.IsClassLike(candidate) {
+			return candidate
+		}
+	}
+	return nil
+}
+
 // Angular runs an inherited ngOnDestroy unless the class overrides it without calling super.ngOnDestroy(),
 // so the base classes whose teardown runs can release what the class starts.
 func angularReleaseScope(classNode *ast.Node, typeChecker *checker.Checker) releaseScope {
@@ -472,15 +502,7 @@ func angularReleaseScope(classNode *ast.Node, typeChecker *checker.Checker) rele
 		if teardown != nil && !callsSuperMethod(teardown, angularTeardown) {
 			return releaseScope{scopes: scopes, unknownBase: false}
 		}
-		var declaration *ast.Node
-		if symbol := typeChecker.GetTypeAtLocation(base.Expression()).Symbol(); symbol != nil {
-			for _, candidate := range symbol.Declarations {
-				if ast.IsClassLike(candidate) {
-					declaration = candidate
-					break
-				}
-			}
-		}
+		declaration := classDeclarationOf(base.Expression(), typeChecker)
 		if declaration == nil || ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
 			break
 		}

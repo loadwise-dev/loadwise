@@ -202,23 +202,23 @@ func hasPagedListWithSameWhere(handler *ast.Node, countFilter *ast.Node, context
 		if matched {
 			return
 		}
-		if ast.IsCallExpression(node) {
-			callee := tsx.Unreparse(node.Expression())
-			if ast.IsPropertyAccessExpression(callee) && paginatedListNames[callee.Name().Text()] {
-				options := argumentAt(node, 0)
-				if limitsRows(options) {
-					listWhere := normalizedText(optionValue(options, "where"), context)
-					if listWhere == expectedWhere {
-						matched = true
-						return
-					}
-				}
-			}
+		if ast.IsCallExpression(node) && isPagedListWhere(node, expectedWhere, context) {
+			matched = true
+			return
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(handler.Body())
 	return matched
+}
+
+func isPagedListWhere(call *ast.Node, expectedWhere string, context *rule.Context) bool {
+	callee := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || !paginatedListNames[callee.Name().Text()] {
+		return false
+	}
+	options := argumentAt(call, 0)
+	return limitsRows(options) && normalizedText(optionValue(options, "where"), context) == expectedWhere
 }
 
 func pageOwnedBy(access *ast.Node, packages PagePackages, context *rule.Context) bool {

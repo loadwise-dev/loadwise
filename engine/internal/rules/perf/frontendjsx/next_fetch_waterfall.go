@@ -416,6 +416,19 @@ func awaitedFetch(expression *ast.Node, shape *FetchShape, typeChecker *checker.
 	return nil
 }
 
+func namesPageLocal(identifier *ast.Node, body *ast.Node, typeChecker *checker.Checker) bool {
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	if symbol == nil {
+		return false
+	}
+	for _, declaration := range symbol.Declarations {
+		if !declaredOutside(declaration, body) {
+			return true
+		}
+	}
+	return false
+}
+
 // True when an argument reads a value declared inside the page body, so the request may need an earlier result.
 func readsPageLocal(call *ast.Node, body *ast.Node, typeChecker *checker.Checker) bool {
 	reads := false
@@ -424,15 +437,8 @@ func readsPageLocal(call *ast.Node, body *ast.Node, typeChecker *checker.Checker
 		if reads {
 			return
 		}
-		if ast.IsIdentifier(node) && !isPropertyNameOf(node) {
-			if symbol := typeChecker.GetSymbolAtLocation(node); symbol != nil {
-				for _, declaration := range symbol.Declarations {
-					if !declaredOutside(declaration, body) {
-						reads = true
-						break
-					}
-				}
-			}
+		if ast.IsIdentifier(node) && !isPropertyNameOf(node) && namesPageLocal(node, body, typeChecker) {
+			reads = true
 		}
 		tsx.ForEachChild(node, visit)
 	}

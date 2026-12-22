@@ -428,21 +428,25 @@ func awaitsFetchEachIteration(owner model.RepeatOwner, context *rule.Context) bo
 		if ast.IsFunctionLike(node) || ast.IsClassLike(node) {
 			return false
 		}
-		if ast.IsAwaitExpression(node) {
-			call := callsyntax.SkipOuterExpressions(node.Expression())
-			if ast.IsCallExpression(call) {
-				callee := tsx.Unreparse(call.Expression())
-				if ast.IsIdentifier(callee) && callee.Text() == "fetch" {
-					declaration := astkit.ValueDeclaration(callee, context.Checker)
-					if declaration == nil || reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) {
-						return true
-					}
-				}
-			}
+		if ast.IsAwaitExpression(node) && callsGlobalFetch(node.Expression(), context) {
+			return true
 		}
 		return tsx.ForEachChildUntil(node, visit)
 	}
 	return visit(owner.Statement())
+}
+
+func callsGlobalFetch(awaited *ast.Node, context *rule.Context) bool {
+	call := callsyntax.SkipOuterExpressions(awaited)
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	callee := tsx.Unreparse(call.Expression())
+	if !ast.IsIdentifier(callee) || callee.Text() != "fetch" {
+		return false
+	}
+	declaration := astkit.ValueDeclaration(callee, context.Checker)
+	return declaration == nil || reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration))
 }
 
 const ancestorCopyMessage = "Each step copies the accumulated path. For deep trees, append to a fresh array and reverse it once after the walk if intermediate paths are unobserved."

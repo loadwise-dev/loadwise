@@ -266,65 +266,72 @@ type indexKey struct {
 	index   string
 }
 
-// indexKeys is the generator of the TS; the yielded values are appended to found in the order it yields them.
-func indexKeys(
-	elements []*template.MarkupElement,
-	readAttributes ReadAttributes,
-	inTransitionGroup bool,
-	numeric *jskit.Set[string],
-	scopes VueLoopScopes,
-	found *[]indexKey,
-) {
+// indexKeySearch is what the walk of one template reads and collects.
+type indexKeySearch struct {
+	readAttributes ReadAttributes
+	numeric        *jskit.Set[string]
+	scopes         VueLoopScopes
+	found          []indexKey
+}
+
+func loopAndKeyAttributes(attributes []Attribute) (loops, keys []Attribute, keyIndex int) {
+	keyIndex = -1
+	for index, attribute := range attributes {
+		if attribute.Name == "v-for" {
+			loops = append(loops, attribute)
+		}
+		if keyBindings.Has(attribute.Name) {
+			if len(keys) == 0 {
+				keyIndex = index
+			}
+			keys = append(keys, attribute)
+		}
+	}
+	if len(keys) != 1 {
+		keyIndex = -1
+	}
+	return loops, keys, keyIndex
+}
+
+// An object bind or dynamic argument written after the key can replace it.
+func mayOverrideKey(later []Attribute) bool {
+	for _, attribute := range later {
+		if attribute.Name == "v-bind" || strings.HasPrefix(attribute.Name, ":[") || strings.HasPrefix(attribute.Name, "v-bind:[") {
+			return true
+		}
+	}
+	return false
+}
+
+// indexKeys is the generator of the TS; the yielded values are appended to search.found in the order it yields them.
+func indexKeys(elements []*template.MarkupElement, inTransitionGroup bool, search *indexKeySearch) {
 	for _, element := range elements {
 		if element.VuePre {
 			continue
 		}
-		attributes := readAttributes(element)
-		var loops, keys []Attribute
-		keyIndex := -1
-		for index, attribute := range attributes {
-			if attribute.Name == "v-for" {
-				loops = append(loops, attribute)
-			}
-			if keyBindings.Has(attribute.Name) {
-				if len(keys) == 0 {
-					keyIndex = index
-				}
-				keys = append(keys, attribute)
-			}
-		}
-		if len(keys) != 1 {
-			keyIndex = -1
-		}
-		hasLaterKeyOverride := false
-		if keyIndex >= 0 {
-			for _, later := range attributes[keyIndex+1:] {
-				if later.Name == "v-bind" || strings.HasPrefix(later.Name, ":[") || strings.HasPrefix(later.Name, "v-bind:[") {
-					hasLaterKeyOverride = true
-					break
-				}
-			}
-		}
+		attributes := search.readAttributes(element)
+		loops, keys, keyIndex := loopAndKeyAttributes(attributes)
+		hasLaterKeyOverride := keyIndex >= 0 && mayOverrideKey(attributes[keyIndex+1:])
 		var aliases *loopAliases
 		if len(loops) == 1 && len(keys) == 1 && !hasLaterKeyOverride {
-			ancestors, hasAncestors := scopes[element]
-			aliases = loopAliasesOf(loops[0].Value, numeric, ancestors, hasAncestors)
+			ancestors, hasAncestors := search.scopes[element]
+			aliases = loopAliasesOf(loops[0].Value, search.numeric, ancestors, hasAncestors)
 		}
 		if aliases != nil &&
 			keys[0].Value != nil && jskit.Trim(*keys[0].Value) == aliases.index &&
-			(inTransitionGroup || vueIndexKeyHoldsRowState(element, readAttributes, *aliases)) {
-			*found = append(*found, indexKey{element: element, key: keys[0], index: aliases.index})
+			(inTransitionGroup || vueIndexKeyHoldsRowState(element, search.readAttributes, *aliases)) {
+			search.found = append(search.found, indexKey{element: element, key: keys[0], index: aliases.index})
 		}
-		indexKeys(element.Children, readAttributes, transitionGroups.Has(element.TagName), numeric, scopes, found)
+		indexKeys(element.Children, transitionGroups.Has(element.TagName), search)
 	}
 }
 
 // VueIndexKeyFindings is the vue-index-as-key findings of a Vue template.
 func VueIndexKeyFindings(document *template.MarkupDocument, readAttributes ReadAttributes, at Position, numeric *jskit.Set[string], scopes VueLoopScopes) []*rule.Finding {
-	var keys []indexKey
-	indexKeys(document.Roots, readAttributes, false, numeric, scopes, &keys)
-	findings := make([]*rule.Finding, 0, len(keys))
-	for _, entry := range keys {
+	search := indexKeySearch{readAttributes: readAttributes, numeric: numeric, scopes: scopes}
+	indexKeys(document.Roots, false, &search)
+	findings := make([]*rule.Finding, 0, len(search.found))
+	for _, entry := range search.found {
 		position := at(entry.element, entry.key)
 		findings = append(findings, rule.NewFinding(
 			document.File,

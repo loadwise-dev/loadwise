@@ -332,18 +332,31 @@ func legacyStatus(attributes []model.OtlpRecord, failed bool) model.OtlpRecord {
 	return nil
 }
 
+// The entry of the Jaeger process table a span names, or nil when it names none.
+func jaegerProcess(processes any, processID any) (model.OtlpRecord, error) {
+	table, ok := isRecord(processes)
+	if !ok {
+		return nil, nil
+	}
+	id, ok := processID.(string)
+	if !ok {
+		return nil, nil
+	}
+	raw, exists := table.Get(id)
+	if !exists {
+		return nil, nil
+	}
+	process, ok := isRecord(raw)
+	if !ok {
+		return nil, fmt.Errorf("Invalid Jaeger process.")
+	}
+	return process, nil
+}
+
 func jaegerResourceTags(processes any, processID any) ([]model.OtlpRecord, error) {
-	var process model.OtlpRecord
-	if procs, ok := isRecord(processes); ok {
-		if pid, ok := processID.(string); ok {
-			if raw, exists := procs.Get(pid); exists {
-				procRecord, ok := isRecord(raw)
-				if !ok {
-					return nil, fmt.Errorf("Invalid Jaeger process.")
-				}
-				process = procRecord
-			}
-		}
+	process, err := jaegerProcess(processes, processID)
+	if err != nil {
+		return nil, err
 	}
 	var serviceName any
 	var hasService bool
@@ -437,6 +450,109 @@ func emitGroups(groups *jskit.Map[legacyGroupKey, *legacyGroupEntry], emit func(
 	return nil
 }
 
+// jaegerTrace is what the spans of one Jaeger trace share.
+type jaegerTrace struct {
+	id        string
+	processes any
+}
+
+func addJaegerSpan(span model.OtlpRecord, trace jaegerTrace, groups *jskit.Map[legacyGroupKey, *legacyGroupEntry]) error {
+	startRaw, hasStart := span.Get("startTime")
+	startMicro, err := legacyMicroseconds(startRaw, hasStart, "Jaeger startTime")
+	if err != nil {
+		return err
+	}
+	durRaw, hasDur := span.Get("duration")
+	durMicro, err := legacyMicroseconds(durRaw, hasDur, "Jaeger duration")
+	if err != nil {
+		return err
+	}
+	if spanTraceRaw, hasSpanTrace := span.Get("traceID"); hasSpanTrace {
+		spanTrace, err := legacyTraceID(spanTraceRaw, legacyFormatJaeger)
+		if err != nil {
+			return err
+		}
+		if spanTrace != trace.id {
+			return fmt.Errorf("Jaeger span trace ID does not match its containing trace.")
+		}
+	}
+	tagsRaw, hasTags := span.Get("tags")
+	attributes, err := jaegerTags(tagsRaw, hasTags)
+	if err != nil {
+		return err
+	}
+	processIDRaw, hasProcessID := span.Get("processID")
+	groupKey := makeLegacyGroupKey(processIDRaw, hasProcessID)
+	group, exists := groups.Get(groupKey)
+	if !exists {
+		resTags, err := jaegerResourceTags(trace.processes, processIDRaw)
+		if err != nil {
+			return err
+		}
+		batch, batchSpans := makeLegacyBatch(resTags)
+		group = &legacyGroupEntry{batch: batch, spans: batchSpans}
+		groups.Set(groupKey, group)
+	}
+	spanIDRaw, _ := span.Get("spanID")
+	sid, err := legacySpanID(spanIDRaw, legacyFormatJaeger)
+	if err != nil {
+		return err
+	}
+	refsRaw, hasRefs := span.Get("references")
+	parent, hasParent, err := jaegerParent(refsRaw, hasRefs, trace.id)
+	if err != nil {
+		return err
+	}
+	var kindAttr any
+	var hasKindAttr bool
+	for _, tag := range attributes {
+		if key, _ := tag.Get("key"); key == "span.kind" {
+			if str, ok := tagStringValue(tag); ok {
+				kindAttr = str
+				hasKindAttr = true
+			}
+			break
+		}
+	}
+	kindVal, hasKind, err := legacyKind(kindAttr, hasKindAttr, legacyFormatJaeger)
+	if err != nil {
+		return err
+	}
+	failed := false
+	for _, tag := range attributes {
+		if key, _ := tag.Get("key"); key == "error" && tagBoolTrue(tag) {
+			failed = true
+			break
+		}
+	}
+	status := legacyStatus(attributes, failed)
+	filteredAttrs := make([]any, 0, len(attributes))
+	for _, tag := range attributes {
+		if key, _ := tag.Get("key"); key != "otel.status_code" {
+			filteredAttrs = append(filteredAttrs, tag)
+		}
+	}
+	otlpSpan := jskit.NewMap[string, any]()
+	otlpSpan.Set("traceId", trace.id)
+	otlpSpan.Set("spanId", sid)
+	if hasParent {
+		otlpSpan.Set("parentSpanId", parent)
+	}
+	if opName, hasOp := span.Get("operationName"); hasOp {
+		otlpSpan.Set("name", opName)
+	}
+	if hasKind {
+		otlpSpan.Set("kind", kindVal)
+	}
+	if status != nil {
+		otlpSpan.Set("status", status)
+	}
+	otlpSpan.Set("attributes", filteredAttrs)
+	legacyTiming(otlpSpan, startMicro, durMicro)
+	*group.spans = append(*group.spans, otlpSpan)
+	return nil
+}
+
 func jaegerBatches(traces []model.OtlpRecord, emit func(model.OtlpRecord) error) error {
 	for _, trace := range traces {
 		traceIDRaw, _ := trace.Get("traceID")
@@ -456,105 +572,121 @@ func jaegerBatches(traces []model.OtlpRecord, emit func(model.OtlpRecord) error)
 			return err
 		}
 		groups := jskit.NewMap[legacyGroupKey, *legacyGroupEntry]()
+		containing := jaegerTrace{id: normalizedTraceID, processes: processesRaw}
 		for _, span := range spans {
-			startRaw, hasStart := span.Get("startTime")
-			startMicro, err := legacyMicroseconds(startRaw, hasStart, "Jaeger startTime")
-			if err != nil {
+			if err := addJaegerSpan(span, containing, groups); err != nil {
 				return err
 			}
-			durRaw, hasDur := span.Get("duration")
-			durMicro, err := legacyMicroseconds(durRaw, hasDur, "Jaeger duration")
-			if err != nil {
-				return err
-			}
-			if spanTraceRaw, hasSpanTrace := span.Get("traceID"); hasSpanTrace {
-				spanTrace, err := legacyTraceID(spanTraceRaw, legacyFormatJaeger)
-				if err != nil {
-					return err
-				}
-				if spanTrace != normalizedTraceID {
-					return fmt.Errorf("Jaeger span trace ID does not match its containing trace.")
-				}
-			}
-			tagsRaw, hasTags := span.Get("tags")
-			attributes, err := jaegerTags(tagsRaw, hasTags)
-			if err != nil {
-				return err
-			}
-			processIDRaw, hasProcessID := span.Get("processID")
-			groupKey := makeLegacyGroupKey(processIDRaw, hasProcessID)
-			group, exists := groups.Get(groupKey)
-			if !exists {
-				resTags, err := jaegerResourceTags(processesRaw, processIDRaw)
-				if err != nil {
-					return err
-				}
-				batch, batchSpans := makeLegacyBatch(resTags)
-				group = &legacyGroupEntry{batch: batch, spans: batchSpans}
-				groups.Set(groupKey, group)
-			}
-			spanIDRaw, _ := span.Get("spanID")
-			sid, err := legacySpanID(spanIDRaw, legacyFormatJaeger)
-			if err != nil {
-				return err
-			}
-			refsRaw, hasRefs := span.Get("references")
-			parent, hasParent, err := jaegerParent(refsRaw, hasRefs, normalizedTraceID)
-			if err != nil {
-				return err
-			}
-			var kindAttr any
-			var hasKindAttr bool
-			for _, tag := range attributes {
-				if key, _ := tag.Get("key"); key == "span.kind" {
-					if str, ok := tagStringValue(tag); ok {
-						kindAttr = str
-						hasKindAttr = true
-					}
-					break
-				}
-			}
-			kindVal, hasKind, err := legacyKind(kindAttr, hasKindAttr, legacyFormatJaeger)
-			if err != nil {
-				return err
-			}
-			failed := false
-			for _, tag := range attributes {
-				if key, _ := tag.Get("key"); key == "error" && tagBoolTrue(tag) {
-					failed = true
-					break
-				}
-			}
-			status := legacyStatus(attributes, failed)
-			filteredAttrs := make([]any, 0, len(attributes))
-			for _, tag := range attributes {
-				if key, _ := tag.Get("key"); key != "otel.status_code" {
-					filteredAttrs = append(filteredAttrs, tag)
-				}
-			}
-			otlpSpan := jskit.NewMap[string, any]()
-			otlpSpan.Set("traceId", normalizedTraceID)
-			otlpSpan.Set("spanId", sid)
-			if hasParent {
-				otlpSpan.Set("parentSpanId", parent)
-			}
-			if opName, hasOp := span.Get("operationName"); hasOp {
-				otlpSpan.Set("name", opName)
-			}
-			if hasKind {
-				otlpSpan.Set("kind", kindVal)
-			}
-			if status != nil {
-				otlpSpan.Set("status", status)
-			}
-			otlpSpan.Set("attributes", filteredAttrs)
-			legacyTiming(otlpSpan, startMicro, durMicro)
-			*group.spans = append(*group.spans, otlpSpan)
 		}
 		if err := emitGroups(groups, emit); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+func addZipkinSpan(span model.OtlpRecord, groups *jskit.Map[legacyGroupKey, *legacyGroupEntry]) error {
+	localEndpointRaw, hasLocalEndpoint := span.Get("localEndpoint")
+	var localEndpoint model.OtlpRecord
+	if hasLocalEndpoint && localEndpointRaw != nil {
+		rec, ok := isRecord(localEndpointRaw)
+		if !ok {
+			return fmt.Errorf("Invalid Zipkin local endpoint.")
+		}
+		localEndpoint = rec
+	}
+	var serviceName any
+	var hasServiceName bool
+	if localEndpoint != nil {
+		serviceName, hasServiceName = localEndpoint.Get("serviceName")
+	}
+	groupKey := makeLegacyGroupKey(serviceName, hasServiceName)
+	group, exists := groups.Get(groupKey)
+	if !exists {
+		resTags, err := legacyService(serviceName, hasServiceName, legacyFormatZipkin)
+		if err != nil {
+			return err
+		}
+		batch, batchSpans := makeLegacyBatch(resTags)
+		group = &legacyGroupEntry{batch: batch, spans: batchSpans}
+		groups.Set(groupKey, group)
+	}
+	tagsRaw, hasTags := span.Get("tags")
+	attributes, err := zipkinTags(tagsRaw, hasTags)
+	if err != nil {
+		return err
+	}
+	var errorTag string
+	hasErrorTag := false
+	for _, tag := range attributes {
+		if key, _ := tag.Get("key"); key == "error" {
+			if str, ok := tagStringValue(tag); ok {
+				errorTag = str
+				hasErrorTag = true
+			}
+			break
+		}
+	}
+	traceIDRaw, _ := span.Get("traceId")
+	tid, err := legacyTraceID(traceIDRaw, legacyFormatZipkin)
+	if err != nil {
+		return err
+	}
+	idRaw, _ := span.Get("id")
+	sid, err := legacySpanID(idRaw, legacyFormatZipkin)
+	if err != nil {
+		return err
+	}
+	parentRaw, hasParentRaw := span.Get("parentId")
+	var parent string
+	hasParent := false
+	if hasParentRaw && parentRaw != nil {
+		parent, err = legacySpanID(parentRaw, legacyFormatZipkin)
+		if err != nil {
+			return err
+		}
+		hasParent = true
+	}
+	kindRaw, hasKindRaw := span.Get("kind")
+	kindVal, hasKind, err := legacyKind(kindRaw, hasKindRaw, legacyFormatZipkin)
+	if err != nil {
+		return err
+	}
+	status := legacyStatus(attributes, hasErrorTag && errorTag != "false")
+	filteredAttrs := make([]any, 0, len(attributes))
+	for _, tag := range attributes {
+		if key, _ := tag.Get("key"); key != "otel.status_code" && key != "error" {
+			filteredAttrs = append(filteredAttrs, tag)
+		}
+	}
+	tsRaw, hasTs := span.Get("timestamp")
+	tsMicro, err := legacyMicroseconds(tsRaw, hasTs, "Zipkin timestamp")
+	if err != nil {
+		return err
+	}
+	durRaw, hasDur := span.Get("duration")
+	durMicro, err := legacyMicroseconds(durRaw, hasDur, "Zipkin duration")
+	if err != nil {
+		return err
+	}
+	otlpSpan := jskit.NewMap[string, any]()
+	otlpSpan.Set("traceId", tid)
+	otlpSpan.Set("spanId", sid)
+	if hasParent {
+		otlpSpan.Set("parentSpanId", parent)
+	}
+	if name, hasName := span.Get("name"); hasName {
+		otlpSpan.Set("name", name)
+	}
+	if hasKind {
+		otlpSpan.Set("kind", kindVal)
+	}
+	if status != nil {
+		otlpSpan.Set("status", status)
+	}
+	otlpSpan.Set("attributes", filteredAttrs)
+	legacyTiming(otlpSpan, tsMicro, durMicro)
+	*group.spans = append(*group.spans, otlpSpan)
 	return nil
 }
 
@@ -579,107 +711,9 @@ func zipkinBatches(document []any, emit func(model.OtlpRecord) error) error {
 		}
 		groups := jskit.NewMap[legacyGroupKey, *legacyGroupEntry]()
 		for _, span := range spans {
-			localEndpointRaw, hasLocalEndpoint := span.Get("localEndpoint")
-			var localEndpoint model.OtlpRecord
-			if hasLocalEndpoint && localEndpointRaw != nil {
-				rec, ok := isRecord(localEndpointRaw)
-				if !ok {
-					return fmt.Errorf("Invalid Zipkin local endpoint.")
-				}
-				localEndpoint = rec
-			}
-			var serviceName any
-			var hasServiceName bool
-			if localEndpoint != nil {
-				serviceName, hasServiceName = localEndpoint.Get("serviceName")
-			}
-			groupKey := makeLegacyGroupKey(serviceName, hasServiceName)
-			group, exists := groups.Get(groupKey)
-			if !exists {
-				resTags, err := legacyService(serviceName, hasServiceName, legacyFormatZipkin)
-				if err != nil {
-					return err
-				}
-				batch, batchSpans := makeLegacyBatch(resTags)
-				group = &legacyGroupEntry{batch: batch, spans: batchSpans}
-				groups.Set(groupKey, group)
-			}
-			tagsRaw, hasTags := span.Get("tags")
-			attributes, err := zipkinTags(tagsRaw, hasTags)
-			if err != nil {
+			if err := addZipkinSpan(span, groups); err != nil {
 				return err
 			}
-			var errorTag string
-			hasErrorTag := false
-			for _, tag := range attributes {
-				if key, _ := tag.Get("key"); key == "error" {
-					if str, ok := tagStringValue(tag); ok {
-						errorTag = str
-						hasErrorTag = true
-					}
-					break
-				}
-			}
-			traceIDRaw, _ := span.Get("traceId")
-			tid, err := legacyTraceID(traceIDRaw, legacyFormatZipkin)
-			if err != nil {
-				return err
-			}
-			idRaw, _ := span.Get("id")
-			sid, err := legacySpanID(idRaw, legacyFormatZipkin)
-			if err != nil {
-				return err
-			}
-			parentRaw, hasParentRaw := span.Get("parentId")
-			var parent string
-			hasParent := false
-			if hasParentRaw && parentRaw != nil {
-				parent, err = legacySpanID(parentRaw, legacyFormatZipkin)
-				if err != nil {
-					return err
-				}
-				hasParent = true
-			}
-			kindRaw, hasKindRaw := span.Get("kind")
-			kindVal, hasKind, err := legacyKind(kindRaw, hasKindRaw, legacyFormatZipkin)
-			if err != nil {
-				return err
-			}
-			status := legacyStatus(attributes, hasErrorTag && errorTag != "false")
-			filteredAttrs := make([]any, 0, len(attributes))
-			for _, tag := range attributes {
-				if key, _ := tag.Get("key"); key != "otel.status_code" && key != "error" {
-					filteredAttrs = append(filteredAttrs, tag)
-				}
-			}
-			tsRaw, hasTs := span.Get("timestamp")
-			tsMicro, err := legacyMicroseconds(tsRaw, hasTs, "Zipkin timestamp")
-			if err != nil {
-				return err
-			}
-			durRaw, hasDur := span.Get("duration")
-			durMicro, err := legacyMicroseconds(durRaw, hasDur, "Zipkin duration")
-			if err != nil {
-				return err
-			}
-			otlpSpan := jskit.NewMap[string, any]()
-			otlpSpan.Set("traceId", tid)
-			otlpSpan.Set("spanId", sid)
-			if hasParent {
-				otlpSpan.Set("parentSpanId", parent)
-			}
-			if name, hasName := span.Get("name"); hasName {
-				otlpSpan.Set("name", name)
-			}
-			if hasKind {
-				otlpSpan.Set("kind", kindVal)
-			}
-			if status != nil {
-				otlpSpan.Set("status", status)
-			}
-			otlpSpan.Set("attributes", filteredAttrs)
-			legacyTiming(otlpSpan, tsMicro, durMicro)
-			*group.spans = append(*group.spans, otlpSpan)
 		}
 		if err := emitGroups(groups, emit); err != nil {
 			return err

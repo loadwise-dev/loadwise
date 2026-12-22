@@ -150,31 +150,36 @@ func comparisonDirection(compare *ast.Node) *comparisonDirectionResult {
 }
 
 func privateCopySource(receiver *ast.Node, context *rule.Context) *ast.Node {
-	typeChecker := context.Checker
 	if ast.IsArrayLiteralExpression(receiver) {
 		elements := receiver.Elements()
 		if len(elements) == 1 && ast.IsSpreadElement(elements[0]) {
 			return skipOuterExpressions(elements[0].Expression())
 		}
 	}
-	if ast.IsCallExpression(receiver) && len(astkit.Arguments(receiver)) == 1 {
-		callee := expressionOf(receiver)
-		if ast.IsPropertyAccessExpression(callee) &&
-			callee.Name().Text() == "from" &&
-			ast.IsIdentifier(expressionOf(callee)) &&
-			expressionOf(callee).Text() == "Array" {
-			if name, _ := collections.StandardInterface(receiver, typeChecker); name == "ArrayConstructor" {
-				var constructor *ast.Node
-				if symbol := typeChecker.GetSymbolAtLocation(expressionOf(callee)); symbol != nil {
-					constructor = symbol.ValueDeclaration
-				}
-				if constructor != nil && reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(constructor)) {
-					return skipOuterExpressions(astkit.Arguments(receiver)[0])
-				}
-			}
-		}
+	if ast.IsCallExpression(receiver) && len(astkit.Arguments(receiver)) == 1 && isStandardArrayFrom(receiver, context) {
+		return skipOuterExpressions(astkit.Arguments(receiver)[0])
 	}
 	return nil
+}
+
+// True when the call is Array.from of the default library, not a member of a local Array.
+func isStandardArrayFrom(call *ast.Node, context *rule.Context) bool {
+	typeChecker := context.Checker
+	callee := expressionOf(call)
+	if !ast.IsPropertyAccessExpression(callee) ||
+		callee.Name().Text() != "from" ||
+		!ast.IsIdentifier(expressionOf(callee)) ||
+		expressionOf(callee).Text() != "Array" {
+		return false
+	}
+	if name, _ := collections.StandardInterface(call, typeChecker); name != "ArrayConstructor" {
+		return false
+	}
+	var constructor *ast.Node
+	if symbol := typeChecker.GetSymbolAtLocation(expressionOf(callee)); symbol != nil {
+		constructor = symbol.ValueDeclaration
+	}
+	return constructor != nil && reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(constructor))
 }
 
 func isNumberType(typ *checker.Type, allowMissing bool) bool {

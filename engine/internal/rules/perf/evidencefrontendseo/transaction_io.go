@@ -437,18 +437,23 @@ func isDeferredCallback(callback *ast.Node, typeChecker *checker.Checker) bool {
 	return scheduled && queryloopstransaction.IsAmbient(callee.Name(), typeChecker)
 }
 
+func passesInline(call, callback *ast.Node) bool {
+	for _, argument := range tsx.Arguments(call) {
+		if ast.SkipOuterExpressions(argument, ast.OEKAll) == callback {
+			return true
+		}
+	}
+	return false
+}
+
 // The transaction calls a callback runs in: passed inline, or by the name of a local function.
 func callbackOpeners(callback *ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	call := tsx.Parent(queryloopstransaction.OutermostWrapper(callback))
-	if call != nil && ast.IsCallExpression(call) {
-		for _, argument := range tsx.Arguments(call) {
-			if ast.SkipOuterExpressions(argument, ast.OEKAll) == callback {
-				if isTransactionCall(call, typeChecker) {
-					return []*ast.Node{call}
-				}
-				return nil
-			}
+	if call != nil && ast.IsCallExpression(call) && passesInline(call, callback) {
+		if isTransactionCall(call, typeChecker) {
+			return []*ast.Node{call}
 		}
+		return nil
 	}
 	var openers []*ast.Node
 	for _, candidate := range queryloopstransaction.CallsPassingFunction(callback, typeChecker) {

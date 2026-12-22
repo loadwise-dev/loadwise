@@ -334,6 +334,15 @@ func backtickList(columns []string) string {
 	return strings.Join(quoted, ", ")
 }
 
+func anyServesLookupsOn(indexes []*indexModel, columns []string) bool {
+	for _, index := range indexes {
+		if servesLookupsOn(index, columns) {
+			return true
+		}
+	}
+	return false
+}
+
 func unindexedForeignKeys(model schemaModel) ([]*rule.Finding, error) {
 	reserved := map[string]map[string]bool{}
 	for _, table := range model {
@@ -350,14 +359,7 @@ func unindexedForeignKeys(model schemaModel) ([]*rule.Finding, error) {
 	findings := []*rule.Finding{}
 	for _, table := range model {
 		for _, foreignKey := range table.foreignKeys {
-			served := false
-			for _, index := range table.indexes {
-				if servesLookupsOn(index, foreignKey.columns) {
-					served = true
-					break
-				}
-			}
-			if served {
+			if anyServesLookupsOn(table.indexes, foreignKey.columns) {
 				continue
 			}
 			fix, err := createIndexSql(table, foreignKey.columns, reserved[table.schema])

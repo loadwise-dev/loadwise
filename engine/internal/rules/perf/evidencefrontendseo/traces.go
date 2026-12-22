@@ -250,21 +250,32 @@ func toOtlpValue(raw model.OtlpRecord) model.OtlpValue {
 	}
 	if v, ok := raw.Get("arrayValue"); ok {
 		if arrRec, ok := isRecord(v); ok {
-			arr := &model.OtlpArrayValue{}
-			if valsRaw, ok := arrRec.Get("values"); ok {
-				if vals, ok := valsRaw.([]any); ok {
-					arr.Values = make([]model.OtlpValue, 0, len(vals))
-					for _, item := range vals {
-						if itemRec, ok := isRecord(item); ok {
-							arr.Values = append(arr.Values, toOtlpValue(itemRec))
-						}
-					}
-				}
-			}
-			out.ArrayValue = arr
+			out.ArrayValue = toOtlpArray(arrRec)
 		}
 	}
 	return out
+}
+
+// The entries of an OTLP arrayValue or kvlistValue.
+func nestedValues(container model.OtlpRecord) ([]any, bool) {
+	raw, _ := container.Get("values")
+	values, ok := raw.([]any)
+	return values, ok
+}
+
+func toOtlpArray(container model.OtlpRecord) *model.OtlpArrayValue {
+	array := &model.OtlpArrayValue{}
+	items, ok := nestedValues(container)
+	if !ok {
+		return array
+	}
+	array.Values = make([]model.OtlpValue, 0, len(items))
+	for _, item := range items {
+		if itemRec, ok := isRecord(item); ok {
+			array.Values = append(array.Values, toOtlpValue(itemRec))
+		}
+	}
+	return array
 }
 
 func readRawAttributes(list any, present bool, field string) (*jskit.Map[string, model.OtlpRecord], error) {
@@ -298,28 +309,30 @@ func readRawAttributes(list any, present bool, field string) (*jskit.Map[string,
 	return attributes, nil
 }
 
+// True when the attributes have the given keys in the same order, so they need no full read.
+func repeatsNonDatabaseKeys(entries []any, keys []string) (bool, error) {
+	for index, key := range keys {
+		rec, ok := isRecord(entries[index])
+		if !ok {
+			return false, nil
+		}
+		if keyRaw, _ := rec.Get("key"); keyRaw != key {
+			return false, nil
+		}
+		valRaw, _ := rec.Get("value")
+		if !validAttributeValue(valRaw, 0) {
+			return false, fmt.Errorf("Invalid OTLP attribute at span.attributes.")
+		}
+	}
+	return true, nil
+}
+
 func readSpanAttributes(list any, present bool, state *model.TraceState) (model.OtlpAttributes, error) {
 	keys := state.NonDatabaseKeys
-	if keys != nil && present {
-		if entries, ok := list.([]any); ok && len(entries) == len(keys) {
-			index := 0
-			for ; index < len(keys); index++ {
-				rec, ok := isRecord(entries[index])
-				if !ok {
-					break
-				}
-				keyRaw, _ := rec.Get("key")
-				if keyRaw != keys[index] {
-					break
-				}
-				valRaw, _ := rec.Get("value")
-				if !validAttributeValue(valRaw, 0) {
-					return nil, fmt.Errorf("Invalid OTLP attribute at span.attributes.")
-				}
-			}
-			if index == len(keys) {
-				return nil, nil
-			}
+	if entries, ok := list.([]any); ok && present && keys != nil && len(entries) == len(keys) {
+		repeated, err := repeatsNonDatabaseKeys(entries, keys)
+		if err != nil || repeated {
+			return nil, err
 		}
 	}
 	rawAttrs, err := readRawAttributes(list, present, "span.attributes")
@@ -345,55 +358,12 @@ func sha256Hex(value string) string {
 func canonicalizeAttributeValue(value model.OtlpRecord) any {
 	if arrRaw, ok := value.Get("arrayValue"); ok {
 		if arrRec, ok := isRecord(arrRaw); ok {
-			var values []any
-			if valsRaw, ok := arrRec.Get("values"); ok {
-				if vals, ok := valsRaw.([]any); ok {
-					values = make([]any, 0, len(vals))
-					for _, entry := range vals {
-						if entryRec, ok := isRecord(entry); ok {
-							values = append(values, canonicalizeAttributeValue(entryRec))
-						}
-					}
-				}
-			}
-			if values == nil {
-				values = []any{}
-			}
-			return rule.NewObject().Set("arrayValue", rule.NewObject().Set("values", values))
+			return canonicalArrayValue(arrRec)
 		}
 	}
 	if kvRaw, ok := value.Get("kvlistValue"); ok {
 		if kvRec, ok := isRecord(kvRaw); ok {
-			var entries []model.OtlpRecord
-			if valsRaw, ok := kvRec.Get("values"); ok {
-				if vals, ok := valsRaw.([]any); ok {
-					for _, entry := range vals {
-						if entryRec, ok := isRecord(entry); ok {
-							entries = append(entries, entryRec)
-						}
-					}
-				}
-			}
-			jskit.SortStable(entries, func(left, right model.OtlpRecord) int {
-				lk, _ := left.Get("key")
-				rk, _ := right.Get("key")
-				ls, _ := lk.(string)
-				rs, _ := rk.(string)
-				return jskit.CompareStrings(ls, rs)
-			})
-			outEntries := make([]any, 0, len(entries))
-			for _, entry := range entries {
-				k, _ := entry.Get("key")
-				v, _ := entry.Get("value")
-				item := rule.NewObject().Set("key", k)
-				if vRec, ok := isRecord(v); ok {
-					item.Set("value", canonicalizeAttributeValue(vRec))
-				} else {
-					item.Set("value", v)
-				}
-				outEntries = append(outEntries, item)
-			}
-			return rule.NewObject().Set("kvlistValue", rule.NewObject().Set("values", outEntries))
+			return canonicalKvlistValue(kvRec)
 		}
 	}
 	obj := rule.NewObject()
@@ -401,6 +371,47 @@ func canonicalizeAttributeValue(value model.OtlpRecord) any {
 		obj.Set(k, v)
 	})
 	return obj
+}
+
+func canonicalArrayValue(container model.OtlpRecord) *rule.Object {
+	items, _ := nestedValues(container)
+	values := make([]any, 0, len(items))
+	for _, entry := range items {
+		if entryRec, ok := isRecord(entry); ok {
+			values = append(values, canonicalizeAttributeValue(entryRec))
+		}
+	}
+	return rule.NewObject().Set("arrayValue", rule.NewObject().Set("values", values))
+}
+
+func canonicalKvlistValue(container model.OtlpRecord) *rule.Object {
+	var entries []model.OtlpRecord
+	items, _ := nestedValues(container)
+	for _, entry := range items {
+		if entryRec, ok := isRecord(entry); ok {
+			entries = append(entries, entryRec)
+		}
+	}
+	jskit.SortStable(entries, func(left, right model.OtlpRecord) int {
+		lk, _ := left.Get("key")
+		rk, _ := right.Get("key")
+		ls, _ := lk.(string)
+		rs, _ := rk.(string)
+		return jskit.CompareStrings(ls, rs)
+	})
+	outEntries := make([]any, 0, len(entries))
+	for _, entry := range entries {
+		k, _ := entry.Get("key")
+		v, _ := entry.Get("value")
+		item := rule.NewObject().Set("key", k)
+		if vRec, ok := isRecord(v); ok {
+			item.Set("value", canonicalizeAttributeValue(vRec))
+		} else {
+			item.Set("value", v)
+		}
+		outEntries = append(outEntries, item)
+	}
+	return rule.NewObject().Set("kvlistValue", rule.NewObject().Set("values", outEntries))
 }
 
 func resourceIdentity(resource any, present bool) (string, error) {
@@ -604,19 +615,23 @@ func signatureFingerprint(signature string, cache *jskit.Map[string, string]) st
 	return fingerprint
 }
 
+// The position of an OTLP enum value written as its name or its number.
+func enumPosition(value any, names []string) (int, bool) {
+	if name, ok := value.(string); ok {
+		position := slices.Index(names, name)
+		return max(position, 0), position >= 0
+	}
+	number, ok := value.(float64)
+	if !ok || !isInteger(number) || number < 0 || int(number) >= len(names) {
+		return 0, false
+	}
+	return int(number), true
+}
+
 func normalizeAndValidateSpan(rawSpan model.OtlpRecord) (kind int, hasKind bool, statusCode int, hasStatusCode bool, err error) {
 	if kindRaw, ok := rawSpan.Get("kind"); ok {
-		if kindStr, ok := kindRaw.(string); ok {
-			idx := slices.Index(traceSpanKinds, kindStr)
-			if idx < 0 {
-				return 0, false, 0, false, fmt.Errorf("Invalid OTLP numeric span kind.")
-			}
-			kind = idx
-			hasKind = true
-		} else if num, ok := kindRaw.(float64); ok && isInteger(num) && num >= 0 && int(num) < len(traceSpanKinds) {
-			kind = int(num)
-			hasKind = true
-		} else {
+		kind, hasKind = enumPosition(kindRaw, traceSpanKinds)
+		if !hasKind {
 			return 0, false, 0, false, fmt.Errorf("Invalid OTLP numeric span kind.")
 		}
 	}
@@ -626,17 +641,8 @@ func normalizeAndValidateSpan(rawSpan model.OtlpRecord) (kind int, hasKind bool,
 			return 0, false, 0, false, fmt.Errorf("Invalid OTLP span status.")
 		}
 		if codeRaw, hasCode := statusRec.Get("code"); hasCode {
-			if codeStr, ok := codeRaw.(string); ok {
-				idx := slices.Index(traceStatusCodes, codeStr)
-				if idx < 0 {
-					return 0, false, 0, false, fmt.Errorf("Invalid OTLP span status.")
-				}
-				statusCode = idx
-				hasStatusCode = true
-			} else if num, ok := codeRaw.(float64); ok && isInteger(num) && num >= 0 && int(num) < len(traceStatusCodes) {
-				statusCode = int(num)
-				hasStatusCode = true
-			} else {
+			statusCode, hasStatusCode = enumPosition(codeRaw, traceStatusCodes)
+			if !hasStatusCode {
 				return 0, false, 0, false, fmt.Errorf("Invalid OTLP span status.")
 			}
 		}
@@ -668,57 +674,54 @@ func databaseSystem(attributes model.OtlpAttributes) string {
 	return system
 }
 
-func recordTraceGroup(
-	groups *jskit.Map[string, *model.RepeatedSpanGroup],
-	key string,
-	traceID string,
-	parentSpanID string,
-	spanID string,
-	system string,
-	resource string,
-	command string,
-	operation []string,
-	timed perfmisc.TimedSpan,
-) *model.RepeatedSpanGroup {
-	if existing, ok := groups.Get(key); ok {
+// databaseSpan is what one span contributes to its repeated-span group.
+type databaseSpan struct {
+	key, traceID, parentSpanID, spanID string
+	system, resource, command          string
+	operation                          []string
+	timed                              perfmisc.TimedSpan
+}
+
+func recordTraceGroup(groups *jskit.Map[string, *model.RepeatedSpanGroup], span databaseSpan) *model.RepeatedSpanGroup {
+	if existing, ok := groups.Get(span.key); ok {
 		existing.Count++
-		existing.Timing.(*perfmisc.SpanTiming).Add(timed)
+		existing.Timing.(*perfmisc.SpanTiming).Add(span.timed)
 		return existing
 	}
 	timing := perfmisc.NewSpanTiming()
-	timing.Add(timed)
-	signatureKind := operation[0]
+	timing.Add(span.timed)
+	signatureKind := span.operation[0]
 	isRead := signatureKind == "redis-repeated-read"
 	ruleID := "repeated-db-span"
 	if isRead || signatureKind == "redis-keys-scan" {
 		ruleID = signatureKind
 	}
 	displaySystem := "other"
-	if displaySystems[system] {
-		displaySystem = system
+	if displaySystems[span.system] {
+		displaySystem = span.system
 	}
 	var batchParent *string
 	readCommand := ""
 	if isRead {
-		bp := resource + traceID + parentSpanID
+		bp := span.resource + span.traceID + span.parentSpanID
 		batchParent = &bp
-		readCommand = command
+		readCommand = span.command
 	}
 	group := &model.RepeatedSpanGroup{
 		DuplicateReadGroup: model.DuplicateReadGroup{
-			TraceID:      traceID,
-			ParentSpanID: parentSpanID,
+			TraceID:      span.traceID,
+			ParentSpanID: span.parentSpanID,
 			System:       displaySystem,
 			Count:        1,
 		},
 		RuleID:        ruleID,
-		ExampleSpanID: spanID,
+		ExampleSpanID: span.spanID,
 		BatchParent:   batchParent,
 		SignatureKind: signatureKind,
 		ReadCommand:   readCommand,
 		Timing:        timing,
 	}
-	groups.Set(key, group)
+	groups.Set(span.key, group)
 	return group
 }
 
@@ -820,18 +823,17 @@ func addTraceSpan(rawSpan model.OtlpRecord, resource string, state *model.TraceS
 	}
 	signature := jskit.JSONStringify([]any{resource, databaseIdentity(attributes, system), opAny})
 	key := traceID + parentSpanID + signatureFingerprint(signature, state.Signatures)
-	group := recordTraceGroup(
-		state.Groups,
-		key,
-		traceID,
-		parentSpanID,
-		spanID,
-		system,
-		resource,
-		command,
-		operation,
-		perfmisc.TimedSpan{StartTimeUnixNano: startTime, EndTimeUnixNano: endTime},
-	)
+	group := recordTraceGroup(state.Groups, databaseSpan{
+		key:          key,
+		traceID:      traceID,
+		parentSpanID: parentSpanID,
+		spanID:       spanID,
+		system:       system,
+		resource:     resource,
+		command:      command,
+		operation:    operation,
+		timed:        perfmisc.TimedSpan{StartTimeUnixNano: startTime, EndTimeUnixNano: endTime},
+	})
 	if hasFingerprint && group != nil {
 		duplicateReads.Record(fingerprint, key, &group.DuplicateReadGroup, spanID, observed)
 	}

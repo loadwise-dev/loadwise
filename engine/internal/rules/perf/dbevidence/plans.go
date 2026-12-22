@@ -123,6 +123,53 @@ func diskKiB(sort any, incremental bool) (float64, error) {
 	return peak, nil
 }
 
+// peakDiskKiB is the largest disk use of a sort node and its parallel workers.
+func peakDiskKiB(node record, incremental bool) (float64, error) {
+	maxDisk, err := diskKiB(node, incremental)
+	if err != nil {
+		return 0, err
+	}
+	workers, err := children(node.Get("Workers"))
+	if err != nil {
+		return 0, err
+	}
+	for _, worker := range workers {
+		disk, err := diskKiB(worker, incremental)
+		if err != nil {
+			return 0, err
+		}
+		maxDisk = math.Max(maxDisk, disk)
+	}
+	return maxDisk, nil
+}
+
+// limitPlan is a Limit node with its only primary child.
+type limitPlan struct {
+	child              any
+	path               string
+	loops, averageRows float64
+}
+
+func reportDeepOffset(findings []*rule.Finding, limit limitPlan) ([]*rule.Finding, error) {
+	onlyChild, ok := asRecord(limit.child)
+	if !ok || !strictEqual(memberOf(onlyChild, "Actual Loops"), limit.loops) {
+		return findings, nil
+	}
+	childAverage, err := count(memberOf(onlyChild, "Actual Rows"), "limit child Actual Rows", true)
+	if err != nil {
+		return nil, err
+	}
+	walked, err := count(jskit.Round(childAverage*limit.loops), "limit child total rows", false)
+	if err != nil {
+		return nil, err
+	}
+	returned, err := count(jskit.Round(limit.averageRows*limit.loops), "limit total rows", false)
+	if err != nil {
+		return nil, err
+	}
+	return reportPage(findings, pageReport{ruleID: "pg-deep-offset", node: "Limit", path: limit.path, walked: walked, returned: returned}, limit.loops), nil
+}
+
 // orZero is `value ?? 0`.
 func orZero(value any) any {
 	if value == nil {
@@ -183,20 +230,9 @@ func inspectPostgres(root any) (*PlanInspection, error) {
 		}
 		if nodeType == "Sort" || nodeType == "Incremental Sort" {
 			incremental := nodeType == "Incremental Sort"
-			maxDisk, err := diskKiB(node, incremental)
+			maxDisk, err := peakDiskKiB(node, incremental)
 			if err != nil {
 				return nil, err
-			}
-			workers, err := children(node.Get("Workers"))
-			if err != nil {
-				return nil, err
-			}
-			for _, worker := range workers {
-				disk, err := diskKiB(worker, incremental)
-				if err != nil {
-					return nil, err
-				}
-				maxDisk = math.Max(maxDisk, disk)
 			}
 			if maxDisk >= minDiskKiB {
 				findings = append(findings, rule.EmptyFinding().
@@ -219,20 +255,9 @@ func inspectPostgres(root any) (*PlanInspection, error) {
 			}
 		}
 		if nodeType == "Limit" && len(primary) == 1 {
-			if onlyChild, ok := asRecord(primary[0]); ok && strictEqual(memberOf(onlyChild, "Actual Loops"), loops) {
-				childAverage, err := count(memberOf(onlyChild, "Actual Rows"), "limit child Actual Rows", true)
-				if err != nil {
-					return nil, err
-				}
-				walked, err := count(jskit.Round(childAverage*loops), "limit child total rows", false)
-				if err != nil {
-					return nil, err
-				}
-				returned, err := count(jskit.Round(averageRows*loops), "limit total rows", false)
-				if err != nil {
-					return nil, err
-				}
-				findings = reportPage(findings, pageReport{ruleID: "pg-deep-offset", node: "Limit", path: entry.path, walked: walked, returned: returned}, loops)
+			findings, err = reportDeepOffset(findings, limitPlan{child: primary[0], path: entry.path, loops: loops, averageRows: averageRows})
+			if err != nil {
+				return nil, err
 			}
 		}
 		for index := len(plans) - 1; index >= 0; index-- {

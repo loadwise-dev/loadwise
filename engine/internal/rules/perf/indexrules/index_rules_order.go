@@ -61,41 +61,54 @@ func orderableIndexes(info *perfmisc.TableInfo) []orderableIndex {
 	// flag.
 	var migratedPlain, migratedOthers []orderableIndex
 	if info.Migration != nil {
-		for position := range info.Migration.Indexes {
-			index := &info.Migration.Indexes[position]
-			keys := make([]string, 0, len(index.Keys))
-			for _, key := range index.Keys {
-				keys = append(keys, key.Column)
-			}
-			if allKeysDefined(keys) {
-				summary := indexSummaryOf(index)
-				summary.Predicate = ""
-				migratedPlain = append(migratedPlain, orderableIndex{index: summary, keys: keys})
-			}
-		}
-		for _, index := range info.Migration.Others {
-			keys := make([]string, 0, len(index.Keys))
-			summaryKeys := make([]perfmisc.IndexSummaryKey, 0, len(index.Keys))
-			for _, key := range index.Keys {
-				keys = append(keys, key.Column)
-				summaryKeys = append(summaryKeys, perfmisc.IndexSummaryKey{Column: key.Column})
-			}
-			if jskit.ToLowerCase(index.Method) == "btree" && allKeysDefined(keys) {
-				// Only the truthiness of a predicate is read, and TypeScript stores the boolean `partial` here.
-				predicate := ""
-				if index.Partial {
-					predicate = "true"
-				}
-				migratedOthers = append(migratedOthers, orderableIndex{
-					index: perfmisc.IndexSummary{Keys: summaryKeys, Unique: index.Unique, Predicate: predicate},
-					keys:  keys,
-				})
-			}
-		}
+		migratedPlain = plainMigrationIndexes(info.Migration)
+		migratedOthers = otherMigrationIndexes(info.Migration)
 	}
 	result := append([]orderableIndex{}, declared...)
 	result = append(result, migratedPlain...)
 	return append(result, migratedOthers...)
+}
+
+func plainMigrationIndexes(migration *model.MigrationTableEntry) []orderableIndex {
+	var plain []orderableIndex
+	for position := range migration.Indexes {
+		index := &migration.Indexes[position]
+		keys := make([]string, 0, len(index.Keys))
+		for _, key := range index.Keys {
+			keys = append(keys, key.Column)
+		}
+		if allKeysDefined(keys) {
+			summary := indexSummaryOf(index)
+			summary.Predicate = ""
+			plain = append(plain, orderableIndex{index: summary, keys: keys})
+		}
+	}
+	return plain
+}
+
+// The migration indexes with options that plain btree reading does not carry.
+func otherMigrationIndexes(migration *model.MigrationTableEntry) []orderableIndex {
+	var others []orderableIndex
+	for _, index := range migration.Others {
+		keys := make([]string, 0, len(index.Keys))
+		summaryKeys := make([]perfmisc.IndexSummaryKey, 0, len(index.Keys))
+		for _, key := range index.Keys {
+			keys = append(keys, key.Column)
+			summaryKeys = append(summaryKeys, perfmisc.IndexSummaryKey{Column: key.Column})
+		}
+		if jskit.ToLowerCase(index.Method) == "btree" && allKeysDefined(keys) {
+			// Only the truthiness of a predicate is read, and TypeScript stores the boolean `partial` here.
+			predicate := ""
+			if index.Partial {
+				predicate = "true"
+			}
+			others = append(others, orderableIndex{
+				index: perfmisc.IndexSummary{Keys: summaryKeys, Unique: index.Unique, Predicate: predicate},
+				keys:  keys,
+			})
+		}
+	}
+	return others
 }
 
 // A migration expression index over a sort column might serve it in a way the rules cannot read.
@@ -105,12 +118,17 @@ func expressionMentions(info *perfmisc.TableInfo, columns []string) bool {
 		return false
 	}
 	for _, index := range info.Migration.Others {
-		for _, key := range index.Keys {
-			for _, column := range key.Columns {
-				if names.Has(column) {
-					return true
-				}
-			}
+		if indexesColumn(index, names) {
+			return true
+		}
+	}
+	return false
+}
+
+func indexesColumn(index model.OtherIndex, names *jskit.Set[string]) bool {
+	for _, key := range index.Keys {
+		if slices.ContainsFunc(key.Columns, names.Has) {
+			return true
 		}
 	}
 	return false

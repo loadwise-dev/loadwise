@@ -183,17 +183,14 @@ func collectRoutes(array *ast.Node, tree *routeTree, typeChecker *checker.Checke
 		privateRoute := current.inheritedPrivate || frontendlifecycle.HasPrivateSegment(segments)
 		children := properties["children"]
 		nested := childArray(children, typeChecker)
-		if nested != nil {
-			// A custom title strategy may read a title from a key under data.
-			inheritedTitle := current.inheritedTitle || titled || properties["data"] != nil
-			state := conditions{inheritedTitle, privateRoute}
-			if !visited[nested][state] {
-				if visited[nested] == nil {
-					visited[nested] = make(map[conditions]bool)
-				}
-				visited[nested][state] = true
-				pending = append(pending, branch{nested.Elements(), state})
+		// A custom title strategy may read a title from a key under data.
+		state := conditions{current.inheritedTitle || titled || properties["data"] != nil, privateRoute}
+		if nested != nil && !visited[nested][state] {
+			if visited[nested] == nil {
+				visited[nested] = make(map[conditions]bool)
 			}
+			visited[nested][state] = true
+			pending = append(pending, branch{nested.Elements(), state})
 		}
 		// A redirect, a lazy child table or a secondary outlet isn't a page of its own.
 		publicRoute := !privateRoute && properties["redirectTo"] == nil && properties["loadChildren"] == nil && !slices.Contains(segments, "**")

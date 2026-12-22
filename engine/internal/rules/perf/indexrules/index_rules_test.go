@@ -130,3 +130,20 @@ func TestIndexFixUsesScanWorkingDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestExpressionMentionsReadsEveryKeyColumn(t *testing.T) {
+	info := &perfmisc.TableInfo{Table: &model.SchemaTable{Name: "users", Columns: jskit.NewMap[string, *model.SchemaColumn]()}}
+	if expressionMentions(info, []string{"email"}) {
+		t.Fatal("a table without migrations mentions nothing")
+	}
+	info.Migration = &model.MigrationTableEntry{Others: []model.OtherIndex{
+		{Keys: []model.OtherIndexKey{{Columns: []string{"name"}}}},
+		{Keys: []model.OtherIndexKey{{Columns: []string{"id"}}, {Columns: []string{"tenant", "email"}}}},
+	}}
+	if !expressionMentions(info, []string{"email"}) {
+		t.Fatal("expected the second expression index to mention email")
+	}
+	if expressionMentions(info, []string{"created"}) {
+		t.Fatal("no index mentions created")
+	}
+}

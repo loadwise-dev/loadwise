@@ -142,6 +142,28 @@ func forgetUsedInputs(node *ast.Node, previous map[string]earlierDecode) {
 	}
 }
 
+// The bytes an ExcelJS `workbook.xlsx.load(bytes)` call decodes, or nil for any other node.
+func directDecodeInput(node *ast.Node, context *rule.Context) *workbookInput {
+	if !ast.IsCallExpression(node) || len(astkit.Arguments(node)) != 1 {
+		return nil
+	}
+	if name, ok := perfanalysis.CalleeName(node); !ok || name != "load" {
+		return nil
+	}
+	callee := expressionOf(node)
+	var xlsx *ast.Node
+	if ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee) {
+		xlsx = expressionOf(callee)
+	}
+	if xlsx == nil ||
+		!ast.IsPropertyAccessExpression(xlsx) ||
+		xlsx.Name().Text() != "xlsx" ||
+		!isPackageType(context, expressionOf(xlsx), []string{"exceljs"}, []string{"Workbook"}) {
+		return nil
+	}
+	return inputOf(astkit.Arguments(node)[0])
+}
+
 func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 	if !strings.Contains(sourceFile.Text(), "xlsx") || !strings.Contains(sourceFile.Text(), "load") {
 		return
@@ -157,25 +179,10 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 		if ast.IsBlock(node) && len(tsx.Statements(node)) >= 2 {
 			blocks = append(blocks, node)
 		}
-		if ast.IsCallExpression(node) && len(astkit.Arguments(node)) == 1 {
-			if name, ok := perfanalysis.CalleeName(node); ok && name == "load" {
-				callee := expressionOf(node)
-				var xlsx *ast.Node
-				if ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee) {
-					xlsx = expressionOf(callee)
-				}
-				if xlsx != nil &&
-					ast.IsPropertyAccessExpression(xlsx) &&
-					xlsx.Name().Text() == "xlsx" &&
-					isPackageType(context, expressionOf(xlsx), []string{"exceljs"}, []string{"Workbook"}) {
-					input := inputOf(astkit.Arguments(node)[0])
-					if input != nil {
-						direct[node] = input
-						parameter := decoderParameter(node, input, context.Checker)
-						recordDecoderParameter(parameter, helperNames, helpers)
-					}
-				}
-			}
+		if input := directDecodeInput(node, context); input != nil {
+			direct[node] = input
+			parameter := decoderParameter(node, input, context.Checker)
+			recordDecoderParameter(parameter, helperNames, helpers)
 		}
 		tsx.ForEachChild(node, visit)
 	}
@@ -221,31 +228,13 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 			if input == nil && len(previous) == 0 {
 				continue
 			}
-			var earlier *earlierDecode
+			var earlier earlierDecode
+			decodedBefore := false
 			if input != nil {
-				if known, found := previous[input.binding.Text()]; found {
-					earlier = &known
-				}
+				earlier, decodedBefore = previous[input.binding.Text()]
 			}
-			if call != nil && input != nil && earlier != nil && earlier.buffer == input.buffer {
-				key := input.binding.Text()
-				if input.buffer {
-					key += ".buffer"
-				}
-				line, character := tsx.ECMALineAndCharacter(sourceFile, context.Start(earlier.call))
-				context.Report(
-					call,
-					"repeated-workbook-decode",
-					"This workflow passes `"+key+"` to ExcelJS workbook decoding more than once. Reuse a decoded workbook for read-only sheet processing when the input bytes stay unchanged and the readers can share workbook state.",
-					"",
-					rule.NewObject().Set("related", []any{
-						rule.NewObject().
-							Set("file", context.Scan.RelativeToWorkingDirectory(sourceFile.FileName())).
-							Set("line", line+1).
-							Set("column", character+1).
-							Set("message", "Earlier decode of the same input."),
-					}),
-				)
+			if decodedBefore && earlier.buffer == input.buffer {
+				reportRepeatedDecode(call, earlier.call, input, sourceFile, context)
 			}
 			// An intervening use may reassign the input, modify its bytes or pass them to another
 			// operation.
@@ -255,6 +244,27 @@ func CheckWorkbookDecodes(sourceFile *ast.SourceFile, context *rule.Context) {
 			}
 		}
 	}
+}
+
+func reportRepeatedDecode(call, earlierCall *ast.Node, input *workbookInput, sourceFile *ast.SourceFile, context *rule.Context) {
+	key := input.binding.Text()
+	if input.buffer {
+		key += ".buffer"
+	}
+	line, character := tsx.ECMALineAndCharacter(sourceFile, context.Start(earlierCall))
+	context.Report(
+		call,
+		"repeated-workbook-decode",
+		"This workflow passes `"+key+"` to ExcelJS workbook decoding more than once. Reuse a decoded workbook for read-only sheet processing when the input bytes stay unchanged and the readers can share workbook state.",
+		"",
+		rule.NewObject().Set("related", []any{
+			rule.NewObject().
+				Set("file", context.Scan.RelativeToWorkingDirectory(sourceFile.FileName())).
+				Set("line", line+1).
+				Set("column", character+1).
+				Set("message", "Earlier decode of the same input."),
+		}),
+	)
 }
 
 func recordDecoderParameter(parameter *decoderHelper, helperNames map[string]bool, helpers map[*ast.Node]*decoderHelper) {

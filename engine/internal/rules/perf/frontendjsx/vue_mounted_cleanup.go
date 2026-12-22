@@ -3,6 +3,7 @@ package frontendjsx
 // Vue `onMounted` and options-API `mounted` cleanup: reports resources started on mount that no unmount hook releases.
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -136,6 +137,25 @@ type acquiredLeak struct {
 	firstCall int
 }
 
+// The first later acquisition that writes its handle over the earlier one in the same block.
+func overwritingLeak(later []*acquiredLeak, earlier *acquiredLeak, typeChecker *checker.Checker) *acquiredLeak {
+	if earlier.leak.Release == "removeEventListener" {
+		return nil
+	}
+	block := assignmentBlock(earlier.node)
+	if block == nil {
+		return nil
+	}
+	for _, next := range later {
+		if next.leak.Release == earlier.leak.Release &&
+			assignmentBlock(next.node) == block &&
+			frontendlifecycle.SameValue(frontendlifecycle.HandleTarget(earlier.node), frontendlifecycle.HandleTarget(next.node), typeChecker) {
+			return next
+		}
+	}
+	return nil
+}
+
 // unmatchedVueLeak returns nil for the TS undefined.
 func unmatchedVueLeak(callback *ast.Node, typeChecker *checker.Checker, getTeardowns func() []frontendlifecycle.TeardownBody) *acquiredLeak {
 	// Invoked helpers can be declared after their call sites, so compare traversal order.
@@ -155,38 +175,22 @@ func unmatchedVueLeak(callback *ast.Node, typeChecker *checker.Checker, getTeard
 	teardowns := getTeardowns()
 	for index, entry := range acquired {
 		node, leak, firstCall := entry.node, entry.leak, entry.firstCall
-		var block *ast.Node
-		if leak.Release != "removeEventListener" {
-			block = assignmentBlock(node)
-		}
-		var overwritten *acquiredLeak
-		if block != nil {
-			for nextIndex, next := range acquired {
-				if nextIndex > index &&
-					next.leak.Release == leak.Release &&
-					assignmentBlock(next.node) == block &&
-					frontendlifecycle.SameValue(frontendlifecycle.HandleTarget(node), frontendlifecycle.HandleTarget(next.node), typeChecker) {
-					overwritten = next
-					break
-				}
-			}
-		}
+		overwritten := overwritingLeak(acquired[index+1:], entry, typeChecker)
 		matches := func(call *ast.Node) bool {
 			return matchingVueRelease(node, leak.Release, call, typeChecker)
 		}
 		target := frontendlifecycle.HandleTarget(node)
 		// Distinct writes to a local can still be released through a saved alias.
 		canCompareSnapshots := overwritten != nil && overwritten.node != node && target != nil && ast.IsIdentifier(target)
-		released := false
-		for callIndex, call := range calls {
-			if callIndex >= firstCall &&
-				(overwritten == nil || callIndex < overwritten.firstCall || canCompareSnapshots) {
-				if name, ok := frontendlifecycle.VueReleaseName(call, typeChecker); ok && name == leak.Release && matches(call) {
-					released = true
-					break
-				}
-			}
+		// A release after the overwrite reaches only the later handle.
+		candidates := calls[firstCall:]
+		if overwritten != nil && !canCompareSnapshots {
+			candidates = calls[firstCall:overwritten.firstCall]
 		}
+		released := slices.ContainsFunc(candidates, func(call *ast.Node) bool {
+			name, ok := frontendlifecycle.VueReleaseName(call, typeChecker)
+			return ok && name == leak.Release && matches(call)
+		})
 		if released {
 			continue
 		}

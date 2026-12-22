@@ -140,6 +140,16 @@ func CheckColumnForeignKeys(call *ast.Node, context *rule.Context) {
 	}
 }
 
+// The column whose foreign key a property declares with an explicit column name.
+func explicitForeignKeyColumn(table *model.SchemaTable, property string) *model.SchemaColumn {
+	for _, candidate := range table.Columns.Values() {
+		if candidate.ForeignKey != nil && candidate.ForeignKey.Property == property && candidate.ForeignKey.ExplicitName {
+			return candidate
+		}
+	}
+	return nil
+}
+
 // `@ManyToOne(() => School) @JoinColumn({ name: 'school_id' })` or sequelize-typescript
 // `@ForeignKey(() => Store)`.
 func CheckDecoratorForeignKey(call *ast.Node, context *rule.Context) {
@@ -155,14 +165,9 @@ func CheckDecoratorForeignKey(call *ast.Node, context *rule.Context) {
 		table := schemadrizzle.TypeormTable(property.Parent, checker)
 		var column *model.SchemaColumn
 		if table != nil {
-			for _, candidate := range table.Columns.Values() {
-				if candidate.ForeignKey != nil && candidate.ForeignKey.Property == name && candidate.ForeignKey.ExplicitName {
-					column = candidate
-					break
-				}
-			}
+			column = explicitForeignKeyColumn(table, name)
 		}
-		if table != nil && column != nil {
+		if column != nil {
 			reportForeignKey(context, property.Name(), table, column.Name)
 		}
 	} else if callee.Text() == "ForeignKey" &&
