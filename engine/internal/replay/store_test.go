@@ -44,6 +44,25 @@ func TestReplayIsOffInCIAndWithNoCache(t *testing.T) {
 	}
 }
 
+func TestReplayIsOffOnABuildServerThatDoesNotSetCI(t *testing.T) {
+	t.Setenv(optInVariable, "1")
+	t.Setenv(noCacheVariable, "")
+	t.Setenv(ciVariable, "")
+	for _, variable := range buildServerVariables {
+		t.Setenv(variable, "")
+	}
+	if !Enabled() {
+		t.Fatal("replay is off outside any build server")
+	}
+	for _, variable := range []string{"TF_BUILD", "JENKINS_URL", "TEAMCITY_VERSION", "CODEBUILD_BUILD_ID"} {
+		t.Setenv(variable, "set")
+		if Enabled() {
+			t.Errorf("with %s set replay is on, want it off: that build server does not set %s", variable, ciVariable)
+		}
+		t.Setenv(variable, "")
+	}
+}
+
 func TestAnythingOffNeitherLooksUpNorStores(t *testing.T) {
 	sim := newSimulation(t)
 	read := sim.typicalCheck()

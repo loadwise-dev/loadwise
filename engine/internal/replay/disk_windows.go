@@ -41,6 +41,13 @@ type fileBasicInfo struct {
 	_                                                       uint32
 }
 
+// fileStandardInfo is FILE_STANDARD_INFO.
+type fileStandardInfo struct {
+	AllocationSize, EndOfFile int64
+	NumberOfLinks             uint32
+	DeletePending, Directory  byte
+}
+
 // extendedPath lets the Windows calls below take a path longer than MAX_PATH, as the os package does for its own.
 func extendedPath(path string) string {
 	if len(path) <= maxPlainPath || strings.HasPrefix(path, `\\?\`) {
@@ -134,6 +141,8 @@ func entryOf(record []byte) *node {
 		return entry
 	default:
 		entry.stamp.kind = kindFile
+		// What the directory says about a file is only a first answer (stamp).
+		entry.stamped = false
 	}
 	changed := int64(binary.LittleEndian.Uint64(record[infoChangeTime:]))
 	entry.stamp.mode = attributes
@@ -231,8 +240,11 @@ func (source *disk) lookup(directory string, name string) (*node, error) {
 		return nil, err
 	}
 	found, err := list.find(name)
-	if found != nil || err != nil {
-		return found, err
+	if err != nil {
+		return nil, err
+	}
+	if found != nil {
+		return found, list.stamp(found)
 	}
 	// Asking Windows about every name a check looked up in vain would cost more than reading the folders: it is
 	// asked only where it could find what the listing does not show.
@@ -273,10 +285,70 @@ func (source *disk) named(directory string, name string) (*node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return list.find(name)
+	found, err := list.find(name)
+	if found == nil || err != nil {
+		return nil, err
+	}
+	return found, list.stamp(found)
 }
 
-// stamp is a no-op: the enumeration already stamped every entry.
-func (list *listing) stamp(*node) error {
+// stamp replaces what the directory says about a file by what the file itself says, once. NTFS brings a directory
+// entry up to date when the handle that changed the file is closed, and only the entry of the name that handle was
+// opened by: a file its writer still holds open, or one changed through another hard link, keeps the size and the
+// times of its old content in the listing. The identity stays the listing's: it belongs to the name.
+func (list *listing) stamp(entry *node) error {
+	list.mutex.Lock()
+	defer list.mutex.Unlock()
+	if entry.stamped {
+		return nil
+	}
+	path := filepath.Join(list.path, entry.name)
+	basic, standard, err := fileInformation(path)
+	if err != nil {
+		// The file left or was replaced since the listing: the directory is changing under the pass.
+		return unobservable(path, "stat")
+	}
+	entry.stamp.mode = basic.FileAttributes
+	entry.stamp.size = standard.EndOfFile
+	entry.stamp.modified = basic.LastWriteTime
+	entry.stamp.changed = basic.ChangeTime
+	entry.stamp.born = basic.CreationTime
+	entry.changedAt = unixNanoseconds(basic.ChangeTime)
+	entry.stamped = true
 	return nil
+}
+
+// verbatimPath has Windows take a path as it is spelled: a file named like a device, or with a dot at its end, is
+// then that file. The paths given are absolute and clean.
+func verbatimPath(path string) string {
+	if strings.HasPrefix(path, `\\?\`) {
+		return path
+	}
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC` + path[1:]
+	}
+	return `\\?\` + path
+}
+
+// fileInformation asks a file for its times, attributes and size. It opens the file for nothing but that, which no
+// other program's hold on the file refuses, and opens a placeholder itself rather than what it stands for.
+func fileInformation(path string) (basic fileBasicInfo, standard fileStandardInfo, err error) {
+	name, err := windows.UTF16PtrFromString(verbatimPath(path))
+	if err != nil {
+		return basic, standard, err
+	}
+	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return basic, standard, err
+	}
+	defer windows.CloseHandle(handle)
+	if err := windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&basic)),
+		uint32(unsafe.Sizeof(basic))); err != nil {
+		return basic, standard, err
+	}
+	err = windows.GetFileInformationByHandleEx(handle, windows.FileStandardInfo, (*byte)(unsafe.Pointer(&standard)),
+		uint32(unsafe.Sizeof(standard)))
+	return basic, standard, err
 }

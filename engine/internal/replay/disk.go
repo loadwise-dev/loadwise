@@ -32,7 +32,8 @@ type stamp struct {
 	owner    uint64
 	size     int64
 	modified int64
-	// changed is the change time, which no program can set: Unix ctime, Windows ChangeTime.
+	// changed is the change time: Unix ctime, which no program can set, and Windows ChangeTime, which moves with every
+	// change and which a program can put back only by asking for exactly that (FILE_BASIC_INFO).
 	changed int64
 	// born is the Windows creation time.
 	born   int64
@@ -60,7 +61,8 @@ type node struct {
 	// alias is the entry's Windows short name, by which it can also be opened.
 	alias string
 	stamp stamp
-	// stamped is false until the stamp is read; a Unix listing only knows the kind.
+	// stamped is false until the stamp is read from the entry itself: a Unix listing only knows the kind, and what a
+	// Windows listing says about a file can be older than the file.
 	stamped bool
 	// changedAt is the change time in nanoseconds since 1970, zero when the file system keeps none.
 	changedAt int64

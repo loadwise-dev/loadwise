@@ -413,3 +413,37 @@ func TestANameIsMissingOnlyWhenTheSystemAgrees(t *testing.T) {
 	sim.write(filepath.Join(sim.outside, "absent.txt"), "two\n")
 	sim.mustRun(read)
 }
+
+// A Windows directory entry keeps the size and the times of a file's old content for as long as the handle that
+// wrote the new content stays open, and for good when that handle was opened by another name of the file. The two
+// tests below pass only when a stamp comes from the file itself.
+func TestAChangeThroughAnotherNameOfTheFileIsSeen(t *testing.T) {
+	sim := newSimulation(t)
+	read := sim.typicalCheck()
+	alias := filepath.Join(sim.outside, "alias.js")
+	if err := os.Link(sim.path("src/app.js"), alias); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	settle()
+	sim.mustStore(read)
+	sim.mustReplay(read)
+	// Written in place, which keeps both names on the one file.
+	sim.write(alias, "export const answer = 12345\n")
+	sim.mustRun(read)
+}
+
+func TestAChangeByAProgramThatKeepsTheFileOpenIsSeen(t *testing.T) {
+	sim := newSimulation(t)
+	read := sim.typicalCheck()
+	sim.mustStore(read)
+	sim.mustReplay(read)
+	writer, err := os.OpenFile(sim.path("src/app.js"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.WriteAt([]byte("export const answer = 2\n"), 0); err != nil {
+		t.Fatal(err)
+	}
+	sim.mustRun(read)
+}

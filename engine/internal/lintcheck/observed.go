@@ -21,9 +21,12 @@ import (
 var unrecordedUses = map[string][]string{
 	"os": {"ReadFile", "Open", "OpenFile", "ReadDir", "Stat", "Lstat", "Readlink", "DirFS", "OpenRoot", "OpenInRoot",
 		"CopyFS", "StartProcess", "Chdir"},
-	"io/ioutil":                    {"ReadFile", "ReadDir"},
-	"path/filepath":                {"EvalSymlinks", "Walk", "WalkDir", "Glob"},
-	"os/exec":                      {"Command", "CommandContext", "LookPath"},
+	"io/ioutil":     {"ReadFile", "ReadDir"},
+	"path/filepath": {"EvalSymlinks", "Walk", "WalkDir", "Glob"},
+	"os/exec":       {"Command", "CommandContext", "LookPath", processType},
+	"net": {"Dial", "DialTimeout", "DialIP", "DialTCP", "DialUDP", "DialUnix", "Dialer", "Listen", "ListenPacket",
+		"ListenConfig", "LookupHost", "LookupIP", "LookupAddr", "LookupCNAME", "LookupTXT", "Resolver", "Interfaces",
+		"InterfaceAddrs"},
 	"syscall":                      systemCalls,
 	"golang.org/x/sys/unix":        systemCalls,
 	"golang.org/x/sys/windows":     systemCalls,
@@ -37,8 +40,22 @@ var systemCalls = []string{"Open", "Openat", "CreateFile", "Stat", "Lstat", "Fst
 	"ReadDirent", "Getdents", "FindFirstFile", "GetFileAttributes", "GetFileAttributesEx", "StartProcess", "ForkExec",
 	"CreateProcess", "Statfs"}
 
+// processType is the type in os/exec that starts a process once its fields are filled in, with no call the gate
+// watches. Only a pointer to it may be named: a pointer cannot make one.
+const processType = "Cmd"
+
+// unrecordedImports are the packages whose every use reads what no record can hold, by import path.
+var unrecordedImports = map[string]string{
+	"net/http":                          "the network",
+	"os/user":                           "the user database",
+	"golang.org/x/sys/windows/registry": "the Windows registry",
+}
+
 // compilerPackage starts the import paths of the compiler's packages, matched as a suffix of an import path.
 const compilerPackage = "/internal/tsgo/"
+
+// compilerFolder is where the compiler's files lie, as the gate names files.
+const compilerFolder = "internal/tsgo/"
 
 // unrecordedOutput is what prints past a check's result. A replayed result holds only what the result carries and
 // what observed.Stderr recorded, so the engine's packages print through those.
@@ -51,7 +68,48 @@ const (
 	outputReason     = "return the text with the check's result or print it with observed.Stderr, or add an allowlist entry saying why a replay loses nothing"
 	unrecordedReason = "go through internal/observed, or add an allowlist entry saying why a replay cannot go stale"
 	dotImportReason  = "a dot import hides the uses the gate looks for"
+	importReason     = "a replayed result cannot depend on it; keep such a check out of the store with observed.Taint and add an allowlist entry saying so"
+	moduleReason     = "look at what it reads from the disk, then add it to reviewedModules"
 )
+
+// compilerModule is the module of the compiler. Its import paths lie below the engine's, and it reads the disk
+// only through the file system the engine hands it; a newer compiler that read a file by itself would bypass the
+// record, so its linked packages pass the same gate.
+const compilerModule = ModulePath + "/internal/tsgo"
+
+// reviewedModules are the other modules the binary links. None reads a file a check's result depends on: wazero
+// keeps compiled code in a cache of its own, cpuid and x/sys ask the processor what it can do.
+var reviewedModules = []string{
+	"github.com/dlclark/regexp2",
+	"github.com/go-json-experiment/json",
+	"github.com/iancoleman/strcase",
+	"github.com/klauspost/cpuid/v2",
+	"github.com/tdewolff/parse/v2",
+	"github.com/tetratelabs/wazero",
+	"github.com/zeebo/xxh3",
+	"golang.org/x/net",
+	"golang.org/x/sync",
+	"golang.org/x/sys",
+	"golang.org/x/text",
+}
+
+// RecordedDependencies lists the packages the second gate scans, the engine's and the compiler's, and the linked
+// modules that are neither of those nor in reviewedModules.
+func RecordedDependencies(goBinary string, moduleDirectory string) (packages []Package, unreviewed []string, err error) {
+	linked, err := linkedPackages(goBinary, moduleDirectory)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, pkg := range linked {
+		switch {
+		case pkg.module == ModulePath || pkg.module == compilerModule:
+			packages = append(packages, pkg.Package)
+		case !slices.Contains(reviewedModules, pkg.module) && !slices.Contains(unreviewed, pkg.module):
+			unreviewed = append(unreviewed, pkg.module)
+		}
+	}
+	return packages, unreviewed, nil
+}
 
 // recordingPackages are exempt with their subpackages: the recorder, the store that checks its records, and the gates.
 var recordingPackages = []string{"internal/observed", "internal/replay", "internal/lintcheck"}
@@ -77,6 +135,7 @@ const (
 	poolSizingReason = "reads the machine's memory only to size worker pools and the garbage collector; the output does not depend on it"
 	astGrepReason    = "ast-grep is started through (*scan).start and waited through finish (observed.go), which record its configuration and failed runs; its input files are recorded where they are chosen or read"
 	editorReason     = "part of notifyEditor, an effect recorded by observed.Did at its top and repeated on a replay"
+	generatorReason  = "a generator behind //go:build ignore, which no binary holds"
 )
 
 // allowedUnrecorded is the gate's allowlist. An entry that matches no use fails the gate.
@@ -104,6 +163,12 @@ var allowedUnrecorded = []Allowance{
 	{"internal/shared/system/git.go", "exec.CommandContext", "spawnGit, reached only through runGit, whose callers are RunGit and its replay runner (git_observed.go)"},
 	{"internal/shared/system/git_windows.go", "exec.CommandContext", "the PowerShell cleanup after a git run that ended in an error; such an answer keeps the check from being stored"},
 	{"internal/shared/system/fixwrite", "", "writes fixes and baselines, which only run under options that are never stored"},
+	{"internal/tsgo/vfs/osvfs", "", "the compiler's disk, which the engine and the compiler's other packages reach only through observed.FS and, for a cache that records each answer it gives, observed.UnrecordedFS"},
+	{"internal/tsgo/nativepath", "", "the system calls behind observed.Realpath, observed.IsSymlinkOrReparsePoint and the compiler's disk"},
+	{"internal/tsgo/bundled/noembed.go", "osvfs.FS", "compiled only with the noembed tag, which the engine is never built with"},
+	{"internal/tsgo/bundled/generate.go", "os.ReadFile", generatorReason},
+	{"internal/tsgo/diagnostics/generate.go", "filepath.Glob", generatorReason},
+	{"internal/tsgo/diagnostics/generate.go", "os.Open", generatorReason},
 }
 
 // CheckRecorded scans every non-test source file of every package, whatever its build constraints. It returns the
@@ -202,9 +267,15 @@ func scanRecordedSource(file string, source []byte) ([]Violation, error) {
 		if name == "." && watchedFunctions(importedPath) != nil {
 			report(spec.Pos(), importedPath, dotImportReason)
 		}
+		if _, unrecorded := unrecordedImports[importedPath]; unrecorded {
+			report(spec.Pos(), importedPath, unrecordedImports[importedPath]+": "+importReason)
+		}
 		imports[name] = importedPath
 	}
 	ast.Inspect(parsed, func(node ast.Node) bool {
+		if pointer, ok := node.(*ast.StarExpr); ok && isProcessType(pointer.X, imports) {
+			return false
+		}
 		selector, ok := node.(*ast.SelectorExpr)
 		if !ok {
 			return true
@@ -221,13 +292,24 @@ func scanRecordedSource(file string, source []byte) ([]Violation, error) {
 		if slices.Contains(watchedFunctions(importedPath), selector.Sel.Name) {
 			report(selector.Pos(), symbol, unrecordedReason)
 		}
-		// cmd owns the output of a check, replayed or not.
-		if strings.HasPrefix(file, "internal/") && slices.Contains(unrecordedOutput[importedPath], selector.Sel.Name) {
+		// cmd owns the output of a check, replayed or not. The compiler's packages are scanned for reads only.
+		if strings.HasPrefix(file, "internal/") && !strings.HasPrefix(file, compilerFolder) &&
+			slices.Contains(unrecordedOutput[importedPath], selector.Sel.Name) {
 			report(selector.Pos(), symbol, outputReason)
 		}
 		return true
 	})
 	return violations, nil
+}
+
+// isProcessType reports whether an expression names the process type of os/exec.
+func isProcessType(expression ast.Expr, imports map[string]string) bool {
+	selector, ok := expression.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != processType {
+		return false
+	}
+	qualifier, ok := selector.X.(*ast.Ident)
+	return ok && imports[qualifier.Name] == "os/exec"
 }
 
 // watchedFunctions are the unrecorded functions of the imported package, nil when it has none.

@@ -39,6 +39,9 @@ func newSimulation(t *testing.T) *simulation {
 	t.Setenv(optInVariable, "1")
 	t.Setenv(noCacheVariable, "")
 	t.Setenv(ciVariable, "")
+	for _, variable := range buildServerVariables {
+		t.Setenv(variable, "")
+	}
 	sim := &simulation{t: t, base: base, project: filepath.Join(base, "home", "project"), outside: filepath.Join(base, "home", "outside")}
 	sim.check = Check{
 		Cwd:         sim.project,

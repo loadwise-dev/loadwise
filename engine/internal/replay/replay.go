@@ -37,6 +37,10 @@ const (
 	ciVariable      = "CI"
 )
 
+// buildServerVariables mark a build server that does not set CI: Azure Pipelines, Jenkins, TeamCity and AWS
+// CodeBuild name only themselves.
+var buildServerVariables = []string{"TF_BUILD", "JENKINS_URL", "TEAMCITY_VERSION", "CODEBUILD_BUILD_ID"}
+
 const (
 	// freshMargin is how long before the check's start a file must have last changed for its stamp to be trusted:
 	// more than one tick of the clocks that stamp files. A later change of the same tick would leave the same stamp.
@@ -99,10 +103,17 @@ type Attempt struct {
 
 // Enabled reports whether checks replay in this environment.
 func Enabled() bool {
-	if os.Getenv(noCacheVariable) == "1" || os.Getenv(ciVariable) != "" {
+	if os.Getenv(noCacheVariable) == "1" || inCI() {
 		return false
 	}
 	return enabledByDefault || os.Getenv(optInVariable) == "1"
+}
+
+// inCI reports whether the check runs on a build server.
+func inCI() bool {
+	return os.Getenv(ciVariable) != "" || slices.ContainsFunc(buildServerVariables, func(variable string) bool {
+		return os.Getenv(variable) != ""
+	})
 }
 
 // Begin looks the check up in the store. When nothing is replayed it starts recording what the check reads, for

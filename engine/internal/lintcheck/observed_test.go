@@ -104,10 +104,58 @@ func TestCheckRecordedReportsOutputPastTheResultInTheEngine(t *testing.T) {
 	expectFound(t, found)
 }
 
+func TestCheckRecordedReportsAProcessMadeWithoutACall(t *testing.T) {
+	const starting = `package sample
+
+import "os/exec"
+
+func use(given *exec.Cmd) error {
+	var kept []*exec.Cmd
+	kept = append(kept, given)
+	made := exec.Cmd{Path: "git"}
+	var empty exec.Cmd
+	_ = new(exec.Cmd)
+	_ = empty
+	return made.Run()
+}
+`
+	found, _ := syntheticViolations(t, "internal/sample", map[string]string{"start.go": starting}, nil)
+	expectFound(t, found, "internal/sample/start.go:8 exec.Cmd", "internal/sample/start.go:9 exec.Cmd", "internal/sample/start.go:10 exec.Cmd")
+}
+
+func TestCheckRecordedReportsWhatNoRecordCanHold(t *testing.T) {
+	const asking = `package sample
+
+import (
+	"net"
+	"net/http"
+	"os/user"
+)
+
+func use() {
+	_ = net.ParseIP("127.0.0.1")
+	_, _ = net.Dial("tcp", "example.invalid:80")
+	_, _ = http.Get("http://example.invalid")
+	_, _ = user.Current()
+}
+`
+	found, _ := syntheticViolations(t, "internal/sample", map[string]string{"ask.go": asking}, nil)
+	expectFound(t, found, "internal/sample/ask.go:5 net/http", "internal/sample/ask.go:6 os/user", "internal/sample/ask.go:11 net.Dial")
+}
+
+func TestCheckRecordedReadsTheCompilerForReadsButNotForOutput(t *testing.T) {
+	const reading = "package sample\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc use() {\n\tfmt.Println()\n\t_, _ = os.ReadFile(\"file\")\n}\n"
+	found, _ := syntheticViolations(t, "internal/tsgo/sample", map[string]string{"read.go": reading}, nil)
+	expectFound(t, found, "internal/tsgo/sample/read.go:10 os.ReadFile")
+}
+
 func TestBinaryReadsOnlyThroughObserved(t *testing.T) {
-	packages, err := Dependencies(os.Getenv("LOADWISE_GO"), "../..")
+	packages, unreviewed, err := RecordedDependencies(os.Getenv("LOADWISE_GO"), "../..")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, module := range unreviewed {
+		t.Errorf("the binary links a module nobody looked at: %s: %s", module, moduleReason)
 	}
 	violations, stale, err := CheckRecorded(packages, allowedUnrecorded)
 	if err != nil {

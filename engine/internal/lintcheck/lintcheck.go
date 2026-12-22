@@ -114,13 +114,34 @@ func allowedForbidden(importPath string, fileName string) bool {
 // Dependencies lists the module's packages the binary links. goBinary is the go command ("" for the one on PATH) and
 // moduleDirectory the folder of go.mod.
 func Dependencies(goBinary string, moduleDirectory string) ([]Package, error) {
+	// The compiler has a nested import path but belongs to a separate module.
+	linked, err := linkedPackages(goBinary, moduleDirectory)
+	if err != nil {
+		return nil, err
+	}
+	var packages []Package
+	for _, pkg := range linked {
+		if pkg.module == ModulePath && strings.HasPrefix(pkg.ImportPath, ModulePath+"/") {
+			packages = append(packages, pkg.Package)
+		}
+	}
+	return packages, nil
+}
+
+// linkedPackage is a package of the binary's dependency list with the module it comes from.
+type linkedPackage struct {
+	Package
+	module string
+}
+
+// linkedPackages lists every package the binary links that is not part of the standard library.
+func linkedPackages(goBinary string, moduleDirectory string) ([]linkedPackage, error) {
 	if goBinary == "" {
 		goBinary = "go"
 	}
 	deadline, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
-	// The compiler has a nested import path but belongs to a separate module.
-	template := `{{if and .Module .Module.Main}}{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .GoFiles ","}}{{end}}`
+	template := `{{if .Module}}{{.Module.Path}}{{"\t"}}{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .GoFiles ","}}{{end}}`
 	command := exec.CommandContext(deadline, goBinary, "list", "-deps", "-f", template, BinaryPackage)
 	command.Dir = moduleDirectory
 	var output, failure bytes.Buffer
@@ -129,17 +150,17 @@ func Dependencies(goBinary string, moduleDirectory string) ([]Package, error) {
 	if err := command.Run(); err != nil {
 		return nil, fmt.Errorf("go list -deps %s: %w: %s", BinaryPackage, err, failure.String())
 	}
-	var packages []Package
+	var packages []linkedPackage
 	for line := range strings.SplitSeq(strings.TrimSpace(output.String()), "\n") {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
-		if len(fields) != 3 || !strings.HasPrefix(fields[0], ModulePath+"/") {
+		if len(fields) != 4 {
 			continue
 		}
 		var files []string
-		if fields[2] != "" {
-			files = strings.Split(fields[2], ",")
+		if fields[3] != "" {
+			files = strings.Split(fields[3], ",")
 		}
-		packages = append(packages, Package{ImportPath: fields[0], Dir: fields[1], GoFiles: files})
+		packages = append(packages, linkedPackage{Package: Package{ImportPath: fields[1], Dir: fields[2], GoFiles: files}, module: fields[0]})
 	}
 	return packages, nil
 }
