@@ -4,9 +4,9 @@
 // here, so deciding loads no checker code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { findAstGrepBinary } from '../lib/shared/system/ast-grep-binary.js';
 import { childEnvironment } from '../lib/shared/system/child-environment.js';
 import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 
@@ -42,18 +42,6 @@ function packageRootAbove(directory: string, exists: (file: string) => boolean):
 function dependencyHelper(binDirectory: string): string {
   const script = path.join(binDirectory, '..', 'lib', 'security', 'deps', 'report-helper.js');
   return JSON.stringify([process.execPath, ...process.execArgv, script]);
-}
-
-// Yarn Plug'n'Play has no node_modules folder for the engine to walk, so @ast-grep/cli says where its binary is, as it
-// does for the Node CLI. A failure leaves the engine to report that ast-grep is not installed.
-function astGrepDirectory(packageRoot: string): string | undefined {
-  try {
-    const load = createRequire(path.join(packageRoot, 'package.json'));
-    const installer: { resolveBinaryDir(): string | null } = load('@ast-grep/cli/postinstall.js');
-    return installer.resolveBinaryDir() ?? undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -92,13 +80,14 @@ function goCheck(
   if (!packageRoot) return undefined;
   const binary = resolveEngineBinary({ packageRoot, environment: env, cwd, platform, exists });
   if (!binary) return undefined;
-  const astGrep = plugAndPlay ? astGrepDirectory(packageRoot) : undefined;
+  // Yarn Plug'n'Play has no node_modules folder for the engine to walk, so Node resolves ast-grep for it.
+  const astGrep = plugAndPlay ? findAstGrepBinary(packageRoot) : undefined;
   return {
     binary,
     args: [command, ...args],
     env: {
       LOADWISE_PACKAGE_ROOT: packageRoot,
-      ...(astGrep && { LOADWISE_AST_GREP_DIR: astGrep }),
+      ...(astGrep && { LOADWISE_AST_GREP_DIR: path.dirname(astGrep) }),
       ...(isCheck && options.includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
     },
   };

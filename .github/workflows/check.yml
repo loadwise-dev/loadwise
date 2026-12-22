@@ -386,7 +386,7 @@ jobs:
       - name: Run representative recall cases
         if: github.event_name != 'push' && needs.scope.outputs.docs-only != 'true' && needs.scope.outputs.serial != 'true'
         run: |
-          ./node_modules/.bin/ast-grep --version
+          LOADWISE_REQUIRE_AST_GREP=1 node dist/test/shared/optional-ast-grep.js
           npm run bench:recall:smoke
 
   # The detection benchmark takes a few minutes, so it runs beside the tests instead of on their path. It fails
@@ -557,7 +557,7 @@ jobs:
       - name: Run representative recall cases
         if: github.event_name != 'push'
         run: |
-          ./node_modules/.bin/ast-grep --version
+          LOADWISE_REQUIRE_AST_GREP=1 node dist/test/shared/optional-ast-grep.js
           npm run bench:recall:smoke
       - run: >-
           node dist/scripts/run-tests.js --test-concurrency=2 --

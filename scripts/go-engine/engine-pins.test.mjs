@@ -37,7 +37,7 @@ function parentManifest() {
     name: 'loadwise',
     version,
     files: ['index.js'],
-    optionalDependencies: { '@ast-grep/cli': '0.51.4' },
+    optionalDependencies: { '@ast-grep/cli-linux-x64-gnu': '0.51.4' },
   };
 }
 
@@ -96,7 +96,7 @@ test('injection pins the six engine packages at the exact loadwise version and k
   const pins = pinsFor();
   const manifest = injectPins(parentManifest(), pins);
   assert.deepEqual(manifest.optionalDependencies, {
-    '@ast-grep/cli': '0.51.4',
+    '@ast-grep/cli-linux-x64-gnu': '0.51.4',
     '@loadwise/engine-win32-x64': version,
     '@loadwise/engine-win32-arm64': version,
     '@loadwise/engine-linux-x64': version,

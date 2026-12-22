@@ -8,11 +8,6 @@ export interface CliJsonReport {
   skippedFiles: SkippedFile[];
 }
 
-/** The part of the optional `@ast-grep/cli` postinstall script that locates the parser binary. */
-export interface AstGrepPostinstall {
-  resolveBinaryPath(): string;
-}
-
 /** The files of the other sites a duplicate-implementation finding points at. */
 export function relatedFilesOf(finding: Finding): string[] {
   const { related } = finding;

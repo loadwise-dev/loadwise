@@ -40,9 +40,7 @@ func TestLaunchersBinaryFolderServesAPackageWithoutNodeModules(t *testing.T) {
 func TestInstalledBinaryComesBeforeTheLaunchersFolder(t *testing.T) {
 	packageRoot, unpacked := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(unpacked, binaryFileName()))
-	cli := filepath.Join(packageRoot, "node_modules", "@ast-grep", "cli")
-	writeFile(t, filepath.Join(cli, "package.json"))
-	platform := filepath.Join(packageRoot, "node_modules", filepath.FromSlash(platformPackage()))
+	platform := filepath.Join(packageRoot, "node_modules", filepath.FromSlash(platformPackages()[0]))
 	writeFile(t, filepath.Join(platform, "package.json"))
 	writeFile(t, filepath.Join(platform, binaryFileName()))
 

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { goCheck } from '../../bin/go-check.js';
+import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary, goEngineSelected, selectGoEngine } from '../../lib/shared/system/go-binary.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
 
@@ -132,15 +133,18 @@ test('goEngineSelected defaults to Go when LOADWISE_ENGINE is unset and the bina
   assert.equal(engineBinary(tempDir), presentBinary);
 });
 
-// A package folder whose @ast-grep/cli answers with `body`, standing in for the one Node resolves under Plug'n'Play.
-function packageWithAstGrep(context: TestContext, body?: string): string {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pnp-'));
+// A package folder with the platform packages of ast-grep's binary, when `installed`, as Node resolves them under
+// Plug'n'Play.
+function packageWithAstGrep(context: TestContext, installed: boolean): string {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pnp-')));
   context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   fs.writeFileSync(path.join(folder, 'package.json'), '{}');
-  if (body !== undefined) {
-    const cli = path.join(folder, 'node_modules', '@ast-grep', 'cli');
-    fs.mkdirSync(cli, { recursive: true });
-    fs.writeFileSync(path.join(cli, 'postinstall.js'), body);
+  if (!installed) return folder;
+  for (const name of platformPackages(process.platform, process.arch)) {
+    const platformFolder = path.join(folder, 'node_modules', name);
+    fs.mkdirSync(platformFolder, { recursive: true });
+    fs.writeFileSync(path.join(platformFolder, 'package.json'), '{}');
+    fs.writeFileSync(path.join(platformFolder, process.platform === 'win32' ? 'ast-grep.exe' : 'ast-grep'), '');
   }
   return folder;
 }
@@ -153,10 +157,26 @@ function astGrepFolder(packageRoot: string, plugAndPlay: boolean): string | unde
 }
 
 test("under Yarn Plug'n'Play the engine gets the folder of the ast-grep binary Node resolves", (context) => {
-  const installed = packageWithAstGrep(context, "exports.resolveBinaryDir = () => '/unplugged/ast-grep';");
-  assert.equal(astGrepFolder(installed, true), '/unplugged/ast-grep');
+  const installed = packageWithAstGrep(context, true);
+  const [preferred] = platformPackages(process.platform, process.arch);
+  assert.equal(astGrepFolder(installed, true), path.join(installed, 'node_modules', preferred ?? ''));
   assert.equal(astGrepFolder(installed, false), undefined);
-  const unsupported = packageWithAstGrep(context, 'exports.resolveBinaryDir = () => null;');
-  assert.equal(astGrepFolder(unsupported, true), undefined);
-  assert.equal(astGrepFolder(packageWithAstGrep(context), true), undefined);
+  assert.equal(astGrepFolder(packageWithAstGrep(context, false), true), undefined);
+});
+
+test("each platform names its ast-grep package, and Linux its own C library's first", () => {
+  const musl = () => true;
+  const glibc = () => false;
+  assert.deepEqual(platformPackages('win32', 'x64'), ['@ast-grep/cli-win32-x64-msvc']);
+  assert.deepEqual(platformPackages('darwin', 'arm64'), ['@ast-grep/cli-darwin-arm64']);
+  assert.deepEqual(platformPackages('linux', 'x64', musl), [
+    '@ast-grep/cli-linux-x64-musl',
+    '@ast-grep/cli-linux-x64-gnu',
+  ]);
+  assert.deepEqual(platformPackages('linux', 'arm64', glibc), [
+    '@ast-grep/cli-linux-arm64-gnu',
+    '@ast-grep/cli-linux-arm64-musl',
+  ]);
+  assert.deepEqual(platformPackages('win32', 'ia32'), []);
+  assert.deepEqual(platformPackages('freebsd', 'x64'), []);
 });

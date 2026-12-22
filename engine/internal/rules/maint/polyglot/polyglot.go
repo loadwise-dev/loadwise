@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -23,7 +22,6 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 //go:embed rules.json
@@ -123,7 +121,7 @@ type unparsableFile struct {
 	ParseError string `json:"parseError"`
 }
 
-const missingAstGrepNote = "Note: @ast-grep/cli is not installed; skipping non-JavaScript maintainability checks."
+const missingAstGrepNote = "Note: the ast-grep binary is not installed; skipping non-JavaScript maintainability checks."
 
 type scan struct {
 	// ctx ends the ast-grep processes that are still running when the scan returns: the other batches after a failure,
@@ -724,50 +722,4 @@ func extname(file string) string {
 		return ""
 	}
 	return base[dot:]
-}
-
-// installedAstGrepBinary is resolveAstGrepBinary of lib/performance/polyglot.ts: @ast-grep/cli resolved from the
-// package, then its platform package resolved from there.
-func installedAstGrepBinary(packageRoot string) string {
-	cli := findPackage(packageRoot, "@ast-grep/cli")
-	if cli == "" {
-		return ""
-	}
-	name := platformPackage()
-	binaryName := binaryFileName()
-	if name != "" {
-		if directory := findPackage(cli, name); directory != "" {
-			if info, err := os.Stat(filepath.Join(directory, binaryName)); err == nil && !info.IsDir() {
-				return filepath.Join(directory, binaryName)
-			}
-		}
-	}
-	for _, profile := range []string{"release", "debug"} {
-		candidate := filepath.Join(cli, "..", "target", profile, binaryName)
-		if _, err := os.Stat(candidate); err == nil {
-			return filepath.Clean(candidate)
-		}
-	}
-	return ""
-}
-
-// findPackage is require.resolve(name + "/package.json") from a directory, as the package's real directory.
-func findPackage(from string, name string) string {
-	directory := from
-	for {
-		if filepath.Base(directory) != "node_modules" {
-			candidate := filepath.Join(directory, "node_modules", filepath.FromSlash(name))
-			if info, err := os.Stat(filepath.Join(candidate, "package.json")); err == nil && !info.IsDir() {
-				if real, err := nativepath.Realpath(candidate); err == nil {
-					return real
-				}
-				return candidate
-			}
-		}
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			return ""
-		}
-		directory = parent
-	}
 }

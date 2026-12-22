@@ -598,7 +598,9 @@ async function analyzePolyglot({
   if (!groups.size) return { findings, languageCounts, unparsable };
   const binary = await resolveAstGrepBinary();
   if (!binary) {
-    process.stderr.write('Note: @ast-grep/cli is not installed; skipping non-JavaScript maintainability checks.\n');
+    process.stderr.write(
+      'Note: the ast-grep binary is not installed; skipping non-JavaScript maintainability checks.\n',
+    );
     return { findings, languageCounts, unparsable };
   }
   const duplicates = createDuplicateIndex();

@@ -60,15 +60,12 @@ func fakeAstGrep(behavior string) int {
 func fakePackage(t *testing.T, behavior string) string {
 	t.Helper()
 	root := t.TempDir()
-	cli := filepath.Join(root, "node_modules", "@ast-grep", "cli")
-	platform := filepath.Join(root, "node_modules", filepath.FromSlash(platformPackage()))
-	for _, directory := range []string{cli, platform} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(directory, "package.json"), []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	platform := filepath.Join(root, "node_modules", filepath.FromSlash(platformPackages()[0]))
+	if err := os.MkdirAll(platform, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(platform, "package.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	binary, err := os.ReadFile(os.Args[0])
 	if err != nil {

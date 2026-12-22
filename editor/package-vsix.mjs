@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import syncFs from 'node:fs';
 import fs from 'node:fs/promises';
-import module, { createRequire } from 'node:module';
+import module from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import url, { pathToFileURL } from 'node:url';
@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { createVSIX } from '@vscode/vsce';
 import { build } from 'esbuild';
 import { currentTarget, vsixFilename } from '../dist/lib/editor/release-vsix.js';
+import { findAstGrepBinary } from '../dist/lib/shared/system/ast-grep-binary.js';
 
 const editor = import.meta.dirname;
 const root = path.dirname(editor);
@@ -167,8 +168,7 @@ async function stageServer(stage) {
   const manifest = JSON.parse(await fs.readFile(vendorManifest, 'utf8'));
   manifest.imports = { ...manifest.imports, '#getExePath': './lib/getExePath.js' };
   await fs.writeFile(vendorManifest, JSON.stringify(manifest, null, 2));
-  const serverRequire = createRequire(path.join(server, 'package.json'));
-  const astGrep = serverRequire('@ast-grep/cli/postinstall.js').resolveBinaryPath();
+  const astGrep = findAstGrepBinary(server);
   if (!astGrep) throw new Error(`Missing ast-grep for ${target}`);
   const compiler = await import(
     pathToFileURL(path.join(server, 'lib/performance/vendor/typescript/lib/getExePath.js')).href

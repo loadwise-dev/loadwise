@@ -9,7 +9,7 @@ import { filterToChangedLines, readChangedRanges } from '../../../lib/maintainab
 import { parseChangedRanges } from '../../../lib/shared/changed-lines.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import type { TestContext } from 'node:test';
-import type { AstGrepPostinstall } from '../../types/polyglot-report.js';
+import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
 import { parseReport } from '../../types/cli-report.js';
 import type { Finding } from '../../../lib/shared/types.js';
 import { loadPolicy } from '../../../lib/maintainability/project.js';
@@ -284,18 +284,7 @@ test('a newly added file counts every line as changed', (context) => {
 });
 
 test('changed mode scans a staged Python file and skips unchanged and ignored sources', async (context) => {
-  try {
-    const postinstall: AstGrepPostinstall = await import('@ast-grep/cli/postinstall.js');
-    if (!postinstall.resolveBinaryPath()) return context.skip('Optional parser unavailable');
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_MODULE_NOT_FOUND')
-    )
-      return context.skip('Optional parser unavailable');
-    throw error;
-  }
+  if (!(await resolveAstGrepBinary())) return context.skip('Optional parser unavailable');
   const root = tempRepo(context);
   const nested = [
     'def run(ok):',

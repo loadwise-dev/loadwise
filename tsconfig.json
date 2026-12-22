@@ -14,7 +14,6 @@
     "strict": true
   },
   "include": [
-    "lib/shared/ambient.d.ts",
     "bin/**/*.ts",
     "lib/**/*.ts",
     "lib/**/*.cts",

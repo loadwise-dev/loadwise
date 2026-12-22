@@ -75,7 +75,7 @@ The Node API in `lib/shared/node-scan.ts` runs `check --json` in a child process
 
 ## Other languages
 
-`polyglot/` holds ast-grep rules for Python, Go, Java, C#, Rust, Kotlin, PHP and Ruby. Maintainability also covers C and C++. `lib/performance/polyglot.ts` and `lib/maintainability/polyglot.ts` run the optional `@ast-grep/cli` binary and parse its JSON output.
+`polyglot/` holds ast-grep rules for Python, Go, Java, C#, Rust, Kotlin, PHP and Ruby. Maintainability also covers C and C++. `lib/performance/polyglot.ts` and `lib/maintainability/polyglot.ts` run the optional ast-grep binary (from the `@ast-grep/cli-<platform>` package) and parse its JSON output.
 
 ## GitHub Action
 

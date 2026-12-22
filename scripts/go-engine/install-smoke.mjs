@@ -37,7 +37,7 @@ export const total: number = 'none';
 `;
 // A clean file in another language makes the engine start ast-grep, which loadwise installs beside itself.
 const pythonSource = 'def total(value):\n    return value\n';
-const astGrepSkipped = '@ast-grep/cli is not installed';
+const astGrepSkipped = 'the ast-grep binary is not installed';
 const cleanSource = `export function checkedTotal(total: number): number {
   if (total < 0) throw new RangeError('negative total');
   return total;
@@ -283,10 +283,6 @@ function writeProject(folder, context) {
   const dependencies = testCase.layout ? {} : { loadwise: version };
   writeJson(path.join(folder, 'package.json'), { name: 'smoke', version: '1.0.0', private: true, dependencies });
   fs.writeFileSync(path.join(folder, '.npmrc'), `registry=${registryUrl}\n`);
-  // pnpm 11 and later fail an install until the project decides on each dependency's build script. Declining
-  // ast-grep's also shows that loadwise works without it.
-  if (testCase.manager === 'pnpm')
-    fs.writeFileSync(path.join(folder, 'pnpm-workspace.yaml'), "allowBuilds:\n  '@ast-grep/cli': false\n");
   if (testCase.manager === 'yarn-berry') {
     // Without its own lockfile, Yarn takes a package.json above the project as the workspace root.
     fs.writeFileSync(path.join(folder, 'yarn.lock'), '');

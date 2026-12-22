@@ -4,19 +4,30 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
+
+// The lookup is findAstGrepBinary of lib/shared/system/ast-grep-binary.ts: both sides must name the same packages and
+// tell musl from glibc the same way.
 
 // binaryDirectoryVariable names the folder of the ast-grep binary. The launcher sets it under Yarn Plug'n'Play, where
 // there is no node_modules folder to walk and only Node can resolve the packages (bin/go-check.ts).
 const binaryDirectoryVariable = "LOADWISE_AST_GREP_DIR"
 
-// resolveAstGrepBinary is the installed ast-grep, else the one in the launcher's folder. A folder inside a zip archive
-// is not on disk, so it gives nothing.
+// resolveAstGrepBinary is ast-grep in the platform package installed for the Loadwise package, else in the launcher's
+// folder; "" when neither is there. A folder inside a zip archive is not on disk, so it gives nothing.
 func resolveAstGrepBinary(packageRoot string) string {
-	if binary := installedAstGrepBinary(packageRoot); binary != "" {
-		return binary
+	for _, name := range platformPackages() {
+		if binary := binaryIn(findPackage(packageRoot, name)); binary != "" {
+			return binary
+		}
 	}
-	directory := os.Getenv(binaryDirectoryVariable)
+	return binaryIn(os.Getenv(binaryDirectoryVariable))
+}
+
+// binaryIn is the ast-grep binary of an absolute folder, "" when there is none.
+func binaryIn(directory string) string {
 	if !filepath.IsAbs(directory) {
 		return ""
 	}
@@ -27,7 +38,6 @@ func resolveAstGrepBinary(packageRoot string) string {
 	return binary
 }
 
-// binaryFileName is binaryName of @ast-grep/cli/postinstall.js.
 func binaryFileName() string {
 	if runtime.GOOS == "windows" {
 		return "ast-grep.exe"
@@ -35,34 +45,55 @@ func binaryFileName() string {
 	return "ast-grep"
 }
 
-// platformPackage is detectPackageName of @ast-grep/cli/postinstall.js. On Linux the C library decides between the
-// gnu and musl builds; musl systems carry the musl loader.
-func platformPackage() string {
-	switch runtime.GOOS + "/" + runtime.GOARCH {
-	case "darwin/arm64":
-		return "@ast-grep/cli-darwin-arm64"
-	case "darwin/amd64":
-		return "@ast-grep/cli-darwin-x64"
-	case "linux/arm64":
-		return "@ast-grep/cli-linux-arm64-" + linuxLibc()
-	case "linux/amd64":
-		return "@ast-grep/cli-linux-x64-" + linuxLibc()
-	case "windows/arm64":
-		return "@ast-grep/cli-win32-arm64-msvc"
-	case "windows/386":
-		return "@ast-grep/cli-win32-ia32-msvc"
-	case "windows/amd64":
-		return "@ast-grep/cli-win32-x64-msvc"
+// platformPackages are the npm packages that may hold this platform's binary, the likely one first. On Linux a package
+// manager installs the one matching the C library; one that ignores that installs both.
+func platformPackages() []string {
+	architectures := map[string]string{"amd64": "x64", "arm64": "arm64"}
+	architecture := architectures[runtime.GOARCH]
+	if architecture == "" {
+		return nil
 	}
-	return ""
+	switch runtime.GOOS {
+	case "darwin":
+		return []string{"@ast-grep/cli-darwin-" + architecture}
+	case "windows":
+		return []string{"@ast-grep/cli-win32-" + architecture + "-msvc"}
+	case "linux":
+		prefix := "@ast-grep/cli-linux-" + architecture + "-"
+		if isMusl() {
+			return []string{prefix + "musl", prefix + "gnu"}
+		}
+		return []string{prefix + "gnu", prefix + "musl"}
+	}
+	return nil
 }
 
-func linuxLibc() string {
+// isMusl is whether this system carries the musl loader or is Alpine.
+func isMusl() bool {
 	if matches, _ := filepath.Glob("/lib/ld-musl-*.so.1"); len(matches) > 0 {
-		return "musl"
+		return true
 	}
-	if _, err := os.Stat("/etc/alpine-release"); err == nil {
-		return "musl"
+	_, err := os.Stat("/etc/alpine-release")
+	return err == nil
+}
+
+// findPackage is require.resolve(name + "/package.json") from a directory, as the package's real directory.
+func findPackage(from string, name string) string {
+	directory := from
+	for {
+		if filepath.Base(directory) != "node_modules" {
+			candidate := filepath.Join(directory, "node_modules", filepath.FromSlash(name))
+			if info, err := os.Stat(filepath.Join(candidate, "package.json")); err == nil && !info.IsDir() {
+				if real, err := nativepath.Realpath(candidate); err == nil {
+					return real
+				}
+				return candidate
+			}
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return ""
+		}
+		directory = parent
 	}
-	return "gnu"
 }

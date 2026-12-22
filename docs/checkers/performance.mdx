@@ -52,7 +52,7 @@ npm install --save-dev --omit=optional loadwise
 npx loadwise perf --engine js --json
 ```
 
-Without the optional packages, JavaScript and TypeScript source checks still run. The native compiler and all polyglot checks that require `@ast-grep/cli` are unavailable. Check stderr and skipped-file counts before interpreting a clean result. Run `npm install --include=optional` to restore the optional dependencies.
+Without the optional packages, JavaScript and TypeScript source checks still run. The native compiler and all polyglot checks that require the ast-grep binary (`@ast-grep/cli-<platform>`) are unavailable. Check stderr and skipped-file counts before interpreting a clean result. Run `npm install --include=optional` to restore the optional dependencies.
 
 {/* loadwise:rules:start checker=performance group=source-checks */}
 

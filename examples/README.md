@@ -55,4 +55,4 @@ npx loadwise perf polyglot loadwise-demo/labels.py
 npx loadwise perf polyglot loadwise-demo/labels-clean.py
 ```
 
-The first scan reports `python-copy-growing-list` because it rebuilds the list on every iteration. The control appends each label in place. This scan needs Loadwise's optional `@ast-grep/cli` dependency, which npm installs by default on supported platforms.
+The first scan reports `python-copy-growing-list` because it rebuilds the list on every iteration. The control appends each label in place. This scan needs Loadwise's optional ast-grep dependency (`@ast-grep/cli-<platform>`), which npm installs by default on supported platforms.
