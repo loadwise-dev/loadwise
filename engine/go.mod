@@ -4,7 +4,6 @@ go 1.26
 
 require (
 	github.com/dlclark/regexp2 v1.12.0
-	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68
 	github.com/iancoleman/strcase v0.2.0
 	github.com/loadwise-dev/loadwise/engine/internal/tsgo v0.0.0
 	github.com/tdewolff/parse/v2 v2.6.4
@@ -15,6 +14,7 @@ require (
 )
 
 require (
+	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	golang.org/x/sync v0.21.0 // indirect
