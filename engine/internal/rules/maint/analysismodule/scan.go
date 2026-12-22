@@ -473,6 +473,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 		analysisOptions.CacheEnvironment = &environment
 		analysisOptions.cachedFactsFor = factsCache.Lookup
 	}
+	operatorScripts := startOperatorReferences(fileSystem, host, root, inventory, jsFiles)
 	analyses := analyzeFiles(fileSystem, host, root, jsFiles, analysisOptions)
 	polyglot, err := host.awaitPolyglot()
 	if err != nil {
@@ -518,6 +519,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	findings = append(findings, duplicates.Findings()...)
 	findings = append(findings, analysis.CheckGraph(analysis.GraphInput{Files: jsFiles, Edges: edges, Boundaries: policy.Boundaries, ConstEnums: constEnums})...)
 	entryPoints := createEntryPoints(fileSystem, root, inventory, jsFiles, fileFacts, analysisOptions.testPaths)
+	entryPoints.OperatorScripts = operatorScripts()
 	declarationUsage := declarationUsages(fileSystem, host, root, inventory, jsFiles, identifierIndex)
 	declarations := make([]model.DeclarationUsage, len(declarationUsage))
 	for index, usage := range declarationUsage {

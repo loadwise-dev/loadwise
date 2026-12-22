@@ -235,11 +235,12 @@ func exportTargetMatcher(pattern string) func(stem string) bool {
 	return func(stem string) bool {
 		lastPart := parts[len(parts)-1]
 		// With no star the width is NaN or infinite in JavaScript, which is never an integer.
-		if stars == 0 {
+		// The byte comparisons rule out almost every file before the length is counted.
+		if stars == 0 || !strings.HasPrefix(stem, parts[0]) || !strings.HasSuffix(stem, lastPart) {
 			return false
 		}
 		span := jskit.Length(stem) - literalLength
-		if span < 0 || span%stars != 0 || !strings.HasPrefix(stem, parts[0]) || !strings.HasSuffix(stem, lastPart) {
+		if span < 0 || span%stars != 0 {
 			return false
 		}
 		if stars == 1 {
@@ -717,6 +718,7 @@ var packageEntryKeys = []string{"main", "module", "browser", "bin", "exports", "
 // are read from disk.
 // `fileFacts` holds what the scan already learned from each analysed file, so those files are not
 // read again; it is nil when the TS passes undefined.
+// OperatorScripts stays empty: the caller reads the documents beside the source analysis.
 func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourceFiles []string, fileFacts *jskit.Map[string, model.SourceFacts], testPaths *analysis.TestPaths) model.EntryPoints {
 	known := jskit.NewSet(sourceFiles...)
 	explicit := map[string]bool{}
@@ -1311,7 +1313,6 @@ func createEntryPoints(fileSystem vfs.FS, root string, inventory []string, sourc
 			return runtimeEntries[file] || staticAssetFolder.Test(file) || isExecutableEntryPoint(file)
 		},
 		IsExecutableEntryPoint: isExecutableEntryPoint,
-		OperatorScripts:        operatorReferences(fileSystem, root, inventory, known),
 		SiblingUsages:          siblingUsages,
 		IsToolingFile:          isToolingFile,
 		WorkspacePackages:      workspacePackages,

@@ -2,7 +2,11 @@
 package analysismodule
 
 import (
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -129,17 +133,38 @@ func collectContainerCommands(text string, directory string, known *jskit.Set[st
 	}
 }
 
-func operatorReferences(fileSystem vfs.FS, root string, inventory []string, known *jskit.Set[string]) model.OperatorScripts {
+// documentReferences is what one runbook or container file names.
+type documentReferences struct {
+	commands, mentions, containerTargets *jskit.Set[string]
+}
+
+func readDocumentReferences(fileSystem vfs.FS, root string, file string, known *jskit.Set[string]) documentReferences {
+	references := documentReferences{jskit.NewSet[string](), jskit.NewSet[string](), jskit.NewSet[string]()}
+	directory := posixDirname(file)
+	if markdownFile.Test(file) {
+		collectMarkdown(readSmallFile(fileSystem, root, file), directory, known, references.commands, references.mentions)
+	} else {
+		collectContainerCommands(readSmallFile(fileSystem, root, file), directory, known, references.containerTargets)
+	}
+	return references
+}
+
+// operatorReferences reads up to `workers` documents at once and merges them in inventory order.
+func operatorReferences(fileSystem vfs.FS, root string, inventory []string, known *jskit.Set[string], workers int) model.OperatorScripts {
+	documents := filterFiles(inventory, func(file string) bool {
+		return markdownFile.Test(file) || containerFile.Test(posixBasename(file))
+	})
+	perDocument := make([]documentReferences, len(documents))
+	forEachInParallel(len(documents), workers, func(index int) {
+		perDocument[index] = readDocumentReferences(fileSystem, root, documents[index], known)
+	})
 	commands := jskit.NewSet[string]()
 	mentions := jskit.NewSet[string]()
 	containerTargets := jskit.NewSet[string]()
-	for _, file := range inventory {
-		directory := posixDirname(file)
-		if markdownFile.Test(file) {
-			collectMarkdown(readSmallFile(fileSystem, root, file), directory, known, commands, mentions)
-		} else if containerFile.Test(posixBasename(file)) {
-			collectContainerCommands(readSmallFile(fileSystem, root, file), directory, known, containerTargets)
-		}
+	for _, references := range perDocument {
+		addAll(commands, references.commands)
+		addAll(mentions, references.mentions)
+		addAll(containerTargets, references.containerTargets)
 	}
 	// Container paths can be remapped by COPY or volumes. Require independent source-side evidence.
 	for _, file := range containerTargets.Values() {
@@ -148,4 +173,63 @@ func operatorReferences(fileSystem vfs.FS, root string, inventory []string, know
 		}
 	}
 	return model.OperatorScripts{Commands: commands, Mentions: mentions}
+}
+
+func addAll(target *jskit.Set[string], source *jskit.Set[string]) {
+	for _, value := range source.Values() {
+		target.Add(value)
+	}
+}
+
+// forEachInParallel runs work(0..count-1) on up to `workers` goroutines. A panic of work reaches the caller, the one of
+// the lowest index first, as a serial loop would report it.
+func forEachInParallel(count int, workers int, work func(index int)) {
+	workers = max(1, min(workers, runtime.GOMAXPROCS(0), count))
+	failures := make([]any, count)
+	var next atomic.Int64
+	var wait sync.WaitGroup
+	for range workers {
+		wait.Go(func() {
+			for index := int(next.Add(1)) - 1; index < count; index = int(next.Add(1)) - 1 {
+				func() {
+					defer func() { failures[index] = recover() }()
+					work(index)
+				}()
+			}
+		})
+	}
+	wait.Wait()
+	for _, failure := range failures {
+		if failure != nil {
+			panic(failure)
+		}
+	}
+}
+
+// startOperatorReferences reads the documents beside the source analysis, which they do not depend on, and returns the
+// function that waits for the result. A host without scan workers reads them only when asked.
+func startOperatorReferences(fileSystem vfs.FS, host ScanHost, root string, inventory []string, sourceFiles []string) func() model.OperatorScripts {
+	// Copies, so nothing the scan does with its own lists can reach the reading goroutines.
+	documentNames := slices.Clone(inventory)
+	known := jskit.NewSet(sourceFiles...)
+	read := func() model.OperatorScripts {
+		return operatorReferences(fileSystem, root, documentNames, known, host.WorkerLimit)
+	}
+	if host.NewWorkerFS == nil || host.WorkerLimit < 2 {
+		return read
+	}
+	var result model.OperatorScripts
+	var failure any
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		defer func() { failure = recover() }()
+		result = read()
+	})
+	return func() model.OperatorScripts {
+		wait.Wait()
+		if failure != nil {
+			panic(failure)
+		}
+		return result
+	}
 }
